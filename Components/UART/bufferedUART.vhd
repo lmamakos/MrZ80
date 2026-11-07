@@ -22,7 +22,10 @@ library ieee;
 
 entity bufferedUART is
     generic (
-        RX_BUFFER_SIZE : positive := 64 -- RX input buffer depth, at least 16 (one slot is kept empty, so capacity is RX_BUFFER_SIZE-1)
+        -- RX input buffer depth, at least 16; one slot is kept empty, so usable
+        -- capacity is RX_BUFFER_SIZE-1.  MicrocomputerZ80CPM overrides this
+        -- default to 128.  See the assertion in the architecture body.
+        RX_BUFFER_SIZE : positive := 64
     );
     port (
         clk     : in std_logic;
@@ -76,7 +79,8 @@ signal reset : std_logic := '0';
 -- RTS hysteresis thresholds, scaled with the buffer depth; for the
 -- default 64-byte buffer these are the original 4 and 8.  RX_BUFFER_SIZE
 -- must be at least 16 so both stay nonzero and RTS_RELEASE < RTS_ASSERT
--- (checked by an assertion at the start of the architecture body).
+-- (guarded by the assertion at the start of the architecture body, which
+-- is enforced in simulation only - see the note there).
 -- Any size >= 16 works; the pointers wrap by compare, not by masking.
 constant RTS_RELEASE : integer := RX_BUFFER_SIZE / 16;
 constant RTS_ASSERT  : integer := RX_BUFFER_SIZE / 8;
@@ -95,8 +99,15 @@ signal rxdFiltered : std_logic := '1';
 
 begin
 
-    -- check on the RX_BUFFER_SIZE generic; it depends only on the generic, so
-    -- it fires once at the start of simulation (and in synthesis)
+    -- Check on the RX_BUFFER_SIZE generic.  It depends only on the generic, so
+    -- it fires once at the start of a simulation.
+    --
+    -- SIMULATION-ONLY GUARD: Quartus 17.0 ignores VHDL assertion statements
+    -- during synthesis.  Confirmed on this core - a compile carrying this
+    -- assertion reported nothing about it in MrZ80.map.rpt or the message DB.
+    -- An RX_BUFFER_SIZE below 16 would therefore build silently, with
+    -- RTS_RELEASE = 0 so n_rts is never released.  The GHDL lanes enforce it:
+    -- e.g. `make -C sim terminal`.  See HARDWARE.md, "ACIA UART".
     assert RX_BUFFER_SIZE >= 16
         report "bufferedUART: RX_BUFFER_SIZE must be at least 16"
         severity failure;
