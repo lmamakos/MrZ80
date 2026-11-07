@@ -21,6 +21,9 @@ library ieee;
     use work.sim_compat_pkg.all;
 
 entity bufferedUART is
+    generic (
+        RX_BUFFER_SIZE : positive := 64 -- RX input buffer depth; power of two, at least 16
+    );
     port (
         clk     : in std_logic;
         n_wr    : in  std_logic;
@@ -70,19 +73,50 @@ signal txState : serialStateType;
 
 signal reset : std_logic := '0';
 
-type rxBuffArray is array (0 to 63) of std_logic_vector(7 downto 0); -- 64 byte recieve buffer was 16 bytes
+-- RX_BUFFER_SIZE must be a power of two, and at least 16 so the RTS
+-- hysteresis thresholds below (RX_BUFFER_SIZE/16 and /8) stay meaningful.
+-- Both are elaboration-time checks: a bad generic value stops the build.
+function is_pow2(value : positive) return boolean is
+    variable rest : positive;
+begin
+    rest := value;
+    while rest > 1 loop
+        if rest mod 2 /= 0 then
+            return false;
+        end if;
+        rest := rest / 2;
+    end loop;
+    return true;
+end function;
+
+-- RTS hysteresis thresholds, scaled with the buffer depth; for the
+-- default 64-byte buffer these are the original 4 and 8
+constant RTS_RELEASE : integer := RX_BUFFER_SIZE / 16;
+constant RTS_ASSERT  : integer := RX_BUFFER_SIZE / 8;
+
+type rxBuffArray is array (0 to RX_BUFFER_SIZE-1) of std_logic_vector(7 downto 0); -- RX_BUFFER_SIZE byte receive buffer
 signal rxBuffer : rxBuffArray;
 
-signal rxInPointer: integer range 0 to 63 :=0;
-signal rxReadPointer: integer range 0 to 63 :=0;
-signal rxBuffCount: integer range 0 to 63 :=0;
-signal next_rxInPointer: integer range 0 to 63;
+signal rxInPointer: integer range 0 to RX_BUFFER_SIZE-1 :=0;
+signal rxReadPointer: integer range 0 to RX_BUFFER_SIZE-1 :=0;
+signal rxBuffCount: integer range 0 to RX_BUFFER_SIZE-1 :=0;
+signal next_rxInPointer: integer range 0 to RX_BUFFER_SIZE-1;
 
 signal rxFilter : integer range 0 to 50;
 
 signal rxdFiltered : std_logic := '1';
 
 begin
+
+    -- elaboration-time checks on the RX_BUFFER_SIZE generic (see is_pow2 above)
+    assert is_pow2(RX_BUFFER_SIZE)
+        report "bufferedUART: RX_BUFFER_SIZE must be a power of two"
+        severity failure;
+
+    assert RX_BUFFER_SIZE >= 16
+        report "bufferedUART: RX_BUFFER_SIZE must be at least 16"
+        severity failure;
+
     -- minimal 6850 compatibility
     -- R44: while the control register holds a master reset (bits 1:0 = 11)
     -- the status reads RDRF=0 and TDRE=0, as on a real 6850 (RomWBW's ACIA
@@ -103,19 +137,19 @@ begin
 --  6850 implementatit = n_rts <= '1' when controlReg(6)='1' and controlReg(5)='0' else '0';
 
     rxBuffCount <= 0 + rxInPointer - rxReadPointer when rxInPointer >= rxReadPointer
-        else 64 + rxInPointer - rxReadPointer;
+        else RX_BUFFER_SIZE + rxInPointer - rxReadPointer;
 
-    next_rxInPointer <= 0 when rxInPointer = 63 else rxInPointer + 1;
+    next_rxInPointer <= 0 when rxInPointer = RX_BUFFER_SIZE-1 else rxInPointer + 1;
 
     -- RTS with hysteresis
-    -- enable flow if less than 4 characters in buffer
-    -- stop flow if greater that 8 chars in buffer (to allow 32 byte overflow)
+    -- enable flow if less than RTS_RELEASE characters in buffer
+    -- stop flow if greater that RTS_ASSERT chars in buffer
     process (clk)
     begin
         if falling_edge(clk) then
-            if rxBuffCount < 4 then
+            if rxBuffCount < RTS_RELEASE then
                 n_rts <= '0';
-            elsif rxBuffCount > 8 then
+            elsif rxBuffCount > RTS_ASSERT then
                 n_rts <= '1';
             end if;
         end if;
@@ -167,7 +201,7 @@ begin
             if regSel='1' then
                 dataOut <= rxBuffer(rxReadPointer);
                 if rxInPointer /= rxReadPointer then
-                    if rxReadPointer < 63 then
+                    if rxReadPointer < RX_BUFFER_SIZE-1 then
                         rxReadPointer <= rxReadPointer+1;
                     else
                         rxReadPointer <= 0;
