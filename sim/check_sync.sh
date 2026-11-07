@@ -7,8 +7,8 @@
 #
 # Method: for each (real, sim, redirected-line-numbers) triple, delete
 # exactly those line numbers from BOTH files and diff the remainder --
-# it must come out byte-identical (modulo CRLF, which the real sources
-# use throughout). Separately confirms the sim copy's redirected lines
+# it must come out byte-identical (CR bytes are stripped before comparing,
+# in case a file ever picks some up). Separately confirms the sim copy's redirected lines
 # actually reference sim_compat_pkg (so a "drift" can't silently pass by
 # coincidentally matching line counts).
 #

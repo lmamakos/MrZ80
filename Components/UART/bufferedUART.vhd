@@ -22,7 +22,7 @@ library ieee;
 
 entity bufferedUART is
     generic (
-        RX_BUFFER_SIZE : positive := 64 -- RX input buffer depth; power of two, at least 16
+        RX_BUFFER_SIZE : positive := 64 -- RX input buffer depth, at least 16 (one slot is kept empty, so capacity is RX_BUFFER_SIZE-1)
     );
     port (
         clk     : in std_logic;
@@ -73,24 +73,11 @@ signal txState : serialStateType;
 
 signal reset : std_logic := '0';
 
--- RX_BUFFER_SIZE must be a power of two, and at least 16 so the RTS
--- hysteresis thresholds below (RX_BUFFER_SIZE/16 and /8) stay meaningful.
--- Both are elaboration-time checks: a bad generic value stops the build.
-function is_pow2(value : positive) return boolean is
-    variable rest : positive;
-begin
-    rest := value;
-    while rest > 1 loop
-        if rest mod 2 /= 0 then
-            return false;
-        end if;
-        rest := rest / 2;
-    end loop;
-    return true;
-end function;
-
 -- RTS hysteresis thresholds, scaled with the buffer depth; for the
--- default 64-byte buffer these are the original 4 and 8
+-- default 64-byte buffer these are the original 4 and 8.  RX_BUFFER_SIZE
+-- must be at least 16 so both stay nonzero and RTS_RELEASE < RTS_ASSERT
+-- (checked by an assertion at the start of the architecture body).
+-- Any size >= 16 works; the pointers wrap by compare, not by masking.
 constant RTS_RELEASE : integer := RX_BUFFER_SIZE / 16;
 constant RTS_ASSERT  : integer := RX_BUFFER_SIZE / 8;
 
@@ -108,11 +95,8 @@ signal rxdFiltered : std_logic := '1';
 
 begin
 
-    -- elaboration-time checks on the RX_BUFFER_SIZE generic (see is_pow2 above)
-    assert is_pow2(RX_BUFFER_SIZE)
-        report "bufferedUART: RX_BUFFER_SIZE must be a power of two"
-        severity failure;
-
+    -- check on the RX_BUFFER_SIZE generic; it depends only on the generic, so
+    -- it fires once at the start of simulation (and in synthesis)
     assert RX_BUFFER_SIZE >= 16
         report "bufferedUART: RX_BUFFER_SIZE must be at least 16"
         severity failure;
@@ -133,8 +117,9 @@ begin
             else '0' when (txByteWritten=txByteSent) and controlReg(6)='0' and controlReg(5)='1'
             else '1';
 
--- raise (inhibit) n_rts when buffer over half-full
---  6850 implementatit = n_rts <= '1' when controlReg(6)='1' and controlReg(5)='0' else '0';
+-- n_rts is driven from the receive buffer fill level (hysteresis process
+-- below), not from the 6850 control register; the real 6850 behaviour would be:
+--  6850 implementation = n_rts <= '1' when controlReg(6)='1' and controlReg(5)='0' else '0';
 
     rxBuffCount <= 0 + rxInPointer - rxReadPointer when rxInPointer >= rxReadPointer
         else RX_BUFFER_SIZE + rxInPointer - rxReadPointer;
@@ -142,8 +127,10 @@ begin
     next_rxInPointer <= 0 when rxInPointer = RX_BUFFER_SIZE-1 else rxInPointer + 1;
 
     -- RTS with hysteresis
-    -- enable flow if less than RTS_RELEASE characters in buffer
-    -- stop flow if greater that RTS_ASSERT chars in buffer
+    -- enable flow (n_rts low) if fewer than RTS_RELEASE characters in buffer
+    -- stop flow (n_rts high) if more than RTS_ASSERT characters in buffer
+    -- The remaining space (RX_BUFFER_SIZE-1-RTS_ASSERT, about 7/8 of the
+    -- buffer) absorbs characters still in flight after RTS is raised.
     process (clk)
     begin
         if falling_edge(clk) then
