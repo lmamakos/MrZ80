@@ -19,6 +19,9 @@ use  ieee.numeric_std.all;   -- SIM-ONLY redirect pair replaces the two
 use  work.sim_compat_pkg.all; -- STD_LOGIC_ARITH/UNSIGNED lines; see sim/sim_compat_pkg.vhd
 
 entity MicrocomputerZ80CPM is
+	generic(
+		RX_BUFFER_SIZE	: positive := 128  -- serial (ACIA $82/$83) RX buffer depth, see bufferedUART
+	);
 	port(
 		N_RESET	   		: in std_logic;
 		clk				: in std_logic;
@@ -744,6 +747,9 @@ port map (
 );
 
 io2 : entity work.bufferedUART
+generic map(
+	RX_BUFFER_SIZE => RX_BUFFER_SIZE
+)
 port map(
 	clk => clk,
 	n_wr => n_interface2CS or n_ioWR,
