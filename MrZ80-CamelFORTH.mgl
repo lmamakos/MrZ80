@@ -1,0 +1,10 @@
+<mistergamedescription>
+	<rbf>_Computer/MrZ80</rbf>
+	<!-- CamelFORTH bare-metal machine: boot the custom-instruction kernel
+	     (CUSTNEXT/CUSTRSP) instead of RomWBW; no SD-card image mounted.
+	     Paths are relative to the core's games folder (games/MrZ80). -->
+	<file delay="0" type="f" index="1" path="camelf.bin"/>        <!-- FC1: CamelFORTH kernel -> SDRAM @0 -->
+	<file delay="0" type="f" index="2" path="forth.dsk"/>         <!-- FC2: RAM-disk image (FORTH blocks) -->
+	<file delay="0" type="f" index="5" path="profile.fpp"/>       <!-- FC5: front-panel profiles -->
+	<file delay="0" type="f" index="6" path="mrz80-ssp.mrz"/>     <!-- FC6: SSP monitor ROM (MROM) -->
+</mistergamedescription>

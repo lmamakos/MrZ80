@@ -1,0 +1,11 @@
+<mistergamedescription>
+	<rbf>_Computer/MrZ80</rbf>
+	<!-- One entry per file slot in the core's CONF_STR (MrZ80.sv), mirroring
+	     the saved config config/MrZ80.CFG + config/MrZ80.f[1256].
+	     Paths are relative to the core's games folder (games/MrZ80). -->
+	<file delay="0" type="s" index="0" path="hd1k_all.img"/>     <!-- S0:  SD card image (mounted, $90-$97) -->
+	<file delay="0" type="f" index="1" path="MRZ80_std.rom"/>     <!-- FC1: boot ROM -> SDRAM @0 -->
+	<file delay="0" type="f" index="2" path="forth.dsk"/>          <!-- FC2: RAM-disk image, top 8 MB -->
+	<file delay="0" type="f" index="5" path="profile.fpp"/>       <!-- FC5: front-panel profiles -->
+	<file delay="0" type="f" index="6" path="mrz80-ssp.mrz"/>     <!-- FC6: SSP monitor ROM (MROM) -->
+</mistergamedescription>
