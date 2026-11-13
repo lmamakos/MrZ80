@@ -801,7 +801,7 @@ end
 
 assign USER_OUT = {
     fpLED_serial,                                                      // [6] front-panel WS2812 data
-    1'b1,                                                              // [5] 500 kHz clock out (open-drain: 0=low, 1=pull-up high)
+    clk_500k_q,                                                        // [5] 500 kHz clock out (open-drain: 0=low, 1=pull-up high)
     1'b1,                                                              // [4] unused (released)
     serial_port_select && flow_control_enable,                         // [3] CTS input enable
     (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output
