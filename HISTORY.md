@@ -4015,4 +4015,10 @@ its tunables are generics, listed with the blocks they belong to.
   sim-copy compile lists (`run.sh`, `run_perf.sh`, `run_blockdev_prog.sh`,
   `run_integ_core.sh`, `run_itimer_z80.sh`) pick up the new file.
   `tb_inir_race` elaborates and runs with the new segment (0 mismatches over
-  115 iterations, cut off by its 20 ms stop-time). Quartus has not been run.
+  115 iterations, cut off by its 20 ms stop-time).
+- Owner-confirmed on hardware (2026-11-13): full Quartus compile of the
+  reworked chain, bitstream installed on the MiSTer and tested on the bench;
+  the profile-0 edge-strobe row (`eIORQ` `eMREQ` `eRD` `eWR` at [6,0]) and
+  the sticky/hold behaviour work as designed on the panel. Timing closed with
+  the chain extension; see `build_id.v` (261113) for the stamp of the tested
+  build.
