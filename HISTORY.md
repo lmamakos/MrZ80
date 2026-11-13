@@ -4056,5 +4056,10 @@ its tunables are generics, listed with the blocks they belong to.
 The entry above shipped the divider and output register but left the
 `USER_OUT` concat entry for bit [5] constant `1'b1` -- the pin only ever
 floated on the pull-up, never oscillated. Owner spotted it on review;
-`clk_500k_q` is now connected (commit `18b37e4`). Still awaiting the
-scope check on the next bitstream.
+`clk_500k_q` is now connected (commit `18b37e4`).
+
+Owner-verified on hardware (2026-11-13): rebuilt bitstream installed, a
+frequency counter on `USER_IO[5]` reads **499.99721 kHz** against the
+fabric's exact 500000.000 Hz division of `clk_sys` -- **--5.58 ppm**, which
+is the MiSTer oscillator's own accuracy, not the divider's. The weak-pull-up
+high half-cycle drove the counter's input fine at 500 kHz.
