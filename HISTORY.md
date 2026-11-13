@@ -4022,3 +4022,31 @@ its tunables are generics, listed with the blocks they belong to.
   the sticky/hold behaviour work as designed on the panel. Timing closed with
   the chain extension; see `build_id.v` (261113) for the stamp of the tested
   build.
+
+## User-port front-panel links activated: 500 kHz clock out, switch-register in (2026-11-13)
+
+- The last two spare USER_IO lines are now live (`MrZ80.sv`), reserved for
+  the upcoming front-panel board:
+  - **`USER_IO[5]` (IO10/DSR, AF15) — output, 500 kHz square wave.**
+    Derived in the fabric from `clk_sys` (50 MHz): a mod-50 tick toggles an
+    output register (`clk_sys/100`). Because the framework drives the user
+    port open-drain (`sys/sys_top.v` drives low on 0, high-Z on 1), the
+    high half-cycle rests on the FPGA's **weak internal pull-up** already
+    enabled on `USER_IO[*]` in `MrZ80.qsf` — owner's choice; a stiff
+    pull-up on the target board is recommended for cabled runs. Output
+    register is `reset`-cleared low, so the line idles driven low during
+    reset/bin-load.
+  - **`USER_IO[4]` (IO11/DTR, AG16) — input, switch shift register data.**
+    Named (`user_sw_sr` / synchronised level `user_sw_sr_in`) and
+    two-flop-synchronised into `clk_sys` as the interface contract; the
+    consumer arrives with the front-panel work (synthesis prunes the flops
+    until then). Pin assignments needed no `.qsf` change — `USER_IO[*]`
+    location, LVTTL, pull-up and drive-strength assignments already cover
+    all seven lines.
+- Board requirement recorded in `HARDWARE.md`: DIP **SW[1] must stay OFF** —
+  on, the framework hijacks `USER_IO[4]`/`[5]` for HDMI I2S and forces
+  `USER_IN[4]` to a constant 1. `README.md` gained a pin-by-pin table of
+  current user-port usage.
+- Verilator lint clean on `MrZ80.sv`; pin behaviour to be confirmed with a
+  scope on the next bitstream (build required: this change is not in the
+  261113 .rbf).

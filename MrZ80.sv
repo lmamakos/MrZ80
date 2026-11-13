@@ -214,7 +214,8 @@ wire user_rx      = USER_IN[0];    // Serial RX from USER_IO port
 wire user_cts     = USER_IN[3];    // CTS from USER_IO port 
 // USER_IN[1] unused
 // USER_IN[2] unused
-// USER_IN[4:6] unused
+wire user_sw_sr   = USER_IN[4];    // shift-register data in (future front panel)
+// USER_IN[5:6] unused
 
 // Output pins (USER_OUT) 
 // Active high enables for input pins
@@ -222,7 +223,8 @@ wire user_rx_en   = USER_OUT[0];    // Enable RX input
 wire user_tx      = USER_OUT[1];    // Serial TX to USER_IO port
 wire user_rts     = USER_OUT[2];    // RTS to USER_IO port
 wire user_cts_en  = USER_OUT[3];    // Enable CTS input
-// USER_OUT[4..5] unused
+// USER_OUT[4] unused (spare, stays high-Z)
+wire user_clk_500k = USER_OUT[5];   // 500 kHz clock out (front panel)
 wire user_fpLED_serial = USER_OUT[6]; // front panel LED string
 
 assign ADC_BUS  = 'Z;
@@ -773,10 +775,34 @@ assign UART_RTS = (serial_port_select || !flow_control_enable) ? 1'b1 : serial_r
 
 // USER_IO port control - single assignment for all outputs.
 // USER_OUT[6] carries the front-panel WS2812 single-wire serial line
+//
+// USER_OUT[5] is a 500 kHz square wave for future front-panel work:
+// clk_sys/100, toggle every 50 cycles.  Note the framework's open-drain
+// mechanics (sys/sys_top.v): writing 0 drives the pin low, writing 1
+// releases it to high-Z.  The rising edge is formed by the FPGA's weak
+// internal pull-up on USER_IO[*] (MrZ80.qsf), not by the fabric -- fine
+// at 500 kHz into a light load; a stiff high side on the target board is
+// still recommended.  Requires board DIP SW[1] OFF (SW[1] on routes
+// HDMI_LRCLK to this pin instead).
+
+reg [5:0] clk500k_div = 0;
+always @(posedge clk_sys) begin
+	if (reset) clk500k_div <= 0;
+	else if (clk500k_div == 49) clk500k_div <= 0;
+	else clk500k_div <= clk500k_div + 1;
+end
+wire clk_500k = clk500k_div == 49;   // one-cycle 500 kHz tick ...
+
+reg clk_500k_q = 0;
+always @(posedge clk_sys) begin
+	if (reset)            clk_500k_q <= 0;
+	else if (clk_500k)    clk_500k_q <= ~clk_500k_q;   // ... drives the output reg: 500 kHz out
+end
 
 assign USER_OUT = {
     fpLED_serial,                                                      // [6] front-panel WS2812 data
-    2'b0,                                                              // [5:4] unused
+    1'b1,                                                              // [5] 500 kHz clock out (open-drain: 0=low, 1=pull-up high)
+    1'b1,                                                              // [4] unused (released)
     serial_port_select && flow_control_enable,                         // [3] CTS input enable
     (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output
     serial_port_select ? serial_tx : 1'b1,                             // [1] TX output
@@ -789,6 +815,14 @@ assign user_tx 		= USER_OUT[1];
 assign user_rts 	= USER_OUT[2];
 assign user_cts_en 	= USER_OUT[3];
 assign user_fpLED_serial = USER_OUT[6];
+
+// USER_IN[4] (DTR, AG16): switch-shift-register data for the future
+// front-panel input stage.  Synchronised here so consumers get a clean
+// clk_sys-domain level; no consumer yet, so synthesis will prune the
+// flops -- wire name and synchroniser are the interface contract.
+reg [1:0] user_sw_sr_sync = 2'b11;
+always @(posedge clk_sys) user_sw_sr_sync <= {user_sw_sr_sync[0], user_sw_sr};
+wire user_sw_sr_in = user_sw_sr_sync[1];
    
 ///////////////////////////////////////////////////
 

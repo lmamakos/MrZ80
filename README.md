@@ -394,6 +394,16 @@ Connect to the IP address of your MiSTer FPGA.
 
 > The USER-port signals are **3.3 V TTL** — the FPGA is not 5 V tolerant.
 
+Current use of the four spare lines (the serial trio `USER_IO[0]/[1]/[3]` is
+above):
+
+| Pin | MiSTer | Direction | Use |
+|---|---|---|---|
+| `USER_IO[5]` | IO10 / DSR (AF15) | output | **500 kHz clock out** for the future front-panel board: `clk_sys`/100 square wave. The port is open-drain in the framework (`sys_top.v`): fabric 0 drives low, fabric 1 releases the pin — the high half-cycle is held by the FPGA's weak internal pull-up (~30 kΩ), so a stiff pull-up on the target board is recommended for long cables. Requires board DIP **SW[1] OFF** (on = the pin carries HDMI LRCLK). |
+| `USER_IO[4]` | IO11 / DTR (AG16) | input | Reserved: switch-shift-register serial data **in** from the front-panel board (sync'd into `clk_sys` in `MrZ80.sv` as `user_sw_sr_in`; consumer lands with the front-panel work). Also requires SW[1] OFF. |
+| `USER_IO[2]` | IO13 / RTS (AH12) | output | serial RTS (flow control) |
+| `USER_IO[6]` | IO8 / IO6 (AF17) | output | front-panel WS2812 LED string |
+
 #### FT232 USB-to-serial cable
 
 | Wire | Name | MiSTer USB IO |
