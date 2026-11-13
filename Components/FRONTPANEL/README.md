@@ -188,14 +188,15 @@ is an annotated example for the development panel (8 × 32 matrix)
 matching the signal chain below. Unit tests:
 `python3 -m unittest -v test_fpprofile` in `tools/`.
 
-## Current capture chain (`MicrocomputerZ80CPM.vhd`, 292 wired bits)
+## Current capture chain (`MicrocomputerZ80CPM.vhd`, 300 wired bits)
 
 > Authoritative bit map: [`../../SIGNAL-CAPTURES.md`](../../SIGNAL-CAPTURES.md)
 > — update that table whenever the chain changes. Summary below.
 
 Chain positions below are also the LED numbers under the identity
 profile, MSB-first throughout. The chain is built from six daisy-chained
-segments, in order toward the LED controller: `fpChainEnd` →
+segments, in order toward the LED controller: `fpChainStrobe` →
+`fpChainEnd` →
 `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain`. Source detail for the register bits is
 in [`doc/t80_reg_debug_vector.md`](../../doc/t80_reg_debug_vector.md).
@@ -214,6 +215,7 @@ in [`doc/t80_reg_debug_vector.md`](../../doc/t80_reg_debug_vector.md).
 | 276–279 | Interrupts — **stretched**: `INT_TMR` (IntervalTimer request), `INT_IO1` (video-terminal ACIA INT output), `INT_IO2` (serial ACIA INT output), `INT_CPU` (`INT` at the T80, after the SSP single-step mask). The two ACIA outputs are not wired to the CPU, so this is the only place they show |
 | 280–283 | `/WR` `/RD` `/MREQ` `/IORQ` — **stretched** (glow ≈ 50 ms per pulse) |
 | 284–291 | `fpLatch` again (bit 7 first) |
+| 292–299 | Edge-strobe copies of 276–283, same order: `INT_TMR` `INT_IO1` `INT_IO2` `INT_CPU` `/WR` `/RD` `/MREQ` `/IORQ` — `fpChainStrobe`, a `Strobe_Capture_Chain` with every bit strobed |
 
 The register region (32–223) mirrors the T80 `REG` export through the
 symbolic `dbgReg_*` signals, in this exact LED order:
@@ -239,21 +241,26 @@ Notes:
   names the alternate bank: after an odd number of `EXX`, the T80
   reports both banks correctly through this fixed layout (the `REG`
   vector re-orders internally; verified by `sim/tb_cpuregs.vhd`).
-* The wired chain is 292 bits but `CHAIN_BITS => 384`: positions
-  292–383 exist and read 0 (shifted in from the far `chain_in = '0'`),
+* The wired chain is 300 bits but `CHAIN_BITS => 384`: positions
+  300–383 exist and read 0 (shifted in from the far `chain_in = '0'`),
   giving headroom for added segments. An identity profile map exposes
-  bits 0–255 only — the upper bits at 256–291 (upper CPU control, the
-  interrupt bits at 276–279, the stretched strobes at 280–283, and the
-  `fpLatch` echo) need a profile that maps them explicitly (maps are
-  16-bit).
-* Stretched bits (276–283) hold for `HOLD_CYCLES` (≈ 50 ms) after each
-  pulse, so a pulse train faster than that stays lit. RomWBW's 50 Hz tick
+  bits 0–255 only — the upper bits at 256–299 (upper CPU control, the
+  interrupt bits at 276–279, the stretched strobes at 280–283, the
+  `fpLatch` echo, and the edge-strobe copies at 292–299) need a profile
+  that maps them explicitly (maps are 16-bit).
+* Edge-strobe bits (292–299) are the same eight signals captured by
+  `Strobe_Capture_Chain` instead: only the rising edge counts, the event is
+  latched so no refresh can miss it, and the LED holds for a *minimum* of
+  `HOLD_CYCLES` (20 ms at the default). Compare against the level-stretched
+  copies at 276–283 — with a dense bus the level stretcher keeps the lamp
+  permanently lit, while the edge strobe gives one flash per event, held at
+  least 20 ms even if the refresh cadence is much faster. RomWBW's 50 Hz tick
   (20 ms) therefore makes `INT_TMR` and `INT_CPU` look steadily on; the
   transparent `/INT` at 254 is the raw level and is too brief to see.
 
 ## Capture-chain components
 
-Two interoperable PISO capture entities share the same
+Three interoperable PISO capture entities share the same
 `latch` / `shift_en` / `chain_in` / `chain_out` handshake, so any mix
 daisy-chains into one logical chain. Both capture `combined_data` and
 shift it out **MSB-first**: bit `TOTAL_WIDTH-1` leaves first (right after
@@ -291,6 +298,31 @@ entity read it backwards and stretch the wrong bits; the entity now
 re-bases it to `(N-1 downto 0)`, so a literal reads the natural way and a
 `downto` constant gives the same result. `sim/run_universal_chain.sh`
 guards this.
+
+### `Strobe_Capture_Chain`
+
+| Generic | Meaning |
+|---|---|
+| `TOTAL_WIDTH` | bits captured |
+| `HOLD_CYCLES` | minimum time a captured strobe stays lit, in `clk` cycles (default 1 000 000 = 20 ms @ 50 MHz) |
+| `STROBE_MASK` | per-bit select: 1 = rising-edge strobe capture, 0 = transparent. Same width and MSB-first reading as `STRETCH_MASK` |
+
+For narrow strobes that a level-stretcher would be wrong for. A `0 -> 1`
+transition on a strobe bit is one *event*; the event
+
+* sets a sticky flag that survives until a `latch` has snapshotted it, so
+  no event is ever missed by the panel, and
+* loads a per-bit hold counter, so the bit stays lit for at least
+  `HOLD_CYCLES` even though `latch` clears the sticky flag (a refresh every
+  ~13 ms would otherwise blank a 20 ms hold).
+
+The bit reads 1 while the flag is set **or** the counter is running; a new
+edge during the hold reloads it. A signal that merely stays high is a
+single event, not a lit lamp. An edge sampled on the same clock as `latch`
+is reported by the next latch, not lost. The strobe must be present at a
+`clk` rising edge (>= 1 clk, synchronous). `sim/run_strobe_chain.sh`
+(`make -C sim strobe-chain`) covers all of this. Same handshake and bit
+order as the other chains.
 
 ### Example wiring
 

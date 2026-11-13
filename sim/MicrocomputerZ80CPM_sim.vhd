@@ -442,6 +442,7 @@ architecture struct of MicrocomputerZ80CPM is
 	-- segments are daisy-chained toward the FrontPanel_Subsystem, shifting
 	-- MSB-first, so the signal that leaves one segment enters the next:
 	--
+	--   fpChainStrobe  [292-299] --fpChainStrobeOut--> fpChainEnd      [260-291]
 	--   fpChainEnd     [260-291] --fpChainEndOut-->    fpChainCPUctl   [252-259]
 	--   fpChainCPUctl  [252-259] --fpChainCPUctlOut--> fpChainPhysAddrBus [224-251]
 	--   PhysAddrBus    [224-251] --fpChainPhysAddr-->   fpChainRegs     [32-223]
@@ -461,6 +462,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal fpChainPhysAddr			: std_logic;  -- PhysAddrBus     -> fpChainRegs
 	signal fpChainCPUctlOut			: std_logic;  -- fpChainCPUctl   -> fpChainPhysAddrBus
 	signal fpChainEndOut			: std_logic;  -- fpChainEnd      -> fpChainCPUctl
+	signal fpChainStrobeOut			: std_logic;  -- fpChainStrobe   -> fpChainEnd
 	-- Capture-chain control, fanned out to every segment:
 	signal fpChainLatch				: std_logic;
 	signal fpChainShiftEn			: std_logic;
@@ -1008,8 +1010,32 @@ fpChainEnd :  entity work.Universal_Capture_Chain
                   --     [280]             [281]           [282]        [283]
                     fpLatch,                                  -- 8 bits
                   -- [284-291]
-		chain_in      => '0',
+		chain_in      => fpChainStrobeOut,
 		chain_out     => fpChainEndOut
+	);
+
+-- **** Signal Chain 292 - 299: rising-edge strobe-captured copies of the
+-- stretched signals in fpChainEnd [276-283], for side-by-side comparison
+-- with that Universal_Capture_Chain level stretcher (HOLD_CYCLES default
+-- 1_000_000 = 20 ms @ 50 MHz). Feeds fpChainEnd's chain_in.
+fpChainStrobe :  entity work.Strobe_Capture_Chain
+	generic map (
+		TOTAL_WIDTH => 8,
+		STROBE_MASK => b"1111_1111"
+	)
+	port map (
+		clk           => clk,
+		reset         => not N_RESET,
+		latch         => fpChainLatch,
+		shift_en      => fpChainShiftEn,
+
+		combined_data =>
+                    not n_int_itimer & not n_int1 &   not n_int2 & not n_INT_ssp & -- 4 bits
+                  --     [292]             [293]           [294]        [295]
+                    not n_WR &         not n_RD &     not n_MREQ & not n_IORQ,   -- 4 bits
+                  --     [296]             [297]           [298]        [299]
+		chain_in      => '0',
+		chain_out     => fpChainStrobeOut
 	);
 
 -- Front-panel controller. The 8-port window lives at $A0..$A7 in the

@@ -687,7 +687,7 @@ overrun), CTRL `+0x12C`.
   ~line 987.
 - `MicrocomputerZ80CPM.vhd`: T80s instance `cpu1` ~line 384; FREEZE tie-off
   ~407; `n_BUSRQ <= '1'` ~416; `cpu_wait_n` ~475; capture chain
-  `CHAIN_BITS => 384` ~803 (292 bits used; BUSRQ/M1/HALT/BUSAK lamps at
+  `CHAIN_BITS => 384` ~1050 (300 bits used; BUSRQ/M1/HALT/BUSAK lamps at
   256–259 already exist); SDRAM speculative-read commentary ~980–1090.
 - `SIGNAL-CAPTURES.md` is the authoritative capture-chain map; update it in
   the same change as any chain edit.
@@ -988,9 +988,10 @@ monitor-absent).
    - `baud_increment` must be the same O9B divider the Z80 UART uses
      (shared truth, `SSP_DESIGN.md` §5.3).
    - Tie `dl_*` (MROM download, P1b) inactive.
-3. Capture chain: the 64-bit `SSP_CHAIN` export is allocated bits 292–355
-   (of `CHAIN_BITS => 384`, ~line 803). Not needed for P1a; when added, update
-   `SIGNAL-CAPTURES.md` in the same change.
+3. Capture chain: the 64-bit `SSP_CHAIN` export was allocated bits 292–355,
+   but `fpChainStrobe` (edge strobes, 2026-11-13) took 292–299 — the export
+   now has **300–355** free of `CHAIN_BITS => 384` (~line 1050). Not needed
+   for P1a; when added, update `SIGNAL-CAPTURES.md` in the same change.
 
 **Exit:** with OSD monitor-enable off, the core behaves exactly as before
 (CP/M boots and runs; GHDL regressions unchanged); full compile passes

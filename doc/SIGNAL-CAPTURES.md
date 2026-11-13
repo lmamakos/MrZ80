@@ -7,7 +7,7 @@
 > and keep it current.
 
 The `MicrocomputerZ80CPM` core captures live system state onto a single
-292-bit serial capture chain (`chain_out` of the last segment feeds
+300-bit serial capture chain (`chain_out` of the last segment feeds
 `FrontPanel_Subsystem`, `CHAIN_BITS => 384`). The subsystem samples the
 chain on every refresh tick and the loaded bit values can be routed to the
 WS2812/SK6812 LEDs through a front-panel profile LED map.
@@ -74,8 +74,16 @@ Segments, in daisy-chain order toward the output:
 | 282 | 282 | 1 | `/MREQ` (stretched) | `not n_MREQ` | `fpChainEnd` | Pulse-stretched. |
 | 283 | 283 | 1 | `/IORQ` (stretched) | `not n_IORQ` | `fpChainEnd` | Pulse-stretched. |
 | 284 | 291 | 8 | `fpLatch[7:0]` (echo) | I/O port `$FF` write latch | `fpChainEnd` | Second copy of the port `$FF` latch. `fpLatch(7)` = bit 284. |
+| 292 | 292 | 1 | `INT_TMR` (edge strobe) | `not n_int_itimer` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 276 (level-stretched, `fpChainEnd`). |
+| 293 | 293 | 1 | `INT_IO1` (edge strobe) | `not n_int1` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 277 (level-stretched, `fpChainEnd`). |
+| 294 | 294 | 1 | `INT_IO2` (edge strobe) | `not n_int2` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 278 (level-stretched, `fpChainEnd`). |
+| 295 | 295 | 1 | `INT_CPU` (edge strobe) | `not n_INT_ssp` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 279 (level-stretched, `fpChainEnd`). |
+| 296 | 296 | 1 | `/WR` (edge strobe) | `not n_WR` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 280 (level-stretched, `fpChainEnd`). |
+| 297 | 297 | 1 | `/RD` (edge strobe) | `not n_RD` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 281 (level-stretched, `fpChainEnd`). |
+| 298 | 298 | 1 | `/MREQ` (edge strobe) | `not n_MREQ` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 282 (level-stretched, `fpChainEnd`). |
+| 299 | 299 | 1 | `/IORQ` (edge strobe) | `not n_IORQ` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 283 (level-stretched, `fpChainEnd`). |
 
-Total: **292 bits** (0–291). Positions 276–283 are the stretched ones.
+Total: **300 bits** (0–299). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
 
 ## Notes
 
@@ -113,7 +121,7 @@ Total: **292 bits** (0–291). Positions 276–283 are the stretched ones.
   refresh tick generated from `fpRefreshCount` (50 MHz / 666,666 = 75 Hz).
 - **LED reach.** `FrontPanel_Subsystem` is instantiated with
   `NUM_LEDS => 256`, so an identity profile map exposes bits 0–255 only;
-  bits 256–291 (upper CPU control signals, the four interrupt bits, the
+  bits 256–299 (upper CPU control signals, the four interrupt bits, the
   `/WR` `/RD` `/MREQ` `/IORQ` strobes, and the `fpLatch` echo) require a
   profile that maps them explicitly.
 - **Register semantics.** `HL`/`DE`/`BC` are always the *current* register

@@ -316,6 +316,7 @@ set_global_assignment -name USE_SIGNALTAP_FILE "output_files/status13-stp1.stp"
 set_global_assignment -name SYSTEMVERILOG_FILE Components/SDRAM/sdram2.sv
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FP_RAM_Store.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Transparent_Capture_Chain.vhd
+set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Strobe_Capture_Chain.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Universal_Capture_Chain.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FrontPanel_Subsystem.vhd
 set_global_assignment -name VHDL_FILE Components/MMU/MMU.vhd

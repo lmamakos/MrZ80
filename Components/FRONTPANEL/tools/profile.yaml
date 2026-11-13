@@ -36,7 +36,15 @@
 #            INT at the T80 (all stretched)
 #   280..283 WR RD MREQ IORQ strobes (stretched)
 #   284..291 fpLatch again (bit 7 first)
-#   292..383 headroom, reads 0 (no segment wired)
+#   292      INT_TMR (edge strobe)
+#   293      INT_IO1 (edge strobe)
+#   294      INT_IO2 (edge strobe)
+#   295      INT_CPU (edge strobe)
+#   296      WR (edge strobe)
+#   297      RD (edge strobe)
+#   298      MREQ (edge strobe)
+#   299      IORQ (edge strobe)
+#   300..383 headroom, reads 0 (no segment wired)
 
 chain_bits: 384          # matches the FPGA CHAIN_BITS build (384)
 leds: 256                # matches the default FPGA NUM_LEDS
@@ -79,7 +87,7 @@ signals:                 # named chain groups; a definition may reference
   IORQ:   [273]
 
   IFF1:   [268]
-  
+
   # 260 - 291 are stretched signals
   sWR:     [280]
   sRD:     [281]
@@ -91,8 +99,19 @@ signals:                 # named chain groups; a definition may reference
   sINT_CPU: [279]      # INT at the T80, after the SSP single-step mask
   INTS:   ["276..279"]   # all four, left to right
 
+  # 292-299 edge-latched signals
+  eINT_TMR: [292]      # IntervalTimer request (edge strobe, held >= 20 ms)
+  eINT_IO1: [293]      # video-terminal ACIA INT output (ANDed into CPU INT)
+  eINT_IO2: [294]      # serial ACIA INT output (ANDed into CPU INT)
+  eINT_CPU: [295]      # INT at the T80, after the SSP single-step mask
+  eWR:     [296]
+  eRD:     [297]
+  eMREQ:   [298]
+  eIORQ:   [299]
+
+
   PHYSADDR: ["224..251"]
-  
+
 layout:                  # one global wiring description, all profiles
   rows: 8
   cols: 32
@@ -114,7 +133,7 @@ signal_colors:
 
 profile.0:               # "everything in one frame" overview
   off: "#000003"
-  on:  "#ff0400"  
+  on:  "#ff0400"
   runs:
     - start: [0, 0]
       signals: [LATCH]   # (dir omitted: defaults to right)
@@ -149,6 +168,9 @@ profile.0:               # "everything in one frame" overview
       on: amber
     - start: [5,16]
       signals: [PC]
+
+    - start: [6,0]
+      signals: [eIORQ, eMREQ, eRD, eWR]
 
     - start: [6,11]
       signals: [IFF1]    # interrupts enabled
@@ -253,8 +275,8 @@ profile.1:               # "everything in one frame" overview
     - start: [7, 4]
       signals: [PHYSADDR]
 
-      
- 
+
+
 profile.2:
   on:  "#F00000"
   off: "#000000"
@@ -285,7 +307,7 @@ profile.2:
 
     - start: [7, 4]
       signals: [PHYSADDR]
-      
+
 
 profile.3:
   on:  "#F00000"
@@ -327,7 +349,7 @@ profile.3:
       on: red
     - start: [7, 4]
       signals: [PHYSADDR]
-      on: red      
+      on: red
 
 profile.4:               # one vertical column, then a mixed row
   dir: right             # this profile's default direction...

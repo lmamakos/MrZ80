@@ -26,6 +26,7 @@ for f in sim/sim_compat_pkg.vhd \
          sim/bufferedUART_sim.vhd sim/sd_controller_sim.vhd \
          Components/SDCARD/hps_blockdev.vhd Components/RTC/ds12887.vhd \
          Components/FRONTPANEL/Transparent_Capture_Chain.vhd \
+         Components/FRONTPANEL/Strobe_Capture_Chain.vhd \
          Components/FRONTPANEL/Universal_Capture_Chain.vhd \
          Components/FRONTPANEL/FP_RAM_Store.vhd \
          Components/FRONTPANEL/FrontPanel_Subsystem.vhd \

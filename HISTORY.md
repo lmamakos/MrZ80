@@ -3977,3 +3977,42 @@ hunting for it in the wrong place.
 frame 0 coming from block RAM until a boot image lands in SDRAM page 0), and
 `HARDWARE.md` notes that the VHDL half of the project has no preprocessor at all:
 its tunables are generics, listed with the blocks they belong to.
+
+## Edge-strobe capture chain and the `fpChainStrobe` segment (2026-11-13)
+
+- New front-panel capture entity `Strobe_Capture_Chain`
+  (`Components/FRONTPANEL/Strobe_Capture_Chain.vhd`): the third member of
+  the PISO family, same `latch` / `shift_en` / `chain_in` / `chain_out`
+  handshake and MSB-first order as the `Transparent_` and `Universal_`
+  chains, so all three interleave in one chain. For **narrow strobes**: a
+  `0 -> 1` transition on a `STROBE_MASK`-selected bit is an event; the event
+  sets a sticky flag that survives until the next `latch` has snapshotted it
+  (no event can be missed by the 75 Hz refresh) and loads a per-bit counter,
+  so the bit stays lit for *at least* `HOLD_CYCLES` (default 1 000 000 =
+  20 ms @ 50 MHz). A level that merely stays high is one event, not a lit
+  lamp; a new edge during the hold reloads it; an edge on the same clock as
+  `latch` is reported by the next latch instead of being lost. Unlike the
+  level-based stretch in `Universal_Capture_Chain` — which keeps a lamp
+  permanently lit on a dense bus like `/MREQ` — this gives one flash per
+  event with a guaranteed width.
+- The core chain grew from 292 to **300 wired bits**: `fpChainStrobe`, an
+  8-bit segment of all-strobe bits at [292–299], duplicated onto the far end
+  of the chain (its `chain_out` feeds `fpChainEnd`'s `chain_in`, which used
+  to be tied `0`). The eight signals are exactly those of [276–283], in the
+  same order, so bit N is the edge-strobe comparison copy of bit N−16 and
+  the two stretching schemes can be watched side by side. `CHAIN_BITS` stays
+  384; positions 300–383 remain headroom. `SIGNAL-CAPTURES.md` is updated
+  with the new rows; `doc/SSP_DESIGN.md` §3 and `doc/SSP_STATUS.md` renumber
+  the reserved `SSP_CHAIN` window to 300–355.
+- `profile.yaml` gained `eINT_*` / `eWR` / `eRD` / `eMREQ` / `eIORQ` signal
+  symbols and an `eIORQ, eMREQ, eRD, eWR` run at [6,0] of profile 0;
+  `profile.fpp` regenerated (bit-identical size, map now carries 296–299).
+- Coverage: `sim/tb_strobe_chain.vhd` + `sim/run_strobe_chain.sh`
+  (`make -C sim strobe-chain`), 16 checks — sticky-until-latch, edge vs
+  level, hold across latches, expiry, retrigger, latch-coincident edge,
+  mask orientation (`HOLD_CYCLES` 0/2/300 instances). The core chains in
+  `MicrocomputerZ80CPM.vhd` and its sim copy both gained the segment; the
+  sim-copy compile lists (`run.sh`, `run_perf.sh`, `run_blockdev_prog.sh`,
+  `run_integ_core.sh`, `run_itimer_z80.sh`) pick up the new file.
+  `tb_inir_race` elaborates and runs with the new segment (0 mismatches over
+  115 iterations, cut off by its 20 ms stop-time). Quartus has not been run.

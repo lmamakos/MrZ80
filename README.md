@@ -227,7 +227,10 @@ Highlights of the current build:
 * A **384-bit capture chain** feeds the panel; brief pulses (the bus strobes
   `/RD`, `/WR`, `/MREQ`, `/IORQ` and the four interrupt lines — timer request,
   the two ACIA interrupt outputs, and `INT` at the CPU) are **stretched** so
-  they're visible to the eye.
+  they're visible to the eye. Each of those eight signals also has an
+  **edge-strobe** copy (bits 292–299, `Strobe_Capture_Chain`) that latches
+  the rising edge and holds it for at least 20 ms, so the two stretching
+  schemes can be compared side by side.
 * **8 programmable profiles**, each independently mapping LEDs to signal bits
   with per-LED ON/OFF colours — one profile can paint all the registers, another
   the buses. Switch them from software or **live from the OSD** (invisible to
