@@ -4050,3 +4050,11 @@ its tunables are generics, listed with the blocks they belong to.
 - Verilator lint clean on `MrZ80.sv`; pin behaviour to be confirmed with a
   scope on the next bitstream (build required: this change is not in the
   261113 .rbf).
+
+## Fix: the 500 kHz clock never reached USER_IO[5] (2026-11-13)
+
+The entry above shipped the divider and output register but left the
+`USER_OUT` concat entry for bit [5] constant `1'b1` -- the pin only ever
+floated on the pull-up, never oscillated. Owner spotted it on review;
+`clk_500k_q` is now connected (commit `18b37e4`). Still awaiting the
+scope check on the next bitstream.
