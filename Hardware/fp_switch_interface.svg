@@ -1,0 +1,709 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1660" viewBox="0 0 1700 1660" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<rect width="1700" height="1660" fill="white"/>
+<text x="40" y="44" font-size="22" text-anchor="start" font-weight="bold" fill="#1f2328">MrZ80 front-panel switch interface — latch generation and the first 16 switches</text>
+<text x="40" y="70" font-size="13" text-anchor="start" font-weight="normal" fill="#57606a">Representative schematic (R50).  All logic +3.3 V, no level shifting; panel switches are SPDT.  Framing as implemented by ssp/rtl/fp_capture.v: 72 clock pulses at 500 kHz, then ≥ 40 µs released; the board loads all switches while the clock is quiet.</text>
+<rect x="40" y="100" width="160" height="550" rx="3" fill="#fbfbfb" stroke="#1f2328" stroke-width="2"/>
+<text x="120" y="124" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2328">J1</text>
+<text x="120" y="141" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#57606a">MiSTer USER_IO</text>
+<line x1="200" y1="180" x2="230" y2="180" stroke="#1f2328" stroke-width="1.6"/>
+<text x="194" y="184.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">SCLK</text>
+<text x="204" y="176" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<text x="194" y="200" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">IO10 · USER_IO[5]</text>
+<line x1="200" y1="255" x2="230" y2="255" stroke="#1f2328" stroke-width="1.6"/>
+<text x="194" y="259.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">+5V</text>
+<text x="204" y="251" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<text x="194" y="275" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">SNAC 5 V → LDO</text>
+<line x1="200" y1="560" x2="230" y2="560" stroke="#1f2328" stroke-width="1.6"/>
+<text x="194" y="564.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">SDATA</text>
+<text x="204" y="556" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<text x="194" y="580" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">IO11 · USER_IO[4]</text>
+<line x1="200" y1="610" x2="230" y2="610" stroke="#1f2328" stroke-width="1.6"/>
+<text x="194" y="614.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">GND</text>
+<text x="204" y="606" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<text x="194" y="630" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a"></text>
+<text x="60" y="300" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">FPGA drives IO10</text>
+<text x="60" y="315" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">open-drain: 0 = low,</text>
+<text x="60" y="330" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">1 = released</text>
+<text x="60" y="360" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">DIP SW[1] must be</text>
+<text x="60" y="375" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">OFF on the DE10</text>
+<polyline points="230,255 250,255" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="250" y="243" width="56" height="24" rx="2" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.6"/>
+<text x="278" y="259" font-size="11" text-anchor="middle" font-weight="bold" fill="#1f2328">LDO</text>
+<polyline points="306,255 330,255" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="335" y="259.5" font-size="12" text-anchor="start" font-weight="bold" fill="#b3261e">+3V3</text>
+<line x1="230" y1="610" x2="230" y2="620" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="221" y1="620" x2="239" y2="620" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="224.5" y1="624" x2="235.5" y2="624" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="228" y1="628" x2="232" y2="628" stroke="#1f2328" stroke-width="1.4"/>
+<polyline points="230,180 300,180" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="300" cy="180" r="3.6" fill="#1f2328"/>
+<polyline points="300,105 300,128.5 306,130.833 294,135.5 306,140.167 294,144.833 306,149.5 294,154.167 300,156.5 300,180" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="289" y="146.5" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">R1 1 kΩ</text>
+<line x1="292" y1="105" x2="308" y2="105" stroke="#b3261e" stroke-width="1.8"/>
+<text x="300" y="99" font-size="12" text-anchor="middle" font-weight="bold" fill="#b3261e">+3V3</text>
+<polyline points="300,180 340,180" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="340,158 340,202 398,180" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="369" y="150" font-size="12" text-anchor="middle" font-weight="bold" fill="#1f2328">U1</text>
+<text x="369" y="220" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">74LVC1G17 (Schmitt)</text>
+<text x="336" y="176" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">2</text>
+<text x="402" y="174" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">4</text>
+<path d="M 356 185 h 6 v -10 h 6" fill="none" stroke="#1f2328" stroke-width="1.2"/>
+<polyline points="398,180 900,180" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="560" y="173" font-size="12" text-anchor="start" font-weight="bold" fill="#0b5cad">CLK</text>
+<text x="410" y="112" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">R1: stiff pull-up for the open-drain pin (R49 P2); U1 squares the slow</text>
+<text x="410" y="127" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">edges of a long cable before they clock nine chips (not a level shifter).</text>
+<circle cx="440" cy="180" r="3.6" fill="#1f2328"/>
+<polyline points="440,180 440,270" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="470" y="240" width="150" height="160" rx="3" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="545" y="232" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#1f2328">U2A ½ 74HC123</text>
+<line x1="440" y1="270" x2="470" y2="270" stroke="#1f2328" stroke-width="1.6"/>
+<text x="476" y="274.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">B</text>
+<text x="466" y="266" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">2</text>
+<line x1="440" y1="315" x2="470" y2="315" stroke="#1f2328" stroke-width="1.6"/>
+<text x="476" y="319.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">/A</text>
+<text x="466" y="311" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">1</text>
+<line x1="440" y1="360" x2="470" y2="360" stroke="#1f2328" stroke-width="1.6"/>
+<text x="476" y="364.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">/CLR</text>
+<text x="466" y="356" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">3</text>
+<polyline points="440,315 425,315" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="425" y1="315" x2="425" y2="325" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="416" y1="325" x2="434" y2="325" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="419.5" y1="329" x2="430.5" y2="329" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="423" y1="333" x2="427" y2="333" stroke="#1f2328" stroke-width="1.4"/>
+<text x="435" y="364.5" font-size="12" text-anchor="end" font-weight="bold" fill="#b3261e">+3V3</text>
+<line x1="620" y1="270" x2="650" y2="270" stroke="#1f2328" stroke-width="1.6"/>
+<text x="614" y="274.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">Q</text>
+<text x="624" y="266" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">13</text>
+<line x1="620" y1="380" x2="650" y2="380" stroke="#1f2328" stroke-width="1.6"/>
+<text x="614" y="384.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">/Q</text>
+<text x="624" y="376" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">4</text>
+<line x1="645" y1="375" x2="655" y2="385" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="645" y1="385" x2="655" y2="375" stroke="#1f2328" stroke-width="1.4"/>
+<text x="545" y="330" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">retriggered by</text>
+<text x="545" y="344" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">every CLK rise</text>
+<line x1="510" y1="400" x2="510" y2="420" stroke="#1f2328" stroke-width="1.6"/>
+<text x="510" y="393" font-size="11" text-anchor="middle" font-weight="normal" fill="#1f2328">Cext</text>
+<text x="514" y="413" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">14</text>
+<line x1="580" y1="400" x2="580" y2="420" stroke="#1f2328" stroke-width="1.6"/>
+<text x="580" y="393" font-size="11" text-anchor="middle" font-weight="normal" fill="#1f2328">Rx/Cx</text>
+<text x="584" y="413" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">15</text>
+<polyline points="510,420 510,440" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="580,420 580,440" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="510" y1="440" x2="541" y2="440" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="549" y1="440" x2="580" y2="440" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="541" y1="430" x2="541" y2="450" stroke="#1f2328" stroke-width="2.2"/>
+<line x1="549" y1="430" x2="549" y2="450" stroke="#1f2328" stroke-width="2.2"/>
+<text x="503" y="444" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">C1 1 nF</text>
+<circle cx="580" cy="440" r="3.6" fill="#1f2328"/>
+<polyline points="580,440 580,458.5 586,460.833 574,465.5 586,470.167 574,474.833 586,479.5 574,484.167 580,486.5 580,505" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="569" y="476.5" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">R3 47 kΩ</text>
+<line x1="572" y1="505" x2="588" y2="505" stroke="#b3261e" stroke-width="1.8"/>
+<text x="580" y="521" font-size="12" text-anchor="middle" font-weight="bold" fill="#b3261e">+3V3</text>
+<text x="440" y="540" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">Tos ≈ 20 µs (values: 74HC123 curves at 3.3 V)</text>
+<polyline points="650,270 690,270" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="655" y="262" font-size="12" text-anchor="start" font-weight="bold" fill="#0b5cad">BUSY</text>
+<rect x="720" y="240" width="130" height="160" rx="3" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="785" y="232" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#1f2328">U2B ½ 74HC123</text>
+<line x1="690" y1="270" x2="720" y2="270" stroke="#1f2328" stroke-width="1.6"/>
+<text x="726" y="274.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">/A</text>
+<text x="716" y="266" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">9</text>
+<line x1="690" y1="315" x2="720" y2="315" stroke="#1f2328" stroke-width="1.6"/>
+<text x="726" y="319.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">B</text>
+<text x="716" y="311" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">10</text>
+<line x1="690" y1="360" x2="720" y2="360" stroke="#1f2328" stroke-width="1.6"/>
+<text x="726" y="364.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">/CLR</text>
+<text x="716" y="356" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">11</text>
+<text x="685" y="319.5" font-size="12" text-anchor="end" font-weight="bold" fill="#b3261e">+3V3</text>
+<text x="685" y="364.5" font-size="12" text-anchor="end" font-weight="bold" fill="#b3261e">+3V3</text>
+<line x1="850" y1="270" x2="880" y2="270" stroke="#1f2328" stroke-width="1.6"/>
+<text x="844" y="274.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">Q</text>
+<text x="854" y="266" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">5</text>
+<line x1="875" y1="265" x2="885" y2="275" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="875" y1="275" x2="885" y2="265" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="850" y1="350" x2="880" y2="350" stroke="#1f2328" stroke-width="1.6"/>
+<text x="844" y="354.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">/Q</text>
+<text x="854" y="346" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">12</text>
+<text x="785" y="330" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">fires when the</text>
+<text x="785" y="344" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">clock goes quiet</text>
+<line x1="760" y1="400" x2="760" y2="420" stroke="#1f2328" stroke-width="1.6"/>
+<text x="760" y="393" font-size="11" text-anchor="middle" font-weight="normal" fill="#1f2328">Cext</text>
+<text x="764" y="413" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">6</text>
+<line x1="820" y1="400" x2="820" y2="420" stroke="#1f2328" stroke-width="1.6"/>
+<text x="820" y="393" font-size="11" text-anchor="middle" font-weight="normal" fill="#1f2328">Rx/Cx</text>
+<text x="824" y="413" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">7</text>
+<polyline points="760,420 760,440" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="820,420 820,440" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="760" y1="440" x2="786" y2="440" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="794" y1="440" x2="820" y2="440" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="786" y1="430" x2="786" y2="450" stroke="#1f2328" stroke-width="2.2"/>
+<line x1="794" y1="430" x2="794" y2="450" stroke="#1f2328" stroke-width="2.2"/>
+<text x="753" y="444" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">C2 470 pF</text>
+<circle cx="820" cy="440" r="3.6" fill="#1f2328"/>
+<polyline points="820,440 820,458.5 826,460.833 814,465.5 826,470.167 814,474.833 826,479.5 814,484.167 820,486.5 820,505" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="809" y="476.5" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">R4 10 kΩ</text>
+<line x1="812" y1="505" x2="828" y2="505" stroke="#b3261e" stroke-width="1.8"/>
+<text x="820" y="521" font-size="12" text-anchor="middle" font-weight="bold" fill="#b3261e">+3V3</text>
+<text x="720" y="540" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">Tld ≈ 2 µs</text>
+<polyline points="880,350 920,350" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="920" cy="350" r="3.6" fill="#1f2328"/>
+<rect x="985" y="150" width="180" height="416" rx="3" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="1075" y="140" font-size="13" text-anchor="middle" font-weight="bold" fill="#1f2328">U3  74HC165</text>
+<line x1="955" y1="200" x2="985" y2="200" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="204.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">SH/L̅D̅</text>
+<text x="981" y="196" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">1</text>
+<line x1="955" y1="250" x2="985" y2="250" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="254.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">CLK</text>
+<text x="981" y="246" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">2</text>
+<line x1="955" y1="300" x2="985" y2="300" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="304.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">CLK INH</text>
+<text x="981" y="296" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">15</text>
+<line x1="955" y1="400" x2="985" y2="400" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="404.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">SER</text>
+<text x="981" y="396" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">10</text>
+<line x1="955" y1="470" x2="985" y2="470" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="474.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">QH</text>
+<text x="981" y="466" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">9</text>
+<line x1="955" y1="520" x2="985" y2="520" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="524.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">Q̅H̅</text>
+<text x="981" y="516" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">7</text>
+<line x1="950" y1="515" x2="960" y2="525" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="950" y1="525" x2="960" y2="515" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="955" y1="300" x2="955" y2="310" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="946" y1="310" x2="964" y2="310" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="949.5" y1="314" x2="960.5" y2="314" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="953" y1="318" x2="957" y2="318" stroke="#1f2328" stroke-width="1.4"/>
+<text x="1075" y="350" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">first chip: QH → FPGA</text>
+<text x="1075" y="364" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">VCC +3V3 (16), GND (8)</text>
+<text x="1075" y="378" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">100 nF at pin 16</text>
+<line x1="1165" y1="190" x2="1195" y2="190" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="194.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">A</text>
+<text x="1169" y="186" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">11</text>
+<polyline points="1195,190 1292,190" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="190" x2="1245" y2="192" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,192 1245,197 1251,198.333 1239,201 1251,203.667 1239,206.333 1251,209 1239,211.667 1245,213 1245,218" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<text x="1234" y="209" font-size="11" text-anchor="end" font-weight="normal" fill="#8c959f">100 kΩ DNP</text>
+<line x1="1238" y1="218" x2="1252" y2="218" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="221.5" x2="1249" y2="221.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="225" x2="1246.5" y2="225" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="190" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="190" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="178" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="202" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="189" x2="1345" y2="180" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="172" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S7</text>
+<polyline points="1352,178 1420,178" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="178" r="3.6" fill="#1f2328"/>
+<polyline points="1352,202 1372,202 1372,207" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="207" x2="1379" y2="207" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="210.5" x2="1376" y2="210.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="214" x2="1373.5" y2="214" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="238" x2="1195" y2="238" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="242.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">B</text>
+<text x="1169" y="234" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">12</text>
+<polyline points="1195,238 1292,238" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="238" x2="1245" y2="240" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,240 1245,245 1251,246.333 1239,249 1251,251.667 1239,254.333 1251,257 1239,259.667 1245,261 1245,266" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="266" x2="1252" y2="266" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="269.5" x2="1249" y2="269.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="273" x2="1246.5" y2="273" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="238" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="238" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="226" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="250" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="237" x2="1345" y2="228" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="220" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S6</text>
+<polyline points="1352,226 1420,226" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="226" r="3.6" fill="#1f2328"/>
+<polyline points="1352,250 1372,250 1372,255" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="255" x2="1379" y2="255" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="258.5" x2="1376" y2="258.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="262" x2="1373.5" y2="262" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="286" x2="1195" y2="286" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="290.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">C</text>
+<text x="1169" y="282" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">13</text>
+<polyline points="1195,286 1292,286" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="286" x2="1245" y2="288" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,288 1245,293 1251,294.333 1239,297 1251,299.667 1239,302.333 1251,305 1239,307.667 1245,309 1245,314" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="314" x2="1252" y2="314" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="317.5" x2="1249" y2="317.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="321" x2="1246.5" y2="321" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="286" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="286" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="274" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="298" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="285" x2="1345" y2="276" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="268" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S5</text>
+<polyline points="1352,274 1420,274" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="274" r="3.6" fill="#1f2328"/>
+<polyline points="1352,298 1372,298 1372,303" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="303" x2="1379" y2="303" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="306.5" x2="1376" y2="306.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="310" x2="1373.5" y2="310" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="334" x2="1195" y2="334" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="338.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">D</text>
+<text x="1169" y="330" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">14</text>
+<polyline points="1195,334 1292,334" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="334" x2="1245" y2="336" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,336 1245,341 1251,342.333 1239,345 1251,347.667 1239,350.333 1251,353 1239,355.667 1245,357 1245,362" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="362" x2="1252" y2="362" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="365.5" x2="1249" y2="365.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="369" x2="1246.5" y2="369" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="334" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="334" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="322" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="346" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="333" x2="1345" y2="324" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="316" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S4</text>
+<polyline points="1352,322 1420,322" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="322" r="3.6" fill="#1f2328"/>
+<polyline points="1352,346 1372,346 1372,351" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="351" x2="1379" y2="351" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="354.5" x2="1376" y2="354.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="358" x2="1373.5" y2="358" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="382" x2="1195" y2="382" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="386.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">E</text>
+<text x="1169" y="378" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">3</text>
+<polyline points="1195,382 1292,382" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="382" x2="1245" y2="384" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,384 1245,389 1251,390.333 1239,393 1251,395.667 1239,398.333 1251,401 1239,403.667 1245,405 1245,410" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="410" x2="1252" y2="410" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="413.5" x2="1249" y2="413.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="417" x2="1246.5" y2="417" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="382" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="382" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="370" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="394" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="381" x2="1345" y2="372" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="364" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S3</text>
+<polyline points="1352,370 1420,370" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="370" r="3.6" fill="#1f2328"/>
+<polyline points="1352,394 1372,394 1372,399" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="399" x2="1379" y2="399" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="402.5" x2="1376" y2="402.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="406" x2="1373.5" y2="406" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="430" x2="1195" y2="430" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="434.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">F</text>
+<text x="1169" y="426" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">4</text>
+<polyline points="1195,430 1292,430" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="430" x2="1245" y2="432" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,432 1245,437 1251,438.333 1239,441 1251,443.667 1239,446.333 1251,449 1239,451.667 1245,453 1245,458" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="458" x2="1252" y2="458" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="461.5" x2="1249" y2="461.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="465" x2="1246.5" y2="465" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="430" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="430" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="418" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="442" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="429" x2="1345" y2="420" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="412" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S2</text>
+<polyline points="1352,418 1420,418" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="418" r="3.6" fill="#1f2328"/>
+<polyline points="1352,442 1372,442 1372,447" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="447" x2="1379" y2="447" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="450.5" x2="1376" y2="450.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="454" x2="1373.5" y2="454" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="478" x2="1195" y2="478" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="482.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">G</text>
+<text x="1169" y="474" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">5</text>
+<polyline points="1195,478 1292,478" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="478" x2="1245" y2="480" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,480 1245,485 1251,486.333 1239,489 1251,491.667 1239,494.333 1251,497 1239,499.667 1245,501 1245,506" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="506" x2="1252" y2="506" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="509.5" x2="1249" y2="509.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="513" x2="1246.5" y2="513" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="478" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="478" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="466" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="490" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="477" x2="1345" y2="468" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="460" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S1</text>
+<polyline points="1352,466 1420,466" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="466" r="3.6" fill="#1f2328"/>
+<polyline points="1352,490 1372,490 1372,495" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="495" x2="1379" y2="495" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="498.5" x2="1376" y2="498.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="502" x2="1373.5" y2="502" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="526" x2="1195" y2="526" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="530.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">H</text>
+<text x="1169" y="522" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">6</text>
+<polyline points="1195,526 1292,526" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="526" x2="1245" y2="528" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,528 1245,533 1251,534.333 1239,537 1251,539.667 1239,542.333 1251,545 1239,547.667 1245,549 1245,554" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="554" x2="1252" y2="554" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="557.5" x2="1249" y2="557.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="561" x2="1246.5" y2="561" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="526" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="526" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="514" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="538" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="525" x2="1345" y2="516" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="508" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S0</text>
+<polyline points="1352,514 1420,514" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="1352,538 1372,538 1372,543" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="543" x2="1379" y2="543" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="546.5" x2="1376" y2="546.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="550" x2="1373.5" y2="550" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1420" y1="156" x2="1420" y2="514" stroke="#0b5cad" stroke-width="2.2"/>
+<polyline points="1420,104 1420,116 1426,118.333 1414,123 1426,127.667 1414,132.333 1426,137 1414,141.667 1420,144 1420,156" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="1409" y="134" font-size="11" text-anchor="end" font-weight="normal" fill="#57606a">R5 100 Ω (or PTC)</text>
+<line x1="1412" y1="104" x2="1428" y2="104" stroke="#b3261e" stroke-width="1.8"/>
+<text x="1420" y="98" font-size="12" text-anchor="middle" font-weight="bold" fill="#b3261e">+3V3</text>
+<text x="1428" y="150" font-size="12" text-anchor="start" font-weight="bold" fill="#0b5cad">SW_HI</text>
+<text x="1440" y="300" font-size="15" text-anchor="start" font-weight="bold" fill="#1f2328">S7–S0</text>
+<text x="1440" y="322" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">SPDT toggles: up = SW_HI = 1,</text>
+<text x="1440" y="338" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">down = GND = 0; pull-down DNP</text>
+<text x="1440" y="360" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">frame bits 0–7</text>
+<text x="1440" y="382" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">S7..S0 = data byte</text>
+<text x="1440" y="398" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">for DEPOSIT / PORT</text>
+<rect x="985" y="640" width="180" height="416" rx="3" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="1075" y="630" font-size="13" text-anchor="middle" font-weight="bold" fill="#1f2328">U4  74HC165</text>
+<line x1="955" y1="690" x2="985" y2="690" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="694.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">SH/L̅D̅</text>
+<text x="981" y="686" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">1</text>
+<line x1="955" y1="740" x2="985" y2="740" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="744.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">CLK</text>
+<text x="981" y="736" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">2</text>
+<line x1="955" y1="790" x2="985" y2="790" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="794.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">CLK INH</text>
+<text x="981" y="786" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">15</text>
+<line x1="955" y1="890" x2="985" y2="890" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="894.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">SER</text>
+<text x="981" y="886" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">10</text>
+<line x1="955" y1="960" x2="985" y2="960" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="964.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">QH</text>
+<text x="981" y="956" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">9</text>
+<line x1="955" y1="1010" x2="985" y2="1010" stroke="#1f2328" stroke-width="1.6"/>
+<text x="991" y="1014.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">Q̅H̅</text>
+<text x="981" y="1006" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a">7</text>
+<line x1="950" y1="1005" x2="960" y2="1015" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="950" y1="1015" x2="960" y2="1005" stroke="#1f2328" stroke-width="1.4"/>
+<line x1="955" y1="790" x2="955" y2="800" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="946" y1="800" x2="964" y2="800" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="949.5" y1="804" x2="960.5" y2="804" stroke="#1f2328" stroke-width="1.6"/>
+<line x1="953" y1="808" x2="957" y2="808" stroke="#1f2328" stroke-width="1.4"/>
+<text x="1075" y="840" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">second chip</text>
+<text x="1075" y="854" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">VCC +3V3 (16), GND (8)</text>
+<text x="1075" y="868" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">100 nF at pin 16</text>
+<line x1="1165" y1="680" x2="1195" y2="680" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="684.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">A</text>
+<text x="1169" y="676" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">11</text>
+<polyline points="1195,680 1292,680" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="680" x2="1245" y2="682" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,682 1245,687 1251,688.333 1239,691 1251,693.667 1239,696.333 1251,699 1239,701.667 1245,703 1245,708" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<text x="1234" y="699" font-size="11" text-anchor="end" font-weight="normal" fill="#8c959f">100 kΩ DNP</text>
+<line x1="1238" y1="708" x2="1252" y2="708" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="711.5" x2="1249" y2="711.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="715" x2="1246.5" y2="715" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="680" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="680" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="668" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="692" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="679" x2="1345" y2="670" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="662" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S15</text>
+<polyline points="1352,668 1420,668" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="668" r="3.6" fill="#1f2328"/>
+<polyline points="1352,692 1372,692 1372,697" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="697" x2="1379" y2="697" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="700.5" x2="1376" y2="700.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="704" x2="1373.5" y2="704" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="728" x2="1195" y2="728" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="732.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">B</text>
+<text x="1169" y="724" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">12</text>
+<polyline points="1195,728 1292,728" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="728" x2="1245" y2="730" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,730 1245,735 1251,736.333 1239,739 1251,741.667 1239,744.333 1251,747 1239,749.667 1245,751 1245,756" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="756" x2="1252" y2="756" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="759.5" x2="1249" y2="759.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="763" x2="1246.5" y2="763" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="728" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="728" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="716" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="740" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="727" x2="1345" y2="718" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="710" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S14</text>
+<polyline points="1352,716 1420,716" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="716" r="3.6" fill="#1f2328"/>
+<polyline points="1352,740 1372,740 1372,745" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="745" x2="1379" y2="745" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="748.5" x2="1376" y2="748.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="752" x2="1373.5" y2="752" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="776" x2="1195" y2="776" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="780.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">C</text>
+<text x="1169" y="772" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">13</text>
+<polyline points="1195,776 1292,776" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="776" x2="1245" y2="778" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,778 1245,783 1251,784.333 1239,787 1251,789.667 1239,792.333 1251,795 1239,797.667 1245,799 1245,804" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="804" x2="1252" y2="804" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="807.5" x2="1249" y2="807.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="811" x2="1246.5" y2="811" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="776" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="776" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="764" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="788" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="775" x2="1345" y2="766" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="758" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S13</text>
+<polyline points="1352,764 1420,764" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="764" r="3.6" fill="#1f2328"/>
+<polyline points="1352,788 1372,788 1372,793" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="793" x2="1379" y2="793" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="796.5" x2="1376" y2="796.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="800" x2="1373.5" y2="800" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="824" x2="1195" y2="824" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="828.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">D</text>
+<text x="1169" y="820" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">14</text>
+<polyline points="1195,824 1292,824" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="824" x2="1245" y2="826" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,826 1245,831 1251,832.333 1239,835 1251,837.667 1239,840.333 1251,843 1239,845.667 1245,847 1245,852" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="852" x2="1252" y2="852" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="855.5" x2="1249" y2="855.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="859" x2="1246.5" y2="859" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="824" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="824" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="812" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="836" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="823" x2="1345" y2="814" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="806" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S12</text>
+<polyline points="1352,812 1420,812" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="812" r="3.6" fill="#1f2328"/>
+<polyline points="1352,836 1372,836 1372,841" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="841" x2="1379" y2="841" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="844.5" x2="1376" y2="844.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="848" x2="1373.5" y2="848" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="872" x2="1195" y2="872" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="876.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">E</text>
+<text x="1169" y="868" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">3</text>
+<polyline points="1195,872 1292,872" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="872" x2="1245" y2="874" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,874 1245,879 1251,880.333 1239,883 1251,885.667 1239,888.333 1251,891 1239,893.667 1245,895 1245,900" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="900" x2="1252" y2="900" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="903.5" x2="1249" y2="903.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="907" x2="1246.5" y2="907" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="872" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="872" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="860" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="884" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="871" x2="1345" y2="862" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="854" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S11</text>
+<polyline points="1352,860 1420,860" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="860" r="3.6" fill="#1f2328"/>
+<polyline points="1352,884 1372,884 1372,889" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="889" x2="1379" y2="889" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="892.5" x2="1376" y2="892.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="896" x2="1373.5" y2="896" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="920" x2="1195" y2="920" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="924.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">F</text>
+<text x="1169" y="916" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">4</text>
+<polyline points="1195,920 1292,920" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="920" x2="1245" y2="922" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,922 1245,927 1251,928.333 1239,931 1251,933.667 1239,936.333 1251,939 1239,941.667 1245,943 1245,948" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="948" x2="1252" y2="948" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="951.5" x2="1249" y2="951.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="955" x2="1246.5" y2="955" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="920" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="920" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="908" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="932" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="919" x2="1345" y2="910" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="902" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S10</text>
+<polyline points="1352,908 1420,908" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="908" r="3.6" fill="#1f2328"/>
+<polyline points="1352,932 1372,932 1372,937" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="937" x2="1379" y2="937" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="940.5" x2="1376" y2="940.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="944" x2="1373.5" y2="944" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="968" x2="1195" y2="968" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="972.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">G</text>
+<text x="1169" y="964" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">5</text>
+<polyline points="1195,968 1292,968" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="968" x2="1245" y2="970" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,970 1245,975 1251,976.333 1239,979 1251,981.667 1239,984.333 1251,987 1239,989.667 1245,991 1245,996" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="996" x2="1252" y2="996" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="999.5" x2="1249" y2="999.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="1003" x2="1246.5" y2="1003" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="968" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="968" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="956" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="980" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="967" x2="1345" y2="958" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="950" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S9</text>
+<polyline points="1352,956 1420,956" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1420" cy="956" r="3.6" fill="#1f2328"/>
+<polyline points="1352,980 1372,980 1372,985" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="985" x2="1379" y2="985" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="988.5" x2="1376" y2="988.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="992" x2="1373.5" y2="992" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1165" y1="1016" x2="1195" y2="1016" stroke="#1f2328" stroke-width="1.6"/>
+<text x="1159" y="1020.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">H</text>
+<text x="1169" y="1012" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a">6</text>
+<polyline points="1195,1016 1292,1016" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1245" y1="1016" x2="1245" y2="1018" stroke="#8c959f" stroke-width="1.5"/>
+<polyline points="1245,1018 1245,1023 1251,1024.33 1239,1027 1251,1029.67 1239,1032.33 1251,1035 1239,1037.67 1245,1039 1245,1044" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3,2"/>
+<line x1="1238" y1="1044" x2="1252" y2="1044" stroke="#8c959f" stroke-width="1.8"/>
+<line x1="1241" y1="1047.5" x2="1249" y2="1047.5" stroke="#8c959f" stroke-width="1.5"/>
+<line x1="1243.5" y1="1051" x2="1246.5" y2="1051" stroke="#8c959f" stroke-width="1.3"/>
+<circle cx="1245" cy="1016" r="3.6" fill="#1f2328"/>
+<circle cx="1295" cy="1016" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="1004" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="1349" cy="1028" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1298" y1="1015" x2="1345" y2="1006" stroke="#1f2328" stroke-width="1.8"/>
+<text x="1317" y="998" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">S8</text>
+<polyline points="1352,1004 1420,1004" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="1352,1028 1372,1028 1372,1033" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="1365" y1="1033" x2="1379" y2="1033" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="1368" y1="1036.5" x2="1376" y2="1036.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="1370.5" y1="1040" x2="1373.5" y2="1040" stroke="#1f2328" stroke-width="1.3"/>
+<line x1="1420" y1="646" x2="1420" y2="1004" stroke="#0b5cad" stroke-width="2.2"/>
+<line x1="1412" y1="646" x2="1428" y2="646" stroke="#0b5cad" stroke-width="1.8"/>
+<text x="1420" y="640" font-size="12" text-anchor="middle" font-weight="bold" fill="#0b5cad">SW_HI</text>
+<text x="1440" y="790" font-size="15" text-anchor="start" font-weight="bold" fill="#1f2328">S15–S8</text>
+<text x="1440" y="812" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">SPDT toggles: up = SW_HI = 1,</text>
+<text x="1440" y="828" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">down = GND = 0; pull-down DNP</text>
+<text x="1440" y="850" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">frame bits 8–15</text>
+<text x="1440" y="872" font-size="12" text-anchor="start" font-weight="normal" fill="#57606a">address S15..S8</text>
+<polyline points="900,180 900,740 955,740" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="900" cy="250" r="3.6" fill="#1f2328"/>
+<polyline points="900,250 955,250" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="920,200 920,690 955,690" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="920,200 955,200" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="926" y="580" font-size="12" text-anchor="start" font-weight="bold" fill="#0b5cad">L̅O̅A̅D̅</text>
+<polyline points="900,740 900,1085" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="920,690 920,1085" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="900" cy="740" r="3.6" fill="#1f2328"/>
+<circle cx="920" cy="690" r="3.6" fill="#1f2328"/>
+<text x="910" y="1104" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">CLK, L̅O̅A̅D̅ → U5…U11</text>
+<polyline points="955,960 940,960 940,400 955,400" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="730,879 870,879 880,890 870,901 730,901" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.4"/>
+<text x="800" y="894.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b5cad">QH of U5 (next)</text>
+<polyline points="880,890 955,890" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="955,470 860,470 860,560 330,560" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="330,560 281,560 283.333,566 288,554 292.667,566 297.333,554 302,566 306.667,554 309,560 260,560" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="295" y="549" font-size="11" text-anchor="middle" font-weight="normal" fill="#57606a">R2 100 Ω</text>
+<polyline points="260,560 230,560" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="640" y="578" font-size="12" text-anchor="start" font-weight="bold" fill="#0b5cad">QH</text>
+<text x="300" y="590" font-size="10.5" text-anchor="start" font-weight="normal" fill="#57606a">series R damps ringing on the cable</text>
+<rect x="40" y="700" width="660" height="350" rx="4" fill="#fcfcfd" stroke="#d0d7de"/>
+<text x="54" y="724" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1f2328">Timing (one frame, not to scale)</text>
+<text x="54" y="784" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2328">SCLK (IO10)</text>
+<text x="54" y="864" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2328">U2A Q</text>
+<text x="54" y="944" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2328">L̅O̅A̅D̅</text>
+<text x="54" y="1019" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2328">SDATA (QH)</text>
+<polyline points="150,766 190,766 190,794 205,794 205,766 220,766 220,794 235,794 235,766 250,766 250,794 265,794 265,766 280,766 280,794 295,794 295,766 310,766 310,766" fill="none" stroke="#0b5cad" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="323" y="785" font-size="16" text-anchor="middle" font-weight="normal" fill="#0b5cad">…</text>
+<polyline points="336,766 336,794 351,794 351,766 366,766 366,794 381,794 381,766 396,766 600,766 600,794 615,794 615,766 645,766 645,794 660,794 660,766 680,766" fill="none" stroke="#0b5cad" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="293" y="755" font-size="11" text-anchor="middle" font-weight="normal" fill="#57606a">72 pulses, 2 µs each</text>
+<path d="M 205 800 l -4 -7 l 8 0 z" fill="#b3261e"/>
+<path d="M 235 800 l -4 -7 l 8 0 z" fill="#b3261e"/>
+<path d="M 265 800 l -4 -7 l 8 0 z" fill="#b3261e"/>
+<path d="M 295 800 l -4 -7 l 8 0 z" fill="#b3261e"/>
+<text x="190" y="812" font-size="10.5" text-anchor="start" font-weight="normal" fill="#b3261e">FPGA samples at the end of each low phase</text>
+<polyline points="150,846 501,846 501,874 615,874 615,846 680,846" fill="none" stroke="#0b5cad" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="381" y1="868" x2="381" y2="828" stroke="#57606a" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="501" y1="868" x2="501" y2="900" stroke="#57606a" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="381" y1="888" x2="501" y2="888" stroke="#57606a" stroke-width="1.2"/>
+<text x="441" y="884" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">Tos ≈ 20 µs after the last edge</text>
+<polyline points="150,926 501,926 501,954 535,954 535,926 680,926" fill="none" stroke="#0b5cad" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="541" y="960" font-size="10.5" text-anchor="start" font-weight="normal" fill="#57606a">Tld ≈ 2 µs: switches → shift registers</text>
+<polygon points="150,1015 155,1003 185,1003 190,1015 185,1027 155,1027" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.5"/>
+<text x="170" y="1019" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">…</text>
+<polygon points="190,1015 195,1003 380,1003 385,1015 380,1027 195,1027" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.5"/>
+<text x="287.5" y="1019" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">bit k shifts out after rise k</text>
+<polygon points="385,1015 390,1003 530,1003 535,1015 530,1027 390,1027" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.5"/>
+<text x="460" y="1019" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">(SER = 1)</text>
+<polygon points="535,1015 540,1003 610,1003 615,1015 610,1027 540,1027" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.5"/>
+<text x="575" y="1019" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">bit 0 = S0</text>
+<polygon points="615,1015 620,1003 675,1003 680,1015 675,1027 620,1027" fill="#eef4fb" stroke="#0b5cad" stroke-width="1.5"/>
+<text x="647.5" y="1019" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#0b5cad">bit 1</text>
+<line x1="396" y1="742" x2="600" y2="742" stroke="#57606a" stroke-width="1.2"/>
+<text x="498" y="738" font-size="10.5" text-anchor="middle" font-weight="normal" fill="#57606a">≥ 40 µs released (GAP)</text>
+<rect x="40" y="1130" width="1620" height="250" rx="4" fill="#fcfcfd" stroke="#d0d7de"/>
+<text x="56" y="1154" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1f2328">Inputs that still need a pull-down (on chips U5…U11): anything that can be connected to nothing</text>
+<text x="80" y="1180" font-size="12.5" text-anchor="start" font-weight="bold" fill="#1f2328">Function lever F1 (one of F1…F9)</text>
+<text x="80" y="1196" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">SPDT ON-OFF-ON momentary: at rest both throws are open</text>
+<text x="75" y="1244.5" font-size="12" text-anchor="end" font-weight="bold" fill="#0b5cad">SW_HI</text>
+<polyline points="80,1240 120,1240" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="120" cy="1240" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="174" cy="1228" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<circle cx="174" cy="1252" r="3" fill="white" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="123" y1="1240" x2="164" y2="1240" stroke="#1f2328" stroke-width="1.8"/>
+<text x="142" y="1222" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">F1</text>
+<polyline points="174,1228 200,1228 200,1210" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="174,1252 200,1252 200,1280" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<polyline points="200,1210 350,1210" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="240" cy="1210" r="3.6" fill="#1f2328"/>
+<polyline points="240,1210 240,1216 246,1217.5 234,1220.5 246,1223.5 234,1226.5 246,1229.5 234,1232.5 240,1234 240,1240" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="233" y1="1240" x2="247" y2="1240" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="236" y1="1243.5" x2="244" y2="1243.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="238.5" y1="1247" x2="241.5" y2="1247" stroke="#1f2328" stroke-width="1.3"/>
+<text x="354" y="1214" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">F1+  frame bit 36 (EXAMINE)</text>
+<polyline points="200,1280 350,1280" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="240" cy="1280" r="3.6" fill="#1f2328"/>
+<polyline points="240,1280 240,1286 246,1287.5 234,1290.5 246,1293.5 234,1296.5 246,1299.5 234,1302.5 240,1304 240,1310" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="233" y1="1310" x2="247" y2="1310" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="236" y1="1313.5" x2="244" y2="1313.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="238.5" y1="1317" x2="241.5" y2="1317" stroke="#1f2328" stroke-width="1.3"/>
+<text x="354" y="1284" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">F1−  frame bit 37 (EXAMINE NEXT)</text>
+<text x="250" y="1332" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">10 kΩ to GND on each lever line (18 in all)</text>
+<text x="620" y="1180" font-size="12.5" text-anchor="start" font-weight="bold" fill="#1f2328">Rotary encoder with push switch</text>
+<text x="620" y="1196" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">contacts open between detents / when released</text>
+<rect x="620" y="1222" width="90" height="110" rx="3" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+<text x="665" y="1216" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#1f2328">ENC1</text>
+<line x1="710" y1="1242" x2="740" y2="1242" stroke="#1f2328" stroke-width="1.6"/>
+<text x="704" y="1246.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">A</text>
+<text x="714" y="1238" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<polyline points="740,1242 890,1242" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="770" cy="1242" r="3.6" fill="#1f2328"/>
+<polyline points="770,1242 770,1248 776,1249.5 764,1252.5 776,1255.5 764,1258.5 776,1261.5 764,1264.5 770,1266 770,1272" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="763" y1="1272" x2="777" y2="1272" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="766" y1="1275.5" x2="774" y2="1275.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="768.5" y1="1279" x2="771.5" y2="1279" stroke="#1f2328" stroke-width="1.3"/>
+<text x="894" y="1246" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">A  frame bit 34</text>
+<line x1="710" y1="1276" x2="740" y2="1276" stroke="#1f2328" stroke-width="1.6"/>
+<text x="704" y="1280.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">B</text>
+<text x="714" y="1272" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<polyline points="740,1276 890,1276" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="806" cy="1276" r="3.6" fill="#1f2328"/>
+<polyline points="806,1276 806,1282 812,1283.5 800,1286.5 812,1289.5 800,1292.5 812,1295.5 800,1298.5 806,1300 806,1306" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="799" y1="1306" x2="813" y2="1306" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="802" y1="1309.5" x2="810" y2="1309.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="804.5" y1="1313" x2="807.5" y2="1313" stroke="#1f2328" stroke-width="1.3"/>
+<text x="894" y="1280" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">B  frame bit 33</text>
+<line x1="710" y1="1310" x2="740" y2="1310" stroke="#1f2328" stroke-width="1.6"/>
+<text x="704" y="1314.5" font-size="12" text-anchor="end" font-weight="normal" fill="#1f2328">SW</text>
+<text x="714" y="1306" font-size="9.5" text-anchor="start" font-weight="normal" fill="#57606a"></text>
+<polyline points="740,1310 890,1310" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="842" cy="1310" r="3.6" fill="#1f2328"/>
+<polyline points="842,1310 842,1316 848,1317.5 836,1320.5 848,1323.5 836,1326.5 848,1329.5 836,1332.5 842,1334 842,1340" fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="835" y1="1340" x2="849" y2="1340" stroke="#1f2328" stroke-width="1.8"/>
+<line x1="838" y1="1343.5" x2="846" y2="1343.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="840.5" y1="1347" x2="843.5" y2="1347" stroke="#1f2328" stroke-width="1.3"/>
+<text x="894" y="1314" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">PRESS  frame bit 35</text>
+<line x1="590" y1="1257" x2="620" y2="1257" stroke="#1f2328" stroke-width="1.6"/>
+<text x="626" y="1261.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">C</text>
+<text x="616" y="1253" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a"></text>
+<line x1="590" y1="1312" x2="620" y2="1312" stroke="#1f2328" stroke-width="1.6"/>
+<text x="626" y="1316.5" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2328">SW2</text>
+<text x="616" y="1308" font-size="9.5" text-anchor="end" font-weight="normal" fill="#57606a"></text>
+<polyline points="590,1257 575,1257 575,1312 590,1312" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="575" cy="1257" r="3.6" fill="#1f2328"/>
+<polyline points="575,1257 575,1227" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+<line x1="567" y1="1227" x2="583" y2="1227" stroke="#0b5cad" stroke-width="1.8"/>
+<text x="575" y="1221" font-size="12" text-anchor="middle" font-weight="bold" fill="#0b5cad">SW_HI</text>
+<text x="860" y="1350" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">common and switch return to SW_HI, so closed = 1</text>
+<text x="1180" y="1180" font-size="12.5" text-anchor="start" font-weight="bold" fill="#1f2328">Wired straight to the rails (no resistors)</text>
+<text x="1180" y="1206" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">ESCAPE toggle (frame bit 32): SPDT SW_HI/GND, like S0…S31</text>
+<text x="1180" y="1230" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">Signature, last chip U11:</text>
+<text x="1180" y="1248" font-size="11.5" text-anchor="start" font-weight="normal" fill="#0b5cad">bit 68 = +3V3, 69 = GND, 70 = +3V3, 71 = GND</text>
+<text x="1180" y="1266" font-size="11" text-anchor="start" font-weight="normal" fill="#57606a">(frame[71:68] = 0101; an absent board reads 1111)</text>
+<text x="1180" y="1290" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">Spare inputs (bits 54–67): tie to GND</text>
+<text x="1180" y="1314" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">U11.SER: tie to +3V3</text>
+<rect x="40" y="1400" width="1620" height="227" rx="4" fill="#fffbe6" stroke="#d4a72c"/>
+<text x="56" y="1422" font-size="14" text-anchor="start" font-weight="bold" fill="#1f2328">Notes</text>
+<text x="56" y="1446" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">1. Chain: U3.QH → FPGA, U3.SER ← U4.QH, U4.SER ← U5.QH … U11 (9 × 74HC165 = 72 bits). Frame bit k is the k-th bit out: U3.H = S0 = bit 0 (on QH right after the load), U3.A = S7, U4.H = S8 …</text>
+<text x="56" y="1468" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">2. U5…U11 carry S16–S31 (bit 31 = S31 PHYS), bit 32 ESCAPE toggle, 33/34/35 encoder B/A/PRESS, 36–53 levers F1+ F1- … F9+ F9- (two inputs per lever), 54–67 spare, 68–71 signature.</text>
+<text x="56" y="1490" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">3. Every switch common/throw that goes high goes to SW_HI: +3V3 through R5 (100 Ω or a small PTC), which limits the current of a miswired or make-before-break switch, or a short in the panel wiring,</text>
+<text x="56" y="1512" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">   to ~33 mA (a dead SW_HI reads as every switch off). Toggles are SPDT SW_HI/GND, so their inputs are always driven: the 100 kΩ pull-downs are DNP -- fit them for SPST switches, or if mid-travel float (a few ms,</text>
+<text x="56" y="1534" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">   hidden by the FPGA's ~5 ms debounce) proves a problem. With all 72 fitted at 100 kΩ, SW_HI carries ~2.4 mA worst case (R5 drop ~0.24 V). Lever and encoder pull-downs (10 kΩ) are always fitted.</text>
+<text x="56" y="1556" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">4. U2A is retriggered by every CLK rise, so Q stays high through a burst and falls Tos after the last pulse; that edge fires U2B, whose /LOAD pulse (Tld) parallel-loads every 165. Need Tos &gt; 2 µs and Tos + Tld &lt; 40 µs;</text>
+<text x="56" y="1578" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">   pick R3/C1 and R4/C2 from the 74HC123 curves at 3.3 V (K varies with VCC). All logic +3V3 from the board LDO; 100 nF at every IC. No level shifting: IO10/IO11 are 3.3 V.</text>
+<text x="56" y="1600" font-size="11.5" text-anchor="start" font-weight="normal" fill="#1f2328">5. Unverified (OQ-27): the one-shot timing on the real board and the clock edges over the cable. Until checked, FP_LIVE = 0 in MrZ80.sv keeps the 500 kHz free-running clock on IO10 and all panel inputs inactive.</text>
+</svg>
