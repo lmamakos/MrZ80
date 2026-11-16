@@ -85,6 +85,9 @@
 --	        inputs (boundary-aligned parking, doc/SSP_DESIGN.md 7.2b).
 --	        Purely additive: with FREEZE_req_n high the core behaves
 --	        exactly as the vanilla T80s.
+--	LOCAL : (MrZ80, R50) added the insn_start export (breakpoints: an
+--	        opcode fetch that is the first byte of an instruction, not a
+--	        prefix continuation or an interrupt acknowledge). Output only.
 --
 
 library IEEE;
@@ -124,6 +127,7 @@ entity T80s is
 		FREEZE_req_n	: in std_logic;                   -- LOCAL (MrZ80 D-25): park request (assert-low)
 		FREEZE_any	: in std_logic;                   -- LOCAL (MrZ80 D-25): off-boundary grant (step; tie 0 P1a)
 		would_boundary	: out std_logic;                -- LOCAL (MrZ80 D-25): boundary qualifier
+		insn_start	: out std_logic;                -- LOCAL (MrZ80 R50): M1 of an instruction's first byte
 		REG		: out std_logic_vector(211 downto 0)  -- IFF2, IFF1, IM, IY, HL', DE', BC', IX,
                                                                       -- HL, DE, BC, PC, SP, R, I, F', A', F, A
 	);
@@ -176,6 +180,7 @@ begin
 			FREEZE_req_n => FREEZE_req_n,
 			FREEZE_any => FREEZE_any,
 			would_boundary => would_boundary,
+			insn_start => insn_start,
 			REG => REG);
 
 	process (RESET_n, CLK_n)

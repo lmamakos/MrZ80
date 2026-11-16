@@ -171,7 +171,7 @@
 <path fill="#eceff1" stroke="#78909c" stroke-width="1.2" d="M1119,-80.8C1119,-80.8 963,-80.8 963,-80.8 957,-80.8 951,-74.8 951,-68.8 951,-68.8 951,-28 951,-28 951,-22 957,-16 963,-16 963,-16 1119,-16 1119,-16 1125,-16 1131,-22 1131,-28 1131,-28 1131,-68.8 1131,-68.8 1131,-74.8 1125,-80.8 1119,-80.8"/>
 <text xml:space="preserve" text-anchor="middle" x="1041" y="-60.98" font-family="Helvetica,sans-Serif" font-size="14.00">Front panel</text>
 <text xml:space="preserve" text-anchor="middle" x="1041" y="-43.73" font-family="Helvetica,sans-Serif" font-size="14.00">LEDs and switches</text>
-<text xml:space="preserve" text-anchor="middle" x="1041" y="-26.48" font-family="Helvetica,sans-Serif" font-size="14.00">$A0&#45;$A7, $FF</text>
+<text xml:space="preserve" text-anchor="middle" x="1041" y="-26.48" font-family="Helvetica,sans-Serif" font-size="14.00">$A0&#45;$A7, $F8&#45;$FF</text>
 </g>
 <!-- bus&#45;&gt;led -->
 <g id="edge10" class="edge">

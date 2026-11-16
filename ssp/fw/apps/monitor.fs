@@ -39,6 +39,26 @@
 \                 restart.  The boot image, mounts and SDRAM contents survive, so
 \                 the loaded image restarts; the escape has to be typed again to
 \                 get the monitor back.  Escape is still needed to TYPE either.
+\   B [n aaaa [t]]  breakpoints (R50, D-42): B lists the four slots; B n aaaa
+\                 sets slot n (0-3) at aaaa -- a LOGICAL address, translated
+\                 through the current MMU map (needs the Z80 parked), or in
+\                 PHY mode a physical one (0000000..FFFFFFF) -- with type t
+\                 = any of X (execute: stops BEFORE the instruction), R / W
+\                 (data read / write: stop AFTER the instruction that made the
+\                 access); default X.  The hardware compares physical
+\                 addresses, so the same logical address in another bank never
+\                 matches; the translation is made once, when the slot is set.
+\   BC [n]        clear slot n, or all four
+\                 A hit parks the Z80 and hands the console to the monitor, as
+\                 the escape does; the banner is followed by
+\                   BREAK n T @ppppppp [BY aaaa] PC=aaaa
+\                 (BY = the instruction that made a data access; PC = where the
+\                 Z80 stopped).  G continues: with any slot enabled it first
+\                 steps one instruction (execute matches are suppressed during
+\                 a step), so it leaves the breakpoint it is stopped on; a data
+\                 hit during that step is reported and the Z80 stays parked.  S
+\                 reports a data hit on its step line and ends the trace.
+\                 G aaaa / RESET CPU with a slot on the target stop there at once.
 \   F             leave to the Forth REPL (`mon` re-enters)
 \   ? / H         help
 \ Numbers are hex, 1..8 digits, any case.  E/D use the Z80's LOGICAL space
@@ -250,6 +270,31 @@ SSP_CTRL_ESC_BREAK_EN
     dup $07FFFFFF u> if drop 0 1 m-bad ! then
   else $FFFF and then ;
 
+\ ---- breakpoints: shared words (R50, D-42; the B / BC commands are after the matcher) --
+\ A hit since the last look is reported by m-bphit? -- at the banner, after each S
+\ step, and after the step G makes before it lets the Z80 go.  BP_HIT is read-clear.
+: m-bpreg ( n -- addr )  2 lshift SSP_BP0 + ;
+: m-bp-any? ( -- f )  0  4 0 do i m-bpreg @ SSP_BP0_EN and or loop  0<> ;
+: m-bpname ( slots -- )                     \ lowest slot number in the mask
+  4 0 do dup 1 i lshift and if drop i m-h1 unloop exit then loop
+  drop 63 emit ;
+: m-bptypes ( hit -- )                      \ X R W letters
+  dup SSP_BP_HIT_X and if 88 emit then
+  dup SSP_BP_HIT_R and if 82 emit then
+      SSP_BP_HIT_W and if 87 emit then ;
+: m-bpreport ( hit -- )   \ BREAK n T @ppppppp [BY aaaa] PC=aaaa
+  m-parked? drop                            \ the park follows the hit by one insn
+  ." BREAK " dup $F and m-bpname space dup m-bptypes
+  ."  @" SSP_BP_HIT_ADDR @ m-h7
+  SSP_BP_HIT_X and 0= if ."  BY " SSP_BP_HIT_PC @ $FFFF and m-h4 then
+  ."  PC=" SSP_PC_LATCH @ $FFFF and m-h4 cr ;
+: m-bpirq-clr ( -- )  $F SSP_IRQ_PENDING ! ;   \ the sticky BPn event bits (W1C)
+: m-bpirq? ( -- f )  SSP_IRQ_PENDING @ $F and 0<> ;
+: m-bphit? ( -- f )   \ report a hit since the last look; true if there was one
+  m-bpirq-clr
+  SSP_BP_HIT @ $7F and dup 0= if exit then
+  m-bpreport true ;
+
 \ ---- S : single-step (STEP assist, R39) ----------------------------------------
 \ Hardware one-shot in the bridge (spec 7.2c): release the Z80, re-park at
 \ each instruction boundary via the T80 freeze gate.  It is NOT a FW
@@ -303,6 +348,7 @@ SSP_CTRL_ESC_BREAK_EN
   dup m-stepn !                                \ bare CR repeats this count
   begin dup while
     m-step1 0= if drop exit then             \ STEP ERR ends the trace
+    m-bphit? if drop exit then               \ R50: a data breakpoint ends it
     m-key? if ." BREAK" cr drop exit then   \ any key ends the trace
     1-
   repeat
@@ -458,16 +504,28 @@ SSP_CTRL_ESC_BREAK_EN
 \ m-launch ( a -- ): reset vent + reset-vector JP a, console and park released.
 \ Shared by G aaaa and RESET CPU (a=0).
 : m-launch ( a -- )
+  m-bpirq-clr                                  \ R50: only a NEW hit ends mon's wait
   SSP_TRAMP_ADDR !
   m-c-arm SSP_CTRL !
   m-c-go  SSP_CTRL !
   1 m-state ! ;
+\ R50: with a breakpoint enabled, continue = one step (the hardware suppresses
+\ execute matches while a step runs, so the instruction under an execute
+\ breakpoint executes once), then release.  A data hit during that step is
+\ reported and the Z80 stays parked.  f = go on.
+: m-step-over ( -- f )
+  m-bp-any? 0= if true exit then
+  SSP_STEP_CTL_MODE 2/ SSP_STEP_CTL_MODE and 1 or SSP_STEP_CTL !
+  m-stepwait 0= if ." STEP ERR" cr false exit then
+  m-bphit? 0= ;
 \ Print and drain BEFORE the CTRL writes: once console_own drops the monitor's
 \ TX is no longer on the pin (R25/R26).  Register recipe: SSP_STATUS App. A.3 Step 1.
 : m-go ( -- )
   m-spaces m-getc 0= if                         \ G : continue
     m-need-park 0= if exit then
+    m-step-over 0= if exit then
     ." GO" cr col-reset m-drain
+    m-bpirq-clr
     m-c-cont SSP_CTRL !
     1 m-state ! exit
   then
@@ -505,13 +563,14 @@ SSP_CTRL_ESC_BREAK_EN
 
 \ ---- command matcher (R47) -------------------------------------------------------
 \ A command is the first blank-delimited token.  Routine commands keep their
-\ one-letter form (E D G R I O M S U P L F H ?); every command also answers to any
+\ one-letter form (E D G R I O M S U P L F H B ?); every command also answers to any
 \ unique, case-insensitive prefix of its full name (EX, EXAMINE, PHY, LOG, ...).
 \ A token that is exactly one alias letter wins outright.  A token that is no name
 \ prefix but starts with an argument command's letter followed only by hex digits
 \ is the old glued form (E100, DA00, S10).  More than one prefix match, or a
 \ serious command (RESET) not spelled in full, prints the candidates.
-\ Command codes: 1 E 2 D 3 G 4 R 5 I 6 O 7 M 8 S 9 U 10 P 11 L 12 F 13 H, 20 RESET
+\ Command codes: 1 E 2 D 3 G 4 R 5 I 6 O 7 M 8 S 9 U 10 P 11 L 12 F 13 H 14 B 15 BC,
+\ 20 RESET
 \ (>= 20 = serious: must be typed in full).
 0 variable m-tok                              \ address of the command token
 0 variable m-tl                               \ its length
@@ -555,6 +614,8 @@ SSP_CTRL_ESC_BREAK_EN
   s" LOGICAL"    11 [char] L m-try
   s" FORTH"      12 [char] F m-try
   s" HELP"       13 [char] H m-try
+  s" BREAK"      14 [char] B m-try
+  s" BCLEAR"     15 0        m-try
   s" RESET"      20 0        m-try ;
 : m-cands ( -- )                              \ ? TOKEN: NAME NAME ...
   ." ? " m-tok @ m-tl @ type ." :"
@@ -573,6 +634,7 @@ SSP_CTRL_ESC_BREAK_EN
   dup [char] O = if drop 6 exit then
   dup [char] S = if drop 8 exit then
   dup [char] U = if drop 9 exit then
+  dup [char] B = if drop 14 exit then
   drop 0 ;
 : m-pick ( -- code )                          \ 0 = nothing to run (already answered)
   0 m-pm !  m-resolve
@@ -598,6 +660,69 @@ SSP_CTRL_ESC_BREAK_EN
   m-end  m-bad @ if drop m-q exit then
   1 = if m-rst-cpu else m-rst-sys then ;
 
+\ ---- B / BC : breakpoints (R50, D-42) ---------------------------------------------
+\ Slot n = SSP_BP0 + 4n = {X W R EN ADDR[27:0]}.  m-bpl remembers the logical address
+\ each slot was set as (-1 = set as physical), for the listing only -- the hardware
+\ holds the physical address.  init sets every entry to -1: after an OSD Reset SSP
+\ the bridge keeps its slots, the monitor's RAM does not.
+16 buffer: m-bpl
+: m-bpl! ( v n -- )  cells m-bpl + ! ;
+: m-bpl@ ( n -- v )  cells m-bpl + @ ;
+\ logical -> physical through the current MMU map (the MAP read-back path)
+: m-xlate ( a -- phys true | false )
+  dup 14 rshift 3 and >r
+  $B0 r@ + m-io@ 0= if r> 2drop false exit then
+  $B4 r> + m-io@ 0= if 2drop false exit then
+  $3F and 8 lshift or
+  14 lshift swap $3FFF and or true ;
+: m-btype ( -- bits )   \ X / R / W letters in any order; none = X
+  m-token m-tl @ 0= if SSP_BP0_X exit then
+  0  m-tl @ 0 do
+    m-tok @ i + c@ m-up
+    dup [char] X = if drop SSP_BP0_X or else
+    dup [char] R = if drop SSP_BP0_R or else
+    dup [char] W = if drop SSP_BP0_W or else
+    drop 1 m-bad ! then then then
+  loop ;
+: m-bplist1 ( n -- )   \ B1 X-- 1234 -> 0004234   /  B2 -RW PHYS 0012345  /  B3 OFF
+  dup ." B" m-h1 space
+  dup m-bpreg @  dup SSP_BP0_EN and 0= if 2drop ." OFF" cr exit then
+  dup SSP_BP0_X and if 88 else 45 then emit
+  dup SSP_BP0_R and if 82 else 45 then emit
+  dup SSP_BP0_W and if 87 else 45 then emit space
+  over m-bpl@ dup -1 = if drop ." PHYS " else m-h4 ."  -> " then
+  SSP_BP0_ADDR and m-h7 cr drop ;
+: m-bplist ( -- )  4 0 do i m-bplist1 loop ;
+: m-bset ( -- )        \ B n aaaa [t]
+  0 m-bad !
+  m-num 0= if m-q exit then  dup 3 u> if drop m-q exit then  m-k !
+  m-num 0= if m-q exit then  m-a !
+  m-btype m-n !  m-end
+  m-bad @ m-n @ 0= or if m-q exit then
+  m-phys? if
+    m-a @ $0FFFFFFF u> if m-q exit then
+    m-a @  -1
+  else
+    m-a @ $FFFF u> if m-q exit then
+    m-need-park 0= if exit then
+    m-a @ m-xlate 0= if ." I/O ERR" cr exit then
+    m-a @
+  then
+  m-k @ m-bpl!
+  m-n @ or SSP_BP0_EN or  m-k @ m-bpreg !
+  m-k @ m-bplist1 ;
+: m-break ( -- )       \ B : list ;  B n aaaa [t] : set
+  m-spaces m-getc 0= if m-bplist exit then
+  m-bset ;
+: m-bclear ( -- )      \ BC [n]
+  0 m-bad !
+  m-spaces m-getc 0= if
+    4 0 do 0 i m-bpreg ! loop ." CLEARED" cr exit
+  then
+  m-num 0= if m-q exit then  dup 3 u> if drop m-q exit then
+  m-end  m-bad @ if drop m-q exit then
+  0 over m-bpreg !  m-bplist1 ;
+
 \ ---- command loop -----------------------------------------------------------------
 : m-help ( -- )
   ." E [AAAA [N]]  EXAMINE" cr
@@ -612,6 +737,8 @@ SSP_CTRL_ESC_BREAK_EN
   ." PHY / LOG    E/D ADDRESS MODE: PHYSICAL (SDRAM) / LOGICAL" cr
   ." RESET CPU    RESET THE Z80 ONLY (MMU, I/O, MEMORY KEEP STATE)" cr
   ." RESET SYSTEM RESET THE WHOLE CORE, MONITOR TOO (MEMORY KEEPS STATE)" cr
+  ." B [N AAAA [T]] BREAKPOINTS: LIST / SET SLOT N, T = X R W (DEFAULT X)" cr
+  ." BC [N]       CLEAR BREAKPOINT N (NO N = ALL)" cr
   ." F             FORTH" cr
   ." ANY UNIQUE PREFIX OF A COMMAND NAME WORKS; RESET IS SPELLED OUT" cr ;
 : m-run ( code -- )
@@ -628,6 +755,8 @@ SSP_CTRL_ESC_BREAK_EN
   dup 11 = if drop m-log exit then
   dup 12 = if drop 2 m-state ! exit then
   dup 13 = if drop m-help exit then
+  dup 14 = if drop m-break exit then
+  dup 15 = if drop m-bclear exit then
   dup 20 = if drop m-reset exit then
   drop ;
 : m-cmd ( -- )
@@ -639,14 +768,20 @@ SSP_CTRL_ESC_BREAK_EN
 
 : mon ( -- )
   begin
-    begin m-console? until                    \ the operator's escape
+    begin m-console? until                    \ the operator's escape (or a breakpoint)
     m-banner
+    m-bphit? drop                             \ R50: why we are here
     0 m-state !
     begin ." ." m-line-in
           cr m-cmd
           m-state @ until
     m-state @ 2 = if col-reset ." FORTH  (TYPE MON TO RETURN TO THE MONITOR)" cr exit then
-    begin m-console? 0= until                 \ Z80 has the console again
+    \ Z80 has the console again -- or (R50) a breakpoint already took it back:
+    \ a hit can follow G within microseconds, before this loop sees the release,
+    \ so the sticky BPn event bits end the wait too
+    begin m-console? 0= m-bpirq? or until
   again ;
 
-: init ( -- )  0 m-next !  0 m-nextp !  m-dis-reg  mon ;
+: init ( -- )  0 m-next !  0 m-nextp !  m-dis-reg
+  4 0 do -1 i m-bpl! loop                     \ R50: listing shadow (RAM)
+  mon ;

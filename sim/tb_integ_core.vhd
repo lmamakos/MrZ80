@@ -134,6 +134,9 @@ architecture sim of tb_integ_core is
 
     signal done_flag : std_logic := '0';
     signal int_hold  : std_logic := '0';   -- R39: ssp_int_hold into the core
+    -- R50: front-panel sense inputs (the Z80 reads them at $FB..$FF)
+    signal fp_sw     : std_logic_vector(31 downto 0) := x"C0DE1234";
+    signal fp_enc    : std_logic_vector(7 downto 0)  := x"5A";
 
     -- M3 (R40): parked physical memory client seam
     signal ph_req    : std_logic := '0';
@@ -187,7 +190,8 @@ begin
             ssp_int_hold => int_hold,
             ssp_ph_req => ph_req, ssp_ph_we => ph_we, ssp_ph_addr => ph_addr,
             ssp_ph_wdata => ph_wdata, ssp_ph_done => ph_done, ssp_ph_err => ph_err,
-            ssp_ph_rdata => ph_rdata);
+            ssp_ph_rdata => ph_rdata,
+            fp_sense_sw => fp_sw, fp_sense_enc => fp_enc);
 
     cdc : entity work.sdram_cdc_fake(sim)
         port map (clk_sys => clk_sys, clk_ram => clk_ram,
@@ -584,6 +588,29 @@ begin
         clks(2);
         check(<< signal .tb_integ_core.dut.n_INT_ssp : std_logic >> = '1',
               "INT gate: inactive after the force is released");
+
+        -- R50: the front-panel sense ports through the real decode and data mux
+        -- (engine I/O reads while parked; the guest has halted), and $FF writes
+        -- still reaching the latch
+        report "sense ports: $FB..$FF read the panel, $F8..$FA read 0, $FF write latches";
+        busrq_n <= '0';
+        wait until s_busack_n = '0' for 200 us;
+        check(s_busack_n = '0', "sense ports: parked");
+        eng_cycle(2, x"00FF", x"00", rb);  check(rb = x"C0", "IN $FF = S31..S24 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00FE", x"00", rb);  check(rb = x"DE", "IN $FE = S23..S16 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00FD", x"00", rb);  check(rb = x"12", "IN $FD = S15..S8 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00FC", x"00", rb);  check(rb = x"34", "IN $FC = S7..S0 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00FB", x"00", rb);  check(rb = x"5A", "IN $FB = encoder (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00F8", x"00", rb);  check(rb = x"00", "IN $F8 = 0 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"00FA", x"00", rb);  check(rb = x"00", "IN $FA = 0 (" & to_hstring(rb) & ")");
+        eng_cycle(2, x"12FC", x"00", rb);  check(rb = x"34", "IN with A15..A8 set decodes A7..A0 only");
+        eng_cycle(3, x"00FF", x"A7", rb);
+        check(<< signal .tb_integ_core.dut.fpLatch : std_logic_vector(7 downto 0) >> = x"A7",
+              "OUT $FF still drives the front-panel latch");
+        eng_cycle(2, x"00FF", x"00", rb);  check(rb = x"C0", "...and IN $FF still reads the switches");
+        fp_sw <= x"00000000";  fp_enc <= x"00";  clks(2);
+        eng_cycle(2, x"00FF", x"00", rb);  check(rb = x"00", "no panel board: IN $FF = 0");
+        busrq_n <= '1';
 
         if cnt.errors = 0 then
             report "tb_integ_core: ALL " & integer'image(cnt.checks) & " CHECKS PASSED";

@@ -43,6 +43,24 @@
 //
 // Shared registers MD/AR/DR/PR (G-3): FW controller lands here in P1a; the
 // panel engine joins as second controller at P1b (RCW shape already).
+//
+// R50 -- breakpoints and the front-panel engine:
+//   * BP0..BP3 = {X, W, R, EN, ADDR[27:0]} (D-42) go out as bp_cfg to ssp_bp at
+//     the CPM boundary, which compares physical addresses and injects JR $ for
+//     execute slots.  bp_arm = SSP_ACTIVE and RV healthy -- the exact gating of
+//     the firmware park request, so an injection is never made when no park
+//     can follow (R49 B1).  bp_xsup = step_busy: a step (and so a "continue",
+//     which is one step and a release) executes the instruction under an
+//     execute breakpoint (R49 B5; BP_SKIP is retired).
+//   * A hit hands over like the escape (R49 B6): CTRL hold + console set in
+//     hardware, so the monitor's command loop wakes up as it does on ^]; the
+//     hit latches BP_HIT/BP_HIT_ADDR/BP_HIT_PC and IRQ_PENDING.BPn, and the
+//     park it causes reports HALT_REASON 2 (execute) or 5 (data).
+//   * fp_engine (instanced here) runs the panel levers on the same park
+//     controller, engine and step sequencer.  Sovereignty is split by
+//     originator (R49 / OQ-28a): firmware controls need SSP_ACTIVE AND a
+//     healthy RV (rv_ctrl_ok), panel controls need SSP_ACTIVE only -- the
+//     panel must work with the RV in reset (P2 exit criterion).
 
 `timescale 1 ns / 1 ps
 `include "ssp_regs.vh"
@@ -83,7 +101,6 @@ module ssp_bridge #(
     input  wire        ssp_active,       // OSD OK (P-B)
     input  wire        osd_esc_en,      // OSD bit 22: Serial Escape (OM)
     input  wire        s32_disable,     // frame bit 32 escape/disable toggle
-    input  wire        panel_stop,      // engine stop-latch (P1b; tie 0 now)
     input  wire        rv_rst_n,        // OSD RV-reset (host domain, R25;
                                         //   integration sticky-pulses ~1 ms)
     input  wire        rv_stalled,     // RV core waiting on bus/ALU (top)
@@ -159,6 +176,24 @@ module ssp_bridge #(
     output wire        console_own,    // fw_console_ok (D-01)
     output wire        parked,         // Z80 held by us (BusAck confirmed)
 
+    // ---------------- breakpoints (R50; ssp_bp at the CPM boundary) ----------
+    output wire [127:0] bp_cfg,          // slot n at [32n+31:32n]
+    output wire        bp_arm,           // a park can follow a hit (R49 B1)
+    output wire        bp_xsup,          // step running: no execute matches
+    input  wire        bp_hit,           // 1 clk
+    input  wire [3:0]  bp_hit_slots,
+    input  wire [2:0]  bp_hit_type,      // {W, R, X}
+    input  wire [27:0] bp_hit_addr,
+    input  wire [15:0] bp_hit_pc,
+
+    // ---------------- front panel (R50; fp_capture at the integrator) -------
+    input  wire        fp_present,
+    input  wire [31:0] fp_sw,
+    input  wire [17:0] fp_fn,
+    input  wire [7:0]  fp_enc_cnt,
+    input  wire        fp_enc_commit,    // 1 clk
+    input  wire        fp_enc_dbl,       // 1 clk
+
     // ---------------- optional IRQ line (v1 FW polls, D-27) ---------------
     output wire        ssp_irq
 );
@@ -198,7 +233,8 @@ module ssp_bridge #(
         `SSP_RIDX_LIVE_REG3, `SSP_RIDX_LIVE_REG4, `SSP_RIDX_LIVE_REG5,
         `SSP_RIDX_LIVE_REG6,
         `SSP_RIDX_STEP_CTL, `SSP_RIDX_BP0, `SSP_RIDX_BP1, `SSP_RIDX_BP2,
-        `SSP_RIDX_BP3, `SSP_RIDX_BP_SKIP, `SSP_RIDX_TRAP_CTL,
+        `SSP_RIDX_BP3, `SSP_RIDX_BP_HIT, `SSP_RIDX_BP_HIT_ADDR,
+        `SSP_RIDX_BP_HIT_PC, `SSP_RIDX_FP_EVT, `SSP_RIDX_TRAP_CTL,
         `SSP_RIDX_TRAP_ADDR, `SSP_RIDX_TRAP_DATA, `SSP_RIDX_MEM_CTL,
         `SSP_RIDX_MEM_ADDR, `SSP_RIDX_MEM_DATA, `SSP_RIDX_MD, `SSP_RIDX_AR,
         `SSP_RIDX_DR, `SSP_RIDX_PR, `SSP_RIDX_ENG_STAT,
@@ -255,23 +291,34 @@ module ssp_bridge #(
     // still 1 (it falls the cycle after park_act), so no separate qualifier
     // register is needed (review B4).
     reg         step_busy;
+    reg         step_pnl;            // R50: the running step came from the panel
     reg  [13:0] step_rem;               // remaining steps (loaded at arm)
     reg  [24:0] step_to;              // per-phase watchdog counter
     reg         step_to_err;          // 1-clk: phase timeout -> STEP_ERR
-    wire        step_abort = !rv_ctrl_ok || !ssp_active;   // P-B (review B8)
+    // R50: a panel step needs SSP_ACTIVE only; a firmware step also a live RV
+    wire        step_abort = !ssp_active || (!rv_ctrl_ok && !step_pnl);
     reg  [10:0] step_ctl;            // {MODE, N} as written by FW (regfile)
     reg         step_go;             // 1-clk arm pulse (regfile decode)
     reg         step_err;            // sticky RC (CSV 0x50 bit 12, R39)
+    reg         step_go_pnl;         // R50: the step being armed is the panel's
+    wire        bp_take;             // R50: breakpoint hit accepted (below)
     localparam [2:0] s_idl = 3'd0,   // idle
                        s_rlk = 3'd1,  // released, awaiting BusAck drop
                        s_ras = 3'd2,  // re-assert request level
                        s_rpk = 3'd3;  // awaiting boundary re-park
     reg [2:0] step_st;              // (park controller reads these phases)
-    wire park_req   = (hold_fw | panel_stop) & ssp_active & rv_ctrl_ok
-                      & ~step_busy;
+    // R50 sovereignty split (OQ-28a): hold_fw is ctr_eff (SSP_ACTIVE and
+    // rv_ctrl_ok already in it); the panel's STOP latch and transient hold
+    // (pnl_park) and a panel-originated step or engine cycle need SSP_ACTIVE
+    // only, so the panel works with the RV in reset.
+    wire pnl_stop, pnl_hold;
+    wire pnl_park   = pnl_stop | pnl_hold;
+    reg  eng_pnl;                       // the engine cycle in flight is the panel's
+    wire park_req   = (hold_fw | pnl_park) & ssp_active & ~step_busy;
     wire seq_busy;
-    wire busrq_keep = (park_req | step_busy | ((eng_own | ph_req) & ssp_active))
-                      & rv_ctrl_ok;
+    wire busrq_keep = park_req
+                    | (step_busy & ssp_active & (rv_ctrl_ok | step_pnl))
+                    | ((eng_own | ph_req) & ssp_active & (rv_ctrl_ok | eng_pnl));
 
     // ------------------------------------------------ watchdogs (D-13) -----
     // WDG_RUN: RV stalled on the bus (core hung on a peripheral that never
@@ -360,7 +407,9 @@ module ssp_bridge #(
         if (!rst_n) begin
             step_st <= s_idl; step_busy <= 1'b0;
             step_rem <= 14'd0; step_to <= 25'd0;  step_to_err <= 1'b0;
+            step_pnl <= 1'b0;
         end else begin
+            if (step_go) step_pnl <= step_go_pnl;
             step_to_err <= 1'b0;                  // self-clearing pulse
             if (step_abort && step_busy) begin
                 step_st   <= s_idl;
@@ -371,7 +420,8 @@ module ssp_bridge #(
             end else case (step_st)
             s_idl: if (step_go) begin
                        step_busy <= 1'b1;
-                       step_rem  <= {5'd0, step_ctl[8:0]};   // N (decode-owned)
+                       step_rem  <= step_go_pnl ? 14'd1      // panel: one step
+                                                : {5'd0, step_ctl[8:0]};   // N (decode-owned)
                        step_to   <= 25'd0;
                        step_st   <= s_rlk;
                    end
@@ -416,15 +466,36 @@ module ssp_bridge #(
         end
     end
 
-    assign int_hold = step_busy & ssp_active & rv_ctrl_ok;   // P-B (B8)
+    assign int_hold = step_busy & ssp_active & (rv_ctrl_ok | step_pnl);   // P-B (B8)
 
-    assign z_busrq_n   = ~(busrq_act & ssp_active & rv_ctrl_ok);
-    assign z_reset_n   = ~ctr_eff[`SSP_BIT_CTRL_Z_RST_N];
+    // R50: the request line is held for firmware requests only while the RV
+    // is healthy, for panel requests whenever the monitor is active
+    wire pnl_ctl = pnl_park | (step_busy & step_pnl)
+                 | ((eng_own | ph_req) & eng_pnl);
+    wire pnl_vent, pnl_tramp, pnl_sysrst;
+    wire [15:0] pnl_target;
+    // R50: a breakpoint hit drives the request line at once (bp_hold_now)
+    // until the CTRL hold it sets has come through busrq_act.  A data access
+    // strobes in T2 and the T80 decides at the end of T3 on BUSRQ_n sampled at
+    // the end of T2: the two-register CTRL -> busrq_act path arrives on that
+    // very edge (found in sim/tb_bp.vhd, HOLD_LAT), so without the shortcut a
+    // data breakpoint would stop one instruction late.  With it the line is
+    // low one clk after the hit, four before the sample at cpu_cen 1-in-5.
+    reg  bp_hold_q;
+    wire bp_hold_now = bp_take | bp_hold_q;
+    always @(posedge clk) begin
+        if (!rst_n || busrq_act || !ssp_active || !rv_ctrl_ok) bp_hold_q <= 1'b0;
+        else if (bp_take)                                    bp_hold_q <= 1'b1;
+    end
+    assign z_busrq_n   = ~((busrq_act | bp_hold_now) & ssp_active
+                           & (rv_ctrl_ok | pnl_ctl));
+    assign z_reset_n   = ~(ctr_eff[`SSP_BIT_CTRL_Z_RST_N] | (pnl_vent & ssp_active));
     assign z_wait_n    = ~ctr_eff[`SSP_BIT_CTRL_Z_WAIT_N];
     assign z_cen_gate  =  ctr_eff[`SSP_BIT_CTRL_CEN_GATE];
-    assign tramp_arm    = ctr_eff[`SSP_BIT_CTRL_TRAMP_EN];
-    assign sys_rst_req  = ctr_eff[`SSP_BIT_CTRL_SYS_RST_REQ];   // R47: RESET SYSTEM
-    assign tramp_target = tramp_addr;
+    assign tramp_arm    = ctr_eff[`SSP_BIT_CTRL_TRAMP_EN] | (pnl_tramp & ssp_active);
+    assign sys_rst_req  = ctr_eff[`SSP_BIT_CTRL_SYS_RST_REQ]   // R47: RESET SYSTEM
+                        | (pnl_sysrst & ssp_active);          // R50: panel F6-
+    assign tramp_target = (pnl_tramp & ssp_active) ? pnl_target : tramp_addr;
     assign freeze_any  = 1'b0;          // P1a: step modes P1b (D-25)
     assign parked      = park_act;
     assign console_own = own_fw & ssp_active & rv_ctrl_ok;  // fw_console_ok
@@ -460,6 +531,13 @@ module ssp_bridge #(
 
     assign seq_busy = q_valid | (st != 2'd0) | ph_req;
     wire kick     = wr_fire && (widx == `SSP_RIDX_MEM_CTL) && w[0];
+    // R50 panel cycles: the engine (fp_engine) kicks with its own address,
+    // data and mode; it waits for !seq_busy and a park first.  A firmware
+    // kick while a panel macro runs is refused (macros are atomic, D-30).
+    wire        pnl_kick, pnl_rnw, pnl_isio, pnl_phys, pnl_busy;
+    wire [27:0] pnl_addr;
+    wire [7:0]  pnl_wdata;
+    reg         pnl_done, pnl_err;
     wire kick_rnw        = mem_wdata[1];
     wire kick_isio       = mem_wdata[2];
     wire kick_use_shared = mem_wdata[3];
@@ -467,6 +545,9 @@ module ssp_bridge #(
     // rejects; N=0, MODE=0/2/3 and bad states raise STEP_ERR (see decode).
     wire step_kick = wr_fire && (widx == `SSP_RIDX_STEP_CTL)
                      && mem_wmask[0] && mem_wmask[1];
+    // R50: the panel's STEP / RUN kick an INSN N=1 step (fp_engine)
+    wire pnl_step;
+    reg  pnl_step_rej;                   // 1 clk: the panel kick was refused
     // Padding below is explicit and lossless (integer values identical);
     // linters flag the self-determined concat against the 28-bit LHS.
     // verilator lint_off WIDTHEXPAND
@@ -500,7 +581,9 @@ module ssp_bridge #(
             rd_cap <= 8'h00; eng_stat_last_op <= 4'd0; eng_err <= 1'b0;
             ph_req <= 1'b0; ph_we <= 1'b0; ph_addr <= 28'd0; ph_wdata <= 8'd0;
             ph_to <= 22'd0;
+            eng_pnl <= 1'b0;  pnl_done <= 1'b0;  pnl_err <= 1'b0;
         end else begin
+            pnl_done <= 1'b0;  pnl_err <= 1'b0;
             // completion flag: read clears (CSV ENG_STAT), errors set below
             if (rd_fire && (widx == `SSP_RIDX_ENG_STAT)) eng_err <= 1'b0;
             // enqueue (one-deep macro queue; parked-only per 9.1).
@@ -510,9 +593,28 @@ module ssp_bridge #(
             // I/O kicks are exempt: ports are never MMU-translated, so the
             // addressing mode is moot (R37).  The client itself rejects
             // page >= 8192 and a Z80 that is not parked.
-            if (kick) begin
+            if (pnl_kick) begin                     // R50: panel first
+                if (!park_act || seq_busy) begin
+                    pnl_done <= 1'b1;  pnl_err <= 1'b1;
+                end else if (pnl_phys && !pnl_isio) begin
+                    eng_pnl  <= 1'b1;
+                    ph_req   <= 1'b1;
+                    ph_we    <= ~pnl_rnw;
+                    ph_addr  <= pnl_addr;
+                    ph_wdata <= pnl_wdata;
+                    ph_to    <= 22'd0;
+                end else begin
+                    eng_pnl <= 1'b1;
+                    q_valid <= 1'b1;
+                    q_rnw   <= pnl_rnw;
+                    q_isio  <= pnl_isio;
+                    q_addr  <= pnl_addr[15:0];
+                    q_wdata <= pnl_wdata;
+                end
+                if (kick) eng_err <= 1'b1;          // same-cycle FW kick loses
+            end else if (kick) begin
                 if (!park_act) eng_err <= 1'b1;
-                else if (seq_busy) eng_err <= 1'b1;
+                else if (seq_busy || pnl_busy) eng_err <= 1'b1;
                 else if (md_phys && !kick_isio) begin
                     ph_req   <= 1'b1;
                     ph_we    <= ~kick_rnw;
@@ -533,14 +635,24 @@ module ssp_bridge #(
                 ph_to <= ph_to + 22'd1;
                 if (ph_done) begin
                     ph_req <= 1'b0;
-                    if (ph_err) eng_err <= 1'b1;
-                    else begin
+                    if (eng_pnl) begin
+                        eng_pnl  <= 1'b0;
+                        pnl_done <= 1'b1;
+                        pnl_err  <= ph_err;
+                    end
+                    if (ph_err) begin
+                        if (!eng_pnl) eng_err <= 1'b1;
+                    end else begin
                         if (!ph_we) rd_cap <= ph_rdata;
                         eng_stat_last_op <= ph_we ? 4'd9 : 4'd8;
                     end
                 end else if (ph_to == {22{1'b1}}) begin      // client never answered
                     ph_req  <= 1'b0;
-                    eng_err <= 1'b1;
+                    if (eng_pnl) begin
+                        eng_pnl  <= 1'b0;
+                        pnl_done <= 1'b1;
+                        pnl_err  <= 1'b1;
+                    end else eng_err <= 1'b1;
                 end
             end
 
@@ -573,6 +685,10 @@ module ssp_bridge #(
             2'd3: if (cpu_clk_en) begin                       // T3 -> done
                       eng_own    <= 1'b0;
                       q_valid    <= 1'b0;
+                      if (eng_pnl) begin                       // R50: panel cycle
+                          eng_pnl  <= 1'b0;
+                          pnl_done <= 1'b1;
+                      end
                       eng_stat_last_op <= q_isio ? (q_rnw ? 4'd3 : 4'd4)
                                                 : (q_rnw ? 4'd1 : 4'd2);
                       st <= 2'd0;
@@ -594,8 +710,11 @@ module ssp_bridge #(
     // ------------------------------------------------ IRQ ----------------
     reg  [11:0] irq_pending;
     reg  [11:0] irq_en;
+    wire        pnl_evt;
     wire [11:0] irq_set = ({12{uart_esc_evt}} & 12'h040)      // ESC bit 6
-                        | ({12{uart_rx_push}}  & 12'h020);      // RX  bit 5
+                        | ({12{uart_rx_push}}  & 12'h020)       // RX  bit 5
+                        | ({12{bp_take}} & {8'd0, bp_hit_slots}) // BPn bits 3:0 (R50)
+                        | ({12{pnl_evt | fp_enc_commit}} & 12'h100); // FP_DONE bit 8 (R50)
     wire [11:0] w1c     = mem_wdata[11:0];
     wire [11:0] w1c_mask = { {4{mem_wmask[1]}}, {8{mem_wmask[0]}} };
 
@@ -620,8 +739,18 @@ module ssp_bridge #(
 
     // ------------------------------------------------ register file ------
     reg  [15:0] tramp_addr;
-    reg  [16:0] bp0, bp1, bp2, bp3;
-    reg  [3:0]  bp_skip;
+    reg  [31:0] bp0, bp1, bp2, bp3;    // {X, W, R, EN, ADDR[27:0]} (D-42, R50)
+    reg  [6:0]  bp_hit_r;              // BP_HIT: {W, R, X, SLOTS} sticky, RC
+    reg  [27:0] bp_hit_addr_r;
+    reg  [15:0] bp_hit_pc_r;
+    reg         bp_pending;            // a hit since the last park entry ...
+    reg         bp_pend_x;             // ... and it was an execute hit
+    reg  [27:0] eng_log_addr;          // R50: last panel operation
+    reg  [7:0]  eng_log_data;
+    reg  [4:0]  fp_evt_code;           // FP_EVT (R50)
+    reg         fp_evt_done, fp_evt_rej, fp_evt_err;
+    reg  [7:0]  fp_enc_committed;      // FP_ENC_STAT (R50)
+    reg         fp_enc_commit_evt, fp_enc_dbl_evt;
     reg  [2:0]  trap_ctl;
     reg  [7:0]  trap_addr_r;
     reg  [15:0] trap_data;
@@ -662,14 +791,29 @@ module ssp_bridge #(
     // (an operator act in the menu, not a byte on the wire), with the console
     // routed by the OSD "SSP Console" choice.  The serial escape routes serial.
     wire osd_take = osd_enter & ssp_active & rv_ctrl_ok;
+    // R50 (R49 B6): a breakpoint hit is the same hand-over -- park + console
+    assign bp_take = bp_hit & ssp_active & rv_ctrl_ok;
+    wire pnl_run;                          // panel RUN: drop the FW hold + console
+    wire        pnl_ar_we, pnl_dr_we, pnl_pr_we, pnl_md_we, pnl_md_v, pnl_log;
+    wire [27:0] pnl_ar_v, pnl_log_addr;
+    wire [7:0]  pnl_dr_v, pnl_pr_v, pnl_log_data;
+    wire [4:0]  pnl_evt_code;
+    wire        pnl_evt_done, pnl_evt_rej, pnl_evt_err;
 
     always @(posedge clk) begin
         if (!rst_n) begin
             ctr      <= `SSP_CTRL_RESET_11;
             tramp_addr <= 16'd0; step_ctl <= 11'd0;
             step_err <= 1'b0; step_go <= 1'b0;
-            bp0 <= 17'd0; bp1 <= 17'd0; bp2 <= 17'd0; bp3 <= 17'd0;
-            bp_skip <= 4'd0; trap_ctl <= 3'd0; trap_addr_r <= 8'd0;
+            bp0 <= 32'd0; bp1 <= 32'd0; bp2 <= 32'd0; bp3 <= 32'd0;
+            bp_hit_r <= 7'd0; bp_hit_addr_r <= 28'd0; bp_hit_pc_r <= 16'd0;
+            bp_pending <= 1'b0; bp_pend_x <= 1'b0;
+            eng_log_addr <= 28'd0; eng_log_data <= 8'd0;
+            fp_evt_code <= 5'd0; fp_evt_done <= 1'b0; fp_evt_rej <= 1'b0;
+            fp_evt_err <= 1'b0; fp_enc_committed <= 8'd0;
+            fp_enc_commit_evt <= 1'b0; fp_enc_dbl_evt <= 1'b0;
+            step_go_pnl <= 1'b0; pnl_step_rej <= 1'b0;
+            trap_ctl <= 3'd0; trap_addr_r <= 8'd0;
             trap_data <= 16'd0;
             mem_addr_r <= 28'd0; mem_data_w <= 8'd0;
             ar_r <= 28'd0; dr_r <= 8'd0; pr_r <= 8'd0; md_phys <= 1'b0;
@@ -694,6 +838,18 @@ module ssp_bridge #(
             wdg_run_kick  <= 1'b0;
             wdg_park_kick <= 1'b0;
             step_go       <= 1'b0;
+            step_go_pnl   <= 1'b0;
+            pnl_step_rej  <= 1'b0;
+
+            // R50 read-clear registers (a same-cycle event below wins)
+            if (rd_fire && (widx == `SSP_RIDX_BP_HIT)) bp_hit_r <= 7'd0;
+            if (rd_fire && (widx == `SSP_RIDX_FP_EVT)) begin
+                fp_evt_code <= 5'd0;  fp_evt_done <= 1'b0;
+                fp_evt_rej  <= 1'b0;  fp_evt_err  <= 1'b0;
+            end
+            if (rd_fire && (widx == `SSP_RIDX_FP_ENC_STAT)) begin
+                fp_enc_commit_evt <= 1'b0;  fp_enc_dbl_evt <= 1'b0;
+            end
 
             if (rd_fire && (widx == `SSP_RIDX_HALT_REASON))
                 halt_reason <= 4'd0;             // RC per CSV
@@ -705,12 +861,17 @@ module ssp_bridge #(
             if (busrq_act & ~z_busack_n & ~park_act) begin   // park entry
                 pc_latch    <= t80_reg[79:64];  // REG PC field (vector doc 1.1)
                 snap_q      <= t80_reg;
-                halt_reason <= step_busy ? 4'd3         // step re-park (R39)
+                halt_reason <= bp_pending ? (bp_pend_x ? 4'd2   // R50: execute bp
+                                                       : 4'd5)  //      data bp
+                            : step_busy ? 4'd3         // step re-park (R39)
                             : esc_pending ? 4'd4        // escape
                             : 4'd1;                     // fw hold/stop
                 esc_pending <= 1'b0;
+                bp_pending  <= 1'b0;
             end
-            if (!rv_ctrl_ok && park_act)
+            // R50: not while the panel holds the park -- a panel STOP or step
+            // with the RV in reset is legitimate and keeps its own reason
+            if (!rv_ctrl_ok && park_act && !pnl_ctl)
                 halt_reason <= 4'd9;             // wdg_park expiry (D-13)
 
             // G aaaa completion: the injector delivered all 3 bytes -> disarm.
@@ -718,8 +879,19 @@ module ssp_bridge #(
             // (re-arm) wins.
             if (tramp_done) ctr[`SSP_BIT_CTRL_TRAMP_EN] <= 1'b0;
 
+            // R50 panel step (one INSN step): needs SSP_ACTIVE, not the RV
+            if (pnl_step) begin
+                if (step_busy || step_go || !park_act || !ssp_active
+                    || seq_busy || tramp_arm)
+                    pnl_step_rej <= 1'b1;
+                else begin
+                    step_go     <= 1'b1;
+                    step_go_pnl <= 1'b1;
+                end
+            end
+
             if (wr_fire) begin
-                if (step_kick) begin
+                if (step_kick && !pnl_step) begin
                     // R39 arm/reject (parked-only per §9.1; engine idle; no
                     // trampoline armed; sequencer idle).  N=0 and the
                     // reserved MCYCLE/TSTATE modes reject with STEP_ERR.
@@ -746,15 +918,30 @@ module ssp_bridge #(
                     if (mem_wmask[1]) tramp_addr[15:8] <= w1;
                 end
                 // STEP_CTL: written only by the R39 kick decode above
-                `SSP_RIDX_BP0:      begin bp0[7:0] <= w;
-                                      if (mem_wmask[2]) bp0[16] <= w2[0]; end
-                `SSP_RIDX_BP1:      begin bp1[7:0] <= w;
-                                      if (mem_wmask[2]) bp1[16] <= w2[0]; end
-                `SSP_RIDX_BP2:      begin bp2[7:0] <= w;
-                                      if (mem_wmask[2]) bp2[16] <= w2[0]; end
-                `SSP_RIDX_BP3:      begin bp3[7:0] <= w;
-                                      if (mem_wmask[2]) bp3[16] <= w2[0]; end
-                `SSP_RIDX_BP_SKIP:    if (mem_wmask[0]) bp_skip   <= w[3:0];
+                `SSP_RIDX_BP0: begin                // 32-bit: lanes 0..3 (R50)
+                    if (mem_wmask[0]) bp0[7:0]   <= w;
+                    if (mem_wmask[1]) bp0[15:8]  <= w1;
+                    if (mem_wmask[2]) bp0[23:16] <= w2;
+                    if (mem_wmask[3]) bp0[31:24] <= w3;
+                end
+                `SSP_RIDX_BP1: begin
+                    if (mem_wmask[0]) bp1[7:0]   <= w;
+                    if (mem_wmask[1]) bp1[15:8]  <= w1;
+                    if (mem_wmask[2]) bp1[23:16] <= w2;
+                    if (mem_wmask[3]) bp1[31:24] <= w3;
+                end
+                `SSP_RIDX_BP2: begin
+                    if (mem_wmask[0]) bp2[7:0]   <= w;
+                    if (mem_wmask[1]) bp2[15:8]  <= w1;
+                    if (mem_wmask[2]) bp2[23:16] <= w2;
+                    if (mem_wmask[3]) bp2[31:24] <= w3;
+                end
+                `SSP_RIDX_BP3: begin
+                    if (mem_wmask[0]) bp3[7:0]   <= w;
+                    if (mem_wmask[1]) bp3[15:8]  <= w1;
+                    if (mem_wmask[2]) bp3[23:16] <= w2;
+                    if (mem_wmask[3]) bp3[31:24] <= w3;
+                end
                 `SSP_RIDX_TRAP_CTL:   if (mem_wmask[0]) trap_ctl  <= w[2:0];
                 `SSP_RIDX_TRAP_ADDR:  if (mem_wmask[0]) trap_addr_r <= w;
                 `SSP_RIDX_TRAP_DATA: begin
@@ -825,8 +1012,60 @@ module ssp_bridge #(
                 && dec_err != 8'hFF)
                 dec_err <= dec_err + 8'd1;     // saturating (CSV 0xFF0)
 
+            // R50 front panel: shared registers (the panel wins a same-cycle
+            // firmware write), the log, events, the encoder commit, and RUN,
+            // which drops the firmware's hold and console bits (the panel's
+            // intent to resume wins over a FW park, G-8, unless PANEL_LOCK --
+            // the engine checks the lock).
+            if (pnl_ar_we) ar_r    <= pnl_ar_v;
+            if (pnl_dr_we) dr_r    <= pnl_dr_v;
+            if (pnl_pr_we) pr_r    <= pnl_pr_v;
+            if (pnl_md_we) md_phys <= pnl_md_v;
+            if (pnl_log) begin
+                eng_log_addr <= pnl_log_addr;
+                eng_log_data <= pnl_log_data;
+            end
+            if (pnl_evt) begin
+                fp_evt_code <= pnl_evt_code;
+                fp_evt_done <= pnl_evt_done;
+                fp_evt_rej  <= pnl_evt_rej;
+                fp_evt_err  <= pnl_evt_err;
+            end
+            if (fp_enc_commit) begin
+                fp_enc_committed  <= fp_enc_cnt;
+                fp_enc_commit_evt <= 1'b1;
+                ssp_ctrl_r[3:1]   <= fp_enc_cnt[2:0];   // SSP_CTRL.PAGE
+                fp_evt_code <= 5'd20;  fp_evt_done <= 1'b1;
+                fp_evt_rej  <= 1'b0;   fp_evt_err  <= 1'b0;
+            end
+            if (fp_enc_dbl) fp_enc_dbl_evt <= 1'b1;
+            if (pnl_run && ssp_active) begin
+                ctr[`SSP_BIT_CTRL_Z_BUSRQ_N]   <= 1'b0;
+                ctr[`SSP_BIT_CTRL_CONSOLE_OWN] <= 1'b0;
+            end
+
+            // R50 breakpoint hit: latches, then the hand-over (below)
+            if (bp_take) begin
+                bp_hit_r      <= bp_hit_r | {bp_hit_type[2], bp_hit_type[1],
+                                             bp_hit_type[0], bp_hit_slots};
+                bp_hit_addr_r <= bp_hit_addr;
+                bp_hit_pc_r   <= bp_hit_pc;
+                if (!park_act) begin
+                    bp_pending <= 1'b1;
+                    bp_pend_x  <= bp_pend_x | bp_hit_type[0];
+                end
+            end
+            if (busrq_act & ~z_busack_n & ~park_act)   // consumed at park entry
+                bp_pend_x <= 1'b0;
+
             // Escape hand-over LAST: a same-cycle CTRL write loses to the
             // escape (operator sovereignty; D-14 hardware hand-over, R25).
+            // R50: a breakpoint hit hands over the same way (R49 B6) but
+            // keeps the console routing the firmware chose.
+            if (bp_take) begin
+                ctr[`SSP_BIT_CTRL_Z_BUSRQ_N]    <= 1'b1;
+                ctr[`SSP_BIT_CTRL_CONSOLE_OWN]  <= 1'b1;
+            end
             if (esc_take || osd_take) begin
                 if (!park_act) esc_pending       <= 1'b1;
                 ctr[`SSP_BIT_CTRL_Z_BUSRQ_N]    <= 1'b1;
@@ -836,6 +1075,36 @@ module ssp_bridge #(
             end
         end
     end
+
+    // ------------------------------------------------ breakpoints (R50) ---
+    assign bp_cfg  = {bp3, bp2, bp1, bp0};
+    assign bp_arm  = ssp_active & rv_ctrl_ok;     // = the FW park gating (B1)
+    assign bp_xsup = step_busy;                   // step / continue (B5)
+
+    // ------------------------------------------------ front panel (R50) ---
+    fp_engine u_fp (
+        .clk (clk), .rst_n (rst_n),
+        .fp_present (fp_present), .fp_sw (fp_sw), .fp_fn (fp_fn),
+        .ssp_active (ssp_active),
+        .panel_lock (ctr_eff[`SSP_BIT_CTRL_PANEL_LOCK]),
+        .parked (park_act), .seq_busy (seq_busy),
+        .step_busy (step_busy | step_go),
+        .step_err (pnl_step_rej | step_to_err),
+        .tramp_done (tramp_done),
+        .ar (ar_r), .pr (pr_r), .md (md_phys),
+        .pnl_stop (pnl_stop), .pnl_hold (pnl_hold),
+        .pnl_kick (pnl_kick), .pnl_rnw (pnl_rnw), .pnl_isio (pnl_isio),
+        .pnl_phys (pnl_phys), .pnl_addr (pnl_addr), .pnl_wdata (pnl_wdata),
+        .pnl_done (pnl_done), .pnl_err (pnl_err), .pnl_rdata (rd_cap),
+        .pnl_step (pnl_step), .pnl_vent (pnl_vent), .pnl_tramp (pnl_tramp),
+        .pnl_target (pnl_target), .pnl_sysrst (pnl_sysrst), .pnl_run (pnl_run),
+        .pnl_busy (pnl_busy),
+        .ar_we (pnl_ar_we), .ar_v (pnl_ar_v), .dr_we (pnl_dr_we), .dr_v (pnl_dr_v),
+        .pr_we (pnl_pr_we), .pr_v (pnl_pr_v), .md_we (pnl_md_we), .md_v (pnl_md_v),
+        .log_we (pnl_log), .log_addr (pnl_log_addr), .log_data (pnl_log_data),
+        .evt (pnl_evt), .evt_code (pnl_evt_code), .evt_done (pnl_evt_done),
+        .evt_rej (pnl_evt_rej), .evt_err (pnl_evt_err)
+    );
 
     // ------------------------------------------------ STATUS --------------
     wire [22:0] status_bits;
@@ -849,7 +1118,7 @@ module ssp_bridge #(
     assign status_bits[`SSP_BIT_STATUS_SSP_ACTIVE]    = ssp_active;
     assign status_bits[`SSP_BIT_STATUS_S32]           = s32_disable;
     assign status_bits[`SSP_BIT_STATUS_FW_CONSOLE_OK] = console_own;
-    assign status_bits[`SSP_BIT_STATUS_ENG_STOP_LATCH]= panel_stop;
+    assign status_bits[`SSP_BIT_STATUS_ENG_STOP_LATCH]= pnl_stop;   // R50 panel STOP latch
     assign status_bits[`SSP_BIT_STATUS_SEQ_BUSY]      = seq_busy;
     assign status_bits[`SSP_BIT_STATUS_WDG_DEAD]      = ~park_dead_l;
     assign status_bits[`SSP_BIT_STATUS_AT_BOUNDARY]   = at_boundary_q;
@@ -887,11 +1156,13 @@ module ssp_bridge #(
         `SSP_RIDX_LIVE_REG5:     q_reg = t80_reg[191:160];
         `SSP_RIDX_LIVE_REG6:     q_reg = {12'd0, t80_reg[211:192]};
         `SSP_RIDX_STEP_CTL:      q_reg = {19'd0, step_err, 1'b0, step_ctl};
-        `SSP_RIDX_BP0:           q_reg = {15'd0, bp0};
-        `SSP_RIDX_BP1:           q_reg = {15'd0, bp1};
-        `SSP_RIDX_BP2:           q_reg = {15'd0, bp2};
-        `SSP_RIDX_BP3:           q_reg = {15'd0, bp3};
-        `SSP_RIDX_BP_SKIP:       q_reg = {28'd0, bp_skip};
+        `SSP_RIDX_BP0:           q_reg = bp0;
+        `SSP_RIDX_BP1:           q_reg = bp1;
+        `SSP_RIDX_BP2:           q_reg = bp2;
+        `SSP_RIDX_BP3:           q_reg = bp3;
+        `SSP_RIDX_BP_HIT:        q_reg = {25'd0, bp_hit_r};
+        `SSP_RIDX_BP_HIT_ADDR:   q_reg = {4'd0, bp_hit_addr_r};
+        `SSP_RIDX_BP_HIT_PC:     q_reg = {16'd0, bp_hit_pc_r};
         `SSP_RIDX_TRAP_CTL:      q_reg = {29'd0, trap_ctl};
         `SSP_RIDX_TRAP_ADDR:     q_reg = {24'd0, trap_addr_r};
         `SSP_RIDX_TRAP_DATA:     q_reg = {16'd0, trap_data};
@@ -903,11 +1174,15 @@ module ssp_bridge #(
         `SSP_RIDX_DR:            q_reg = {24'd0, dr_r};
         `SSP_RIDX_PR:            q_reg = {24'd0, pr_r};
         `SSP_RIDX_ENG_STAT:      q_reg = {26'd0, eng_err, 1'b0, eng_stat_last_op};
-        `SSP_RIDX_ENG_LOG_ADDR:  q_reg = {4'd0, ar_r};
-        `SSP_RIDX_ENG_LOG_DATA:  q_reg = {24'd0, rd_cap};
+        `SSP_RIDX_ENG_LOG_ADDR:  q_reg = {4'd0, eng_log_addr};
+        `SSP_RIDX_ENG_LOG_DATA:  q_reg = {24'd0, eng_log_data};
         `SSP_RIDX_SD_CTL:        q_reg = {30'd0, sd_ctl[1:0]};
         `SSP_RIDX_WDG_STAT:      q_reg = {29'd0, wdg_park_arm,
                                           park_dead_l, run_expired_l};
+        // R50: IRQ_EN / IRQ_PENDING were missing from this mux (they read 0
+        // since P1a; nothing read them until the monitor's breakpoint wait)
+        `SSP_RIDX_IRQ_EN:        q_reg = {20'd0, irq_en};
+        `SSP_RIDX_IRQ_PENDING:   q_reg = {20'd0, irq_pending};
         `SSP_RIDX_CONN_ROUTE:    q_reg = {28'd0, conn_route};
         `SSP_RIDX_MBX0:          q_reg = {24'd0, mbx0};
         `SSP_RIDX_MBX1:          q_reg = {24'd0, mbx1};
@@ -917,6 +1192,14 @@ module ssp_bridge #(
         `SSP_RIDX_LED_ADDR:      q_reg = {24'd0, led_addr};
         `SSP_RIDX_LED_DATA0:     q_reg = {22'd0, led_data0};
         `SSP_RIDX_LED_DATA1:     q_reg = {8'd0, led_data1};
+        `SSP_RIDX_FP_SW:         q_reg = fp_sw;
+        `SSP_RIDX_FP_FN:         q_reg = {14'd0, fp_fn};
+        `SSP_RIDX_FP_ENC_CNT:    q_reg = {24'd0, fp_enc_cnt};
+        `SSP_RIDX_FP_ENC_STAT:   q_reg = {19'd0, fp_enc_commit_evt, fp_enc_dbl_evt,
+                                          fp_enc_committed[2:0], fp_enc_committed};
+        `SSP_RIDX_FP_EVT:        q_reg = {22'd0, s32_disable, fp_present,
+                                          fp_evt_err, fp_evt_rej, fp_evt_done,
+                                          fp_evt_code};
         `SSP_RIDX_ESC_CHAR:      q_reg = {24'd0, esc_char};
         `SSP_RIDX_TICK_US:       q_reg = tick_us;
         `SSP_RIDX_UART_RXDATA:   q_reg = {24'd0, uart_rx_avail ? uart_rx_rnext

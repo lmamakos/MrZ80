@@ -186,6 +186,22 @@ entity MicrocomputerZ80CPM is
 		ssp_ph_err		: out std_logic;
 		ssp_ph_rdata	: out std_logic_vector(7 downto 0);
 		ssp_t80_reg		: out std_logic_vector(211 downto 0);
+		-- R50 breakpoints (ssp_bp, D-42): the four slots as the bridge holds
+		-- them, the bridge's arm (a park can follow, R49 B1) and its
+		-- execute-match suppression (a step is running), and the hit report.
+		ssp_bp_cfg		: in  std_logic_vector(127 downto 0) := (others => '0');
+		ssp_bp_arm		: in  std_logic := '0';
+		ssp_bp_xsup		: in  std_logic := '0';
+		ssp_bp_hit		: out std_logic;
+		ssp_bp_slots	: out std_logic_vector(3 downto 0);
+		ssp_bp_type		: out std_logic_vector(2 downto 0);
+		ssp_bp_addr		: out std_logic_vector(27 downto 0);
+		ssp_bp_pc		: out std_logic_vector(15 downto 0);
+		-- R50 front-panel sense ports (D-05, SSP_DESIGN 11.6): the debounced
+		-- toggle bank S31..S0 and the encoder cursor, read by the Z80 at
+		-- $FC-$FF and $FB.  All zero while no panel board is present.
+		fp_sense_sw		: in  std_logic_vector(31 downto 0) := (others => '0');
+		fp_sense_enc	: in  std_logic_vector(7 downto 0) := (others => '0');
 		-- R44: the SSP's own terminal is on screen and takes the keyboard;
 		-- this terminal then keeps no keys (they are still decoded)
 		ssp_vdu_own		: in  std_logic := '0';
@@ -229,6 +245,9 @@ architecture struct of MicrocomputerZ80CPM is
 	signal t80_ts					: std_logic_vector(2 downto 0);
 	signal t80_alt					: std_logic;
 	signal t80_would_boundary		: std_logic;
+	signal t80_insn_start			: std_logic;	-- R50: M1 of an instruction's first byte
+	signal tramp_din				: std_logic_vector(7 downto 0);	-- cpuDataIn + trampoline
+	signal tramp_active				: std_logic;
 
 	-- Define some T80 control signals that are hardwired for the moment, but
 	-- future cleverness awaits.   This allows us to wire these up to the
@@ -307,6 +326,8 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_blockDevCS				: std_logic :='1';   -- hps_blockdev at $90-$97
 	signal blockDevDataOut			: std_logic_vector(7 downto 0);
 	signal n_fpLatchCS				: std_logic :='1';   -- I/O port 0xFF latch
+	signal n_fpSenseCS				: std_logic :='1';   -- R50: panel sense reads $F8-$FF
+	signal fpSenseDataOut			: std_logic_vector(7 downto 0);
 	signal n_fpSubsysCS				: std_logic :='1';   -- FrontPanel_Subsystem 8-port window at 0xA0..0xA7
 	signal n_mmuCS					: std_logic :='1';   -- MMU 16-port window at 0xB0..0xBF
 	signal n_timerCS				: std_logic :='1';   -- BenchTimer 16-port window at 0xC0..0xCF
@@ -542,6 +563,7 @@ port map(
 	ts => t80_ts,
 	alt => t80_alt,
 	would_boundary => t80_would_boundary,
+	insn_start => t80_insn_start,
 	-- LOCAL (D-25): FREEZE_req_n is a dead port in the T80 (R28 erratum);
 	-- the park request is BUSRQ_n. FREEZE_any is the P1b step-mode hook.
 	FREEZE_req_n => '1', FREEZE_any => ssp_freeze_any,
@@ -596,12 +618,43 @@ port map (
 	arm       => ssp_tramp_arm,
 	target    => ssp_tramp_target,
 	done      => ssp_tramp_done,
-	active    => open,
+	active    => tramp_active,
 	addr      => cpuAddress,
 	mreq_n    => n_MREQ,
 	rd_n      => n_RD,
 	din_in    => cpuDataIn,
-	din_out   => t80_din
+	din_out   => tramp_din
+);
+
+-- Breakpoints (R50, D-42): physical-address compare on the T80's own memory
+-- cycles (its pins before z80_bus_mux, MMU output) and the execute-breakpoint
+-- JR $ injection, chained after the trampoline on the CPU data input.  Idle
+-- (no slot enabled, or ssp_bp_arm low): t80_din = tramp_din.
+bp : entity work.ssp_bp
+port map (
+	clk        => clk,
+	rst_n      => t80_rst_n,
+	cfg        => ssp_bp_cfg,
+	arm        => ssp_bp_arm,
+	x_sup      => ssp_bp_xsup,
+	tramp_act  => tramp_active,
+	busak_n    => n_BUSAK,
+	m1_n       => t80_m1_n,
+	mreq_n     => t80_mreq_n,
+	rd_n       => t80_rd_n,
+	wr_n       => t80_wr_n,
+	halt_n     => n_HALT,
+	insn_start => t80_insn_start,
+	addr       => t80_addr,
+	phys       => mmu_phys_addr,
+	din_in     => tramp_din,
+	din_out    => t80_din,
+	hit        => ssp_bp_hit,
+	hit_slots  => ssp_bp_slots,
+	hit_type   => ssp_bp_type,
+	hit_addr   => ssp_bp_addr,
+	hit_pc     => ssp_bp_pc,
+	injecting  => open
 );
 
 ssp_cpu_cen        <= cpu_cen;
@@ -1272,6 +1325,16 @@ n_interface2CS <= '0' when cpuAddress(7 downto 1) = "1000001" and (n_ioWR='0' or
 n_sdCardCS <= '0' when cpuAddress(7 downto 3) = "10001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $88-$8F
 n_blockDevCS <= '0' when cpuAddress(7 downto 3) = "10010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $90-$97 (HPS image block device)
 n_fpLatchCS <= '0' when cpuAddress(7 downto 0) = x"FF" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $FF (front-panel data latch)
+-- R50 (D-05, SSP_DESIGN 11.6): READS of $F8-$FF return the front-panel sense
+-- ports; $FF writes still go to the fpLatch above (its read-back is gone -- no
+-- Z80 program reads it, design 3).
+n_fpSenseCS <= '0' when cpuAddress(7 downto 3) = "11111" and n_ioRD = '0' else '1'; -- 8 Bytes $F8-$FF (panel sense, read)
+fpSenseDataOut <= fp_sense_sw(31 downto 24) when cpuAddress(2 downto 0) = "111" else  -- $FF S31..S24
+                  fp_sense_sw(23 downto 16) when cpuAddress(2 downto 0) = "110" else  -- $FE S23..S16
+                  fp_sense_sw(15 downto 8)  when cpuAddress(2 downto 0) = "101" else  -- $FD S15..S8
+                  fp_sense_sw(7 downto 0)   when cpuAddress(2 downto 0) = "100" else  -- $FC S7..S0
+                  fp_sense_enc              when cpuAddress(2 downto 0) = "011" else  -- $FB encoder
+                  x"00";                                                              -- $F8-$FA reserved
 n_fpSubsysCS <= '0' when cpuAddress(7 downto 3) = "10100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $A0-$A7 (front-panel subsystem)
 n_mmuCS <= '0' when cpuAddress(7 downto 4) = "1011" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $B0-$BF (MMU)
 n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $C0-$CF (benchmark timers)
@@ -1315,6 +1378,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  interface2DataOut   when (n_interface2CS = '0') else
                  sdCardDataOut       when (n_sdCardCS = '0') else
                  blockDevDataOut     when (n_blockDevCS = '0') else
+                 fpSenseDataOut      when (n_fpSenseCS = '0') else
                  fpLatchDataOut      when (n_fpLatchCS = '0') else
                  fpSubsysDataOut     when (n_fpSubsysCS = '0') else
                  timerDataOut        when (n_timerCS = '0') else

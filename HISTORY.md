@@ -4063,3 +4063,32 @@ frequency counter on `USER_IO[5]` reads **499.99721 kHz** against the
 fabric's exact 500000.000 Hz division of `clk_sys` -- **--5.58 ppm**, which
 is the MiSTer oscillator's own accuracy, not the divider's. The weak-pull-up
 high half-cycle drove the counter's input fine at 500 kHz.
+
+## Breakpoints and the front-panel engine; panel switch interface stubbed (2026-11-16)
+
+SSP round R50 (`doc/SSP_DESIGN.md` §17 R50, decision D-43).  Simulation-green, not
+yet on hardware.
+
+- **Breakpoints.** Four slots, each an execute / data-read / data-write breakpoint
+  on a 28-bit physical address (`ssp/rtl/ssp_bp.vhd`, in the CPM core after the
+  reset-vector trampoline).  Execute slots stop before the instruction (a `JR $` is
+  fed to the T80 in its place); data slots stop after the instruction that made the
+  access.  The T80 gained one output, `insn_start`, so a slot never stops on the byte
+  after a DD/FD/CB/ED prefix.  Monitor commands `B` and `BC`; a hit brings the monitor
+  up with a `BREAK ...` line.
+- **Front panel.** The switch interface (`ssp/rtl/fp_capture.v`) frames the board's
+  74HC165 chain on `USER_IO[5]`/`[4]`, rejects frames from a missing board, debounces
+  every input (~5 ms) and decodes the encoder; the macro sequencer
+  (`ssp/rtl/fp_engine.v`) runs the levers in hardware, also with the SSP firmware dead.
+  **`localparam FP_LIVE = 1'b0` in `MrZ80.sv`** keeps the panel inputs inactive and the
+  free-running 500 kHz clock on `USER_IO[5]` until the board exists.
+- **Z80-visible change:** reads of ports `$F8`-`$FF` now return the panel sense
+  switches (all 0 without a board); `$FF` *writes* still drive the front-panel latch,
+  but `$FF` no longer reads it back.
+- Found along the way: the SSP bridge's `IRQ_EN`/`IRQ_PENDING` registers read 0 since
+  P1a (fixed); `sim/check_seam.py` had not parsed the CPM entity since its
+  `RX_BUFFER_SIZE` generic was added (fixed); after a park the T80's register export
+  shows a value loaded from memory only one instruction later (documented, unchanged);
+  the simulation copy `sim/MicrocomputerZ80CPM_sim.vhd` had never received the R48
+  Dazzler changes, so the CPM-level GHDL benches ran without it (re-synced; their file
+  lists and `sim/sim_unused_io.asm` updated).

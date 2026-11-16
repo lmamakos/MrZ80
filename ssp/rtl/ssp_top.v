@@ -86,8 +86,15 @@ module ssp_top #(
     input  wire        osd_esc_en,    // OSD bit 22: Serial Escape (OM)
     input  wire        osd_enter,     // R44: 1-clk, OSD "Enter SSP Monitor"
     input  wire        osd_vid,       // R44: OSD "SSP Console" = Video
-    input  wire        esc_disable,   // panel frame bit 32 toggle (P1b: fp)
-    input  wire        panel_stop,    // panel STOP latch (P1b: fp_engine)
+    // ---- front panel (R50): fp_capture at the integrator; all zero while
+    //      no board is present (fp_engine inside the bridge runs the levers)
+    input  wire        fp_present,
+    input  wire        fp_esc,        // frame bit 32: escape / monitor-disable toggle
+    input  wire [31:0] fp_sw,         // S31..S0
+    input  wire [17:0] fp_fn,         // F1+ .. F9-
+    input  wire [7:0]  fp_enc_cnt,
+    input  wire        fp_enc_commit,
+    input  wire        fp_enc_dbl,
     input  wire [15:0] baud_increment,// O9B table value (shared SNAC truth)
 
     // ---- Z80 boundary (via z80_bus_mux at the CPM core, D-26) ----------
@@ -116,6 +123,15 @@ module ssp_top #(
     output wire        sys_rst_req,  // R47: monitor RESET SYSTEM -> whole-core reset latch
     output wire        int_hold,     // R39: INT blocked for the Z80 during the
                                     //   single-step sequence (to CPM INT gate)
+    // breakpoints (R50): to / from ssp_bp at the CPM boundary
+    output wire [127:0] bp_cfg,
+    output wire        bp_arm,
+    output wire        bp_xsup,
+    input  wire        bp_hit,
+    input  wire [3:0]  bp_hit_slots,
+    input  wire [2:0]  bp_hit_type,
+    input  wire [27:0] bp_hit_addr,
+    input  wire [15:0] bp_hit_pc,
     // engine master (mux inputs)
     output wire        eng_own,
     output wire [15:0] eng_addr,
@@ -167,7 +183,7 @@ module ssp_top #(
     output reg  [31:0] dbg_bus_errs
 );
 
-    wire ssp_active = osd_ok & ~esc_disable;
+    wire ssp_active = osd_ok & ~fp_esc;   // the panel's escape toggle disables the monitor (P-B)
 
     // ------------------------------------------------ OSD ROM mount -------
     // No reset term on purpose (see header): power-up values only.
@@ -324,7 +340,7 @@ module ssp_top #(
         .z_would_boundary (z_would_boundary), .t80_reg (t80_reg),
         .ssp_active (ssp_active), .osd_esc_en (osd_esc_en),
         .osd_enter (osd_enter), .osd_vid (osd_vid),
-        .s32_disable (esc_disable), .panel_stop (panel_stop),
+        .s32_disable (fp_esc),
         .rv_rst_n (rv_run_n), .rv_stalled (rv_stalled), .rv_alive (rv_alive),
         .z_busrq_n (z_busrq_n), .z_reset_n (z_reset_n),
         .z_wait_n (z_wait_n), .z_cen_gate (z_cen_gate),
@@ -350,6 +366,12 @@ module ssp_top #(
         .tramp_done (tramp_done),
         .uart_esc_evt (uart_esc_evt),
         .console_own (console_own), .parked (parked),
+        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
+        .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
+        .fp_present (fp_present), .fp_sw (fp_sw), .fp_fn (fp_fn),
+        .fp_enc_cnt (fp_enc_cnt), .fp_enc_commit (fp_enc_commit),
+        .fp_enc_dbl (fp_enc_dbl),
         .ssp_irq (ssp_irq)
     );
 

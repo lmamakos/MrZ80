@@ -17,7 +17,7 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 |---|---|
 | LED data line | `USER_OUT[6]` of the MiSTer `USER_IO` header |
 | Subsystem I/O window | `$A0–$A7` (decoder: `cpuAddress(7 downto 3) = "10100"`) |
-| Latch port feeding chain bits | `$FF` (R/W, legacy IMSAI-style output latch) |
+| Latch port feeding chain bits | `$FF` (write; legacy IMSAI-style output latch -- since R50 a **read** of `$FF` returns the panel's sense switches S31..S24, see `HARDWARE.md`) |
 | Capture-chain length | `CHAIN_BITS => 384` at the `FrontPanel_Subsystem` instantiation |
 | LED count | `NUM_LEDS = 256` |
 | Refresh rate | 75 Hz (a `refresh_tick` every 666 666 clk at 50 MHz) |

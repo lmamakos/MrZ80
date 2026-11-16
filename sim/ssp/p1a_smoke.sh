@@ -36,7 +36,7 @@ fi
 
 fail=0
 # PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJ}" == *$1* ]]; }
+want() { [[ "${PARTS:-ABCDEFGHIJK}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -680,7 +680,7 @@ TAG=J
   printf 'RESET CPUX\r'
   printf 'RESET S 5\r'                               # junk after the target: nothing happens
   printf 'RXYZ\r'
-  printf 'B\r'
+  printf 'QX\r'                                      # (R50: B is BREAK now)
   printf 'REG\r'
   printf 'MA\r'
   printf 'ST\r'                                      # one step ...
@@ -706,7 +706,7 @@ check "RE is ambiguous: both candidates listed"       '^\? RE: REGISTERS RESET$'
 check "RES: RESET is a candidate but not run"         '^\? RES: RESET$'
 check "bare RESET names its targets"                  '^\? RESET: CPU SYSTEM$'
 n_qJ=$(grep -ac '^?$' "$WORK/J.norm.log")
-[ "$n_qJ" -eq 5 ] && echo "  ok: 5 plain '?' (RESET X, RESET CPUX, RESET S 5, RXYZ, B)" \
+[ "$n_qJ" -eq 5 ] && echo "  ok: 5 plain '?' (RESET X, RESET CPUX, RESET S 5, RXYZ, QX)" \
   || { echo "  FAIL: expected 5 '?', got $n_qJ"; fail=1; }
 check "REG = REGISTERS"                               '^PC=[0-9A-F]{4} SP='
 check "MA = MAP"                                      '^F0  page '
@@ -828,6 +828,84 @@ check "CTRL reads back bit 10 (CTRL = 00000522)"      '^[$]20000004 @ hex\. cr +
 check "STATUS.SYS_RST (bit 22) follows"               '^[$]2000000[cC] @ \$400000 and hex\. cr +00400000 *$'
 check "...and drops with it"                          '^[$]2000000[cC] @ \$400000 and hex\. cr +00000000 *$'
 absent "no unknown words"                             'not found'
+fi
+
+if want K; then
+# ======================= Part K: breakpoints (R50, D-42) ===============================
+# The BFM's twin of ssp_bp (z80_bfm.v; the RTL itself is proven on the real T80 and
+# MMU by sim/tb_bp.vhd).  The model's MMU read-back gives frame 0 = page 3BBF, so
+# logical 0100 = physical EEFC100, 1234 = EEFD234, 1235 = EEFD235.  Code: the boot
+# loop JP 0100 at 0100, and at 0600 LD A,(1234) ; LD (1235),A ; JP 0600.
+TAG=K
+{
+  printf '\x1d'
+  printf '?\r'
+  printf 'B\r'                                       # four slots, all OFF
+  printf 'B 0 100\r'                                 # execute (default X)
+  printf 'B 4 100\r'                                 # no slot 4 -> ?
+  printf 'B 1 1234 r\r'                              # data read (type letters any case)
+  printf 'B 2 1235 W\r'                              # data write
+  printf 'B 3 1234 Q\r'                              # no type Q -> ?
+  printf 'B 3 12345\r'                               # logical > FFFF -> ?
+  printf 'B\r'                                       # three set, one OFF
+  printf 'G\r'                                       # steps off 0100, runs, hits 0100 again
+  printf 'R\r'
+  printf 'BC 0\r'
+  printf 'G 600\r'                                   # LD A,(1234): read hit, stops AFTER
+  printf 'R\r'
+  printf 'G\r'                                       # its step runs LD (1235),A: write hit
+  printf 'S\r'                                       # JP 0600
+  printf 'S 3\r'                                     # LD A,(1234) hits: the trace ends
+  printf 'PHY\r'
+  printf 'B 3 EEFC100 XRW\r'                         # physical address, all types
+  printf 'LOG\r'
+  printf 'B\r'
+  printf 'BC\r'                                      # all clear
+  printf 'B\r'
+  printf 'G\r'                                       # nothing enabled: plain continue
+  printf '\x1d'
+  printf 'F\r'
+  printf '$20000064 @ hex. cr\r'                     # BP_HIT read-clear: 0
+  printf '$20000054 @ hex. cr\r'                     # BP0 cleared
+} | runmodel K +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part K console ---"; cat "$WORK/K.norm.log"
+check "help lists B"                                  '^B \[N AAAA \[T\]\] BREAKPOINTS'
+n_off=$(grep -ac '^B[0-3] OFF$' "$WORK/K.norm.log")
+[ "$n_off" -eq 11 ] && echo "  ok: OFF lines: 4 + 1 + 1 + 1 + 4 (empty, one left, BC 0, slot 0 after PHY, after BC)" \
+  || { echo "  FAIL: expected 11 'Bn OFF' lines, got $n_off"; fail=1; }
+check "B 0 100: execute slot, logical -> physical"    '^B0 X-- 0100 -> EEFC100$'
+check "B 1 1234 r: data read slot"                    '^B1 -R- 1234 -> EEFD234$'
+check "B 2 1235 W: data write slot"                   '^B2 --W 1235 -> EEFD235$'
+n_qK=$(grep -ac '^?$' "$WORK/K.norm.log")
+[ "$n_qK" -eq 3 ] && echo "  ok: 3 '?' (slot 4, type Q, address 12345)" \
+  || { echo "  FAIL: expected 3 '?', got $n_qK"; fail=1; }
+check "execute hit: stopped BEFORE 0100"              '^BREAK 0 X @EEFC100 PC=0100$'
+check "...R shows PC=0100"                            '^PC=0100 '
+check "BC 0 clears slot 0"                            '^B0 OFF$'
+check "read hit: stopped AFTER LD A,(1234)"           '^BREAK 1 R @EEFD234 BY 0600 PC=0603$'
+check "...R shows PC=0603"                            '^PC=0603 '
+check "G's step ran LD (1235),A: write hit, still parked" '^BREAK 2 W @EEFD235 BY 0603 PC=0606$'
+check "S steps the JP"                                '^0600: 3A 34 12 32 '
+n_sK=$(grep -aEc '^0603: 32 35 12 ' "$WORK/K.norm.log")
+[ "$n_sK" -eq 1 ] && echo "  ok: S 3 ended after the step that hit (one 0603 line)" \
+  || { echo "  FAIL: expected one '0603:' step line, got $n_sK"; fail=1; }
+n_rK=$(grep -ac '^BREAK 1 R @EEFD234 BY 0600 PC=0603$' "$WORK/K.norm.log")
+[ "$n_rK" -eq 2 ] && echo "  ok: the read hit reported twice (G 600, then inside S 3)" \
+  || { echo "  FAIL: expected 2 read-hit reports, got $n_rK"; fail=1; }
+check "PHY: a physical slot with all three types"     '^B3 XRW PHYS EEFC100$'
+check "BC clears all"                                 '^CLEARED$'
+check "BP_HIT is clear afterwards"                    '^[$]20000064 @ hex\. cr +00000000 *$'
+check "BP0 register cleared"                          '^[$]20000054 @ hex\. cr +00000000 *$'
+n_go=$(grep -ac '^GO$' "$WORK/K.norm.log")
+[ "$n_go" -eq 2 ] && echo "  ok: GO printed only when the Z80 was really let go (2)" \
+  || { echo "  FAIL: expected 2 'GO', got $n_go"; fail=1; }
+n_xs=$(grep -aEc 'p1a-bp .*type=001 .*xsup=1' "$WORK/K.events.log")
+[ "$n_xs" -eq 0 ] && echo "  ok: no execute hit while a step ran (x_sup)" \
+  || { echo "  FAIL: $n_xs execute hits during a step"; fail=1; }
+ev    "the hardware reported the execute hit"         'p1a-bp .*slots=0001 type=001 addr=eefc100 pc=0100'
+ev    "the hardware reported the write hit"           'p1a-bp .*slots=0100 type=100 addr=eefd235 pc=0603'
+absent "no unknown words"                             'not found'
+if grep -aq 'p1a-ERR' "$WORK/K.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part K)"; fail=1; fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

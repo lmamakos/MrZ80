@@ -113,6 +113,7 @@ entity T80 is
 		FREEZE_req_n	: in std_logic;	-- LOCAL (MrZ80 D-25): park request (assert-low)
 		FREEZE_any	: in std_logic;	-- LOCAL (MrZ80 D-25): allow off-boundary grant (step M/T)
 		would_boundary	: out std_logic;	-- LOCAL (MrZ80 D-25): last-T_Res-of-instruction qualifier
+		insn_start	: out std_logic;	-- LOCAL (MrZ80 R50): this M1 fetches an instruction's first byte
 		REG		: out std_logic_vector(211 downto 0) -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
 	);
 end T80;
@@ -284,6 +285,16 @@ begin
 	                 and not (MCycle = "110" and Mode = 1 and ISet /= "01") )
 	           and (Prefix = "00") else '0';
 	would_boundary <= freeze_ok;
+
+	-- LOCAL (MrZ80 R50, breakpoints R49 B2): insn_start qualifies an opcode
+	-- fetch (MCycle 1) as the FIRST byte of an instruction.  Prefix is decoded
+	-- from IR, which still holds the previous byte until the end of T2, so
+	-- during the M1 of the byte after a DD/FD/CB/ED prefix it is non-zero; an
+	-- execute breakpoint injected there would drop the prefix.  Interrupt and
+	-- NMI acknowledge cycles are not instruction fetches.  Combinational from
+	-- registered state; meaningful only while M1_n is low.
+	insn_start <= '1' when Prefix = "00" and IntCycle = '0' and NMICycle = '0'
+	              else '0';
 
 	mcode : T80_MCode
 		generic map(

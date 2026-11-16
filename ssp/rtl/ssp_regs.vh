@@ -87,7 +87,7 @@
 `define SSP_STATUS_SYS_RST        32'h00400000  // 22:22
 `define SSP_BIT_STATUS_SYS_RST    22         // bit index
 
-`define SSP_HALT_REASON      32'h20000010  // R reset 32'h00000000 | halt reason codes sec 10.3 (+wdg): 1=fw-hold/stop 2=bp 3=step one-shot re-park (R39) 4=escape 9=wdg_park; read clears
+`define SSP_HALT_REASON      32'h20000010  // R reset 32'h00000000 | halt reason codes sec 10.3 (+wdg): 1=fw-hold/panel stop 2=execute breakpoint (stopped BEFORE the instruction at PC; R50) 3=step one-shot re-park (R39) 4=escape 5=data breakpoint (stopped AFTER the instruction that made the access; R50) 9=wdg_park; a breakpoint hit outranks the step and escape codes; read clears
 `define SSP_RIDX_HALT_REASON  10'h004      // word index (offset/4)
 `define SSP_HALT_REASON_RESET 32'h00000000          // reset value
 `define SSP_HALT_REASON_RESET_4 4'h0     // reset, 4-bit sized
@@ -158,53 +158,79 @@
 `define SSP_STEP_CTL_STEP_ERR       32'h00001000  // 12:12
 `define SSP_BIT_STEP_CTL_STEP_ERR   12         // bit index
 
-`define SSP_BP0              32'h20000054  // RW reset 32'h00000000 | breakpoint 0
+`define SSP_BP0              32'h20000054  // RW reset 32'h00000000 | breakpoint slot 0 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
 `define SSP_RIDX_BP0          10'h015      // word index (offset/4)
 `define SSP_BP0_RESET 32'h00000000          // reset value
-`define SSP_BP0_RESET_17 17'h0     // reset, 17-bit sized
-`define SSP_BP0_EN             32'h00010000  // 16:16
-`define SSP_BIT_BP0_EN         16         // bit index
-`define SSP_BP0_ADDR           32'h0000FFFF  // 15:0
-`define SSP_HI_BP0_ADDR       15          // field high index
+`define SSP_BP0_X              32'h80000000  // 31:31
+`define SSP_BIT_BP0_X          31         // bit index
+`define SSP_BP0_W              32'h40000000  // 30:30
+`define SSP_BIT_BP0_W          30         // bit index
+`define SSP_BP0_R              32'h20000000  // 29:29
+`define SSP_BIT_BP0_R          29         // bit index
+`define SSP_BP0_EN             32'h10000000  // 28:28
+`define SSP_BIT_BP0_EN         28         // bit index
+`define SSP_BP0_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_BP0_ADDR       27          // field high index
 `define SSP_LO_BP0_ADDR       0          // field low index
 
-`define SSP_BP1              32'h20000058  // RW reset 32'h00000000 | breakpoint 1
+`define SSP_BP1              32'h20000058  // RW reset 32'h00000000 | breakpoint slot 1 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
 `define SSP_RIDX_BP1          10'h016      // word index (offset/4)
 `define SSP_BP1_RESET 32'h00000000          // reset value
-`define SSP_BP1_RESET_17 17'h0     // reset, 17-bit sized
-`define SSP_BP1_EN             32'h00010000  // 16:16
-`define SSP_BIT_BP1_EN         16         // bit index
-`define SSP_BP1_ADDR           32'h0000FFFF  // 15:0
-`define SSP_HI_BP1_ADDR       15          // field high index
+`define SSP_BP1_X              32'h80000000  // 31:31
+`define SSP_BIT_BP1_X          31         // bit index
+`define SSP_BP1_W              32'h40000000  // 30:30
+`define SSP_BIT_BP1_W          30         // bit index
+`define SSP_BP1_R              32'h20000000  // 29:29
+`define SSP_BIT_BP1_R          29         // bit index
+`define SSP_BP1_EN             32'h10000000  // 28:28
+`define SSP_BIT_BP1_EN         28         // bit index
+`define SSP_BP1_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_BP1_ADDR       27          // field high index
 `define SSP_LO_BP1_ADDR       0          // field low index
 
-`define SSP_BP2              32'h2000005C  // RW reset 32'h00000000 | breakpoint 2
+`define SSP_BP2              32'h2000005C  // RW reset 32'h00000000 | breakpoint slot 2 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
 `define SSP_RIDX_BP2          10'h017      // word index (offset/4)
 `define SSP_BP2_RESET 32'h00000000          // reset value
-`define SSP_BP2_RESET_17 17'h0     // reset, 17-bit sized
-`define SSP_BP2_EN             32'h00010000  // 16:16
-`define SSP_BIT_BP2_EN         16         // bit index
-`define SSP_BP2_ADDR           32'h0000FFFF  // 15:0
-`define SSP_HI_BP2_ADDR       15          // field high index
+`define SSP_BP2_X              32'h80000000  // 31:31
+`define SSP_BIT_BP2_X          31         // bit index
+`define SSP_BP2_W              32'h40000000  // 30:30
+`define SSP_BIT_BP2_W          30         // bit index
+`define SSP_BP2_R              32'h20000000  // 29:29
+`define SSP_BIT_BP2_R          29         // bit index
+`define SSP_BP2_EN             32'h10000000  // 28:28
+`define SSP_BIT_BP2_EN         28         // bit index
+`define SSP_BP2_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_BP2_ADDR       27          // field high index
 `define SSP_LO_BP2_ADDR       0          // field low index
 
-`define SSP_BP3              32'h20000060  // RW reset 32'h00000000 | breakpoint 3
+`define SSP_BP3              32'h20000060  // RW reset 32'h00000000 | breakpoint slot 3 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
 `define SSP_RIDX_BP3          10'h018      // word index (offset/4)
 `define SSP_BP3_RESET 32'h00000000          // reset value
-`define SSP_BP3_RESET_17 17'h0     // reset, 17-bit sized
-`define SSP_BP3_EN             32'h00010000  // 16:16
-`define SSP_BIT_BP3_EN         16         // bit index
-`define SSP_BP3_ADDR           32'h0000FFFF  // 15:0
-`define SSP_HI_BP3_ADDR       15          // field high index
+`define SSP_BP3_X              32'h80000000  // 31:31
+`define SSP_BIT_BP3_X          31         // bit index
+`define SSP_BP3_W              32'h40000000  // 30:30
+`define SSP_BIT_BP3_W          30         // bit index
+`define SSP_BP3_R              32'h20000000  // 29:29
+`define SSP_BIT_BP3_R          29         // bit index
+`define SSP_BP3_EN             32'h10000000  // 28:28
+`define SSP_BIT_BP3_EN         28         // bit index
+`define SSP_BP3_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_BP3_ADDR       27          // field high index
 `define SSP_LO_BP3_ADDR       0          // field low index
 
-`define SSP_BP_SKIP          32'h20000064  // RW reset 32'h00000000 | suppress-next-match mask (C command)
-`define SSP_RIDX_BP_SKIP      10'h019      // word index (offset/4)
-`define SSP_BP_SKIP_RESET 32'h00000000          // reset value
-`define SSP_BP_SKIP_RESET_4 4'h0     // reset, 4-bit sized
-`define SSP_BP_SKIP_SKIP_MASK      32'h0000000F  // 3:0
-`define SSP_HI_BP_SKIP_SKIP_MASK  3          // field high index
-`define SSP_LO_BP_SKIP_SKIP_MASK  0          // field low index
+`define SSP_BP_HIT           32'h20000064  // RC reset 32'h00000000 | breakpoint hits since the last read (R50; replaces BP_SKIP -- continuing past an execute breakpoint is one step, during which execute matches are suppressed): SLOTS = slots that hit, X/R/W = access types seen; sticky, read clears; BP_HIT_ADDR/BP_HIT_PC describe the most recent hit
+`define SSP_RIDX_BP_HIT       10'h019      // word index (offset/4)
+`define SSP_BP_HIT_RESET 32'h00000000          // reset value
+`define SSP_BP_HIT_RESET_7 7'h0     // reset, 7-bit sized
+`define SSP_BP_HIT_SLOTS          32'h0000000F  // 3:0
+`define SSP_HI_BP_HIT_SLOTS      3          // field high index
+`define SSP_LO_BP_HIT_SLOTS      0          // field low index
+`define SSP_BP_HIT_X              32'h00000010  // 4:4
+`define SSP_BIT_BP_HIT_X          4         // bit index
+`define SSP_BP_HIT_R              32'h00000020  // 5:5
+`define SSP_BIT_BP_HIT_R          5         // bit index
+`define SSP_BP_HIT_W              32'h00000040  // 6:6
+`define SSP_BIT_BP_HIT_W          6         // bit index
 
 `define SSP_TRAP_CTL         32'h20000068  // RW reset 32'h00000000 | I/O trap control
 `define SSP_RIDX_TRAP_CTL     10'h01A      // word index (offset/4)
@@ -308,7 +334,7 @@
 `define SSP_ENG_STAT_ENGINE_ERR     32'h00000020  // 5:5
 `define SSP_BIT_ENG_STAT_ENGINE_ERR 5         // bit index
 
-`define SSP_ENG_LOG_ADDR     32'h20000094  // R reset 32'h00000000 | last panel operation address; read clears
+`define SSP_ENG_LOG_ADDR     32'h20000094  // R reset 32'h00000000 | address of the last front-panel operation (R50: memory address, port, or for MMU EXAMINE the physical base of the page read)
 `define SSP_RIDX_ENG_LOG_ADDR 10'h025      // word index (offset/4)
 `define SSP_ENG_LOG_ADDR_RESET 32'h00000000          // reset value
 `define SSP_ENG_LOG_ADDR_RESET_28 28'h0     // reset, 28-bit sized
@@ -316,7 +342,7 @@
 `define SSP_HI_ENG_LOG_ADDR_ADDR       27          // field high index
 `define SSP_LO_ENG_LOG_ADDR_ADDR       0          // field low index
 
-`define SSP_ENG_LOG_DATA     32'h20000098  // R reset 32'h00000000 | last panel operation data
+`define SSP_ENG_LOG_DATA     32'h20000098  // R reset 32'h00000000 | data of the last front-panel operation (byte read or written; MMU ops: the frame number)
 `define SSP_RIDX_ENG_LOG_DATA 10'h026      // word index (offset/4)
 `define SSP_ENG_LOG_DATA_RESET 32'h00000000          // reset value
 `define SSP_ENG_LOG_DATA_RESET_8 8'h0     // reset, 8-bit sized
@@ -517,14 +543,14 @@
 `define SSP_MAP3_VALID          32'h00004000  // 14:14
 `define SSP_BIT_MAP3_VALID      14         // bit index
 
-`define SSP_SSP_CTRL         32'h200000F0  // RCW reset 32'h00000000 | SSP_CHAIN export control (sec 11.4); engine writes PAGE on encoder commit; WDG_PARK expiry forces PAGE=0
+`define SSP_SSP_CTRL         32'h200000F0  // RCW reset 32'h00000000 | SSP_CHAIN export control (sec 11.4); the panel engine writes PAGE (0..7) on an encoder commit (R50: widened from 2 bits to the 8 pages of SSP_PANEL_UX 3); WDG_PARK expiry forcing PAGE=0 is not built (the lamp export itself is not built)
 `define SSP_RIDX_SSP_CTRL     10'h03C      // word index (offset/4)
 `define SSP_SSP_CTRL_RESET 32'h00000000          // reset value
 `define SSP_SSP_CTRL_RESET_4 4'h0     // reset, 4-bit sized
 `define SSP_SSP_CTRL_ENABLE         32'h00000001  // 0:0
 `define SSP_BIT_SSP_CTRL_ENABLE     0         // bit index
-`define SSP_SSP_CTRL_PAGE           32'h00000006  // 2:1
-`define SSP_HI_SSP_CTRL_PAGE       2          // field high index
+`define SSP_SSP_CTRL_PAGE           32'h0000000E  // 3:1
+`define SSP_HI_SSP_CTRL_PAGE       3          // field high index
 `define SSP_LO_SSP_CTRL_PAGE       1          // field low index
 
 `define SSP_LED_ADDR         32'h200000F4  // RW reset 32'h00000000 | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5)
@@ -572,7 +598,7 @@
 `define SSP_HI_FP_SW_ADDR       27          // field high index
 `define SSP_LO_FP_SW_ADDR       0          // field low index
 
-`define SSP_FP_FN            32'h20000104  // R reset 32'h00000000 | live debounced SPDT function lines (MMU-EXAM/DEPOSIT at 17:16)
+`define SSP_FP_FN            32'h20000104  // R reset 32'h00000000 | live debounced SPDT function lines (frame bits 53:36: F1+ at bit 0, F1- at bit 1 ... F9- at bit 17; MMU-EXAM/DEPOSIT at 17:16); all 0 while no panel board is present (R50)
 `define SSP_RIDX_FP_FN        10'h041      // word index (offset/4)
 `define SSP_FP_FN_RESET 32'h00000000          // reset value
 `define SSP_FP_FN_RESET_18 18'h0     // reset, 18-bit sized
@@ -580,7 +606,7 @@
 `define SSP_HI_FP_FN_LINES      17          // field high index
 `define SSP_LO_FP_FN_LINES      0          // field low index
 
-`define SSP_FP_ENC_CNT       32'h20000108  // R reset 32'h00000000 | menu-selection counter; same source as Z80 port $FB
+`define SSP_FP_ENC_CNT       32'h20000108  // R reset 32'h00000000 | encoder menu cursor (8-bit, wraps; +1 per detent clockwise); same value as Z80 port $FB
 `define SSP_RIDX_FP_ENC_CNT   10'h042      // word index (offset/4)
 `define SSP_FP_ENC_CNT_RESET 32'h00000000          // reset value
 `define SSP_FP_ENC_CNT_RESET_8 8'h0     // reset, 8-bit sized
@@ -588,7 +614,7 @@
 `define SSP_HI_FP_ENC_CNT_CNT        7          // field high index
 `define SSP_LO_FP_ENC_CNT_CNT        0          // field low index
 
-`define SSP_FP_ENC_STAT      32'h2000010C  // R reset 32'h00000000 | encoder status (D-23); read clears event strobes
+`define SSP_FP_ENC_STAT      32'h2000010C  // R reset 32'h00000000 | encoder status (D-23): COMMITTED = cursor at the last press, PAGE_ID = its low 3 bits (also SSP_CTRL.PAGE); a second press within T_w zeroes the cursor without committing (DBL_ZERO_EVT); the two event bits are sticky and read clears them
 `define SSP_RIDX_FP_ENC_STAT  10'h043      // word index (offset/4)
 `define SSP_FP_ENC_STAT_RESET 32'h00000000          // reset value
 `define SSP_FP_ENC_STAT_RESET_13 13'h0     // reset, 13-bit sized
@@ -655,6 +681,40 @@
 `define SSP_BIT_UART_CTRL_RX_CLR     1         // bit index
 `define SSP_UART_CTRL_TX_CLR         32'h00000004  // 2:2
 `define SSP_BIT_UART_CTRL_TX_CLR     2         // bit index
+
+`define SSP_BP_HIT_ADDR      32'h20000130  // R reset 32'h00000000 | physical address of the most recent breakpoint hit (R50)
+`define SSP_RIDX_BP_HIT_ADDR  10'h04C      // word index (offset/4)
+`define SSP_BP_HIT_ADDR_RESET 32'h00000000          // reset value
+`define SSP_BP_HIT_ADDR_RESET_28 28'h0     // reset, 28-bit sized
+`define SSP_BP_HIT_ADDR_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_BP_HIT_ADDR_ADDR       27          // field high index
+`define SSP_LO_BP_HIT_ADDR_ADDR       0          // field low index
+
+`define SSP_BP_HIT_PC        32'h20000134  // R reset 32'h00000000 | logical address of the instruction that made the most recent breakpoint hit (its opcode fetch; for a data hit PC_LATCH is already the NEXT instruction) (R50)
+`define SSP_RIDX_BP_HIT_PC    10'h04D      // word index (offset/4)
+`define SSP_BP_HIT_PC_RESET 32'h00000000          // reset value
+`define SSP_BP_HIT_PC_RESET_16 16'h0     // reset, 16-bit sized
+`define SSP_BP_HIT_PC_PC             32'h0000FFFF  // 15:0
+`define SSP_HI_BP_HIT_PC_PC         15          // field high index
+`define SSP_LO_BP_HIT_PC_PC         0          // field low index
+
+`define SSP_FP_EVT           32'h20000138  // R reset 32'h00000000 | front-panel engine event (R50): CODE = lever function of the last event (1 F1+ EXAMINE, 2 F1- EXAMINE NEXT, 3/4 DEPOSIT/NEXT, 5/6 PORT READ/NEXT, 7/8 PORT WRITE/NEXT, 9 LOAD ADDRESS, 10 LOAD PORT, 11 RESET CPU, 12 RESET SYSTEM, 13 RUN, 14 STOP, 15 STEP INSTRUCTION, 16 STEP CYCLE, 17 MMU EXAMINE, 18 MMU DEPOSIT; 19 START-AT-A, 20 encoder commit); DONE = completed, REJECT = refused (PANEL_LOCK, not stopped, shelved function, monitor inactive), ERR = engine error or park timeout; CODE/DONE/REJECT/ERR are sticky until read, which clears them; PRESENT = panel board frames are valid (live); ESC = the escape toggle (frame bit 32, live); IRQ_PENDING.FP_DONE is set with every event
+`define SSP_RIDX_FP_EVT       10'h04E      // word index (offset/4)
+`define SSP_FP_EVT_RESET 32'h00000000          // reset value
+`define SSP_FP_EVT_RESET_10 10'h0     // reset, 10-bit sized
+`define SSP_FP_EVT_CODE           32'h0000001F  // 4:0
+`define SSP_HI_FP_EVT_CODE       4          // field high index
+`define SSP_LO_FP_EVT_CODE       0          // field low index
+`define SSP_FP_EVT_DONE           32'h00000020  // 5:5
+`define SSP_BIT_FP_EVT_DONE       5         // bit index
+`define SSP_FP_EVT_REJECT         32'h00000040  // 6:6
+`define SSP_BIT_FP_EVT_REJECT     6         // bit index
+`define SSP_FP_EVT_ERR            32'h00000080  // 7:7
+`define SSP_BIT_FP_EVT_ERR        7         // bit index
+`define SSP_FP_EVT_PRESENT        32'h00000100  // 8:8
+`define SSP_BIT_FP_EVT_PRESENT    8         // bit index
+`define SSP_FP_EVT_ESC            32'h00000200  // 9:9
+`define SSP_BIT_FP_EVT_ESC        9         // bit index
 
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)

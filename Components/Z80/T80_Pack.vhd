@@ -91,6 +91,7 @@ package T80_Pack is
 		FREEZE_req_n	: in std_logic;		-- LOCAL (MrZ80 D-25)
 		FREEZE_any	: in std_logic;		-- LOCAL (MrZ80 D-25)
 		would_boundary	: out std_logic;	-- LOCAL (MrZ80 D-25)
+		insn_start	: out std_logic;	-- LOCAL (MrZ80 R50)
 		REG		: out std_logic_vector(211 downto 0) -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
 	);
 	end component;

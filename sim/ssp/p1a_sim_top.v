@@ -121,6 +121,13 @@ module ssp_p1a_top (
     wire        eng_mreq_n, eng_iorq_n, eng_rd_n, eng_wr_n, eng_m1_n;
     wire        eng_mrd_t1;
     wire        ssp_irq, rv_alive;
+    // R50 breakpoints: bridge <-> the BFM's twin of ssp_bp
+    wire [127:0] bp_cfg;
+    wire        bp_arm, bp_xsup, bp_hit;
+    wire [3:0]  bp_hit_slots;
+    wire [2:0]  bp_hit_type;
+    wire [27:0] bp_hit_addr;
+    wire [15:0] bp_hit_pc;
 
 
     // debug taps from the BFM
@@ -360,7 +367,8 @@ module ssp_p1a_top (
         .clk (clk), .rst_n (core_rst_n),
         .osd_ok (osd_ok), .osd_esc_en (om),
         .osd_enter (osd_enter), .osd_vid (osd_vid),
-        .esc_disable (1'b0), .panel_stop (1'b0),
+        .fp_present (1'b0), .fp_esc (1'b0), .fp_sw (32'd0), .fp_fn (18'd0),
+        .fp_enc_cnt (8'd0), .fp_enc_commit (1'b0), .fp_enc_dbl (1'b0),
         .baud_increment (BAUD),
         .cpu_clk_en_raw (cpu_cen),
         .cpu_din (cpu_din_bfm), .cpu_wait_n (cpu_wait_n_bfm),
@@ -371,6 +379,9 @@ module ssp_p1a_top (
         .z_wait_n (z_wait_n), .z_cen_gate (z_cen_gate),
         .freeze_any (freeze_any), .int_hold (/*R39: no CPM INT gate in P1a*/),
         .sys_rst_req (sys_rst_req),
+        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
+        .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
         .tramp_arm (tramp_arm), .tramp_target (tramp_target),
         .tramp_done (tramp_done),
         .eng_own (eng_own), .eng_addr (eng_addr), .eng_dout (eng_dout),
@@ -411,6 +422,9 @@ module ssp_p1a_top (
         .eng_own (eng_own), .eng_addr (eng_addr), .eng_dout (eng_dout),
         .eng_mreq_n (eng_mreq_n), .eng_iorq_n (eng_iorq_n),
         .eng_rd_n (eng_rd_n), .eng_wr_n (eng_wr_n), .eng_m1_n (eng_m1_n),
+        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
+        .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
         .guest_rxd (guest_rxd), .baud_increment (BAUD),
         .inject_wait (inject_wait),
         .fetch_count (fetch_count),
@@ -612,6 +626,12 @@ module ssp_p1a_top (
                          u_dut.u_bridge.step_st);
         end
     end
+    // R50: breakpoint hits (smoke Part K oracles)
+    always @(posedge clk)
+        if (rst_n && bp_hit)
+            $display("[p1a-bp @%0d] hit slots=%b type=%b addr=%07x pc=%04x arm=%b xsup=%b",
+                     tb_cycle, bp_hit_slots, bp_hit_type, bp_hit_addr, bp_hit_pc,
+                     bp_arm, bp_xsup);
     // R30: WDG_PARK expiry (park held ~0.4 s with no WDG_PARK_KICK from the FW)
     reg pdead_q;
     always @(posedge clk) begin

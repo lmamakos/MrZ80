@@ -15,6 +15,10 @@ ssp_int_hold gate).  Static check:
   * R43 OSD ROM mount: the mnt_* ports are driven (not tied off), mnt_busy
     reaches ioctl_wait, and the SDRAM mux does not switch on a bare
     ioctl_download (an SSP mount leaves the Z-80 running on its SDRAM).
+  * R50 front panel: fp_capture reads USER_IO[4] (user_sw_sr_in) and its
+    outputs reach both the ssp_top fp_* ports and the CPM sense ports; the
+    USER_IO[5] pin carries fp_capture's clock exactly when FP_LIVE is set,
+    and the same FP_LIVE parameterises fp_capture.
 """
 import re, sys, os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,7 +38,12 @@ def instance(src, mod, label):
 cpm = instance(sv, 'MicrocomputerZ80CPM', 'MicrocomputerZ80CPM')
 sspt = instance(sv, 'ssp_top', 'ssp_top')
 
-ent = re.search(r'entity\s+MicrocomputerZ80CPM\s+is\s+port\s*\((.*?)\n\s*\);\s*end', vhd, re.S | re.I)
+# (R50: the entity has had a generic clause since 3f0f01e, which this pattern
+# did not allow -- the check had been failing to parse since then)
+ent = re.search(r'entity\s+MicrocomputerZ80CPM\s+is\s+(?:generic\s*\(.*?\)\s*;\s*)?'
+                r'port\s*\((.*?)\n\s*\);\s*end', vhd, re.S | re.I)
+if not ent:
+    sys.exit('check_seam: MicrocomputerZ80CPM entity port list not found')
 cpm_ports = re.findall(r'^\s*(ssp_\w+)\s*:', ent.group(1), re.M | re.I)
 for p in cpm_ports:
     if p not in cpm or not cpm[p]:
@@ -87,6 +96,30 @@ if not rs or 'reset_from_mount' not in rs.group(1):
     bad.append('reset_sys does not include reset_from_mount')
 if sspt.get('rst_n', '') != '~reset_sys':
     bad.append('ssp_top rst_n is not ~reset_sys (RESET SYSTEM must reset the SSP too)')
+
+# R50 front panel: one fp_capture feeds the panel engine (ssp_top) and the Z80
+# sense ports (CPM); its serial pair is the user-port pair, and the clock pin
+# follows FP_LIVE (free-running 500 kHz until the board exists).
+fpc = instance(sv, 'fp_capture', 'fp_capture')
+if fpc.get('sdata') != 'user_sw_sr_in':
+    bad.append('fp_capture.sdata is not user_sw_sr_in (USER_IO[4])')
+if fpc.get('LIVE') not in (None, 'FP_LIVE'):
+    bad.append('fp_capture LIVE is not FP_LIVE')
+if not re.search(r'fp_capture\s*#\s*\(\s*\.LIVE\s*\(\s*FP_LIVE\s*\)\s*\)', sv):
+    bad.append('fp_capture is not parameterised with .LIVE(FP_LIVE)')
+for src, dst in (('present', 'fp_present'), ('esc', 'fp_esc'), ('sw', 'fp_sw'),
+                 ('fn', 'fp_fn'), ('enc_cnt', 'fp_enc_cnt'),
+                 ('enc_commit', 'fp_enc_commit'), ('enc_dbl', 'fp_enc_dbl')):
+    n = fpc.get(src, '')
+    if not n or sspt.get(dst) != n:
+        bad.append('fp_capture.%s (net %r) does not reach ssp_top.%s' % (src, n, dst))
+if cpm.get('fp_sense_sw') != fpc.get('sw') or cpm.get('fp_sense_enc') != fpc.get('enc_cnt'):
+    bad.append('CPM fp_sense_sw/fp_sense_enc are not fp_capture sw/enc_cnt')
+uo = re.search(r'assign\s+USER_OUT\s*=\s*\{(.*?)\};', sv, re.S)
+bits = [b.strip() for b in uo.group(1).split(',')] if uo else []
+if len(bits) != 7 or bits[1].replace(' ', '') != 'FP_LIVE?%s:clk_500k_q' % fpc.get('sclk', '#'):
+    bad.append('USER_OUT[5] is not FP_LIVE ? <fp_capture.sclk> : clk_500k_q (%r)'
+               % (bits[1] if len(bits) == 7 else bits))
 
 if bad:
     print('check_seam: FAIL'); print('\n'.join('  ' + b for b in bad)); sys.exit(1)

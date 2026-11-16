@@ -45,7 +45,7 @@ package ssp_regs_pkg is
     constant C_SSP_STATUS_STEP_BUSY    : natural range 0 to 31 := 21;  -- field 21:21
     constant C_SSP_STATUS_SYS_RST      : natural range 0 to 31 := 22;  -- field 22:22
 
-    constant C_SSP_HALT_REASON    : natural := 536870928;  -- 0x20000010 R | halt reason codes sec 10.3 (+wdg): 1=fw-hold/stop 2=bp 3=step one-shot re-park (R39) 4=escape 9=wdg_park; read clears
+    constant C_SSP_HALT_REASON    : natural := 536870928;  -- 0x20000010 R | halt reason codes sec 10.3 (+wdg): 1=fw-hold/panel stop 2=execute breakpoint (stopped BEFORE the instruction at PC; R50) 3=step one-shot re-park (R39) 4=escape 5=data breakpoint (stopped AFTER the instruction that made the access; R50) 9=wdg_park; a breakpoint hit outranks the step and escape codes; read clears
     constant C_SSP_HALT_REASON_REASON       : natural range 0 to 31 := 3;  -- field 3:0
 
     constant C_SSP_PC_LATCH       : natural := 536870932;  -- 0x20000014 R | PC latched at match/park instant
@@ -70,24 +70,39 @@ package ssp_regs_pkg is
     constant C_SSP_STEP_CTL_MODE         : natural range 0 to 31 := 10;  -- field 10:9
     constant C_SSP_STEP_CTL_STEP_ERR     : natural range 0 to 31 := 12;  -- field 12:12
 
-    constant C_SSP_BP0            : natural := 536870996;  -- 0x20000054 RW | breakpoint 0
-    constant C_SSP_BP0_EN           : natural range 0 to 31 := 16;  -- field 16:16
-    constant C_SSP_BP0_ADDR         : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_BP0            : natural := 536870996;  -- 0x20000054 RW | breakpoint slot 0 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
+    constant C_SSP_BP0_X            : natural range 0 to 31 := 31;  -- field 31:31
+    constant C_SSP_BP0_W            : natural range 0 to 31 := 30;  -- field 30:30
+    constant C_SSP_BP0_R            : natural range 0 to 31 := 29;  -- field 29:29
+    constant C_SSP_BP0_EN           : natural range 0 to 31 := 28;  -- field 28:28
+    constant C_SSP_BP0_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_BP1            : natural := 536871000;  -- 0x20000058 RW | breakpoint 1
-    constant C_SSP_BP1_EN           : natural range 0 to 31 := 16;  -- field 16:16
-    constant C_SSP_BP1_ADDR         : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_BP1            : natural := 536871000;  -- 0x20000058 RW | breakpoint slot 1 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
+    constant C_SSP_BP1_X            : natural range 0 to 31 := 31;  -- field 31:31
+    constant C_SSP_BP1_W            : natural range 0 to 31 := 30;  -- field 30:30
+    constant C_SSP_BP1_R            : natural range 0 to 31 := 29;  -- field 29:29
+    constant C_SSP_BP1_EN           : natural range 0 to 31 := 28;  -- field 28:28
+    constant C_SSP_BP1_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_BP2            : natural := 536871004;  -- 0x2000005C RW | breakpoint 2
-    constant C_SSP_BP2_EN           : natural range 0 to 31 := 16;  -- field 16:16
-    constant C_SSP_BP2_ADDR         : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_BP2            : natural := 536871004;  -- 0x2000005C RW | breakpoint slot 2 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
+    constant C_SSP_BP2_X            : natural range 0 to 31 := 31;  -- field 31:31
+    constant C_SSP_BP2_W            : natural range 0 to 31 := 30;  -- field 30:30
+    constant C_SSP_BP2_R            : natural range 0 to 31 := 29;  -- field 29:29
+    constant C_SSP_BP2_EN           : natural range 0 to 31 := 28;  -- field 28:28
+    constant C_SSP_BP2_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_BP3            : natural := 536871008;  -- 0x20000060 RW | breakpoint 3
-    constant C_SSP_BP3_EN           : natural range 0 to 31 := 16;  -- field 16:16
-    constant C_SSP_BP3_ADDR         : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_BP3            : natural := 536871008;  -- 0x20000060 RW | breakpoint slot 3 (D-42, R50): PHYSICAL 28-bit address compared with the MMU output of every Z80 CPU memory cycle (SSP engine cycles never match); X = instruction fetch, stops BEFORE the instruction (JR $ self-loop injection, D-25); R/W = data read/write, stop AFTER the instruction; any combination; effective only while SSP_ACTIVE and the RV is alive (no injection without a park, R49 B1)
+    constant C_SSP_BP3_X            : natural range 0 to 31 := 31;  -- field 31:31
+    constant C_SSP_BP3_W            : natural range 0 to 31 := 30;  -- field 30:30
+    constant C_SSP_BP3_R            : natural range 0 to 31 := 29;  -- field 29:29
+    constant C_SSP_BP3_EN           : natural range 0 to 31 := 28;  -- field 28:28
+    constant C_SSP_BP3_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_BP_SKIP        : natural := 536871012;  -- 0x20000064 RW | suppress-next-match mask (C command)
-    constant C_SSP_BP_SKIP_SKIP_MASK    : natural range 0 to 31 := 3;  -- field 3:0
+    constant C_SSP_BP_HIT         : natural := 536871012;  -- 0x20000064 RC | breakpoint hits since the last read (R50; replaces BP_SKIP -- continuing past an execute breakpoint is one step, during which execute matches are suppressed): SLOTS = slots that hit, X/R/W = access types seen; sticky, read clears; BP_HIT_ADDR/BP_HIT_PC describe the most recent hit
+    constant C_SSP_BP_HIT_SLOTS        : natural range 0 to 31 := 3;  -- field 3:0
+    constant C_SSP_BP_HIT_X            : natural range 0 to 31 := 4;  -- field 4:4
+    constant C_SSP_BP_HIT_R            : natural range 0 to 31 := 5;  -- field 5:5
+    constant C_SSP_BP_HIT_W            : natural range 0 to 31 := 6;  -- field 6:6
 
     constant C_SSP_TRAP_CTL       : natural := 536871016;  -- 0x20000068 RW | I/O trap control
     constant C_SSP_TRAP_CTL_EN           : natural range 0 to 31 := 2;  -- field 2:2
@@ -130,10 +145,10 @@ package ssp_regs_pkg is
     constant C_SSP_ENG_STAT_AUTO_INC     : natural range 0 to 31 := 4;  -- field 4:4
     constant C_SSP_ENG_STAT_ENGINE_ERR   : natural range 0 to 31 := 5;  -- field 5:5
 
-    constant C_SSP_ENG_LOG_ADDR   : natural := 536871060;  -- 0x20000094 R | last panel operation address; read clears
+    constant C_SSP_ENG_LOG_ADDR   : natural := 536871060;  -- 0x20000094 R | address of the last front-panel operation (R50: memory address, port, or for MMU EXAMINE the physical base of the page read)
     constant C_SSP_ENG_LOG_ADDR_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_ENG_LOG_DATA   : natural := 536871064;  -- 0x20000098 R | last panel operation data
+    constant C_SSP_ENG_LOG_DATA   : natural := 536871064;  -- 0x20000098 R | data of the last front-panel operation (byte read or written; MMU ops: the frame number)
     constant C_SSP_ENG_LOG_DATA_DATA         : natural range 0 to 31 := 7;  -- field 7:0
 
     constant C_SSP_SD_ADDR        : natural := 536871072;  -- 0x200000A0 RW | vid-port background window address (P2)
@@ -218,9 +233,9 @@ package ssp_regs_pkg is
     constant C_SSP_MAP3_PAGE         : natural range 0 to 31 := 13;  -- field 13:0
     constant C_SSP_MAP3_VALID        : natural range 0 to 31 := 14;  -- field 14:14
 
-    constant C_SSP_SSP_CTRL       : natural := 536871152;  -- 0x200000F0 RCW | SSP_CHAIN export control (sec 11.4); engine writes PAGE on encoder commit; WDG_PARK expiry forces PAGE=0
+    constant C_SSP_SSP_CTRL       : natural := 536871152;  -- 0x200000F0 RCW | SSP_CHAIN export control (sec 11.4); the panel engine writes PAGE (0..7) on an encoder commit (R50: widened from 2 bits to the 8 pages of SSP_PANEL_UX 3); WDG_PARK expiry forcing PAGE=0 is not built (the lamp export itself is not built)
     constant C_SSP_SSP_CTRL_ENABLE       : natural range 0 to 31 := 0;  -- field 0:0
-    constant C_SSP_SSP_CTRL_PAGE         : natural range 0 to 31 := 2;  -- field 2:1
+    constant C_SSP_SSP_CTRL_PAGE         : natural range 0 to 31 := 3;  -- field 3:1
 
     constant C_SSP_LED_ADDR       : natural := 536871156;  -- 0x200000F4 RW | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5)
     constant C_SSP_LED_ADDR_ADDR         : natural range 0 to 31 := 7;  -- field 7:0
@@ -240,13 +255,13 @@ package ssp_regs_pkg is
     constant C_SSP_FP_SW_S28          : natural range 0 to 31 := 28;  -- field 28:28
     constant C_SSP_FP_SW_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
 
-    constant C_SSP_FP_FN          : natural := 536871172;  -- 0x20000104 R | live debounced SPDT function lines (MMU-EXAM/DEPOSIT at 17:16)
+    constant C_SSP_FP_FN          : natural := 536871172;  -- 0x20000104 R | live debounced SPDT function lines (frame bits 53:36: F1+ at bit 0, F1- at bit 1 ... F9- at bit 17; MMU-EXAM/DEPOSIT at 17:16); all 0 while no panel board is present (R50)
     constant C_SSP_FP_FN_LINES        : natural range 0 to 31 := 17;  -- field 17:0
 
-    constant C_SSP_FP_ENC_CNT     : natural := 536871176;  -- 0x20000108 R | menu-selection counter; same source as Z80 port $FB
+    constant C_SSP_FP_ENC_CNT     : natural := 536871176;  -- 0x20000108 R | encoder menu cursor (8-bit, wraps; +1 per detent clockwise); same value as Z80 port $FB
     constant C_SSP_FP_ENC_CNT_CNT          : natural range 0 to 31 := 7;  -- field 7:0
 
-    constant C_SSP_FP_ENC_STAT    : natural := 536871180;  -- 0x2000010C R | encoder status (D-23); read clears event strobes
+    constant C_SSP_FP_ENC_STAT    : natural := 536871180;  -- 0x2000010C R | encoder status (D-23): COMMITTED = cursor at the last press, PAGE_ID = its low 3 bits (also SSP_CTRL.PAGE); a second press within T_w zeroes the cursor without committing (DBL_ZERO_EVT); the two event bits are sticky and read clears them
     constant C_SSP_FP_ENC_STAT_COMMITTED    : natural range 0 to 31 := 7;  -- field 7:0
     constant C_SSP_FP_ENC_STAT_PAGE_ID      : natural range 0 to 31 := 10;  -- field 10:8
     constant C_SSP_FP_ENC_STAT_DBL_ZERO_EVT : natural range 0 to 31 := 11;  -- field 11:11
@@ -273,6 +288,20 @@ package ssp_regs_pkg is
     constant C_SSP_UART_CTRL_EN           : natural range 0 to 31 := 0;  -- field 0:0
     constant C_SSP_UART_CTRL_RX_CLR       : natural range 0 to 31 := 1;  -- field 1:1
     constant C_SSP_UART_CTRL_TX_CLR       : natural range 0 to 31 := 2;  -- field 2:2
+
+    constant C_SSP_BP_HIT_ADDR    : natural := 536871216;  -- 0x20000130 R | physical address of the most recent breakpoint hit (R50)
+    constant C_SSP_BP_HIT_ADDR_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
+
+    constant C_SSP_BP_HIT_PC      : natural := 536871220;  -- 0x20000134 R | logical address of the instruction that made the most recent breakpoint hit (its opcode fetch; for a data hit PC_LATCH is already the NEXT instruction) (R50)
+    constant C_SSP_BP_HIT_PC_PC           : natural range 0 to 31 := 15;  -- field 15:0
+
+    constant C_SSP_FP_EVT         : natural := 536871224;  -- 0x20000138 R | front-panel engine event (R50): CODE = lever function of the last event (1 F1+ EXAMINE, 2 F1- EXAMINE NEXT, 3/4 DEPOSIT/NEXT, 5/6 PORT READ/NEXT, 7/8 PORT WRITE/NEXT, 9 LOAD ADDRESS, 10 LOAD PORT, 11 RESET CPU, 12 RESET SYSTEM, 13 RUN, 14 STOP, 15 STEP INSTRUCTION, 16 STEP CYCLE, 17 MMU EXAMINE, 18 MMU DEPOSIT; 19 START-AT-A, 20 encoder commit); DONE = completed, REJECT = refused (PANEL_LOCK, not stopped, shelved function, monitor inactive), ERR = engine error or park timeout; CODE/DONE/REJECT/ERR are sticky until read, which clears them; PRESENT = panel board frames are valid (live); ESC = the escape toggle (frame bit 32, live); IRQ_PENDING.FP_DONE is set with every event
+    constant C_SSP_FP_EVT_CODE         : natural range 0 to 31 := 4;  -- field 4:0
+    constant C_SSP_FP_EVT_DONE         : natural range 0 to 31 := 5;  -- field 5:5
+    constant C_SSP_FP_EVT_REJECT       : natural range 0 to 31 := 6;  -- field 6:6
+    constant C_SSP_FP_EVT_ERR          : natural range 0 to 31 := 7;  -- field 7:7
+    constant C_SSP_FP_EVT_PRESENT      : natural range 0 to 31 := 8;  -- field 8:8
+    constant C_SSP_FP_EVT_ESC          : natural range 0 to 31 := 9;  -- field 9:9
 
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0

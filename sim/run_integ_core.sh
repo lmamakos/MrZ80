@@ -33,7 +33,7 @@ for f in sim/sim_compat_pkg.vhd \
          Components/FRONTPANEL/FrontPanel_Subsystem.vhd \
          Components/TIMER/BenchTimer.vhd \
          Components/TIMER/IntervalTimer.vhd \
-         "$MUX" ssp/rtl/ssp_tramp.vhd ssp/rtl/ssp_mem_client.vhd \
+         "$MUX" ssp/rtl/ssp_tramp.vhd ssp/rtl/ssp_bp.vhd ssp/rtl/ssp_mem_client.vhd Components/DAZZLER/dazzler.vhd \
          sim/MrZ80_PSG_stub.vhd \
          sim/MicrocomputerZ80CPM_sim.vhd sim/sdram_cdc_fake.vhd \
          sim/tb_integ_core.vhd; do

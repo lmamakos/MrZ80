@@ -15,9 +15,10 @@
 ;      counts the reads that do not return 0FFh,
 ;   3. stores the error count at RESULT (expect 0) and 0AAh at DONE_FLAG.
 ;
-; Decoded ports skipped: 50-51 PSG 1, 60 and 68 PSG 2, 70-71 RTC, 80-83
-; UARTs, 88-8F SD, 90-97 HPS block device, A0-A7 front panel, B0-BF MMU,
-; C0-CF benchmark timers, D0-D3 interval timer, FF front-panel latch.
+; Decoded ports skipped: 0E-0F Dazzler (R48), 50-51 PSG 1, 60 and 68 PSG 2,
+; 70-71 RTC, 80-83 UARTs, 88-8F SD, 90-97 HPS block device, A0-A7 front panel,
+; B0-BF MMU, C0-CF benchmark timers, D0-D3 interval timer, F8-FF front-panel
+; sense ports (R50: reads; FF is also the latch, write-only).
 ;
 ; Build: tools/z80asm.sh -o /tmp/sim_unused_io sim/sim_unused_io.asm
 ; ============================================================================
@@ -51,8 +52,12 @@ nextb:          ld      a,(4000h)       ; prime SDRAM read data (78h)
                 inc     hl
                 ld      c,0
 nextc:          ld      a,c
+                cp      0Eh
+                jr      c,test          ; 00-0D
+                cp      10h
+                jr      c,skip          ; 0E-0F Dazzler
                 cp      50h
-                jr      c,test          ; 00-4F
+                jr      c,test          ; 10-4F
                 cp      52h
                 jr      c,skip          ; 50-51 PSG 1
                 cp      60h
@@ -83,8 +88,8 @@ nextc:          ld      a,c
                 jr      c,skip          ; B0-CF
                 cp      0D4h
                 jr      c,skip          ; D0-D3 interval timer
-                cp      0FFh
-                jr      z,skip          ; FF
+                cp      0F8h
+                jr      nc,skip         ; F8-FF panel sense ports (R50)
 test:           in      a,(c)
                 inc     a               ; 0FFh -> 0
                 jr      z,skip

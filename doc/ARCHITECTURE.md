@@ -23,7 +23,7 @@ needs.
 | Serial port | `$82-$83` | Console serial, baud set by software. |
 | Real-time clock | `$70-$71` | Clock and calendar; the time of day comes from the MiSTer board. |
 | Timers | `$C0-$CF`, `$D0-$D3` | Free-running counters at 1 ms and 1 µs, plus the programmable interrupt timer RomWBW uses as its system tick. |
-| Front panel | `$A0-$A7`, `$FF` | LED panel: colour and layout RAM for a strip of addressable LEDs, with CPU state captured live. |
+| Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: colour and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FB-$FF`, levers run by the SSP's panel engine) -- not connected until the board exists. |
 | SD card | `$88-$8F` | The physical SD card socket, addressed directly. |
 | Disk images | `$90-$97` | The same register layout, but the transfer is done by the MiSTer board on an image mounted from the on-screen menu. |
 
@@ -58,7 +58,9 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$B0`–`$BF` | memory management | page mapping, direct physical window |
 | `$C0`–`$CF` | free-running counters | |
 | `$D0`–`$D3` | interval timer | interrupting |
-| `$FF` | front-panel latch | 8 bits of CPU state |
+| `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
+| `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |
+| `$FF` | front-panel latch (write) | 8 bits of CPU state |
 
 Files loaded from the on-screen menu:
 

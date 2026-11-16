@@ -76,7 +76,7 @@ digraph MrZ80 {
              width = 2.5, height = 0.9];
         tim [label = "Timers\n1 ms and 1 us\n$C0-$CF, $D0-$D3", fillcolor = "#e2f0dd",
              width = 2.5, height = 0.9];
-        led [label = "Front panel\nLEDs and switches\n$A0-$A7, $FF", fillcolor = "#eceff1",
+        led [label = "Front panel\nLEDs and switches\n$A0-$A7, $F8-$FF", fillcolor = "#eceff1",
              width = 2.5, height = 0.9];
         sd  [label = "SD card\nthe physical socket\n$88-$8F", fillcolor = "#e6ddd2",
              width = 2.5, height = 0.9];

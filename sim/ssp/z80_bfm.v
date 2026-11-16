@@ -43,9 +43,21 @@
 //   * Guest ACIA RX model: deserializes the ssp_top guest_rxd wire at the
 //     same O9B baud_increment, counts bytes (transparency proof R-43).
 //   * t80_reg vector per doc/t80_reg_debug_vector.md 1.1: only PC/SP/R/A
-//     meaningful (SP const FFFE, A = last opcode-fetch operand pattern,
+//     meaningful (SP const FFFE, A = 00 until an LD A,(nn) loads it,
 //     R = fetch counter); snapshot words elsewhere are don't-care model
 //     values -- boundary/PC behaviour is what this lane proves.
+//   * R50 breakpoints: behavioural twin of ssp/rtl/ssp_bp.vhd (which is
+//     verified against the REAL T80 and MMU in sim/tb_bp.vhd).  Two more
+//     instructions give data cycles: LD A,(nn) (3A) and LD (nn),A (32), at
+//     $0600: LD A,(1234) ; LD (1235),A ; JP 0600.  The "physical" address is
+//     what the monitor computes from its MAP read-back: this model answers
+//     engine reads of port p with p^0F, so frame f is page
+//     {(($B4+f)^0F) & 3F, ($B0+f)^0F} and phys = page << 14 | addr[13:0].
+//     An execute match (opcode fetch, not halted, not in the trampoline
+//     window, bp_arm and not bp_xsup) runs a JR $ in its place (three bus
+//     cycles, PC unchanged) and reports the hit; data matches report the hit
+//     on the data cycle; the hit pulse carries the slots, type, physical
+//     address and the instruction's address, as ssp_bp does.
 
 `timescale 1 ns / 1 ps
 
@@ -87,6 +99,16 @@ module z80_bfm (
     input  wire        eng_wr_n,
     input  wire        eng_m1_n,
 
+    // R50 breakpoints (twin of ssp_bp.vhd)
+    input  wire [127:0] bp_cfg,
+    input  wire        bp_arm,
+    input  wire        bp_xsup,
+    output reg         bp_hit,
+    output reg  [3:0]  bp_hit_slots,
+    output reg  [2:0]  bp_hit_type,
+    output reg  [27:0] bp_hit_addr,
+    output reg  [15:0] bp_hit_pc,
+
     // console-side wire tap (guest ACIA RX model)
     input  wire        guest_rxd,
     input  wire [15:0] baud_increment,
@@ -125,6 +147,10 @@ module z80_bfm (
         pmem[16'h0200] = 8'hC3;  pmem[16'h0201] = 8'h00; pmem[16'h0202] = 8'h02;
         pmem[16'h0300] = 8'hC3;  pmem[16'h0301] = 8'h00; pmem[16'h0302] = 8'h03;
         pmem[16'h4000] = 8'hC3;  pmem[16'h4001] = 8'h00; pmem[16'h4002] = 8'h40;
+        // R50: data-cycle loop for the breakpoint tests
+        pmem[16'h0600] = 8'h3A;  pmem[16'h0601] = 8'h34; pmem[16'h0602] = 8'h12;
+        pmem[16'h0603] = 8'h32;  pmem[16'h0604] = 8'h35; pmem[16'h0605] = 8'h12;
+        pmem[16'h0606] = 8'hC3;  pmem[16'h0607] = 8'h00; pmem[16'h0608] = 8'h06;
     end
     function [7:0] pget; input [15:0] a; pget = pmem[a]; endfunction
 
@@ -148,11 +174,44 @@ module z80_bfm (
     wire cpu_rst_n = rst_n & vent_q;
 
     reg [15:0] pc;
-    reg [1:0]  cyc;                         // 0 fetch, 1/2 operands of JP
+    reg [1:0]  cyc;                         // 0 fetch, 1/2 operands, 3 data
     reg        halted;
     reg        boundary;                    // instr completes at next accept
     reg [7:0]  jp_lo;
     reg        inj_armed;                   // trampoline window open
+    reg [7:0]  op;                          // opcode being executed (C3/3A/32)
+    reg [15:0] nn;                          // LD A,(nn) / LD (nn),A operand
+    reg [15:0] insn_pc;                     // address of the current opcode
+    reg [7:0]  areg;                        // A (LD A,(nn) / LD (nn),A)
+    reg [1:0]  jr_cnt;                      // injected JR $ bus cycles left
+    reg        g_wr;                        // guest memory write (to pmem)
+    reg [15:0] g_waddr;
+    reg [7:0]  g_wdata;
+
+    initial begin
+        areg = 8'h00;  jr_cnt = 2'd0;  op = 8'h00;  g_wr = 1'b0;
+        bp_hit = 1'b0;  bp_hit_slots = 4'd0;  bp_hit_type = 3'd0;
+        bp_hit_addr = 28'd0;  bp_hit_pc = 16'd0;
+    end
+
+    // R50 breakpoint compare (twin of ssp_bp.vhd), on this model's "physical"
+    // address -- see the header for the map
+    function [27:0] phys_of(input [15:0] a);
+        reg [7:0] lo, hi;
+        begin
+            lo = {6'b101100, a[15:14]} ^ 8'h0F;
+            hi = {6'b101101, a[15:14]} ^ 8'h0F;
+            phys_of = {hi[5:0], lo, a[13:0]};
+        end
+    endfunction
+    function [3:0] bp_match(input [27:0] ph, input integer bit_ix);
+        integer n;
+        begin
+            for (n = 0; n < 4; n = n + 1)
+                bp_match[n] = bp_arm && bp_cfg[32*n + 28] && bp_cfg[32*n + bit_ix]
+                              && (bp_cfg[32*n +: 28] == ph);
+        end
+    endfunction
 
     // Byte on the data bus for this step: the injected JP while the window
     // is open (opcode, lo, hi == cyc 0, 1, 2), else the program memory.
@@ -160,7 +219,14 @@ module z80_bfm (
                           (cyc == 2'd1) ? tramp_target[7:0] : tramp_target[15:8];
     wire [7:0] fbyte    = inj_armed ? inj_byte : pget(pc);
     wire       is_jp    = (cyc == 2'd0) & (fbyte == 8'hC3) & ~halted;
+    wire       is_ldm   = (cyc == 2'd0) & ((fbyte == 8'h3A) | (fbyte == 8'h32))
+                          & ~halted & ~inj_armed;
     wire       is_hlt   = (cyc == 2'd0) & (fbyte == 8'h76) & ~halted;
+    wire [3:0] x_match  = bp_match(phys_of(pc), 31);
+    wire       is_xbp   = (cyc == 2'd0) & (jr_cnt == 2'd0) & ~halted & ~inj_armed
+                          & ~bp_xsup & (x_match != 4'd0);
+    wire [3:0] r_match  = bp_match(phys_of(nn), 29);
+    wire [3:0] w_match  = bp_match(phys_of(nn), 30);
 
     wire sel_eng = ~busack_n;             // engine drives the bus (D-26)
     assign halt_n = ~halted;
@@ -190,9 +256,13 @@ module z80_bfm (
 
     always @(posedge clk) begin
         tramp_done <= 1'b0;
+        bp_hit     <= 1'b0;
+        g_wr       <= 1'b0;
         if (!cpu_rst_n) begin
             pc <= 16'h0000;              // Z80 reset vector
             cyc <= 2'd0;
+            jr_cnt <= 2'd0;
+            op <= 8'h00;
             halted <= 1'b0;
             boundary <= 1'b0;
             busack_n <= 1'b1;            // T80 reset clears BusAck
@@ -219,11 +289,54 @@ module z80_bfm (
                 // one bus byte per cen_run
                 m1_n <= (cyc == 2'd0) ? 1'b0 : 1'b1;
                 fetch_count <= fetch_count + 32'd1;
-                if (is_hlt) begin
+                if (cyc == 2'd0 && jr_cnt == 2'd0) insn_pc <= pc;
+                if (jr_cnt != 2'd0) begin
+                    // R50: the rest of the injected JR $ (PC stays put)
+                    jr_cnt <= jr_cnt - 2'd1;
+                    if (jr_cnt == 2'd1) boundary <= 1'b1;
+                end else if (is_xbp) begin
+                    // R50: execute breakpoint -- JR $ instead of the opcode
+                    bp_hit       <= 1'b1;
+                    bp_hit_slots <= x_match;
+                    bp_hit_type  <= 3'b001;
+                    bp_hit_addr  <= phys_of(pc);
+                    bp_hit_pc    <= pc;
+                    jr_cnt       <= 2'd2;
+                    boundary     <= 1'b0;
+                end else if (is_ldm) begin
+                    op  <= fbyte;
+                    cyc <= 2'd1;
+                    boundary <= 1'b0;
+                    pc <= pc + 16'd1;
+                end else if (cyc == 2'd3) begin
+                    // R50: the data cycle of LD A,(nn) / LD (nn),A
+                    if (op == 8'h3A) begin
+                        areg <= pget(nn);
+                        if (r_match != 4'd0) begin
+                            bp_hit <= 1'b1;  bp_hit_slots <= r_match;
+                            bp_hit_type <= 3'b010;
+                        end
+                    end else begin
+                        g_wr <= 1'b1;  g_waddr <= nn;  g_wdata <= areg;
+                        if (w_match != 4'd0) begin
+                            bp_hit <= 1'b1;  bp_hit_slots <= w_match;
+                            bp_hit_type <= 3'b100;
+                        end
+                    end
+                    bp_hit_addr <= phys_of(nn);
+                    bp_hit_pc   <= insn_pc;
+                    cyc <= 2'd0;
+                    // the real T80 reaches the boundary a T-state after the
+                    // data strobe (T3), so a park asked for by a data hit lands
+                    // right after THIS instruction: one pad cycle, as a JR's
+                    jr_cnt   <= 2'd1;
+                    boundary <= 1'b0;
+                end else if (is_hlt) begin
                     halted   <= 1'b1;
                     boundary <= 1'b1;              // HALT parks anywhere
                     pc <= pc + 16'd1;              // PC = HALT + 1, as the T80
                 end else if (is_jp) begin
+                    op  <= 8'hC3;
                     cyc <= 2'd1;
                     boundary <= 1'b0;
                     pc <= pc + 16'd1;
@@ -231,6 +344,10 @@ module z80_bfm (
                     jp_lo <= fbyte;
                     cyc <= 2'd2;
                     pc <= pc + 16'd1;
+                end else if (cyc == 2'd2 && op != 8'hC3) begin
+                    nn  <= {fbyte, jp_lo};         // LD A,(nn) / LD (nn),A
+                    cyc <= 2'd3;
+                    pc  <= pc + 16'd1;
                 end else if (cyc == 2'd2) begin
                     pc <= {fbyte, jp_lo};          // JP nn: PC <- nn
                     cyc <= 2'd0;
@@ -271,7 +388,7 @@ module z80_bfm (
                    8'h00,          // F'
                    8'hFF,          // A'
                    8'h5A,          // F
-                   8'h00};         // A
+                   areg};          // A (R50: LD A,(nn))
     end
 
     // ------------------------------------------------ bus mux + answers --
@@ -306,7 +423,8 @@ module z80_bfm (
     //  uninitialised-zero, which would scribble pmem[0])
     wire eng_mem_wr = rst_n & sel_eng & ~eng_mreq_n & ~eng_wr_n;
     always @(posedge clk)
-        if (eng_mem_wr) pmem[eng_addr] <= eng_dout;
+        if (eng_mem_wr)  pmem[eng_addr] <= eng_dout;
+        else if (g_wr)   pmem[g_waddr]  <= g_wdata;    // R50: LD (nn),A
 
     // io write capture (engine IO_WR primitive proof)
     always @(posedge clk) begin

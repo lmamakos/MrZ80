@@ -799,9 +799,19 @@ always @(posedge clk_sys) begin
 	else if (clk_500k)    clk_500k_q <= ~clk_500k_q;   // ... drives the output reg: 500 kHz out
 end
 
+// R50 front-panel switch interface (ssp/rtl/fp_capture.v, below).  FP_LIVE
+// selects what USER_IO[5] carries: 0 (today, no panel board yet) = the
+// free-running 500 kHz clock above, and every panel input is stubbed inactive
+// (no switch, no lever, monitor enabled); 1 = fp_capture's framed shift-clock
+// bursts, and the debounced switches drive the panel engine, the bridge
+// mirrors and the Z80 sense ports.  Flip it once the board's latch circuit
+// has been checked against the framing in fp_capture.v (OQ-27).
+localparam FP_LIVE = 1'b0;
+wire fp_sclk;
+
 assign USER_OUT = {
     fpLED_serial,                                                      // [6] front-panel WS2812 data
-    clk_500k_q,                                                        // [5] 500 kHz clock out (open-drain: 0=low, 1=pull-up high)
+    FP_LIVE ? fp_sclk : clk_500k_q,                                    // [5] panel shift clock / 500 kHz (open-drain: 0=low, 1=pull-up high)
     1'b1,                                                              // [4] unused (released)
     serial_port_select && flow_control_enable,                         // [3] CTS input enable
     (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output
@@ -823,6 +833,34 @@ assign user_fpLED_serial = USER_OUT[6];
 reg [1:0] user_sw_sr_sync = 2'b11;
 always @(posedge clk_sys) user_sw_sr_sync <= {user_sw_sr_sync[0], user_sw_sr};
 wire user_sw_sr_in = user_sw_sr_sync[1];
+
+// R50: the switch interface -- frames the 74HC165 chain on the user-port pair,
+// rejects frames from an absent board, debounces every input and decodes the
+// encoder.  One source for the panel engine (in ssp_top), the bridge mirrors
+// and the Z80 sense ports $FB..$FF (in the CPM core).  Reset with the core
+// (reset_sys): after a RESET SYSTEM the board is re-acquired from scratch, so
+// a lever still held when the reset ends is the new baseline, never an edge.
+wire        fp_present, fp_esc, fp_enc_commit, fp_enc_dbl;
+wire [31:0] fp_sw;
+wire [17:0] fp_fn;
+wire [7:0]  fp_enc_cnt;
+fp_capture #(.LIVE(FP_LIVE)) fp_capture
+(
+    .clk         (clk_sys),
+    .rst_n       (~reset_sys),
+    .sclk        (fp_sclk),
+    .sdata       (user_sw_sr_in),
+    .present     (fp_present),
+    .sw          (fp_sw),
+    .fn          (fp_fn),
+    .esc         (fp_esc),
+    .enc_cnt     (fp_enc_cnt),
+    .enc_commit  (fp_enc_commit),
+    .enc_dbl     (fp_enc_dbl),
+    .last_frame  (),
+    .frame_tick  (),
+    .frame_valid ()
+);
    
 ///////////////////////////////////////////////////
 
@@ -1097,6 +1135,13 @@ wire        ssp_alt, ssp_would_boundary;
 wire [7:0]  ssp_cpu_din;
 wire [2:0]  ssp_mc, ssp_ts;
 wire [211:0] ssp_t80_reg;
+// R50 breakpoints: bridge slots + gating out, ssp_bp hit report back
+wire [127:0] ssp_bp_cfg;
+wire        ssp_bp_arm, ssp_bp_xsup, ssp_bp_hit;
+wire [3:0]  ssp_bp_slots;
+wire [2:0]  ssp_bp_type;
+wire [27:0] ssp_bp_addr;
+wire [15:0] ssp_bp_pc;
 wire        ssp_irq, ssp_rv_alive;
 // M3 (R40): parked physical memory client seam (ssp_mem_client lives in the core)
 wire        ssp_ph_req, ssp_ph_we, ssp_ph_done, ssp_ph_err;
@@ -1209,6 +1254,16 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .ssp_ph_err         (ssp_ph_err),
     .ssp_ph_rdata       (ssp_ph_rdata),
     .ssp_t80_reg        (ssp_t80_reg),
+    .ssp_bp_cfg         (ssp_bp_cfg),           // R50 breakpoints
+    .ssp_bp_arm         (ssp_bp_arm),
+    .ssp_bp_xsup        (ssp_bp_xsup),
+    .ssp_bp_hit         (ssp_bp_hit),
+    .ssp_bp_slots       (ssp_bp_slots),
+    .ssp_bp_type        (ssp_bp_type),
+    .ssp_bp_addr        (ssp_bp_addr),
+    .ssp_bp_pc          (ssp_bp_pc),
+    .fp_sense_sw        (fp_sw),                // R50 panel sense ports $FC-$FF
+    .fp_sense_enc       (fp_enc_cnt),           //     and $FB
     .ssp_vdu_own        (ssp_vdu_show),         // R44: keys to the SSP terminal
     .dz_show            (dz_show),              // R48: Dazzler page
     .dz_r               (dz_r),
@@ -1278,8 +1333,13 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000)) ssp_top
     .osd_esc_en     (status[22]),
     .osd_enter      (ssp_osd_enter),        // R44: OSD "Enter SSP Monitor"
     .osd_vid        (status[24]),           // R44: OSD "SSP Console" = Video
-    .esc_disable    (1'b0),                 // panel frame bit 32 (P1b)
-    .panel_stop     (1'b0),                 // panel STOP latch (P1b)
+    .fp_present     (fp_present),           // R50 front panel (fp_capture)
+    .fp_esc         (fp_esc),               //     frame bit 32: monitor disable
+    .fp_sw          (fp_sw),
+    .fp_fn          (fp_fn),
+    .fp_enc_cnt     (fp_enc_cnt),
+    .fp_enc_commit  (fp_enc_commit),
+    .fp_enc_dbl     (fp_enc_dbl),
     .baud_increment (baud_increment),       // the O9B value the Z80 UART uses
 
     .cpu_clk_en_raw (ssp_cpu_cen),
@@ -1302,6 +1362,14 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000)) ssp_top
     .tramp_done     (ssp_tramp_done),
     .freeze_any     (ssp_freeze_any),
     .int_hold       (ssp_int_hold),
+    .bp_cfg         (ssp_bp_cfg),           // R50 breakpoints (ssp_bp in the core)
+    .bp_arm         (ssp_bp_arm),
+    .bp_xsup        (ssp_bp_xsup),
+    .bp_hit         (ssp_bp_hit),
+    .bp_hit_slots   (ssp_bp_slots),
+    .bp_hit_type    (ssp_bp_type),
+    .bp_hit_addr    (ssp_bp_addr),
+    .bp_hit_pc      (ssp_bp_pc),
     .sys_rst_req    (ssp_sys_rst_req),
     .eng_own        (ssp_eng_own),
     .eng_addr       (ssp_eng_addr),
