@@ -400,6 +400,7 @@ parameter CONF_STR = {
 	"OC,Serial Port,Console Port,User IO (SNAC) Port;",
 	"O9B,Baud Rate tty,115200,38400,19200,9600,4800,2400;",
 	"OE,Flow Control,None,RTS/CTS;",  // New flow control option
+	"OR,User Port ESP Link,Off,Loopback Test;",      // status[27]: MuxLink on USER_IO[2]/[3] (doc/MUXLINK_DESIGN.md); phase 1 = byte echo for the electrical test
 	"-;",
 	"OPQ,PSG Stereo,Mono,ABC,ACB;",                  // status[26:25]: YM2149 pan: Mono / A-left B-centre C-right / A-left C-centre B-right
 	"-;",
@@ -723,7 +724,8 @@ end
 
 // LED_USER: activity of EITHER storage device: the SD-socket SPI lines
 // (sd_act) OR the HPS block device (bd_activity).
-assign LED_USER  = sd_act | bd_activity;
+reg [23:0] link_err_led = 0;   // MuxLink error stretch, driven below
+assign LED_USER  = sd_act | bd_activity | (link_err_led != 0);
 // Disk LED: lit by activity of either device (driveLED is the active-low
 // sd_controller activity). LED_DISK[1]=1 -> LED follows bit 0 only.
 assign LED_DISK  = {1'b1, (~driveLED) | bd_activity};
@@ -733,6 +735,14 @@ wire serial_port_select = status[12];    // 0 = Console Port (UART), 1 = User IO
 
 // Flow control enable
 wire flow_control_enable = status[14];    // 0 = No flow control, 1 = RTS/CTS enabled
+
+// MuxLink (doc/MUXLINK_DESIGN.md): when on, USER_IO[2] (was RTS) is the
+// link transmit line and USER_IO[3] (was CTS) the link receive line, and the
+// user-port console runs without hardware flow control.
+wire esp_link = status[27];
+wire link_rxd = USER_IN[3];
+wire link_txd;
+wire link_err;
 
 // Serial interface routing 
 wire serial_rx = serial_port_select ? user_rx : UART_RXD;
@@ -762,7 +772,7 @@ end
 
 // CTS handling - active low when flow control enabled
 wire serial_cts = flow_control_enable ? 
-                (init_complete ? (serial_port_select ? user_cts : UART_CTS) : 1'b0) :
+                (init_complete ? (serial_port_select ? (esp_link ? 1'b0 : user_cts) : UART_CTS) : 1'b0) :
                 1'b0;
 
 // Serial interface output routing
@@ -815,11 +825,29 @@ assign USER_OUT = {
     fpLED_serial,                                                      // [6] front-panel WS2812 data
     FP_LIVE ? fp_sclk : clk_500k_q,                                    // [5] panel shift clock / 500 kHz (open-drain: 0=low, 1=pull-up high)
     1'b1,                                                              // [4] unused (released)
-    serial_port_select && flow_control_enable,                         // [3] CTS input enable
-    (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output
+    esp_link ? 1'b1 : (serial_port_select && flow_control_enable),     // [3] CTS input enable / released for MuxLink receive
+    esp_link ? link_txd :
+    (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output / MuxLink transmit (open-drain, far end pulls up)
     serial_port_select ? serial_tx : 1'b1,                             // [1] TX output
     serial_port_select                                                 // [0] RX input enable
 };
+
+// MuxLink phase 1: echo received bytes for the electrical loopback test
+// (esp32/linktest).  1 Mbaud = clk_sys/50.  A framing error or echo-FIFO
+// overflow lights LED_USER for ~0.17 s.
+mux_linktest #(.CLK_DIV(50)) mux_linktest (
+	.clk   (clk_sys),
+	.reset (RESET_sync | ~esp_link),   // independent of the Z-80: runs with no boot ROM loaded
+	.rxd   (link_rxd),
+	.txd   (link_txd),
+	.err   (link_err)
+);
+
+always @(posedge clk_sys) begin
+	if (~esp_link)              link_err_led <= 0;
+	else if (link_err)          link_err_led <= 24'h800000;
+	else if (link_err_led != 0) link_err_led <= link_err_led - 24'd1;
+end
 
 // Connect the read-only signals to the USER_OUT bits for monitoring
 assign user_rx_en 	= USER_OUT[0];

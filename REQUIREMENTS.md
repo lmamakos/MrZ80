@@ -751,6 +751,15 @@ Remaining:
   still unconnected.
 - RomWBW HBIOS: use the timer as the system tick (platform driver work).
 
+### 8. Future: MuxLink serial/GPIO expansion to an ESP32-S3 (design proposal 2026-11-16)
+
+Repurpose the user port's RTS and CTS pins (`USER_IO[2]`/`[3]`) as a reliable,
+multiplexed 1 Mbaud link to an ESP32-S3. The Z-80 gains four 6850 ACIA ports
+(two ESP32 hardware UARTs, one TCP connection, one web console) and GPIO; the
+ESP32 is managed, upgraded and used as a browser terminal over Wi-Fi.
+Requirements R1–R12, protocol, FPGA and firmware design are in
+`doc/MUXLINK_DESIGN.md`. Nothing is implemented.
+
 ## Next milestone: RomWBW port
 
 Once the three items above are resolved (reliable sustained memory access,

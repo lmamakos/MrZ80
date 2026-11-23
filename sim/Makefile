@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain cycle-golden engine-golden fw-rom fw-rom-check dazzler
+.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -115,6 +115,11 @@ integ-core:
 # real fabric into a Z80 program in interrupt modes 0 and 1 (GHDL, ~1 min)
 interval-timer:
 	$(ROOT)/sim/run_interval_timer.sh
+
+# MuxLink physical layer (doc/MUXLINK_DESIGN.md): UART at 1 and 2 Mbaud
+# against a peer 2% fast and slow (Icarus Verilog, seconds)
+muxlink-phy:
+	$(ROOT)/sim/run_muxlink_phy.sh
 
 itimer-z80:
 	$(ROOT)/sim/run_itimer_z80.sh
