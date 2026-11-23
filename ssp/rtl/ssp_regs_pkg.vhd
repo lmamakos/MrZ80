@@ -303,6 +303,43 @@ package ssp_regs_pkg is
     constant C_SSP_FP_EVT_PRESENT      : natural range 0 to 31 := 8;  -- field 8:8
     constant C_SSP_FP_EVT_ESC          : natural range 0 to 31 := 9;  -- field 9:9
 
+    constant C_SSP_FP_VCTRL       : natural := 536871228;  -- 0x2000013C RW | virtual panel board (R51): EN = fp_capture's scanner reads the FP_VFRAMEn registers instead of the user-port data line (USER_IN[4]), through the same framing, signature/lever-conflict checks, debounce, encoder decode, panel engine and Z80 sense ports as a real board; it overrides a real board while set; reset 0 (the pin)
+    constant C_SSP_FP_VCTRL_EN           : natural range 0 to 31 := 0;  -- field 0:0
+
+    constant C_SSP_FP_VFRAME0     : natural := 536871232;  -- 0x20000140 RW | virtual board frame bits 31:0 = toggles S31..S0 (1 = on); loaded into the virtual chain at the start of every scan burst, like the 74HC165s' parallel load, so a frame never mixes two writes (R51)
+    constant C_SSP_FP_VFRAME0_S31          : natural range 0 to 31 := 31;  -- field 31:31
+    constant C_SSP_FP_VFRAME0_S30          : natural range 0 to 31 := 30;  -- field 30:30
+    constant C_SSP_FP_VFRAME0_S29          : natural range 0 to 31 := 29;  -- field 29:29
+    constant C_SSP_FP_VFRAME0_S28          : natural range 0 to 31 := 28;  -- field 28:28
+    constant C_SSP_FP_VFRAME0_S            : natural range 0 to 31 := 31;  -- field 31:0
+
+    constant C_SSP_FP_VFRAME1     : natural := 536871236;  -- 0x20000144 RW | virtual board frame bits 63:32: ESC = frame bit 32, the escape / monitor-disable toggle -- a dead-man: the hardware clears it ~2 s after it was set (ESC drops SSP_ACTIVE, which takes the console away from the firmware that set it); ENC_B/ENC_A/ENC_PRESS = frame bits 33/34/35; LEVERS = frame bits 53:36 (F1+ at bit 4, F1- at bit 5 ... F9- at bit 21; both lines of one lever set = a conflict, the frame is rejected); SPARE = frame bits 63:54; reset 6: encoder A and B high, the detent rest state of the encoder (R51)
+    constant C_SSP_FP_VFRAME1_ESC          : natural range 0 to 31 := 0;  -- field 0:0
+    constant C_SSP_FP_VFRAME1_ENC_B        : natural range 0 to 31 := 1;  -- field 1:1
+    constant C_SSP_FP_VFRAME1_ENC_A        : natural range 0 to 31 := 2;  -- field 2:2
+    constant C_SSP_FP_VFRAME1_ENC_PRESS    : natural range 0 to 31 := 3;  -- field 3:3
+    constant C_SSP_FP_VFRAME1_LEVERS       : natural range 0 to 31 := 21;  -- field 21:4
+    constant C_SSP_FP_VFRAME1_SPARE        : natural range 0 to 31 := 31;  -- field 31:22
+
+    constant C_SSP_FP_VFRAME2     : natural := 536871240;  -- 0x20000148 RW | virtual board frame bits 71:64: SPARE = frame bits 67:64, SIG = frame bits 71:68, the board signature (0101 = valid; reset value, so FP_VCTRL.EN alone plugs in a valid board; anything else unplugs it) (R51)
+    constant C_SSP_FP_VFRAME2_SPARE        : natural range 0 to 31 := 3;  -- field 3:0
+    constant C_SSP_FP_VFRAME2_SIG          : natural range 0 to 31 := 7;  -- field 7:4
+
+    constant C_SSP_FP_SCAN        : natural := 536871244;  -- 0x2000014C R | switch-interface scan status (R51): FRAMES = completed scan bursts (wraps; ~164 us apart on hardware -- firmware paces virtual switch changes on it: a toggle or lever must stay put for 30 frames to pass the debounce, an encoder line for 2); VALID = the last frame passed the signature and lever-conflict checks; PRESENT = the board is present (8 valid frames in a row; 4 invalid make it absent); VIRTUAL = FP_VCTRL.EN
+    constant C_SSP_FP_SCAN_FRAMES       : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_FP_SCAN_VALID        : natural range 0 to 31 := 16;  -- field 16:16
+    constant C_SSP_FP_SCAN_PRESENT      : natural range 0 to 31 := 17;  -- field 17:17
+    constant C_SSP_FP_SCAN_VIRTUAL      : natural range 0 to 31 := 18;  -- field 18:18
+
+    constant C_SSP_FP_RAW0        : natural := 536871248;  -- 0x20000150 R | last scanned frame bits 31:0, raw (before the checks and debounce): bring-up view of the real or virtual chain (R51)
+    constant C_SSP_FP_RAW0_BITS         : natural range 0 to 31 := 31;  -- field 31:0
+
+    constant C_SSP_FP_RAW1        : natural := 536871252;  -- 0x20000154 R | last scanned frame bits 63:32, raw (R51)
+    constant C_SSP_FP_RAW1_BITS         : natural range 0 to 31 := 31;  -- field 31:0
+
+    constant C_SSP_FP_RAW2        : natural := 536871256;  -- 0x20000158 R | last scanned frame bits 71:64, raw (SIG at 7:4) (R51)
+    constant C_SSP_FP_RAW2_BITS         : natural range 0 to 31 := 7;  -- field 7:0
+
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0
 

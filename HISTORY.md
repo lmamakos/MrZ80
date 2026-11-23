@@ -4092,3 +4092,31 @@ yet on hardware.
   the simulation copy `sim/MicrocomputerZ80CPM_sim.vhd` had never received the R48
   Dazzler changes, so the CPM-level GHDL benches ran without it (re-synced; their file
   lists and `sim/sim_unused_io.asm` updated).
+
+## A virtual front panel driven by the SSP (2026-11-21)
+
+SSP round R51 (`doc/SSP_DESIGN.md` §17 R51, decision D-44).  Simulation-green, not
+yet on hardware.
+
+Until the front-panel board exists, the SSP can stand in for it.  New bridge
+registers hold a complete switch frame in the board's own layout (`FP_VFRAME0-2`:
+toggles, escape toggle, encoder, levers, signature); with `FP_VCTRL.EN` set, the
+switch interface (`ssp/rtl/fp_capture.v`) scans those registers instead of the
+`USER_IO[4]` data pin -- same burst timing, same frame checks, debounce and encoder
+decoding -- so the panel engine, the bridge mirrors and the Z80's sense ports
+`$F8`-`$FF` behave exactly as they will with the real board.  The scanner is now in
+every build; `FP_LIVE` = 0 only means the pin is ignored.
+
+- **Monitor command `PANEL`:** `PANEL ON` / `OFF`, `PANEL SW xxxxxxxx` (the 32
+  toggles), `PANEL F1+` .. `PANEL F9-` (flick a lever, optionally setting the toggles
+  first, then show what the engine did: `F1+ EXAMINE DONE AR=1234 DR=26 PR=00`),
+  `PANEL ENC [+|-]n`, `PANEL PUSH`, `PANEL ESC`.
+- **Safety:** the virtual escape toggle disables the monitor and so takes the console
+  away from the firmware that set it; the hardware turns it off again after ~2 s.
+  Switching between the real and virtual board counts as unplugging one and plugging
+  in the other, so held levers never fire.
+- **Diagnostics for bring-up:** `FP_SCAN` (frame counter, valid, present, virtual) and
+  `FP_RAW0-2` (the last raw frame, before checks and debounce), useful when the real
+  board is first connected.
+- The p1a Verilator lane now includes `fp_capture`; its debounce counters became one
+  flat vector (an unpacked array had cost that lane ~50 % in speed; ~28 % remains).

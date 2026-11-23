@@ -296,6 +296,43 @@ $00000080 constant SSP_FP_EVT_ERR ( field 7:7 )
 $00000100 constant SSP_FP_EVT_PRESENT ( field 8:8 )
 $00000200 constant SSP_FP_EVT_ESC ( field 9:9 )
 
+$2000013C constant SSP_FP_VCTRL ( RW | virtual panel board (R51): EN = fp_capture's scanner reads the FP_VFRAMEn registers instead of the user-port data line (USER_IN[4]), through the same framing, signature/lever-conflict checks, debounce, encoder decode, panel engine and Z80 sense ports as a real board; it overrides a real board while set; reset 0 (the pin) )
+$00000001 constant SSP_FP_VCTRL_EN ( field 0:0 )
+
+$20000140 constant SSP_FP_VFRAME0 ( RW | virtual board frame bits 31:0 = toggles S31..S0 (1 = on); loaded into the virtual chain at the start of every scan burst, like the 74HC165s' parallel load, so a frame never mixes two writes (R51) )
+$80000000 constant SSP_FP_VFRAME0_S31 ( field 31:31 )
+$40000000 constant SSP_FP_VFRAME0_S30 ( field 30:30 )
+$20000000 constant SSP_FP_VFRAME0_S29 ( field 29:29 )
+$10000000 constant SSP_FP_VFRAME0_S28 ( field 28:28 )
+$FFFFFFFF constant SSP_FP_VFRAME0_S ( field 31:0 )
+
+$20000144 constant SSP_FP_VFRAME1 ( RW | virtual board frame bits 63:32: ESC = frame bit 32, the escape / monitor-disable toggle -- a dead-man: the hardware clears it ~2 s after it was set (ESC drops SSP_ACTIVE, which takes the console away from the firmware that set it); ENC_B/ENC_A/ENC_PRESS = frame bits 33/34/35; LEVERS = frame bits 53:36 (F1+ at bit 4, F1- at bit 5 ... F9- at bit 21; both lines of one lever set = a conflict, the frame is rejected); SPARE = frame bits 63:54; reset 6: encoder A and B high, the detent rest state of the encoder (R51) )
+$00000001 constant SSP_FP_VFRAME1_ESC ( field 0:0 )
+$00000002 constant SSP_FP_VFRAME1_ENC_B ( field 1:1 )
+$00000004 constant SSP_FP_VFRAME1_ENC_A ( field 2:2 )
+$00000008 constant SSP_FP_VFRAME1_ENC_PRESS ( field 3:3 )
+$003FFFF0 constant SSP_FP_VFRAME1_LEVERS ( field 21:4 )
+$FFC00000 constant SSP_FP_VFRAME1_SPARE ( field 31:22 )
+
+$20000148 constant SSP_FP_VFRAME2 ( RW | virtual board frame bits 71:64: SPARE = frame bits 67:64, SIG = frame bits 71:68, the board signature (0101 = valid; reset value, so FP_VCTRL.EN alone plugs in a valid board; anything else unplugs it) (R51) )
+$0000000F constant SSP_FP_VFRAME2_SPARE ( field 3:0 )
+$000000F0 constant SSP_FP_VFRAME2_SIG ( field 7:4 )
+
+$2000014C constant SSP_FP_SCAN ( R | switch-interface scan status (R51): FRAMES = completed scan bursts (wraps; ~164 us apart on hardware -- firmware paces virtual switch changes on it: a toggle or lever must stay put for 30 frames to pass the debounce, an encoder line for 2); VALID = the last frame passed the signature and lever-conflict checks; PRESENT = the board is present (8 valid frames in a row; 4 invalid make it absent); VIRTUAL = FP_VCTRL.EN )
+$0000FFFF constant SSP_FP_SCAN_FRAMES ( field 15:0 )
+$00010000 constant SSP_FP_SCAN_VALID ( field 16:16 )
+$00020000 constant SSP_FP_SCAN_PRESENT ( field 17:17 )
+$00040000 constant SSP_FP_SCAN_VIRTUAL ( field 18:18 )
+
+$20000150 constant SSP_FP_RAW0 ( R | last scanned frame bits 31:0, raw (before the checks and debounce): bring-up view of the real or virtual chain (R51) )
+$FFFFFFFF constant SSP_FP_RAW0_BITS ( field 31:0 )
+
+$20000154 constant SSP_FP_RAW1 ( R | last scanned frame bits 63:32, raw (R51) )
+$FFFFFFFF constant SSP_FP_RAW1_BITS ( field 31:0 )
+
+$20000158 constant SSP_FP_RAW2 ( R | last scanned frame bits 71:64, raw (SIG at 7:4) (R51) )
+$000000FF constant SSP_FP_RAW2_BITS ( field 7:0 )
+
 $20000FF0 constant SSP_DEC_ERR_COUNT ( R | unimplemented-offset counter (saturating) )
 $000000FF constant SSP_DEC_ERR_COUNT_COUNT ( field 7:0 )
 

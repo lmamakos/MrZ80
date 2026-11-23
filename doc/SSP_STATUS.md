@@ -1,9 +1,12 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-11-16** (R50: breakpoints and the front-panel macro sequencer
-**built and simulation-green, not on hardware, not committed**; the panel's switch
-input is stubbed inactive by `FP_LIVE` = 0 until the board exists — §4.3, §4.5, §5;
-the R49 review that preceded it is §17 R49) ·
+Updated: **2026-11-21** (R51: a **virtual front panel** -- the SSP drives the switch
+interface through bridge registers, monitor command `PANEL`, so the panel engine is
+testable and demonstrable before the board exists; simulation-green, not on
+hardware, not committed — §4.5, D-44, §17 R51) · **2026-11-16** (R50: breakpoints and
+the front-panel macro sequencer built and simulation-green, committed `b108669`, not
+on hardware; the board pin is ignored by `FP_LIVE` = 0 until the board exists — §4.3,
+§4.5, §5; the R49 review that preceded it is §17 R49) ·
 previously **2026-11-06** (R47 monitor `RESET CPU` / `RESET SYSTEM` + command-prefix
 matching), **owner-checked on hardware and committed** · Everything through R46 is committed on `main` locally (R39–R46, merged
 from `r24-p1b`; **not pushed**), and so is R47 (still **not pushed**) · Phase **P1b**; M4 (single-step) and M3 (physical
@@ -51,7 +54,8 @@ Planning documents are not kept outside `doc/`.
 | R46 cooperative multitasker (vendored Mecrisp `multitask.txt`) | **Done**, owner-checked on hardware (2026-11-02): `F`, `task:`, `multitask` echo fine, and a 500 ms port-`FF` blink task leaves terminal output smooth. Simulation: `smoke-p1a` Part I; qemu. The watchdog task is next (§4.2) |
 | R45 monitor colours; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colours **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
 | R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `reset_from_mount` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
-| R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; not committed.** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
+| R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
+| R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; not committed.** Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 
 ### 1.2 What is on hardware
 
@@ -101,7 +105,8 @@ with post-fit runs).
   `Components/Z80/T80.vhd` (R25).
 - Firmware: Mecrisp-Quintus port in `ssp/fw/`; monitor in
   `ssp/fw/apps/monitor.fs` (`E D G R I O MAP PHY LOG S U F ?`, plus
-  `RESET CPU` / `RESET SYSTEM` and unique-prefix matching since R47).
+  `RESET CPU` / `RESET SYSTEM` and unique-prefix matching since R47, `B` / `BC`
+  since R50, `PANEL` since R51).
   monitor.fs may
   contain `\ @include <repo-relative file>` lines, expanded by
   `sim/ssp/dictbuild.sh` (used for the shared disassembler core).
@@ -110,6 +115,11 @@ with post-fit runs).
 
 ### 1.4 Known gaps
 
+- **R51 is simulation-only** (the virtual panel, D-44): smoke Part L drives it through
+  the real `fp_capture` and `fp_engine` against the Z80 BFM; nothing has run on the
+  CPM core with the real T80 yet (the sense-port path itself is covered by
+  `integ-core`).  The p1a model now contains `fp_capture`, which makes every p1a lane
+  ~28 % slower per simulated cycle (measured 14.7 s vs 11.5 s for 20 M cycles).
 - **R50 is simulation-only.** Breakpoints need a new bitstream and the regenerated
   factory ROM (or a mount of `ssp/fw/build/mrz80-ssp.mrz`) for the §4.3 check.  The
   panel engine cannot meet hardware until the board exists: `FP_LIVE` = 0 keeps every
@@ -478,6 +488,29 @@ BP-ARM and FREEZE modifiers (UX rulings, §5).  **To go live:** build the board 
 the signature inputs (frame bits 71:68 = 0101) tied, check its one-shot against the
 framing in `fp_capture.v` (OQ-27), set `FP_LIVE` = 1 in `MrZ80.sv`, rebuild.
 
+**R51: until then, the virtual panel (D-44).** The firmware writes switch positions to
+`FP_VFRAME0-2` and sets `FP_VCTRL.EN`; `fp_capture` scans them in place of the pin, so
+every lever, the toggles, the encoder and the escape toggle reach the engine and the
+sense ports exactly as the board's will.  From the monitor:
+
+```
+PANEL ON              plug the virtual board in (status line follows)
+PANEL F5+ 1234        set S15..S0 = 1234, flick LOAD ADDRESS
+PANEL F1+             EXAMINE           -> F1+ EXAMINE DONE AR=1234 DR=26 PR=00
+PANEL F2+ 5A          DEPOSIT 5A at AR
+PANEL SW C0DE1234     set all 32 toggles (the Z80 reads them on $FC-$FF)
+PANEL ENC 3 / ENC -1 / PUSH     the encoder; PUSH commits the cursor (SSP_CTRL.PAGE)
+PANEL F8+             STEP;  F7- STOP;  F7+ RUN (hands the console to the Z80, like G)
+PANEL ESC             escape toggle on for ~2 s: monitor off, Z80 runs, then back
+PANEL OFF
+```
+
+Hardware check (R51, §4.3 style): flash the new bitstream, escape into the monitor,
+`PANEL ON` (expect `VIRTUAL ON  PRESENT SW=00000000 ...`), then the sequence above;
+`I FC` .. `I FF` should read the `PANEL SW` value byte by byte, and `I FB` the
+encoder cursor.  `FP_RAW0-2` / `FP_SCAN` (read from `F`) are also the first thing to
+look at when the real board is connected.
+
 Pre-R50 record (R49):
 
 **Built:** only the link pins — `USER_IO[5]` free-running 500 kHz clock out
@@ -527,6 +560,7 @@ export; 300–363 is what fits.
 | OQ-10 | Exact "Reset System" scope. R47 built the OSD **Reset** depth (`reset_sys`: Z80 + peripherals + MMU + panel + terminals + the SSP; the loaded boot image and SDRAM contents survive). `hard_reset_req` depth (also clear `bin_loaded`, re-init the SDRAM, hold the CPU until an image is chosen) is **not** offered. Which one does the front-panel *Reset System* lever want? | P2 panel (the monitor already ships `reset_sys` depth) |
 | OQ-18 | Board-freeze UX values | P2 |
 | OQ-27 | Panel link contract (§4.5): the core side is built to the R49 proposal; the board must tie the signature bits (frame 71:68 = 0101), buffer the clock (stiff pull-up or Schmitt) and have its one-shot checked against the framing (72 pulses at 500 kHz, sample at the end of each low phase, 40 us released gap) | `FP_LIVE` = 1 |
+| — | `[new R51]` Virtual panel (D-44): is `PANEL Fn+` / `PANEL ENC` / `PANEL PUSH` / `PANEL ESC` the surface you want for demos, or should the levers also answer to their function names (`PANEL EXAMINE`, `PANEL RUN`, ...)? Should the virtual board stay available once the real board is live (today it overrides the board while on)? | nothing (FW only) |
 | — | `[new R50]` Panel UX still open: the BP-ARM gesture (D-42 slots are 28-bit physical with a type) and lamp page 5; FREEZE; the `*` commentary format. And: should a hardware multi-step (`STEP_CTL` N > 1) stop on a data hit? (the monitor never asks for N > 1) | panel UX pass |
 | — | `[new R50]` The T80 shows a register loaded from memory only after the NEXT instruction starts, so `R`/`S` right after a load (or a data breakpoint on it) show the old value (§17 R50). Accept and document in the monitor help, or report the loaded value some other way? | nothing (display only) |
 
@@ -656,7 +690,7 @@ make -C sim p1a-vcd               # traced twin, +VCD -> sim/ssp/p1a.vcd
 make -C sim tramp                 # G aaaa: ssp_tramp vs the REAL T80 (GHDL, 176 checks)
 make -C sim tramp-p1a             # G aaaa: FW-side handshake on the p1a lane
 make -C sim uart-fifo             # ssp_uart RX FIFO unit bench, depths 8 and 128 (iverilog)
-make -C sim dict-rtl smoke-p1a    # monitor dictionary build (~3.5 min) + operator-session smoke (~6 min, Parts A-K: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints)
+make -C sim dict-rtl smoke-p1a    # monitor dictionary build (~12 min since R51) + operator-session smoke (Parts A-L: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints, R51 virtual panel)
 make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
 make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset (GHDL, R44), ~5 s
@@ -664,7 +698,7 @@ make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)
 make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)
 make -C sim bp                    # R50 breakpoints vs the real T80 + MMU + latency sweep (GHDL, ~1 min)
-make -C sim panel                 # R50 fp_capture (production params) + every lever, RV in reset (Verilator, ~1 min)
+make -C sim panel                 # R50 fp_capture (production params, + R51 virtual board) + every lever, RV in reset (Verilator, ~1 min)
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms
 
 # P1a interactive run (escape = ^] = 0x1d)

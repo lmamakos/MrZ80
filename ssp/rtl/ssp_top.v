@@ -74,7 +74,8 @@ module ssp_top #(
     // (ssp/fw/mecrisp-quintus-ssp.s); `make -C sim ssp-map` checks they agree
     parameter [16:0] DICT_BASE = 17'h05000,
     // R39: step phase watchdog, passed to ssp_bridge (default = WDG_PARK budget)
-    parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000
+    parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000,
+    parameter [26:0] VESC_T = 27'd100_000_000     // R51 virtual ESC dead-man
 ) (
     input  wire        clk,             // clk_sys 50 MHz (shared domain)
     input  wire        rst_n,         // subsystem reset (the integrator's
@@ -95,6 +96,11 @@ module ssp_top #(
     input  wire [7:0]  fp_enc_cnt,
     input  wire        fp_enc_commit,
     input  wire        fp_enc_dbl,
+    output wire        fp_ven,        // R51 virtual panel board -> fp_capture
+    output wire [71:0] fp_vframe,
+    input  wire [71:0] fp_frame,      // R51 scan diagnostics <- fp_capture
+    input  wire        fp_frame_tick,
+    input  wire        fp_frame_valid,
     input  wire [15:0] baud_increment,// O9B table value (shared SNAC truth)
 
     // ---- Z80 boundary (via z80_bus_mux at the CPM core, D-26) ----------
@@ -328,7 +334,7 @@ module ssp_top #(
     wire        mon_txd, relay_txd;
     wire        console_own, parked;
 
-    ssp_bridge #(.STEP_TIMEOUT_T(STEP_TIMEOUT_T)) u_bridge (
+    ssp_bridge #(.STEP_TIMEOUT_T(STEP_TIMEOUT_T), .VESC_T(VESC_T)) u_bridge (
         .clk (clk), .rst_n (srst_n),
         .mem_addr (mem_addr), .mem_wdata (mem_wdata), .mem_wmask (mem_wmask),
         .mem_rstrb (mem_rstrb), .mem_rdata (bridge_rdata),
@@ -372,6 +378,8 @@ module ssp_top #(
         .fp_present (fp_present), .fp_sw (fp_sw), .fp_fn (fp_fn),
         .fp_enc_cnt (fp_enc_cnt), .fp_enc_commit (fp_enc_commit),
         .fp_enc_dbl (fp_enc_dbl),
+        .fp_ven (fp_ven), .fp_vframe (fp_vframe), .fp_frame (fp_frame),
+        .fp_frame_tick (fp_frame_tick), .fp_frame_valid (fp_frame_valid),
         .ssp_irq (ssp_irq)
     );
 

@@ -59,6 +59,31 @@
 \                 hit during that step is reported and the Z80 stays parked.  S
 \                 reports a data hit on its step line and ends the trace.
 \                 G aaaa / RESET CPU with a slot on the target stop there at once.
+\   PANEL ...     the virtual front panel (R51): a stand-in for the panel
+\                 board, scanned by the real switch interface, so the panel
+\                 engine, the bridge mirrors and the Z80 sense ports ($FB-$FF)
+\                 see it exactly as they would see the board.  Works whether
+\                 the Z80 is parked or not; it overrides a real board while on.
+\                   PANEL           status: VIRTUAL ON/OFF, PRESENT, the
+\                                   debounced SW and lever lines, ENC cursor
+\                   PANEL ON / OFF  plug the virtual board in / take it out
+\                                   (switching source = unplug + re-plug: the
+\                                   switch positions are the new baseline)
+\                   PANEL SW xxxxxxxx   set the toggles S31..S0
+\                   PANEL Fn+ / Fn- [xxxxxxxx]   flick lever n (1-9) up / down
+\                                   and release it -- with a value, set SW
+\                                   first -- then show the engine's event:
+\                                     F1+ EXAMINE DONE AR=0100 DR=C3 PR=00
+\                                   F7+ RUN (or anything that lets the Z80 go)
+\                                   hands the console back, like G.  The STOP
+\                                   latch (F7-) holds the Z80 until F7+ RUN.
+\                   PANEL ENC [+|-][n]   turn the encoder n detents (default +1)
+\                   PANEL PUSH      press the encoder (commits the cursor)
+\                   PANEL ESC       the escape toggle, on for ~2 s (hardware
+\                                   dead-man): the monitor is disabled and the
+\                                   Z80 runs, then it re-parks and we resume
+\                 Each change is held long enough for the debounce: ~30 scan
+\                 frames (~6 ms) for a lever, toggle or press, 4 per encoder step.
 \   F             leave to the Forth REPL (`mon` re-enters)
 \   ? / H         help
 \ Numbers are hex, 1..8 digits, any case.  E/D use the Z80's LOGICAL space
@@ -570,7 +595,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ is the old glued form (E100, DA00, S10).  More than one prefix match, or a
 \ serious command (RESET) not spelled in full, prints the candidates.
 \ Command codes: 1 E 2 D 3 G 4 R 5 I 6 O 7 M 8 S 9 U 10 P 11 L 12 F 13 H 14 B 15 BC,
-\ 20 RESET
+\ 16 PANEL, 20 RESET
 \ (>= 20 = serious: must be typed in full).
 0 variable m-tok                              \ address of the command token
 0 variable m-tl                               \ its length
@@ -616,6 +641,7 @@ SSP_CTRL_ESC_BREAK_EN
   s" HELP"       13 [char] H m-try
   s" BREAK"      14 [char] B m-try
   s" BCLEAR"     15 0        m-try
+  s" PANEL"      16 0        m-try
   s" RESET"      20 0        m-try ;
 : m-cands ( -- )                              \ ? TOKEN: NAME NAME ...
   ." ? " m-tok @ m-tl @ type ." :"
@@ -723,6 +749,148 @@ SSP_CTRL_ESC_BREAK_EN
   m-end  m-bad @ if drop m-q exit then
   0 over m-bpreg !  m-bplist1 ;
 
+\ ---- PANEL : the virtual front panel (R51) ------------------------------------------
+\ FP_VFRAME0 = toggles S31..S0, FP_VFRAME1 = {levers F1+..F9- at 21:4, PRESS 3, A 2,
+\ B 1, ESC 0}, FP_VFRAME2 = signature (reset 0101 = a valid board).  The scanner
+\ copies them at the start of each burst; every wait here counts FP_SCAN.FRAMES, so
+\ the pacing follows the real scan rate (and the fast one of the simulation lane).
+40 constant m-hold                            \ frames: > the 30-frame debounce
+4  constant m-estep                           \ frames per encoder quadrature step
+0 variable m-f0
+0 variable m-t0
+: m-h8 ( u -- )  dup 16 rshift m-h4 $FFFF and m-h4 ;
+: m-scan ( -- n )  SSP_FP_SCAN @ $FFFF and ;
+: m-frames ( n -- )                           \ wait n scan frames (1 s guard)
+  m-scan m-f0 !  SSP_TICK_US @ m-t0 !
+  begin
+    m-scan m-f0 @ - $FFFF and over u>=
+    SSP_TICK_US @ m-t0 @ - 1000000 u> or
+  until drop ;
+: m-vf1@ ( -- x )  SSP_FP_VFRAME1 @ ;
+: m-vset ( mask -- )  m-vf1@ or SSP_FP_VFRAME1 ! ;
+: m-vclr ( mask -- )  invert m-vf1@ and SSP_FP_VFRAME1 ! ;
+: m-von? ( -- f )  SSP_FP_VCTRL @ SSP_FP_VCTRL_EN and 0<> ;
+: m-need-von ( -- f )  m-von? dup 0= if ." ? PANEL ON FIRST" cr then ;
+: m-pstat ( -- )   \ VIRTUAL ON PRESENT SW=00000000 LEVERS=00000 ENC=00
+  ." VIRTUAL " m-von? if ." ON " else ." OFF" then
+  SSP_FP_SCAN @ SSP_FP_SCAN_PRESENT and if ."  PRESENT" else ."  ABSENT " then
+  ."  SW=" SSP_FP_SW @ m-h8
+  ."  LEVERS=" SSP_FP_FN @ dup 16 rshift m-h1 m-h4
+  ."  ENC=" SSP_FP_ENC_CNT @ m-h2 cr ;
+: m-pon ( -- )
+  $50 SSP_FP_VFRAME2 !                        \ signature 0101: a valid board
+  m-vf1@ $1 invert and $6 or SSP_FP_VFRAME1 ! \ escape off, encoder at rest
+  SSP_FP_VCTRL_EN SSP_FP_VCTRL !
+  16 m-frames m-pstat ;                       \ presence takes 8 valid frames
+: m-poff ( -- )  0 SSP_FP_VCTRL !  8 m-frames m-pstat ;
+: m-psw ( u -- )  SSP_FP_VFRAME0 !  m-hold m-frames ;
+: m-fname ( code -- )
+  dup  1 = if drop ." EXAMINE" exit then
+  dup  2 = if drop ." EXAMINE NEXT" exit then
+  dup  3 = if drop ." DEPOSIT" exit then
+  dup  4 = if drop ." DEPOSIT NEXT" exit then
+  dup  5 = if drop ." PORT READ" exit then
+  dup  6 = if drop ." PORT READ NEXT" exit then
+  dup  7 = if drop ." PORT WRITE" exit then
+  dup  8 = if drop ." PORT WRITE NEXT" exit then
+  dup  9 = if drop ." LOAD ADDRESS" exit then
+  dup 10 = if drop ." LOAD PORT" exit then
+  dup 11 = if drop ." RESET CPU" exit then
+  dup 12 = if drop ." RESET SYSTEM" exit then
+  dup 13 = if drop ." RUN" exit then
+  dup 14 = if drop ." STOP" exit then
+  dup 15 = if drop ." STEP" exit then
+  dup 16 = if drop ." STEP CYCLE" exit then
+  dup 17 = if drop ." MMU EXAMINE" exit then
+  dup 18 = if drop ." MMU DEPOSIT" exit then
+  dup 19 = if drop ." START AT AR" exit then
+  dup 20 = if drop ." ENCODER COMMIT" exit then
+  ." CODE " m-h2 ;
+: m-evt-wait ( -- evt | 0 )                   \ the engine's next event (0.5 s)
+  SSP_TICK_US @
+  begin
+    SSP_FP_EVT @ dup $E0 and if nip exit then drop   \ DONE / REJECT / ERR
+    SSP_TICK_US @ over - 500000 u>
+  until drop 0 ;
+: m-evt. ( evt -- )
+  dup 0= if drop ." NO EVENT" cr exit then
+  dup SSP_FP_EVT_CODE and m-fname
+  dup SSP_FP_EVT_DONE and if ."  DONE" then
+  dup SSP_FP_EVT_REJECT and if ."  REJECTED" then
+  SSP_FP_EVT_ERR and if ."  ERROR" then
+  ."  AR=" SSP_AR @ m-phys? if m-h7 else m-h4 then
+  ."  DR=" SSP_DR @ m-h2  ."  PR=" SSP_PR @ m-h2 cr ;
+: m-lever? ( -- line true | false )           \ token F1+ .. F9-: line 0..17
+  m-tl @ 3 <> if false exit then
+  m-tok @ c@ m-up [char] F <> if false exit then
+  m-tok @ 1+ c@ 49 - dup 8 u> if drop false exit then
+  2*  m-tok @ 2 + c@
+  dup [char] + = if drop true exit then
+  [char] - = if 1+ true exit then
+  drop false ;
+: m-lname ( line -- )  ." F" dup 2/ 1+ m-h1 1 and if 45 else 43 then emit ;
+: m-plever ( line -- )                        \ PANEL Fn+ [sw]
+  m-k !  0 m-n !
+  m-spaces m-getc if m-num 0= if m-q exit then m-a !  1 m-n ! then
+  m-end  m-bad @ if m-q exit then
+  m-need-von 0= if exit then
+  m-n @ if m-a @ m-psw then
+  SSP_FP_EVT @ drop                           \ forget an older event
+  m-k @ m-lname space  col-reset m-drain      \ RUN may hand the console back
+  1 m-k @ 4 + lshift  dup m-vset m-hold m-frames  m-vclr m-hold m-frames
+  m-console? 0= if 1 m-state ! exit then      \ the Z80 has it: as after G
+  col-output m-evt-wait m-evt. ;
+: m-detent ( cw -- )                          \ A = $4, B = $2, rest = both high
+  if   $4 m-vclr m-estep m-frames  $2 m-vclr m-estep m-frames
+       $4 m-vset m-estep m-frames  $2 m-vset m-estep m-frames
+  else $2 m-vclr m-estep m-frames  $4 m-vclr m-estep m-frames
+       $2 m-vset m-estep m-frames  $4 m-vset m-estep m-frames
+  then ;
+: m-penc ( -- )                               \ PANEL ENC [+|-][n]
+  m-spaces 1
+  m-getc [char] - = if drop 0 m-adv else m-getc [char] + = if m-adv then then
+  m-k !  1 m-arg m-n !  m-end
+  m-bad @ m-n @ $FF u> or if m-q exit then
+  m-need-von 0= if exit then
+  m-n @ 0 ?do m-k @ m-detent loop
+  ." ENC=" SSP_FP_ENC_CNT @ m-h2 cr ;
+: m-ppush ( -- )                              \ PANEL PUSH
+  m-end  m-bad @ if m-q exit then
+  m-need-von 0= if exit then
+  SSP_FP_ENC_STAT @ drop                      \ clear the sticky event bits
+  $8 m-vset m-hold m-frames  $8 m-vclr m-hold m-frames
+  SSP_FP_ENC_STAT @
+  dup SSP_FP_ENC_STAT_COMMIT_EVT and if ." COMMIT " dup $FF and m-h2 then
+  SSP_FP_ENC_STAT_DBL_ZERO_EVT and if ." ZERO" then
+  ."  ENC=" SSP_FP_ENC_CNT @ m-h2 cr ;
+: m-pesc ( -- )                               \ PANEL ESC
+  m-end  m-bad @ if m-q exit then
+  m-need-von 0= if exit then
+  ." ESCAPE: MONITOR OFF FOR ~2 S" cr col-reset m-drain
+  1 m-vset                                    \ the hardware clears it (dead-man)
+  SSP_TICK_US @
+  begin SSP_TICK_US @ over - 4000000 u>  m-vf1@ 1 and 0=  or until drop
+  SSP_TICK_US @                               \ then the Z80 re-parks
+  begin SSP_TICK_US @ over - 1000000 u>  m-console?  or until drop
+  m-console? 0= if 1 m-state ! exit then
+  col-output ." ESCAPE OFF" cr ;
+: m-is? ( a u -- f )  dup m-tl @ = if m-pfx? else 2drop false then ;
+: m-panel ( -- )
+  0 m-bad !
+  m-token m-tl @ 0= if m-pstat exit then
+  m-lever? if m-plever exit then
+  s" ON"   m-is? if m-end m-bad @ if m-q exit then m-pon  exit then
+  s" OFF"  m-is? if m-end m-bad @ if m-q exit then m-poff exit then
+  s" SW"   m-is? if
+    m-num 0= if m-q exit then m-end m-bad @ if drop m-q exit then
+    m-need-von 0= if drop exit then
+    m-psw m-pstat exit
+  then
+  s" ENC"  m-is? if m-penc  exit then
+  s" PUSH" m-is? if m-ppush exit then
+  s" ESC"  m-is? if m-pesc  exit then
+  m-q ;
+
 \ ---- command loop -----------------------------------------------------------------
 : m-help ( -- )
   ." E [AAAA [N]]  EXAMINE" cr
@@ -739,6 +907,10 @@ SSP_CTRL_ESC_BREAK_EN
   ." RESET SYSTEM RESET THE WHOLE CORE, MONITOR TOO (MEMORY KEEPS STATE)" cr
   ." B [N AAAA [T]] BREAKPOINTS: LIST / SET SLOT N, T = X R W (DEFAULT X)" cr
   ." BC [N]       CLEAR BREAKPOINT N (NO N = ALL)" cr
+  ." PANEL [ON|OFF]  VIRTUAL FRONT PANEL: STATUS / PLUG IN / TAKE OUT" cr
+  ." PANEL SW XXXXXXXX  SET THE TOGGLES S31..S0" cr
+  ." PANEL FN+ / FN- [XXXXXXXX]  FLICK LEVER N (1-9), OPTIONALLY SET SW FIRST" cr
+  ." PANEL ENC [+|-][N] / PUSH / ESC  TURN / PRESS THE ENCODER, ESCAPE ~2 S" cr
   ." F             FORTH" cr
   ." ANY UNIQUE PREFIX OF A COMMAND NAME WORKS; RESET IS SPELLED OUT" cr ;
 : m-run ( code -- )
@@ -757,6 +929,7 @@ SSP_CTRL_ESC_BREAK_EN
   dup 13 = if drop m-help exit then
   dup 14 = if drop m-break exit then
   dup 15 = if drop m-bclear exit then
+  dup 16 = if drop m-panel exit then
   dup 20 = if drop m-reset exit then
   drop ;
 : m-cmd ( -- )

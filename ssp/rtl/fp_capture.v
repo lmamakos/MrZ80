@@ -44,9 +44,21 @@
 // A press commits (enc_commit, 1 clk); a second press within DBL_T zeroes the
 // cursor and does not commit (enc_dbl).
 //
-// LIVE = 0 (the build until the board exists): every output is constant
-// inactive and sclk stays released; the integrator keeps the free-running
-// 500 kHz clock on the pin.  Synthesis then removes this module's logic.
+// Virtual board (R51): with ven set the scanner reads vframe (the bridge's
+// FP_VFRAMEn registers) instead of the data pin.  vframe is copied into a
+// virtual chain at the start of every burst -- the 74HC165s' parallel load --
+// and shifted out bit by bit on the same schedule, so everything downstream
+// (checks, presence, debounce, encoder, the panel engine, the sense ports)
+// sees exactly what a real board with those switch positions would give, and
+// a frame never mixes two firmware writes.  The source (ven) is latched at
+// the same instant, so no frame mixes the pin and the virtual chain either,
+// and changing it is an unplug and re-plug: presence is re-acquired and the
+// first valid frame of the new source is the baseline (no phantom edges).
+//
+// LIVE = 0 (the build until the board exists): the data pin is ignored (read
+// as all ones: no board) and the integrator keeps the free-running 500 kHz
+// clock on the pin instead of sclk.  The scanner still runs, so the virtual
+// board works in every build.
 
 `timescale 1 ns / 1 ps
 
@@ -68,6 +80,9 @@ module fp_capture #(
     output wire        sclk,             // to the user-port clock pin (1 = released)
     input  wire        sdata,            // synchronised serial data in
 
+    input  wire        ven,              // R51: read vframe, not the pin
+    input  wire [71:0] vframe,           // R51: virtual board switch positions
+
     output wire        present,
     output wire [31:0] sw,               // S31..S0
     output wire [17:0] fn,               // F1+ .. F9-
@@ -82,22 +97,6 @@ module fp_capture #(
     output wire        frame_valid       // with frame_tick
 );
 
-generate if (!LIVE) begin : g_stub
-
-    assign sclk        = 1'b1;
-    assign present     = 1'b0;
-    assign sw          = 32'd0;
-    assign fn          = 18'd0;
-    assign esc         = 1'b0;
-    assign enc_cnt     = 8'd0;
-    assign enc_commit  = 1'b0;
-    assign enc_dbl     = 1'b0;
-    assign last_frame  = 72'd0;
-    assign frame_tick  = 1'b0;
-    assign frame_valid = 1'b0;
-
-end else begin : g_live
-
     // ------------------------------------------------ shifter ------------
     reg  [7:0]  hcnt;
     reg  [6:0]  bit_ix;
@@ -105,16 +104,26 @@ end else begin : g_live
     reg         in_gap, phase_lo, sclk_r;
     reg  [71:0] shreg, frame_r;
     reg         tick_r;
+    reg  [71:0] vchain;                       // R51: the virtual board's chain
+    reg         vsel;                         // R51: source of this burst
+    reg         src_chg;                      // 1 clk: the source changed
+    wire        pin_d  = LIVE ? sdata : 1'b1; // no board link: reads absent
+    wire        data_d = vsel ? vchain[bit_ix] : pin_d;
 
     always @(posedge clk) begin
-        tick_r <= 1'b0;
+        tick_r  <= 1'b0;
+        src_chg <= 1'b0;
         if (!rst_n) begin
             hcnt <= 8'd0;  bit_ix <= 7'd0;  gcnt <= 16'd0;
             in_gap <= 1'b1;  phase_lo <= 1'b0;  sclk_r <= 1'b1;
             shreg <= 72'd0;  frame_r <= {72{1'b1}};
+            vchain <= 72'd0;  vsel <= 1'b0;
         end else if (in_gap) begin
             sclk_r <= 1'b1;
             if (gcnt == GAP) begin
+                vchain   <= vframe;               // parallel load (R51)
+                vsel     <= ven;
+                src_chg  <= ven != vsel;
                 gcnt     <= 16'd0;
                 in_gap   <= 1'b0;
                 phase_lo <= 1'b1;
@@ -127,7 +136,7 @@ end else begin : g_live
         end else begin
             hcnt <= 8'd0;
             if (phase_lo) begin                   // end of low phase: sample
-                shreg[bit_ix] <= sdata;
+                shreg[bit_ix] <= data_d;
                 phase_lo <= 1'b0;
                 sclk_r   <= 1'b1;                 // rising edge: board shifts
             end else if (bit_ix == NBITS - 7'd1) begin
@@ -149,9 +158,11 @@ end else begin : g_live
     wire [17:0] f_fn  = frame_r[53:36];
     wire [8:0]  conflict;
     genvar g;
+    generate                                  // (Quartus 17 needs the keywords)
     for (g = 0; g < 9; g = g + 1) begin : g_lever
         assign conflict[g] = f_fn[2*g] & f_fn[2*g+1];
     end
+    endgenerate
     wire f_valid = (frame_r[71:68] == SIG) && (conflict == 9'd0);
     assign frame_valid = f_valid;
 
@@ -160,6 +171,8 @@ end else begin : g_live
     reg         seeded;                       // debouncers loaded since absent
     always @(posedge clk) begin
         if (!rst_n) begin
+            vrun <= 6'd0;  irun <= 6'd0;  present_r <= 1'b0;  seeded <= 1'b0;
+        end else if (src_chg) begin               // R51: another board
             vrun <= 6'd0;  irun <= 6'd0;  present_r <= 1'b0;  seeded <= 1'b0;
         end else if (tick_r) begin
             if (f_valid) begin
@@ -183,23 +196,25 @@ end else begin : g_live
     // inputs: 32 toggles, escape, encoder B/A/PRESS, 18 levers = 54 bits
     // (frame[53:0]); the encoder lines (33, 34) use DEB_ENC.
     reg  [53:0] deb;
-    reg  [5:0]  dcnt [0:53];
+    // one flat vector, counter i at [6i+5:6i]: an unpacked array makes the
+    // simulation lanes copy every element on every clock (R51)
+    reg  [6*54-1:0] dcnt;
     integer i;
     always @(posedge clk) begin
         if (!rst_n) begin
             deb <= 54'd0;
-            for (i = 0; i < 54; i = i + 1) dcnt[i] <= 6'd0;
+            dcnt <= {6*54{1'b0}};
         end else if (tick_r && f_valid) begin
             if (!seeded) begin                    // first valid frame: baseline
                 deb <= frame_r[53:0];
-                for (i = 0; i < 54; i = i + 1) dcnt[i] <= 6'd0;
+                dcnt <= {6*54{1'b0}};
             end else begin
                 for (i = 0; i < 54; i = i + 1) begin
-                    if (frame_r[i] == deb[i]) dcnt[i] <= 6'd0;
-                    else if (dcnt[i] == (((i == 33) || (i == 34)) ? DEB_ENC : DEB) - 6'd1) begin
+                    if (frame_r[i] == deb[i]) dcnt[6*i +: 6] <= 6'd0;
+                    else if (dcnt[6*i +: 6] == (((i == 33) || (i == 34)) ? DEB_ENC : DEB) - 6'd1) begin
                         deb[i]  <= frame_r[i];
-                        dcnt[i] <= 6'd0;
-                    end else dcnt[i] <= dcnt[i] + 6'd1;
+                        dcnt[6*i +: 6] <= 6'd0;
+                    end else dcnt[6*i +: 6] <= dcnt[6*i +: 6] + 6'd1;
                 end
             end
         end
@@ -241,7 +256,5 @@ end else begin : g_live
     assign enc_cnt    = cnt;
     assign enc_commit = commit_r;
     assign enc_dbl    = dbl_r;
-
-end endgenerate
 
 endmodule

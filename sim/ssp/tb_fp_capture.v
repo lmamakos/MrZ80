@@ -33,11 +33,28 @@ module tb_fp_capture;
     wire [17:0] fn;
     wire [7:0]  cnt;
     wire [71:0] last;
+    // R51 virtual board: both instances read v_frame while ven is set; u_cap0
+    // is the LIVE = 0 build (pin ignored), clocked by u_cap's bursts' twin
+    reg         ven = 1'b0;
+    reg  [71:0] v_frame = 72'd0;
     fp_capture #(.LIVE(1'b1)) u_cap (
         .clk (clk), .rst_n (rst_n), .sclk (sclk), .sdata (sdata),
+        .ven (ven), .vframe (v_frame),
         .present (present), .sw (sw), .fn (fn), .esc (esc), .enc_cnt (cnt),
         .enc_commit (commit), .enc_dbl (dbl), .last_frame (last),
         .frame_tick (tick), .frame_valid (valid));
+    wire        present0, tick0;
+    wire [31:0] sw0;
+    fp_capture #(.LIVE(1'b0)) u_cap0 (
+        .clk (clk), .rst_n (rst_n), .sclk (), .sdata (sdata),
+        .ven (ven), .vframe (v_frame),
+        .present (present0), .sw (sw0), .fn (), .esc (), .enc_cnt (),
+        .enc_commit (), .enc_dbl (), .last_frame (),
+        .frame_tick (tick0), .frame_valid ());
+    // a virtual frame: signature, levers, encoder idle (A = B = 1), toggles
+    function [71:0] vf(input [3:0] sig, input [17:0] lev, input [31:0] tog);
+        vf = {sig, 14'd0, lev, 1'b0, 1'b1, 1'b1, 1'b0, tog};
+    endfunction
 
     // burst timing: falling-to-falling period and the number of clocks per burst
     integer t = 0, t_fall = 0, period = 0, nclk = 0, burst_clks = 0, t_tick = 0, frame_t = 0;
@@ -98,6 +115,52 @@ module tb_fp_capture;
         frames(6);
         check(!present && sw == 0, "unplugged: absent after 4 invalid frames");
         check(loads > 30, "the board saw a load per frame");
+
+        // ---- R51: the virtual board ------------------------------------
+        present_in = 1'b1;  s_sw = 32'h1111_2222;          // a real board too
+        frames(12);
+        check(present && sw == 32'h1111_2222 && !present0 && sw0 == 0,
+              "LIVE=0 ignores the pin: a real board stays absent");
+        v_frame = vf(4'b0101, 18'd0, 32'hA5A5_0F0F);
+        @(posedge tick);  @(posedge clk);
+        repeat (16) @(negedge sclk);                 // flip the source mid-burst
+        ven = 1'b1;
+        @(posedge tick);  @(posedge clk);
+        check(last[31:0] == 32'h1111_2222, "a source switch takes effect at the next burst only");
+        frames(1);
+        check(!present, "switching source unplugs (re-acquire, new baseline)");
+        frames(14);
+        check(present && sw == 32'hA5A5_0F0F, "virtual board present, overrides the real one, no debounce wait");
+        check(present0 && sw0 == 32'hA5A5_0F0F, "...and works in the LIVE=0 build");
+        check(last[71:68] == 4'b0101 && last[35:33] == 3'b011,
+              "virtual frame scanned bit for bit (signature, encoder idle)");
+        // a write in the middle of a burst lands in the NEXT frame only
+        @(posedge tick);  @(posedge clk);
+        repeat (16) @(negedge sclk);                 // bits 16..31 still to come
+        v_frame = vf(4'b0101, 18'd0, 32'h0000_FFFF);
+        @(posedge tick);  @(posedge clk);
+        check(last[31:0] == 32'hA5A5_0F0F, "mid-burst write: this frame keeps the parallel load");
+        @(posedge tick);  @(posedge clk);
+        check(last[31:0] == 32'h0000_FFFF, "...the next frame has the new value");
+        t0 = t;
+        while (sw != 32'h0000_FFFF && t - t0 < 2_000_000) @(posedge clk);
+        check(sw == 32'h0000_FFFF && t - t0 > 28 * 9000,
+              "virtual toggles pass the same ~30-frame debounce");
+        v_frame = vf(4'b0101, 18'b11, 32'h0000_FFFF);       // F1+ and F1- together
+        frames(2);
+        check(!valid, "virtual lever conflict: frame rejected");
+        frames(4);
+        check(!present && sw == 0, "...board absent after 4 of them");
+        v_frame = vf(4'b0101, 18'd0, 32'h0000_FFFF);
+        frames(10);
+        check(present && sw == 32'h0000_FFFF, "back: re-seeded, no debounce wait");
+        v_frame = vf(4'b0000, 18'd0, 32'h0000_FFFF);       // wrong signature: unplugged
+        frames(6);
+        check(!present && !present0, "virtual signature cleared: unplugged");
+        ven = 1'b0;  v_frame = vf(4'b0101, 18'd0, 32'h0);
+        frames(12);
+        check(present && sw == 32'h1111_2222 && !present0,
+              "virtual off: the real board again (LIVE=1), none (LIVE=0)");
 
         $display("tb_fp_capture: %0s (%0d errors)", errors == 0 ? "PASS" : "FAIL", errors);
         $finish;

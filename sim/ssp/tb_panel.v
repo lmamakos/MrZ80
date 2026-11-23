@@ -57,6 +57,7 @@ module tb_panel;
                  .DEB_ENC(6'd2), .PRESENT_N(6'd2), .ABSENT_N(6'd2),
                  .DBL_T(25'd20000)) u_cap (
         .clk (clk), .rst_n (rst_n), .sclk (sclk), .sdata (sdata),
+        .ven (1'b0), .vframe (72'd0),
         .present (fp_present), .sw (fp_sw), .fn (fp_fn), .esc (fp_esc),
         .enc_cnt (fp_cnt), .enc_commit (fp_commit), .enc_dbl (fp_dbl),
         .last_frame (), .frame_tick (frame_tick), .frame_valid (frame_valid));
@@ -90,6 +91,8 @@ module tb_panel;
         .osd_ok (1'b1), .osd_esc_en (1'b0), .osd_enter (1'b0), .osd_vid (1'b0),
         .fp_present (fp_present), .fp_esc (fp_esc), .fp_sw (fp_sw), .fp_fn (fp_fn),
         .fp_enc_cnt (fp_cnt), .fp_enc_commit (fp_commit), .fp_enc_dbl (fp_dbl),
+        .fp_ven (), .fp_vframe (), .fp_frame (72'd0), .fp_frame_tick (1'b0),
+        .fp_frame_valid (1'b0),
         .baud_increment (16'd2416),
         .cpu_clk_en_raw (cpu_cen), .cpu_din (cpu_din), .cpu_wait_n (cpu_wait_n),
         .z_busack_n (z_busack_n), .z_halt_n (z_halt_n), .z_m1_n (z_m1_n),

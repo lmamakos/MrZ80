@@ -716,6 +716,93 @@
 `define SSP_FP_EVT_ESC            32'h00000200  // 9:9
 `define SSP_BIT_FP_EVT_ESC        9         // bit index
 
+`define SSP_FP_VCTRL         32'h2000013C  // RW reset 32'h00000000 | virtual panel board (R51): EN = fp_capture's scanner reads the FP_VFRAMEn registers instead of the user-port data line (USER_IN[4]), through the same framing, signature/lever-conflict checks, debounce, encoder decode, panel engine and Z80 sense ports as a real board; it overrides a real board while set; reset 0 (the pin)
+`define SSP_RIDX_FP_VCTRL     10'h04F      // word index (offset/4)
+`define SSP_FP_VCTRL_RESET 32'h00000000          // reset value
+`define SSP_FP_VCTRL_RESET_1 1'h0     // reset, 1-bit sized
+`define SSP_FP_VCTRL_EN             32'h00000001  // 0:0
+`define SSP_BIT_FP_VCTRL_EN         0         // bit index
+
+`define SSP_FP_VFRAME0       32'h20000140  // RW reset 32'h00000000 | virtual board frame bits 31:0 = toggles S31..S0 (1 = on); loaded into the virtual chain at the start of every scan burst, like the 74HC165s' parallel load, so a frame never mixes two writes (R51)
+`define SSP_RIDX_FP_VFRAME0   10'h050      // word index (offset/4)
+`define SSP_FP_VFRAME0_RESET 32'h00000000          // reset value
+`define SSP_FP_VFRAME0_S31            32'h80000000  // 31:31
+`define SSP_BIT_FP_VFRAME0_S31        31         // bit index
+`define SSP_FP_VFRAME0_S30            32'h40000000  // 30:30
+`define SSP_BIT_FP_VFRAME0_S30        30         // bit index
+`define SSP_FP_VFRAME0_S29            32'h20000000  // 29:29
+`define SSP_BIT_FP_VFRAME0_S29        29         // bit index
+`define SSP_FP_VFRAME0_S28            32'h10000000  // 28:28
+`define SSP_BIT_FP_VFRAME0_S28        28         // bit index
+`define SSP_FP_VFRAME0_S              32'hFFFFFFFF  // 31:0
+`define SSP_HI_FP_VFRAME0_S          31          // field high index
+`define SSP_LO_FP_VFRAME0_S          0          // field low index
+
+`define SSP_FP_VFRAME1       32'h20000144  // RW reset 32'h00000006 | virtual board frame bits 63:32: ESC = frame bit 32, the escape / monitor-disable toggle -- a dead-man: the hardware clears it ~2 s after it was set (ESC drops SSP_ACTIVE, which takes the console away from the firmware that set it); ENC_B/ENC_A/ENC_PRESS = frame bits 33/34/35; LEVERS = frame bits 53:36 (F1+ at bit 4, F1- at bit 5 ... F9- at bit 21; both lines of one lever set = a conflict, the frame is rejected); SPARE = frame bits 63:54; reset 6: encoder A and B high, the detent rest state of the encoder (R51)
+`define SSP_RIDX_FP_VFRAME1   10'h051      // word index (offset/4)
+`define SSP_FP_VFRAME1_RESET 32'h00000006          // reset value
+`define SSP_FP_VFRAME1_ESC            32'h00000001  // 0:0
+`define SSP_BIT_FP_VFRAME1_ESC        0         // bit index
+`define SSP_FP_VFRAME1_ENC_B          32'h00000002  // 1:1
+`define SSP_BIT_FP_VFRAME1_ENC_B      1         // bit index
+`define SSP_FP_VFRAME1_ENC_A          32'h00000004  // 2:2
+`define SSP_BIT_FP_VFRAME1_ENC_A      2         // bit index
+`define SSP_FP_VFRAME1_ENC_PRESS      32'h00000008  // 3:3
+`define SSP_BIT_FP_VFRAME1_ENC_PRESS  3         // bit index
+`define SSP_FP_VFRAME1_LEVERS         32'h003FFFF0  // 21:4
+`define SSP_HI_FP_VFRAME1_LEVERS     21          // field high index
+`define SSP_LO_FP_VFRAME1_LEVERS     4          // field low index
+`define SSP_FP_VFRAME1_SPARE          32'hFFC00000  // 31:22
+`define SSP_HI_FP_VFRAME1_SPARE      31          // field high index
+`define SSP_LO_FP_VFRAME1_SPARE      22          // field low index
+
+`define SSP_FP_VFRAME2       32'h20000148  // RW reset 32'h00000050 | virtual board frame bits 71:64: SPARE = frame bits 67:64, SIG = frame bits 71:68, the board signature (0101 = valid; reset value, so FP_VCTRL.EN alone plugs in a valid board; anything else unplugs it) (R51)
+`define SSP_RIDX_FP_VFRAME2   10'h052      // word index (offset/4)
+`define SSP_FP_VFRAME2_RESET 32'h00000050          // reset value
+`define SSP_FP_VFRAME2_RESET_8 8'h50     // reset, 8-bit sized
+`define SSP_FP_VFRAME2_SPARE          32'h0000000F  // 3:0
+`define SSP_HI_FP_VFRAME2_SPARE      3          // field high index
+`define SSP_LO_FP_VFRAME2_SPARE      0          // field low index
+`define SSP_FP_VFRAME2_SIG            32'h000000F0  // 7:4
+`define SSP_HI_FP_VFRAME2_SIG        7          // field high index
+`define SSP_LO_FP_VFRAME2_SIG        4          // field low index
+
+`define SSP_FP_SCAN          32'h2000014C  // R reset 32'h00000000 | switch-interface scan status (R51): FRAMES = completed scan bursts (wraps; ~164 us apart on hardware -- firmware paces virtual switch changes on it: a toggle or lever must stay put for 30 frames to pass the debounce, an encoder line for 2); VALID = the last frame passed the signature and lever-conflict checks; PRESENT = the board is present (8 valid frames in a row; 4 invalid make it absent); VIRTUAL = FP_VCTRL.EN
+`define SSP_RIDX_FP_SCAN      10'h053      // word index (offset/4)
+`define SSP_FP_SCAN_RESET 32'h00000000          // reset value
+`define SSP_FP_SCAN_RESET_19 19'h0     // reset, 19-bit sized
+`define SSP_FP_SCAN_FRAMES         32'h0000FFFF  // 15:0
+`define SSP_HI_FP_SCAN_FRAMES     15          // field high index
+`define SSP_LO_FP_SCAN_FRAMES     0          // field low index
+`define SSP_FP_SCAN_VALID          32'h00010000  // 16:16
+`define SSP_BIT_FP_SCAN_VALID      16         // bit index
+`define SSP_FP_SCAN_PRESENT        32'h00020000  // 17:17
+`define SSP_BIT_FP_SCAN_PRESENT    17         // bit index
+`define SSP_FP_SCAN_VIRTUAL        32'h00040000  // 18:18
+`define SSP_BIT_FP_SCAN_VIRTUAL    18         // bit index
+
+`define SSP_FP_RAW0          32'h20000150  // R reset 32'h00000000 | last scanned frame bits 31:0, raw (before the checks and debounce): bring-up view of the real or virtual chain (R51)
+`define SSP_RIDX_FP_RAW0      10'h054      // word index (offset/4)
+`define SSP_FP_RAW0_RESET 32'h00000000          // reset value
+`define SSP_FP_RAW0_BITS           32'hFFFFFFFF  // 31:0
+`define SSP_HI_FP_RAW0_BITS       31          // field high index
+`define SSP_LO_FP_RAW0_BITS       0          // field low index
+
+`define SSP_FP_RAW1          32'h20000154  // R reset 32'h00000000 | last scanned frame bits 63:32, raw (R51)
+`define SSP_RIDX_FP_RAW1      10'h055      // word index (offset/4)
+`define SSP_FP_RAW1_RESET 32'h00000000          // reset value
+`define SSP_FP_RAW1_BITS           32'hFFFFFFFF  // 31:0
+`define SSP_HI_FP_RAW1_BITS       31          // field high index
+`define SSP_LO_FP_RAW1_BITS       0          // field low index
+
+`define SSP_FP_RAW2          32'h20000158  // R reset 32'h00000000 | last scanned frame bits 71:64, raw (SIG at 7:4) (R51)
+`define SSP_RIDX_FP_RAW2      10'h056      // word index (offset/4)
+`define SSP_FP_RAW2_RESET 32'h00000000          // reset value
+`define SSP_FP_RAW2_RESET_8 8'h0     // reset, 8-bit sized
+`define SSP_FP_RAW2_BITS           32'h000000FF  // 7:0
+`define SSP_HI_FP_RAW2_BITS       7          // field high index
+`define SSP_LO_FP_RAW2_BITS       0          // field low index
+
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)
 `define SSP_DEC_ERR_COUNT_RESET 32'h00000000          // reset value

@@ -63,7 +63,7 @@ p1a:
 	  -CFLAGS "-std=c++17" \
 	  -Issp/rtl \
 	  --top-module ssp_p1a_top -o ssp_p1a \
-	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v \
+	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
 	  -Mdir sim/ssp/obj_p1a
@@ -74,7 +74,7 @@ p1a-vcd:
 	  -CFLAGS "-std=c++17" \
 	  -Issp/rtl \
 	  --top-module ssp_p1a_top -o ssp_p1a_dbg \
-	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v \
+	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
 	  -Mdir sim/ssp/obj_p1adbg

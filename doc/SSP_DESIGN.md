@@ -215,6 +215,7 @@ $D0–$D3 as the seed of HBIOS cooperation.
 | D-41 | `[decided, new R29]` **SSP UART RX FIFO = 128 bytes** (owner request: headroom for automation driving the serial port at maximum rate; supersedes the 8-byte `[proposed]` depth of §5.3). Parameter `ssp_uart.FIFO_LOG2` (default 7). 128 bytes ≈ 11 ms of 115200-baud input ≈ three Mecrisp lines (~3.4 ms each, every token is a full dictionary search); beyond that a sender must still pace (no RTS/CTS, R4) -- overrun semantics unchanged (byte dropped, sticky `rx_overrun`, cleared by `CTRL.RX_CLR`). The head is read asynchronously (bridge captures it on the pop edge, R26), so the array must map to **MLAB**: `(* ramstyle = "MLAB, no_rw_check" *)` -- measured on Quartus 17.0, whole UART 128 ALMs (depth 8) -> 157 ALMs (depth 128), 1024 MLAB bits, 0 M10K; without the hint Quartus builds M10K + address-register logic. | 8 bytes (kept as the unit-bench regression depth); 64 (too little for ~1 Mecrisp line of backlog at line rate plus slack); RTS/CTS flow control (rejected R4) |
 | D-42 | `[decided, new R45, owner]` **Breakpoint scope: execute, data read and data write, always on physical addresses.** (1) Each of the four slots takes a type mask: **X** (instruction fetch, stop-*before*-execute by the D-25 self-loop injection), **R** (data read) and **W** (data write), any combination. (2) **Slots hold 28-bit physical addresses.** The monitor accepts a logical address (translated through the *current* MMU map when the breakpoint is set, the same `$B0..$BF` read-back path `MAP` uses) or, in `PHY` mode, a physical one; the hardware compares the physical address the MMU produces for each Z80 memory cycle. Consequences: the same logical address in a different bank does not match (the banked-RomWBW case), and a physical page mapped through two frames matches through either. (3) **Data breakpoints stop after the access**, not before: an access cannot be un-executed, so the park lands at the instruction boundary after the instruction that touched the address (the read or write has happened; block instructions park per iteration, D-25). The hit latches the matching physical address and access type beside `PC_LATCH` (the PC is the next instruction's); `HALT_REASON` and the `BPn` IRQ bits tell fetch hits from data hits. (4) The translation is done once, at set time; a later MMU change does not retarget a breakpoint (the MMU tap is shelved, R38). The monitor lists each breakpoint with the logical address it was set as and the physical address it compares. (5) Only Z80 CPU cycles are matched, not the SSP engine's, HPS or DMA accesses. Register layout (proposal, final at implementation through `ssp_regs.csv`): `BPn = {X, W, R, EN, ADDR[27:0]}` fits exactly 32 bits. Supersedes the `{EN, ADDR[15:0]}` slots of §6 and §8. I/O-port traps stay the separate `TRAP_*` registers. | logical-only slots (wrong bank matches under RomWBW banking); stop-before for data accesses (not possible); re-translating on every MMU write (needs the shelved tap) |
 | D-43 | `[decided, new R50, owner directed implementation of the R49 proposals]` **Breakpoints and the panel engine as built.** (1) Breakpoints adopt R49 B1-B8 (OQ-26): slot enable gated with the firmware park (`bp_arm` = SSP_ACTIVE and RV healthy); execute matches only on an instruction-start M1 (new T80 export `insn_start`) with `HALT_n` high, never during a step (`x_sup` = `step_busy`) or the trampoline window; data matches suppressed during an injection; a hit takes the hold and console in hardware like the escape, and drives `BUSRQ_n` combinationally until the CTRL hold arrives (the data-hit latency race, §17 R50); continue = one step then release, `BP_SKIP` retired (offset `0x064` is now `BP_HIT`); hit latches `BP_HIT`/`BP_HIT_ADDR`/`BP_HIT_PC`; `HALT_REASON` 2 = execute, 5 = data. B9 as built: MMU direct-access cycles (`$BC`, an I/O cycle at the T80) never match; an `S n` trace stops on a data hit (the firmware steps one instruction per kick), a hardware multi-step does not. (2) Panel: sovereignty split by originator (OQ-28a); `fp_capture` and `fp_engine` in **Verilog** (OQ-28b, a D-33 exception: the engine lives inside the bridge, beside the sequencer it drives); switch input stubbed inactive by `FP_LIVE` = 0 in `MrZ80.sv` until the board exists; RUN off a park steps one instruction first; RESET CPU = vent + JP $0000 (a stopped Z80 stays parked at $0000); RESET SYSTEM = `reset_sys` depth (OQ-10 still open); S28 BP-ARM and S29 FREEZE not built. | `BP_SKIP` resume mask (stale after an interrupt); VHDL panel engine (no lane sees it with the bridge); registered-only hit path (data hits one instruction late) |
+| D-44 | `[decided, new R51, owner directed]` **A virtual panel board the SSP drives, until (and beside) the real one.** Bridge registers `FP_VCTRL` (EN) and `FP_VFRAME0-2` hold a complete 72-bit switch frame in the board's own layout (signature included, reset 0101 with the encoder at rest); with EN set `fp_capture` scans them instead of `USER_IN[4]`, on the same burst schedule: the frame is copied at the start of each burst (the 74HC165 parallel load) and the source is latched at the same instant, so no frame mixes two writes or two sources, and a source change is an unplug + re-plug (presence re-acquired, new baseline, no phantom lever edges). Everything downstream -- checks, presence, debounce, encoder, `fp_engine`, the bridge mirrors and the Z80 sense ports -- is the production path. The scanner is therefore built in every build; `FP_LIVE` now only says whether the pin carries a board. The virtual escape toggle (`FP_VFRAME1.ESC`) is a ~2 s hardware dead-man, because it drops SSP_ACTIVE and with it the console of the firmware that set it. `FP_SCAN` (frame counter, valid, present, virtual) and `FP_RAW0-2` (last raw frame) are read-only diagnostics, also for bringing up the real board. Monitor command `PANEL`. | Behavioural stubs at the `fp_capture` outputs (would skip the checks and debounce the board will need); firmware writing the debounced outputs directly (bypasses the engine's baseline rules); a virtual ESC without a dead-man (locks the console out until a reset) |
 | D-21 | `[decided, session R1]` **Code is data lifecycle**: monitor boots before/independent of Z80 image; ROM image (index 6) and FORTH pack (index 7: text source staged in RV RAM, auto-`EVAL`'d at boot, magic+length trailer; position-independent, survives kernel rebuilds) both OSD-loadable; serial upload path (P2) reuses the same "eval a buffer" primitive. No NVRAM machinery in v1. | refit-per-change; battery-backed dict (deferred OQ-13) |
 | D-22 | `[decided, session R5]` Addressing is **modal** on both surfaces: logical (MMU-translated, 16-bit) ⟷ physical (28-bit). FW keeps a live MMU shadow from the `mmu_frame` HW tap (state-neutral) and can translate/report either view; serial mode command (`PHY`/`LOG`); panel physical mode = **S31 = '1'** (§11.2). | single addressing mode |
 | D-23 | `[decided, new v0.5 (R8)]` Panel UX package (full spec `SSP_PANEL_UX.md`): sovereignty-with-`PANEL_LOCK` (G-8) · S28=**BP ARM** (LOAD-ADDR also sets BP at encoder-cursor slot), S29=**FREEZE**, S30=**START-AT-A** (hardware trampoline start, firmware-free — closes D-07 panel gap) · per-page lamp remap with pinned chrome + page-ID lamps (G-9; cold default = identity ⇒ CLASSIC) · encoder: hold-cursor after commit, rapid double-press zeroes (no commit) · hybrid `*` commentary · colour conventions · WDG-dead ⇒ page forced to CLASSIC, lock cleared. | static-map/paged-content (rejected R8 in favour of per-page layout); unconditional RUN; zero-after-commit; queue-only or silent commentary |
@@ -1390,7 +1391,9 @@ from the tap.
 **[R50 as built (D-43): `ssp/rtl/fp_engine.v` inside the bridge runs every lever
 above except S28 BP-ARM and S29 FREEZE; macros queue one edge per line and run the
 lowest-numbered first; FP_EVT reports each one (code, done / refused / error).
-Switch input: `ssp/rtl/fp_capture.v`, stubbed by FP_LIVE = 0. The `*` console
+Switch input: `ssp/rtl/fp_capture.v`, stubbed by FP_LIVE = 0 [R51: the pin is ignored
+by FP_LIVE = 0, and the SSP's virtual board (D-44, monitor `PANEL`) is scanned in its
+place]. The `*` console
 commentary, the SSP_CHAIN lamp export, page layouts and the profile-7 interlock are
 not built.]**
 
@@ -3245,3 +3248,77 @@ five CPM-level GHDL benches (`integ-core`, `itimer-z80`, `run.sh`, `run_perf.sh`
 `run_blockdev_prog.sh`) were testing a core without the Dazzler.  Re-synced; their
 source lists gained `dazzler.vhd` with `ssp_bp.vhd`, and `sim/sim_unused_io.asm` now
 skips the Dazzler's `$0E-$0F` and the sense ports `$F8-$FF`.
+
+R51 **A virtual front panel (2026-11-21).** *Owner:* "add some signals that the SSP
+monitor program can manipulate which can be used to simulate the switches and
+scanning circuitry that does not yet exist; this will allow testing of the
+front-panel sequencer, as well as future interactivity via the monitor for
+demonstration purposes." Decision: D-44.
+
+*Where to inject.* At the serial data input of `fp_capture`, not at its outputs: a
+virtual board then exercises everything the real one will -- burst framing, the
+signature and lever-conflict checks, presence, the seeded debounce, the encoder
+decode -- and the engine's baseline rules see the same presence transitions.
+Injecting debounced values directly would have bypassed exactly the logic that has
+not met a board yet.
+
+*As built.* `ssp/rtl/fp_capture.v`: the R50 `LIVE = 0` stub is gone; the scanner is
+built always and `LIVE` now only selects whether the data pin counts (0 = read as
+all ones, no board).  Inputs `ven` / `vframe[71:0]`.  At the end of each gap the
+frame is copied into a virtual chain (the 74HC165 parallel load) and the source is
+latched (`vsel`); bits are then sampled from the chain on the normal schedule.  A
+change of source (`src_chg`) clears presence and the seed flag, so the next valid
+frame is a new baseline.  Debounce counters moved from an unpacked array to one
+flat vector (identical logic; see Verification).  `ssp_bridge.v`: `FP_VCTRL` (0x13C),
+`FP_VFRAME0-2` (0x140-0x148, reset 0, 6, 0x50: no switch, encoder at rest, valid
+signature), `FP_SCAN` (0x14C: 16-bit frame counter, last-frame valid, present,
+virtual), `FP_RAW0-2` (0x150-0x158: last raw frame).  `FP_VFRAME1.ESC` is cleared by
+the hardware `VESC_T` (2 s; a parameter, 8 ms on the p1a lane) after it was set.
+Ports through `ssp_top` and `MrZ80.sv` (`fp_ven`, `fp_vframe`, `fp_frame`,
+`fp_frame_tick`, `fp_frame_valid`).  Register map regenerated (83 regs, 186 fields).
+
+*Monitor.* `PANEL` (status), `PANEL ON|OFF`, `PANEL SW x`, `PANEL Fn+|Fn- [x]`,
+`PANEL ENC [+|-]n`, `PANEL PUSH`, `PANEL ESC` (full text in `monitor.fs`).  Every
+hold is counted in scan frames from `FP_SCAN.FRAMES` (40 for a lever, toggle or
+press, against the 30-frame debounce; 4 per encoder quadrature step), so the pacing
+follows the scan rate in hardware and in simulation alike, with a 1 s guard.  A lever
+flick clears `FP_EVT`, holds, releases and then prints the engine's event with AR,
+DR and PR.  The colour is reset before every flick, because RUN (and START-AT-A)
+hand the console back to the Z80; if the console is gone afterwards the monitor
+behaves as after `G`.  The commands work with the Z80 running or parked and do not
+require a park.
+
+*Found along the way.* (1) Quartus 17.0 rejects a for-generate outside
+`generate`/`endgenerate` (Verilator accepts it); removing the R50 stub's generate
+block exposed this -- the keywords are back around the lever-conflict loop.  (2) The
+p1a smoke harness sends the next line when the monitor has been quiet for `QUIET`
+cycles; `PANEL ESC` is silent for the whole dead-man, so Part L holds the input with
+a harness pause there (on a real terminal the operator simply waits).
+
+*Verification.* `make -C sim panel`: `tb_fp_capture` +14 checks (26 in all) -- LIVE = 0
+ignores a real board, the virtual board overrides it and works in the LIVE = 0 build,
+the virtual frame bit for bit, a write in mid-burst lands in the next frame only, a
+source flip in mid-burst likewise, the same 30-frame debounce, lever conflict and
+signature rejection, re-seeding, and handing back to the real board; `tb_panel`
+unchanged (71).  Six mutants of the new `fp_capture` logic, all killed -- two only
+after the mid-burst checks were moved to bit 16 (at bit 36 the toggles had already
+been shifted out, so a missing snapshot and an unlatched source both survived).
+Smoke Part L (26 checks): status, `PANEL ON FIRST`, LOAD ADDRESS / EXAMINE /
+DEPOSIT / EXAMINE NEXT against the BFM (the monitor's `E` sees the panel's byte), the
+toggles, three detents forward and one back, a commit, STEP and the refused STEP
+CYCLE, three malformed commands, the escape dead-man and the re-park, RUN handing
+the console back and a fresh escape, `PANEL OFF` and `FP_SCAN` clear.  Speed: the
+p1a model with `fp_capture` ran 20 M cycles in 16.9 s against 11.5 s without; Verilator
+kept a shadow copy of each of the 54 unpacked debounce counters on every clock.  The
+flat vector brought it to 14.7 s (~28 % over R50); the monitor dictionary build is
+now ~12 min.
+Full regression green: smoke Parts A-L, `bp`, `panel`, `tramp`, `tramp-p1a`,
+`integ-park/mux/core`, `mem-client`, `cycle-golden`, `engine-golden`, `terminal`,
+`vdu`, `dl-path`, `uart-fifo`, `interval-timer`, `itimer-z80`, `psg`, the two chain
+benches, `dazzler`, `run.sh`, `run_perf.sh`, `run_blockdev_prog.sh`; `regmap-check`,
+`seam-check`, `ssp-map`, `lint-ssp`, `sync`, and a `-Wall` lint of `fp_capture`.
+Factory ROM (`ssp/fw/forth_rom.mif`) regenerated.  Quartus 17.0 full compile:
+17,005 ALMs (41 %; `fp_capture` now ~490 of them, built in every build -- the
+working tree also carried the owner's uncommitted MuxLink test logic), `clk_sys`
+setup slack 1.72 ns, `clk_ram` 2.63 ns, every slack positive; build_id 261121.
+Not on hardware.

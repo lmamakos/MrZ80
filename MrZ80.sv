@@ -801,11 +801,13 @@ end
 
 // R50 front-panel switch interface (ssp/rtl/fp_capture.v, below).  FP_LIVE
 // selects what USER_IO[5] carries: 0 (today, no panel board yet) = the
-// free-running 500 kHz clock above, and every panel input is stubbed inactive
-// (no switch, no lever, monitor enabled); 1 = fp_capture's framed shift-clock
-// bursts, and the debounced switches drive the panel engine, the bridge
-// mirrors and the Z80 sense ports.  Flip it once the board's latch circuit
-// has been checked against the framing in fp_capture.v (OQ-27).
+// free-running 500 kHz clock above, and the data pin is ignored (no board:
+// no switch, no lever, monitor enabled); 1 = fp_capture's framed shift-clock
+// bursts, and the board's debounced switches drive the panel engine, the
+// bridge mirrors and the Z80 sense ports.  Flip it once the board's latch
+// circuit has been checked against the framing in fp_capture.v (OQ-27).
+// Either way the SSP can plug in a virtual board (R51: FP_VCTRL/FP_VFRAMEn,
+// the monitor's PANEL command), scanned through the same path.
 localparam FP_LIVE = 1'b0;
 wire fp_sclk;
 
@@ -844,12 +846,16 @@ wire        fp_present, fp_esc, fp_enc_commit, fp_enc_dbl;
 wire [31:0] fp_sw;
 wire [17:0] fp_fn;
 wire [7:0]  fp_enc_cnt;
+wire        fp_ven, fp_frame_tick, fp_frame_valid;   // R51 virtual board
+wire [71:0] fp_vframe, fp_frame;
 fp_capture #(.LIVE(FP_LIVE)) fp_capture
 (
     .clk         (clk_sys),
     .rst_n       (~reset_sys),
     .sclk        (fp_sclk),
     .sdata       (user_sw_sr_in),
+    .ven         (fp_ven),
+    .vframe      (fp_vframe),
     .present     (fp_present),
     .sw          (fp_sw),
     .fn          (fp_fn),
@@ -857,9 +863,9 @@ fp_capture #(.LIVE(FP_LIVE)) fp_capture
     .enc_cnt     (fp_enc_cnt),
     .enc_commit  (fp_enc_commit),
     .enc_dbl     (fp_enc_dbl),
-    .last_frame  (),
-    .frame_tick  (),
-    .frame_valid ()
+    .last_frame  (fp_frame),
+    .frame_tick  (fp_frame_tick),
+    .frame_valid (fp_frame_valid)
 );
    
 ///////////////////////////////////////////////////
@@ -1340,6 +1346,11 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000)) ssp_top
     .fp_enc_cnt     (fp_enc_cnt),
     .fp_enc_commit  (fp_enc_commit),
     .fp_enc_dbl     (fp_enc_dbl),
+    .fp_ven         (fp_ven),               // R51 virtual panel board
+    .fp_vframe      (fp_vframe),
+    .fp_frame       (fp_frame),
+    .fp_frame_tick  (fp_frame_tick),
+    .fp_frame_valid (fp_frame_valid),
     .baud_increment (baud_increment),       // the O9B value the Z80 UART uses
 
     .cpu_clk_en_raw (ssp_cpu_cen),

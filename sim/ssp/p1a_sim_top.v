@@ -363,12 +363,51 @@ module ssp_p1a_top (
 
     // R39: a 1M-clock (20 ms) step watchdog instead of 20M, so the timeout path
     // runs in a short simulation (a real step is ~30 clocks)
-    ssp_top #(.STEP_TIMEOUT_T(25'd1_000_000)) u_dut (
+    // R51: the switch interface with no board on its pin (LIVE = 0, as built
+    // today); the monitor's PANEL command plugs in the virtual board.  Short
+    // bursts (HALF 2, GAP 24: ~315 clocks a frame) keep the debounce -- still
+    // 30 frames, the firmware paces on FP_SCAN.FRAMES -- quick to simulate.
+    wire        fp_present, fp_esc, fp_commit, fp_dbl, fp_ven, fp_tick, fp_valid;
+    wire [31:0] fp_sw;
+    wire [17:0] fp_fn;
+    wire [7:0]  fp_cnt;
+    wire [71:0] fp_vframe, fp_frame;
+    fp_capture #(.LIVE(1'b0), .HALF(8'd2), .GAP(16'd24), .DBL_T(25'd20000)) u_cap (
+        .clk (clk), .rst_n (core_rst_n), .sclk (), .sdata (1'b1),
+        .ven (fp_ven), .vframe (fp_vframe),
+        .present (fp_present), .sw (fp_sw), .fn (fp_fn), .esc (fp_esc),
+        .enc_cnt (fp_cnt), .enc_commit (fp_commit), .enc_dbl (fp_dbl),
+        .last_frame (fp_frame), .frame_tick (fp_tick), .frame_valid (fp_valid));
+    reg         fp_present_q = 1'b0;
+    reg  [17:0] fp_fn_q = 18'd0;
+    reg  [31:0] fp_sw_q = 32'd0;
+    reg  [7:0]  fp_cnt_q = 8'd0;
+    reg         fp_esc_q = 1'b0;
+    always @(posedge clk) begin
+        fp_present_q <= fp_present;  fp_fn_q <= fp_fn;  fp_sw_q <= fp_sw;
+        fp_cnt_q <= fp_cnt;  fp_esc_q <= fp_esc;
+        if (fp_present != fp_present_q)
+            $display("[p1a-fp @%0d] present -> %b", tb_cycle, fp_present);
+        if (fp_fn != fp_fn_q)
+            $display("[p1a-fp @%0d] fn -> %05h", tb_cycle, fp_fn);
+        if (fp_sw != fp_sw_q)
+            $display("[p1a-fp @%0d] sw -> %08h", tb_cycle, fp_sw);
+        if (fp_cnt != fp_cnt_q)
+            $display("[p1a-fp @%0d] enc -> %02h", tb_cycle, fp_cnt);
+        if (fp_esc != fp_esc_q)
+            $display("[p1a-fp @%0d] esc -> %b", tb_cycle, fp_esc);
+        if (fp_commit)
+            $display("[p1a-fp @%0d] enc commit %02h", tb_cycle, fp_cnt);
+    end
+
+    ssp_top #(.STEP_TIMEOUT_T(25'd1_000_000), .VESC_T(27'd400_000)) u_dut (
         .clk (clk), .rst_n (core_rst_n),
         .osd_ok (osd_ok), .osd_esc_en (om),
         .osd_enter (osd_enter), .osd_vid (osd_vid),
-        .fp_present (1'b0), .fp_esc (1'b0), .fp_sw (32'd0), .fp_fn (18'd0),
-        .fp_enc_cnt (8'd0), .fp_enc_commit (1'b0), .fp_enc_dbl (1'b0),
+        .fp_present (fp_present), .fp_esc (fp_esc), .fp_sw (fp_sw), .fp_fn (fp_fn),
+        .fp_enc_cnt (fp_cnt), .fp_enc_commit (fp_commit), .fp_enc_dbl (fp_dbl),
+        .fp_ven (fp_ven), .fp_vframe (fp_vframe), .fp_frame (fp_frame),
+        .fp_frame_tick (fp_tick), .fp_frame_valid (fp_valid),
         .baud_increment (BAUD),
         .cpu_clk_en_raw (cpu_cen),
         .cpu_din (cpu_din_bfm), .cpu_wait_n (cpu_wait_n_bfm),

@@ -186,10 +186,15 @@ the MMU geometry, `NUM_LEDS`, and so on).
 
 Not a macro, but a build switch of the same kind: **`localparam FP_LIVE`** in
 `MrZ80.sv` (R50), **0** in this build.  0 = no front-panel board: `USER_IO[5]`
-carries the free-running 500 kHz clock and every panel input (toggles, levers,
-encoder, escape toggle) is held inactive, so the sense ports `0xF8`-`0xFF` read 0
-and the panel engine never runs.  1 = `fp_capture` drives `USER_IO[5]` with
-framed shift-clock bursts and reads the board's 74HC165 chain on `USER_IO[4]`.
+carries the free-running 500 kHz clock and the data pin is ignored (no board:
+every panel input -- toggles, levers, encoder, escape toggle -- reads inactive, so
+the sense ports `0xF8`-`0xFF` read 0 and the panel engine sits idle).  1 =
+`fp_capture` drives `USER_IO[5]` with framed shift-clock bursts and reads the
+board's 74HC165 chain on `USER_IO[4]`.  In either build the SSP can plug in a
+**virtual board** (R51: bridge registers `FP_VCTRL` / `FP_VFRAME0-2`, the monitor's
+`PANEL` command): `fp_capture` scans those registers on the same schedule and
+through the same checks, debounce and encoder logic, so the panel engine and the
+sense ports behave exactly as they will with the board.
 Set it to 1 only once the board's latch one-shot has been checked against the
 framing described in `ssp/rtl/fp_capture.v` (open question OQ-27 in
 `doc/SSP_STATUS.md`).
@@ -1016,8 +1021,10 @@ not by the SSP firmware.
   after it.  See `doc/SSP_DESIGN.md` §8 and §17 R50.
 * **Front-panel levers (R50):** the macro sequencer (`ssp/rtl/fp_engine.v`)
   runs EXAMINE, DEPOSIT, PORT, LOAD, RESET CPU / SYSTEM, RUN / STOP, STEP and the
-  MMU switch in hardware, without the firmware.  Its switch input is stubbed
-  inactive until the panel board exists (`FP_LIVE`).
+  MMU switch in hardware, without the firmware.  Until the panel board exists
+  (`FP_LIVE`) its switches come from the monitor's **virtual panel** (R51):
+  `PANEL ON`, `PANEL SW xxxxxxxx`, `PANEL F1+` ... `PANEL F9-`, `PANEL ENC`,
+  `PANEL PUSH`, `PANEL ESC` -- see the `PANEL` notes in `ssp/fw/apps/monitor.fs`.
 
 * **Entry from the OSD:** **Enter SSP Monitor** parks the Z80 and enters the
   monitor without needing **SSP Serial Escape**; **SSP Console** chooses where:

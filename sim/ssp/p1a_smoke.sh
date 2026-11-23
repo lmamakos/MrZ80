@@ -36,7 +36,7 @@ fi
 
 fail=0
 # PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJK}" == *$1* ]]; }
+want() { [[ "${PARTS:-ABCDEFGHIJKL}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -906,6 +906,75 @@ ev    "the hardware reported the execute hit"         'p1a-bp .*slots=0001 type=
 ev    "the hardware reported the write hit"           'p1a-bp .*slots=0100 type=100 addr=eefd235 pc=0603'
 absent "no unknown words"                             'not found'
 if grep -aq 'p1a-ERR' "$WORK/K.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part K)"; fail=1; fi
+fi
+
+# ======================= Part L: the virtual front panel (R51) ========================
+# PANEL drives FP_VCTRL / FP_VFRAMEn; the REAL fp_capture (LIVE=0, short bursts) scans
+# them and the REAL fp_engine runs the levers against the BFM.  Memory at 1234 is the
+# BFM pattern 12^34 = 26 until the panel deposits 5A there.
+if want L; then
+TAG=L
+{
+  printf '\x1d'
+  printf '?\r'
+  printf 'PANEL\r'                                   # nothing plugged in
+  printf 'PANEL SW 1\r'                              # -> ? PANEL ON FIRST
+  printf 'PANEL ON\r'
+  printf 'PANEL F5+ 1234\r'                          # LOAD ADDRESS from S15..S0
+  printf 'PANEL F1+\r'                               # EXAMINE: 26 (BFM pattern)
+  printf 'PANEL F2+ 5A\r'                            # DEPOSIT S7..S0 at 1234
+  printf 'E 1234 1\r'                                # the monitor sees the panel's byte
+  printf 'PANEL F1-\r'                               # EXAMINE NEXT: 1235 = 27
+  printf 'PANEL SW C0DE1234\r'
+  printf 'PANEL ENC 3\r'
+  printf 'PANEL ENC -1\r'
+  printf 'PANEL PUSH\r'                              # commits cursor 02
+  printf 'PANEL F8+\r'                               # STEP one instruction
+  printf 'PANEL F8-\r'                               # STEP CYCLE: shelved -> REJECTED
+  printf 'PANEL FA+\r'                               # no lever 10 -> ?
+  printf 'PANEL F1*\r'                               # -> ?
+  printf 'PANEL BOGUS\r'                             # -> ?
+  printf 'PANEL ESC\r'                               # monitor off ~dead-man, back
+  printf '\x01'                                      # (silent while off: hold the input)
+  printf 'PANEL F7+\r'                               # RUN: the console goes to the Z80
+  printf '\x01'
+  printf '\x1d'
+  printf 'PANEL OFF\r'
+  printf 'F\r'
+  printf '$2000014C @ $70000 and hex. cr\r'          # FP_SCAN: VIRTUAL/PRESENT/VALID now 0
+} | runmodel L +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part L console ---"; cat "$WORK/L.norm.log"
+check "help lists PANEL"                              '^PANEL \[ON\|OFF\]'
+check "status with nothing plugged in"               '^VIRTUAL OFF ABSENT  SW=00000000 LEVERS=00000 ENC=00$'
+check "switch commands need PANEL ON"                '^\? PANEL ON FIRST$'
+check "PANEL ON: present, all switches off"          '^VIRTUAL ON  PRESENT SW=00000000 LEVERS=00000 ENC=00$'
+check "F5+ LOAD ADDRESS from the toggles"            '^F5\+ LOAD ADDRESS DONE AR=1234 '
+check "F1+ EXAMINE reads the BFM byte"               '^F1\+ EXAMINE DONE AR=1234 DR=26 '
+check "F2+ DEPOSIT writes S7..S0"                    '^F2\+ DEPOSIT DONE AR=1234 DR=5A '
+check "...the monitor's E sees it"                   '^1234: 5A '
+check "F1- EXAMINE NEXT"                             '^F1- EXAMINE NEXT DONE AR=1235 DR=27 '
+check "PANEL SW sets the toggles"                    '^VIRTUAL ON  PRESENT SW=C0DE1234 '
+check "ENC 3: three detents clockwise"               '^ENC=03$'
+check "ENC -1: one back"                             '^ENC=02$'
+check "PUSH commits the cursor"                      '^COMMIT 02 +ENC=02$'
+check "F8+ STEP"                                     '^F8\+ STEP DONE '
+check "F8- STEP CYCLE is refused (shelved)"          '^F8- STEP CYCLE REJECTED '
+n_qL=$(grep -ac '^?$' "$WORK/L.norm.log")
+[ "$n_qL" -eq 3 ] && echo "  ok: 3 '?' (FA+, F1*, BOGUS)" \
+  || { echo "  FAIL: expected 3 '?', got $n_qL"; fail=1; }
+check "ESC: monitor off"                             '^ESCAPE: MONITOR OFF'
+check "...and back after the dead-man"               '^ESCAPE OFF$'
+check "F7+ RUN hands the console back"               '^F7\+ '
+n_bL=$(grep -ac 'MrZ80 SSP MONITOR' "$WORK/L.norm.log")
+[ "$n_bL" -eq 2 ] && echo "  ok: two banners (start, escape after RUN)" \
+  || { echo "  FAIL: expected 2 banners, got $n_bL"; fail=1; }
+check "PANEL OFF"                                    '^VIRTUAL OFF ABSENT '
+check "FP_SCAN flags clear after OFF"                '^[$]2000014C @ [$]70000 and hex\. cr +00000000 *$'
+ev    "the switch interface saw the board"           'p1a-fp .*present -> 1'
+ev    "...the encoder commit"                        'p1a-fp .*enc commit 02'
+ev    "...the escape toggle"                         'p1a-fp .*esc -> 1'
+absent "no unknown words"                            'not found'
+if grep -aq 'p1a-ERR' "$WORK/L.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part L)"; fail=1; fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

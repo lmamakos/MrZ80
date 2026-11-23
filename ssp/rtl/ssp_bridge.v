@@ -68,7 +68,9 @@
 module ssp_bridge #(
     // R39: step phase watchdog (clk_sys cycles).  Default = the WDG_PARK budget;
     // the p1a simulation lane shortens it so the timeout path is testable.
-    parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000
+    parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000,
+    // R51: virtual-board ESC dead-man (clk_sys cycles, 2 s); shortened in sim
+    parameter [26:0] VESC_T = 27'd100_000_000
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -193,6 +195,12 @@ module ssp_bridge #(
     input  wire [7:0]  fp_enc_cnt,
     input  wire        fp_enc_commit,    // 1 clk
     input  wire        fp_enc_dbl,       // 1 clk
+    // R51 virtual panel board (FP_VCTRL / FP_VFRAMEn) and scan diagnostics
+    output wire        fp_ven,           // scanner reads fp_vframe, not the pin
+    output wire [71:0] fp_vframe,
+    input  wire [71:0] fp_frame,         // last scanned frame, raw
+    input  wire        fp_frame_tick,    // 1 clk per completed burst
+    input  wire        fp_frame_valid,   // with fp_frame_tick
 
     // ---------------- optional IRQ line (v1 FW polls, D-27) ---------------
     output wire        ssp_irq
@@ -248,6 +256,9 @@ module ssp_bridge #(
         `SSP_RIDX_LED_ADDR, `SSP_RIDX_LED_DATA0, `SSP_RIDX_LED_DATA1,
         `SSP_RIDX_FP_SW, `SSP_RIDX_FP_FN,
         `SSP_RIDX_FP_ENC_CNT, `SSP_RIDX_FP_ENC_STAT, `SSP_RIDX_ESC_CHAR,
+        `SSP_RIDX_FP_VCTRL, `SSP_RIDX_FP_VFRAME0, `SSP_RIDX_FP_VFRAME1,
+        `SSP_RIDX_FP_VFRAME2, `SSP_RIDX_FP_SCAN, `SSP_RIDX_FP_RAW0,
+        `SSP_RIDX_FP_RAW1, `SSP_RIDX_FP_RAW2,
         `SSP_RIDX_TICK_US, `SSP_RIDX_UART_TXDATA, `SSP_RIDX_UART_RXDATA,
         `SSP_RIDX_UART_STAT, `SSP_RIDX_UART_CTRL, `SSP_RIDX_DEC_ERR_COUNT:
             offset_known = 1'b1;
@@ -1081,6 +1092,59 @@ module ssp_bridge #(
     assign bp_arm  = ssp_active & rv_ctrl_ok;     // = the FW park gating (B1)
     assign bp_xsup = step_busy;                   // step / continue (B5)
 
+    // ------------------------------------------------ virtual board (R51) --
+    // The firmware's stand-in for the panel board: FP_VFRAMEn are the switch
+    // positions, fp_capture scans them exactly as it scans the real chain.
+    // FP_VFRAME1.ESC is a dead-man -- it disables the monitor (SSP_ACTIVE)
+    // and with it the console of the firmware that set it, so the hardware
+    // clears it VESC_T after it was set; a write that keeps it set does not
+    // extend that.
+    reg         vp_en;
+    reg  [31:0] vp_f0, vp_f1;
+    reg  [7:0]  vp_f2;
+    reg  [26:0] vp_esc_t;
+    reg  [15:0] scan_frames;
+    reg         scan_valid;
+    wire        vp_wr1 = wr_fire && (widx == `SSP_RIDX_FP_VFRAME1);
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            vp_en <= `SSP_FP_VCTRL_RESET_1;  vp_f0 <= `SSP_FP_VFRAME0_RESET;
+            vp_f1 <= `SSP_FP_VFRAME1_RESET;
+            vp_f2 <= `SSP_FP_VFRAME2_RESET_8;
+            vp_esc_t <= 27'd0;  scan_frames <= 16'd0;  scan_valid <= 1'b0;
+        end else begin
+            if (wr_fire && (widx == `SSP_RIDX_FP_VCTRL) && mem_wmask[0])
+                vp_en <= w[0];
+            if (wr_fire && (widx == `SSP_RIDX_FP_VFRAME0)) begin
+                if (mem_wmask[0]) vp_f0[7:0]   <= w;
+                if (mem_wmask[1]) vp_f0[15:8]  <= w1;
+                if (mem_wmask[2]) vp_f0[23:16] <= w2;
+                if (mem_wmask[3]) vp_f0[31:24] <= w3;
+            end
+            if (wr_fire && (widx == `SSP_RIDX_FP_VFRAME2) && mem_wmask[0])
+                vp_f2 <= w;
+            if (vp_wr1) begin
+                if (mem_wmask[0]) vp_f1[7:0]   <= w;
+                if (mem_wmask[1]) vp_f1[15:8]  <= w1;
+                if (mem_wmask[2]) vp_f1[23:16] <= w2;
+                if (mem_wmask[3]) vp_f1[31:24] <= w3;
+            end
+            // dead-man: runs while ESC is set, from the write that set it
+            if (!vp_f1[`SSP_BIT_FP_VFRAME1_ESC]) vp_esc_t <= 27'd0;
+            else if (vp_esc_t == VESC_T - 27'd1) begin
+                vp_esc_t <= 27'd0;
+                if (!(vp_wr1 && mem_wmask[0]))
+                    vp_f1[`SSP_BIT_FP_VFRAME1_ESC] <= 1'b0;
+            end else vp_esc_t <= vp_esc_t + 27'd1;
+            if (fp_frame_tick) begin
+                scan_frames <= scan_frames + 16'd1;
+                scan_valid  <= fp_frame_valid;
+            end
+        end
+    end
+    assign fp_ven    = vp_en;
+    assign fp_vframe = {vp_f2, vp_f1, vp_f0};
+
     // ------------------------------------------------ front panel (R50) ---
     fp_engine u_fp (
         .clk (clk), .rst_n (rst_n),
@@ -1200,6 +1264,15 @@ module ssp_bridge #(
         `SSP_RIDX_FP_EVT:        q_reg = {22'd0, s32_disable, fp_present,
                                           fp_evt_err, fp_evt_rej, fp_evt_done,
                                           fp_evt_code};
+        `SSP_RIDX_FP_VCTRL:      q_reg = {31'd0, vp_en};
+        `SSP_RIDX_FP_VFRAME0:    q_reg = vp_f0;
+        `SSP_RIDX_FP_VFRAME1:    q_reg = vp_f1;
+        `SSP_RIDX_FP_VFRAME2:    q_reg = {24'd0, vp_f2};
+        `SSP_RIDX_FP_SCAN:       q_reg = {13'd0, vp_en, fp_present, scan_valid,
+                                          scan_frames};
+        `SSP_RIDX_FP_RAW0:       q_reg = fp_frame[31:0];
+        `SSP_RIDX_FP_RAW1:       q_reg = fp_frame[63:32];
+        `SSP_RIDX_FP_RAW2:       q_reg = {24'd0, fp_frame[71:64]};
         `SSP_RIDX_ESC_CHAR:      q_reg = {24'd0, esc_char};
         `SSP_RIDX_TICK_US:       q_reg = tick_us;
         `SSP_RIDX_UART_RXDATA:   q_reg = {24'd0, uart_rx_avail ? uart_rx_rnext
