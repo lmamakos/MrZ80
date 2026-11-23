@@ -925,18 +925,34 @@ TAG=L
   printf 'PANEL F2+ 5A\r'                            # DEPOSIT S7..S0 at 1234
   printf 'E 1234 1\r'                                # the monitor sees the panel's byte
   printf 'PANEL F1-\r'                               # EXAMINE NEXT: 1235 = 27
+  printf 'PANEL ADDRESS 1236\r'                      # the levers by name: F5+
+  printf 'PANEL EXAMINE\r'                           # F1+: 12^36 = 24
+  printf 'PANEL DEPNEXT 5B\r'                        # F2-: 1237 <- 5B
+  printf 'PANEL EXNEXT\r'                            # F1-: 1238 = 2A
+  printf 'PANEL DEPOSIT 5C\r'                        # F2+: 1238 <- 5C
+  printf 'PANEL PORT 10\r'                           # F5-: PR = 10
+  printf 'PANEL INPUT\r'                             # F3+
+  printf 'PANEL INNEXT\r'                            # F3-: PR = 11
+  printf 'PANEL OUTPUT 77\r'                         # F4+
+  printf 'PANEL OUTNEXT 78\r'                        # F4-: PR = 12
+  printf 'PANEL MMUEX\r'                             # F9+ (frame S1:S0 = 0)
+  printf 'PANEL STEPCYC\r'                           # F8-: refused
+  printf 'PANEL RESET\r'                             # -> ? RESET: CPU SYSTEM
   printf 'PANEL SW C0DE1234\r'
   printf 'PANEL ENC 3\r'
   printf 'PANEL ENC -1\r'
   printf 'PANEL PUSH\r'                              # commits cursor 02
   printf 'PANEL F8+\r'                               # STEP one instruction
   printf 'PANEL F8-\r'                               # STEP CYCLE: shelved -> REJECTED
+  printf 'PANEL STEP\r'                              # F8+ by name
+  printf 'PANEL STOP\r'                              # F7- by name (already parked)
+  printf 'PANEL ST\r'                                # names are exact -> ?
   printf 'PANEL FA+\r'                               # no lever 10 -> ?
   printf 'PANEL F1*\r'                               # -> ?
   printf 'PANEL BOGUS\r'                             # -> ?
   printf 'PANEL ESC\r'                               # monitor off ~dead-man, back
   printf '\x01'                                      # (silent while off: hold the input)
-  printf 'PANEL F7+\r'                               # RUN: the console goes to the Z80
+  printf 'PANEL RUN\r'                               # F7+ by name: the console goes to the Z80
   printf '\x01'
   printf '\x1d'
   printf 'PANEL OFF\r'
@@ -945,6 +961,7 @@ TAG=L
 } | runmodel L +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part L console ---"; cat "$WORK/L.norm.log"
 check "help lists PANEL"                              '^PANEL \[ON\|OFF\]'
+check "help lists the lever names"                   '^  RUN STOP STEP STEPCYC MMUEX MMUDEP '
 check "status with nothing plugged in"               '^VIRTUAL OFF ABSENT  SW=00000000 LEVERS=00000 ENC=00$'
 check "switch commands need PANEL ON"                '^\? PANEL ON FIRST$'
 check "PANEL ON: present, all switches off"          '^VIRTUAL ON  PRESENT SW=00000000 LEVERS=00000 ENC=00$'
@@ -953,18 +970,37 @@ check "F1+ EXAMINE reads the BFM byte"               '^F1\+ EXAMINE DONE AR=1234
 check "F2+ DEPOSIT writes S7..S0"                    '^F2\+ DEPOSIT DONE AR=1234 DR=5A '
 check "...the monitor's E sees it"                   '^1234: 5A '
 check "F1- EXAMINE NEXT"                             '^F1- EXAMINE NEXT DONE AR=1235 DR=27 '
+check "ADDRESS = F5+"                                 '^F5\+ LOAD ADDRESS DONE AR=1236 '
+check "EXAMINE = F1+"                                 '^F1\+ EXAMINE DONE AR=1236 DR=24 '
+check "DEPNEXT = F2-"                                 '^F2- DEPOSIT NEXT DONE AR=1237 DR=5B '
+check "EXNEXT = F1-"                                  '^F1- EXAMINE NEXT DONE AR=1238 DR=2A '
+check "DEPOSIT = F2+"                                 '^F2\+ DEPOSIT DONE AR=1238 DR=5C '
+check "PORT = F5-"                                    '^F5- LOAD PORT DONE .* PR=10$'
+check "INPUT = F3+"                                   '^F3\+ PORT READ DONE .* PR=10$'
+check "INNEXT = F3-"                                  '^F3- PORT READ NEXT DONE .* PR=11$'
+check "OUTPUT = F4+"                                  '^F4\+ PORT WRITE DONE .* DR=77 PR=11$'
+check "OUTNEXT = F4-"                                 '^F4- PORT WRITE NEXT DONE .* DR=78 PR=12$'
+check "MMUEX = F9+"                                   '^F9\+ MMU EXAMINE DONE '
+n_cL=$(grep -aEc '^F8- STEP CYCLE REJECTED ' "$WORK/L.norm.log")
+[ "$n_cL" -eq 2 ] && echo "  ok: STEPCYC = F8- (two STEP CYCLE REJECTED lines)" \
+  || { echo "  FAIL: expected 2 'F8- STEP CYCLE REJECTED', got $n_cL"; fail=1; }
+check "RESET without CPU/SYSTEM asks"                 '^\? RESET: CPU SYSTEM$'
 check "PANEL SW sets the toggles"                    '^VIRTUAL ON  PRESENT SW=C0DE1234 '
 check "ENC 3: three detents clockwise"               '^ENC=03$'
 check "ENC -1: one back"                             '^ENC=02$'
 check "PUSH commits the cursor"                      '^COMMIT 02 +ENC=02$'
 check "F8+ STEP"                                     '^F8\+ STEP DONE '
 check "F8- STEP CYCLE is refused (shelved)"          '^F8- STEP CYCLE REJECTED '
+n_sL=$(grep -aEc '^F8\+ STEP DONE ' "$WORK/L.norm.log")
+[ "$n_sL" -eq 2 ] && echo "  ok: STEP = F8+ (two STEP DONE lines)" \
+  || { echo "  FAIL: expected 2 'F8+ STEP DONE', got $n_sL"; fail=1; }
+check "STOP = F7-"                                  '^F7- STOP DONE '
 n_qL=$(grep -ac '^?$' "$WORK/L.norm.log")
-[ "$n_qL" -eq 3 ] && echo "  ok: 3 '?' (FA+, F1*, BOGUS)" \
-  || { echo "  FAIL: expected 3 '?', got $n_qL"; fail=1; }
+[ "$n_qL" -eq 4 ] && echo "  ok: 4 '?' (FA+, F1*, ST, BOGUS)" \
+  || { echo "  FAIL: expected 4 '?', got $n_qL"; fail=1; }
 check "ESC: monitor off"                             '^ESCAPE: MONITOR OFF'
 check "...and back after the dead-man"               '^ESCAPE OFF$'
-check "F7+ RUN hands the console back"               '^F7\+ '
+check "RUN (= F7+) hands the console back"           '^F7\+ '
 n_bL=$(grep -ac 'MrZ80 SSP MONITOR' "$WORK/L.norm.log")
 [ "$n_bL" -eq 2 ] && echo "  ok: two banners (start, escape after RUN)" \
   || { echo "  FAIL: expected 2 banners, got $n_bL"; fail=1; }

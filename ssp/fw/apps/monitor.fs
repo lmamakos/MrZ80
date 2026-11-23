@@ -77,6 +77,18 @@
 \                                   F7+ RUN (or anything that lets the Z80 go)
 \                                   hands the console back, like G.  The STOP
 \                                   latch (F7-) holds the Z80 until F7+ RUN.
+\                   PANEL name [xxxxxxxx]   a lever by its function's name,
+\                                   the same as its Fn+ / Fn- (the event line
+\                                   still names the lever: F7+ RUN DONE ...):
+\                                     EXAMINE F1+  EXNEXT  F1-  DEPOSIT F2+
+\                                     DEPNEXT F2-  INPUT   F3+  INNEXT  F3-
+\                                     OUTPUT  F4+  OUTNEXT F4-  ADDRESS F5+
+\                                     PORT    F5-  RESET CPU F6+
+\                                     RESET SYSTEM F6-  RUN F7+  STOP F7-
+\                                     STEP F8+  STEPCYC F8-  MMUEX F9+
+\                                     MMUDEP F9-
+\                                   Names are typed in full (no prefixes);
+\                                   RESET's CPU / SYSTEM as for the monitor's RESET.
 \                   PANEL ENC [+|-][n]   turn the encoder n detents (default +1)
 \                   PANEL PUSH      press the encoder (commits the cursor)
 \                   PANEL ESC       the escape toggle, on for ~2 s (hardware
@@ -875,10 +887,32 @@ SSP_CTRL_ESC_BREAK_EN
   m-console? 0= if 1 m-state ! exit then
   col-output ." ESCAPE OFF" cr ;
 : m-is? ( a u -- f )  dup m-tl @ = if m-pfx? else 2drop false then ;
+: m-pname? ( -- line true | false )           \ a lever by its function's name
+  s" EXAMINE" m-is? if  0 true exit then      \ F1+
+  s" EXNEXT"  m-is? if  1 true exit then      \ F1-
+  s" DEPOSIT" m-is? if  2 true exit then      \ F2+
+  s" DEPNEXT" m-is? if  3 true exit then      \ F2-
+  s" INPUT"   m-is? if  4 true exit then      \ F3+ PORT READ
+  s" INNEXT"  m-is? if  5 true exit then      \ F3- PORT READ NEXT
+  s" OUTPUT"  m-is? if  6 true exit then      \ F4+ PORT WRITE
+  s" OUTNEXT" m-is? if  7 true exit then      \ F4- PORT WRITE NEXT
+  s" ADDRESS" m-is? if  8 true exit then      \ F5+ LOAD ADDRESS
+  s" PORT"    m-is? if  9 true exit then      \ F5- LOAD PORT
+  s" RUN"     m-is? if 12 true exit then      \ F7+
+  s" STOP"    m-is? if 13 true exit then      \ F7-
+  s" STEP"    m-is? if 14 true exit then      \ F8+
+  s" STEPCYC" m-is? if 15 true exit then      \ F8- STEP CYCLE
+  s" MMUEX"   m-is? if 16 true exit then      \ F9+ MMU EXAMINE
+  s" MMUDEP"  m-is? if 17 true exit then      \ F9- MMU DEPOSIT
+  false ;
 : m-panel ( -- )
   0 m-bad !
   m-token m-tl @ 0= if m-pstat exit then
   m-lever? if m-plever exit then
+  m-pname? if m-plever exit then
+  s" RESET" m-is? if                          \ RESET CPU = F6+, RESET SYSTEM = F6-
+    m-rtarget dup 0= if drop exit then 9 + m-plever exit
+  then
   s" ON"   m-is? if m-end m-bad @ if m-q exit then m-pon  exit then
   s" OFF"  m-is? if m-end m-bad @ if m-q exit then m-poff exit then
   s" SW"   m-is? if
@@ -910,6 +944,11 @@ SSP_CTRL_ESC_BREAK_EN
   ." PANEL [ON|OFF]  VIRTUAL FRONT PANEL: STATUS / PLUG IN / TAKE OUT" cr
   ." PANEL SW XXXXXXXX  SET THE TOGGLES S31..S0" cr
   ." PANEL FN+ / FN- [XXXXXXXX]  FLICK LEVER N (1-9), OPTIONALLY SET SW FIRST" cr
+  ." PANEL NAME [XXXXXXXX]  A LEVER BY NAME, SAME AS ITS FN+ / FN-:" cr
+  ."   EXAMINE EXNEXT DEPOSIT DEPNEXT  F1+ F1- F2+ F2-" cr
+  ."   INPUT INNEXT OUTPUT OUTNEXT     F3+ F3- F4+ F4-" cr
+  ."   ADDRESS PORT  RESET CPU|SYSTEM  F5+ F5- F6+ F6-" cr
+  ."   RUN STOP STEP STEPCYC MMUEX MMUDEP  F7+ F7- F8+ F8- F9+ F9-" cr
   ." PANEL ENC [+|-][N] / PUSH / ESC  TURN / PRESS THE ENCODER, ESCAPE ~2 S" cr
   ." F             FORTH" cr
   ." ANY UNIQUE PREFIX OF A COMMAND NAME WORKS; RESET IS SPELLED OUT" cr ;

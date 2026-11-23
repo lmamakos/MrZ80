@@ -1,9 +1,11 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-11-21** (R51: a **virtual front panel** -- the SSP drives the switch
+Updated: **2026-11-23** (every `PANEL` lever also answers to its function's name
+-- `PANEL EXAMINE`, `DEPNEXT`, `RUN`, `RESET CPU`, ... -- owner directed; firmware
+only, simulation-green, not committed — §4.5) · **2026-11-21** (R51: a **virtual front panel** -- the SSP drives the switch
 interface through bridge registers, monitor command `PANEL`, so the panel engine is
 testable and demonstrable before the board exists; simulation-green, not on
-hardware, not committed — §4.5, D-44, §17 R51) · **2026-11-16** (R50: breakpoints and
+hardware, committed `3cf6628` — §4.5, D-44, §17 R51) · **2026-11-16** (R50: breakpoints and
 the front-panel macro sequencer built and simulation-green, committed `b108669`, not
 on hardware; the board pin is ignored by `FP_LIVE` = 0 until the board exists — §4.3,
 §4.5, §5; the R49 review that preceded it is §17 R49) ·
@@ -55,7 +57,7 @@ Planning documents are not kept outside `doc/`.
 | R45 monitor colours; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colours **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
 | R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `reset_from_mount` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
-| R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; not committed.** Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
+| R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 
 ### 1.2 What is on hardware
 
@@ -501,6 +503,11 @@ PANEL F2+ 5A          DEPOSIT 5A at AR
 PANEL SW C0DE1234     set all 32 toggles (the Z80 reads them on $FC-$FF)
 PANEL ENC 3 / ENC -1 / PUSH     the encoder; PUSH commits the cursor (SSP_CTRL.PAGE)
 PANEL F8+             STEP;  F7- STOP;  F7+ RUN (hands the console to the Z80, like G)
+PANEL EXAMINE / EXNEXT / DEPOSIT / DEPNEXT   F1+ F1- F2+ F2- by name; every name
+PANEL INPUT / INNEXT / OUTPUT / OUTNEXT      F3+ F3- F4+ F4-   takes [xxxxxxxx] like
+PANEL ADDRESS / PORT / RESET CPU|SYSTEM      F5+ F5- F6+ F6-   its lever; typed in
+PANEL RUN / STOP / STEP / STEPCYC            F7+ F7- F8+ F8-   full, no prefixes
+PANEL MMUEX / MMUDEP                         F9+ F9-
 PANEL ESC             escape toggle on for ~2 s: monitor off, Z80 runs, then back
 PANEL OFF
 ```
@@ -560,7 +567,7 @@ export; 300–363 is what fits.
 | OQ-10 | Exact "Reset System" scope. R47 built the OSD **Reset** depth (`reset_sys`: Z80 + peripherals + MMU + panel + terminals + the SSP; the loaded boot image and SDRAM contents survive). `hard_reset_req` depth (also clear `bin_loaded`, re-init the SDRAM, hold the CPU until an image is chosen) is **not** offered. Which one does the front-panel *Reset System* lever want? | P2 panel (the monitor already ships `reset_sys` depth) |
 | OQ-18 | Board-freeze UX values | P2 |
 | OQ-27 | Panel link contract (§4.5): the core side is built to the R49 proposal; the board must tie the signature bits (frame 71:68 = 0101), buffer the clock (stiff pull-up or Schmitt) and have its one-shot checked against the framing (72 pulses at 500 kHz, sample at the end of each low phase, 40 us released gap) | `FP_LIVE` = 1 |
-| — | `[new R51]` Virtual panel (D-44): is `PANEL Fn+` / `PANEL ENC` / `PANEL PUSH` / `PANEL ESC` the surface you want for demos, or should the levers also answer to their function names (`PANEL EXAMINE`, `PANEL RUN`, ...)? Should the virtual board stay available once the real board is live (today it overrides the board while on)? | nothing (FW only) |
+| — | `[R51; names answered 2026-11-23: every lever has one]` Virtual panel (D-44): should the virtual board stay available once the real board is live (today it overrides the board while on)? | nothing (FW only) |
 | — | `[new R50]` Panel UX still open: the BP-ARM gesture (D-42 slots are 28-bit physical with a type) and lamp page 5; FREEZE; the `*` commentary format. And: should a hardware multi-step (`STEP_CTL` N > 1) stop on a data hit? (the monitor never asks for N > 1) | panel UX pass |
 | — | `[new R50]` The T80 shows a register loaded from memory only after the NEXT instruction starts, so `R`/`S` right after a load (or a data breakpoint on it) show the old value (§17 R50). Accept and document in the monitor help, or report the loaded value some other way? | nothing (display only) |
 

@@ -4110,7 +4110,12 @@ every build; `FP_LIVE` = 0 only means the pin is ignored.
 - **Monitor command `PANEL`:** `PANEL ON` / `OFF`, `PANEL SW xxxxxxxx` (the 32
   toggles), `PANEL F1+` .. `PANEL F9-` (flick a lever, optionally setting the toggles
   first, then show what the engine did: `F1+ EXAMINE DONE AR=1234 DR=26 PR=00`),
-  `PANEL ENC [+|-]n`, `PANEL PUSH`, `PANEL ESC`.
+  `PANEL ENC [+|-]n`, `PANEL PUSH`, `PANEL ESC`.  Since 2026-11-23 every lever
+  also answers to its function's name, typed in full: `EXAMINE`, `EXNEXT`,
+  `DEPOSIT`, `DEPNEXT`, `INPUT`, `INNEXT`, `OUTPUT`, `OUTNEXT`, `ADDRESS`, `PORT`,
+  `RESET CPU`, `RESET SYSTEM`, `RUN`, `STOP`, `STEP`, `STEPCYC`, `MMUEX`, `MMUDEP`
+  (F1+ through F9-), so `PANEL ADDRESS 1234` then `PANEL EXAMINE` reads like the
+  panel's own labels.
 - **Safety:** the virtual escape toggle disables the monitor and so takes the console
   away from the firmware that set it; the hardware turns it off again after ~2 s.
   Switching between the real and virtual board counts as unplugging one and plugging
