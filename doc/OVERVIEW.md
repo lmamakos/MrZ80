@@ -60,7 +60,7 @@ four frame-high bytes, and a **direct-access window** — a 28-bit physical
 address pointer port plus a data port that auto-increments after every read or
 write. That last port deserves applause: `INIR`/`OTIR` through it becomes a
 block-move instruction for the whole 128 MB of RAM, which is how the Forth
-block device and (in RomWBW) bank-to-bank copies are meant to work.
+block device and RomWBW's bank-to-bank copies work (§9).
 
 ---
 
@@ -183,7 +183,11 @@ way, and the **RomWBW port exists as an MVP — a minimum viable product**:
 HBIOS and the multi-boot environment come up on the banked-memory MMU and the
 block devices and run. What "viable, not yet luxurious" means today: the
 banked paths RomWBW leans on need measuring and tuning under a real workload
-(the MrZ80 HBIOS platform and its drivers now exist; §9 records them). The memory
+(the MrZ80 HBIOS platform and its drivers now exist; §9 records them). The first
+of them is done: HBIOS's inter-bank copy, which CP/M 3 uses for every disk
+buffer and memory move, now streams through the MMU direct-access port instead
+of a 64-byte bounce buffer and runs **2.09× faster** on hardware (1992 against
+4160 µs per KB; §9, "Memory"). The memory
 underneath them is not the problem — SDRAM runs within 0.7% of block RAM (§8),
 and RomWBW's hot banks can be placed in block RAM by programming the MMU. One
 RomWBW ROM multi-boots the family — CP/M 2.2 and 3.0, ZSDOS, Z-System,
@@ -609,7 +613,7 @@ follow it.
 | Front panel: switch panel + LED-driver PCB, hardware panel engine | PCB design upcoming; panel engine spec'd (P2) |
 | CamelFORTH standalone & CP/M, custom instructions, RAM-disk blocks | Working |
 | CP/M 2.2/3.0 boot images | Working |
-| RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver is built but awaiting a hardware check, and tuning under a real workload remains (§9) |
+| RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver is built but awaiting a hardware check, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
 | AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning (`REQUIREMENTS.md` item 6) | Working on hardware (owner, 2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
 | Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D3` (`REQUIREMENTS.md` item 7) | Working on hardware (owner, 2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9) |
 | Cromemco Dazzler colour graphics page: ports `$0E`/`$0F`, write-snooped picture window, `doc/DAZZLER.md` | RTL done; synthesis clean; simulation lane `make -C sim dazzler` passes; demo `testing/dazzldemo.bin`; **hardware-verified 2026-11-06** (orientation V-1/V-2 closed; page scroll fixed by mirroring the terminal's 526-line frame) |
@@ -707,6 +711,7 @@ by editing the master.
 | **RAM** | `RAMSIZE=2048`: the SDRAM directly above the ROM image. |
 | **Banks** | 16 ROM banks (12 are the 384 KB ROM disk), 64 RAM banks (48 are the 1536 KB RAM disk), 11 application banks. The common top 32 KB is the last two pages of RAM. |
 | **CPU** | `CPUOSC=10000000`, fixed speed (50 MHz ÷ 5). |
+| **Bank copy, peek, poke** | `MRZ80DAENABLE` (on in `cfg_MRZ80.asm`, off for every other platform): `HB_BNKCPY` maps the destination bank and pulls the source through the MMU direct-access port with `INIR`, with no bounce buffer; `HBX_PEEK`/`HBX_POKE` are one pointer load and one `IN`/`OUT`. The copy returns like `LDIR` (HL/DE past the data, BC = 0), which CP/M 3's `?MOVE` depends on. Measured on hardware (2026-11-24, `testing/bnktest.asm`): 1992 µs/KB against 4160 for the bounce copy (2.09×); a peek through HBIOS 108 µs against 119. |
 
 ### Drivers and ports
 
