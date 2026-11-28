@@ -710,7 +710,7 @@ left/right placement. Roadmap entry in `doc/OVERVIEW.md` (§ "Room to grow").
 
 Requested 2026-11-02 (owner). A real-time interval timer that interrupts the
 Z80 every *n* milliseconds: the first real source for `n_INT`, which was tied
-inactive. `Components/TIMER/IntervalTimer.vhd`, I/O ports `0xD0`-`0xD3`
+inactive. `Components/TIMER/IntervalTimer.vhd`, I/O ports `0xD0`-`0xD7`
 (register detail in `HARDWARE.md`). It is separate from the free-running
 benchmark timers (`$C0`-`$CF`, item 5) and the DS12887 calendar RTC
 (`$70`/`$71`).
@@ -743,6 +743,16 @@ periods, ACK before/with/after an expiry, mutants killed) and
 `sim/run_itimer_z80.sh` (a Z80 program in modes 0 and 1 through the real
 `MicrocomputerZ80CPM` fabric: wake from `HALT`, interrupts held while `DI`,
 OVERFLOW, one-shot, IE as a mask).
+
+Extension (owner request, 2026-11-28): a 32-bit **TICK** counter at `0xD4`
+(window widened to `0xD0`-`0xD7`; `0xD5`-`0xD7` reserved, read 0). It counts
+elapsed interval ticks: one increment per expiry independent of IE and ACK;
+zeroed by any write to INTERVAL -- same value included -- and by a Z80
+reset; a write to `0xD4` latches it and reads of `0xD4` then return the
+latched bytes LSB-first through a wrapping byte pointer. No rollover flag.
+Simulation: both lanes above extended (unit bench + tick sweep, fabric lane
+codes 12/13) and `testing/timertest.asm` gained test 6i; not yet run on
+hardware.
 
 Remaining:
 - Full build timing report.

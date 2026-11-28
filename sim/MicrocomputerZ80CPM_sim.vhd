@@ -331,7 +331,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_fpSubsysCS				: std_logic :='1';   -- FrontPanel_Subsystem 8-port window at 0xA0..0xA7
 	signal n_mmuCS					: std_logic :='1';   -- MMU 16-port window at 0xB0..0xBF
 	signal n_timerCS				: std_logic :='1';   -- BenchTimer 16-port window at 0xC0..0xCF
-	signal n_itimerCS				: std_logic :='1';   -- IntervalTimer 4-port window at 0xD0..0xD3
+	signal n_itimerCS				: std_logic :='1';   -- IntervalTimer 8-port window at 0xD0..0xD7
 	signal itimerDataOut			: std_logic_vector(7 downto 0);
 	signal n_int_itimer				: std_logic :='1';   -- IntervalTimer interrupt request (active low)
 	signal n_rtcCS					: std_logic :='1';   -- DS12887 RTC index/data pair at 0x70/0x71
@@ -670,7 +670,7 @@ ssp_would_boundary <= t80_would_boundary;
 ssp_t80_reg        <= cpuDbgRegisters;
 
 -- The bus-request input is driven by the SSP. INT comes from the
--- IntervalTimer ($D0-$D3), the Terminal and the ACIA devices
+-- IntervalTimer ($D0-$D7), the Terminal and the ACIA devices
 -- (io1/io2); the Z80 runs in interrupt mode 1 and software polls
 -- the sources at $38.
 n_INT   <= n_int_itimer and n_int1 and n_int2;
@@ -1184,9 +1184,11 @@ timer1 : entity work.BenchTimer
 -- ____________________________________________________________________________________
 -- INTERVAL TIMER GOES HERE
 
--- Ports $D0-$D3: INTERVAL (16 bits, ms), CONTROL/STATUS, COMMAND/STATUS.
+-- Ports $D0-$D7: INTERVAL (16 bits, ms), CONTROL/STATUS, COMMAND/STATUS,
+-- and $D4 = tick-counter latch (write freezes the 32-bit expiry count, reads
+-- return it LSB-first; see IntervalTimer.vhd).
 -- Drives n_INT (Z80 interrupt mode 1) while EXPIRED and IE are set. Cleared
--- by a Z80 reset (reset_n_internal). See IntervalTimer.vhd.
+-- by a Z80 reset (reset_n_internal).
 itimer1 : entity work.IntervalTimer
 	generic map (
 		CLK_HZ => 50000000
@@ -1196,7 +1198,8 @@ itimer1 : entity work.IntervalTimer
 		reset_n => reset_n_internal,
 		io_cs   => not n_itimerCS,
 		wr_n    => n_ioWR,
-		addr    => cpuAddress(1 downto 0),
+		rd_n    => n_ioRD,
+		addr    => cpuAddress(2 downto 0),
 		din     => cpuDataOut,
 		dout    => itimerDataOut,
 		int_n   => n_int_itimer
@@ -1338,7 +1341,7 @@ fpSenseDataOut <= fp_sense_sw(31 downto 24) when cpuAddress(2 downto 0) = "111" 
 n_fpSubsysCS <= '0' when cpuAddress(7 downto 3) = "10100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $A0-$A7 (front-panel subsystem)
 n_mmuCS <= '0' when cpuAddress(7 downto 4) = "1011" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $B0-$BF (MMU)
 n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $C0-$CF (benchmark timers)
-n_itimerCS <= '0' when cpuAddress(7 downto 2) = "110100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 4 Bytes $D0-$D3 (interval timer)
+n_itimerCS <= '0' when cpuAddress(7 downto 3) = "11010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $D0-$D7 (interval timer + tick latch)
 
 n_rtcCS <= '0' when cpuAddress(7 downto 1) = "0111000" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $70-$71 (DS12887 RTC index/data)
 

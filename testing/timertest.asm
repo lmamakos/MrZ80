@@ -1,6 +1,6 @@
 ; ============================================================================
 ; timertest.asm  -  BenchTimer (I/O ports 0C0h-0CFh) and IntervalTimer
-;                   (I/O ports 0D0h-0D3h) peripheral test
+;                   (I/O ports 0D0h-0D7h) peripheral test
 ; ----------------------------------------------------------------------------
 ; BenchTimer: four 32-bit snapshot channels over free-running counters.
 ;   ch0  0C0h-0C3h  1 ms/tick     ch2  0C8h-0CBh  1 us/tick
@@ -19,7 +19,7 @@
 ;      wait until 1000 ms have elapsed (ch1), snapshot us (ch3) again.
 ;      Expect 1000000 us +/- 200 (PASS/FAIL).
 ;   5. Snapshot ch0 at program start and end: prints total run time.
-;   6. IntervalTimer (ports 0D0h-0D3h, see HARDWARE.md), timed against the
+;   6. IntervalTimer (ports 0D0h-0D7h, see HARDWARE.md), timed against the
 ;      BenchTimer microsecond counter (ch3), expected value +/- TOL us:
 ;        a. register read-back and the all-zero status after a stop;
 ;        b. periodic 10 ms, polled: ten periods = 100000 us;
@@ -32,7 +32,11 @@
 ;        h. interrupts: interrupt mode 0 (the reset default; the acknowledge
 ;           read must give RST 38h), mode 1 periodic (10 interrupts =
 ;           100000 us, ISR sees status 3Dh, no spurious source), IE=0 holds
-;           INT off and setting IE interrupts at once, wake from HALT.
+;           INT off and setting IE interrupts at once, wake from HALT;
+;        i. tick counter ($D4): expiries counted with IE=0 (latched value =
+;           the expiry count, read LSB-first through a wrapping byte pointer,
+;           re-read identical), and any INTERVAL write -- same value included
+;           -- zeroes the counter.
 ;      The ISR at 0038h polls the status for INTREQ and ACKs, as RomWBW would.
 ;      Section 6h needs interrupts to work; if they do not, the HALT test is
 ;      skipped (it would hang) and the failures are reported.
@@ -67,6 +71,7 @@ ITIVLLO         equ     0D0h            ; INTERVAL low  (W/R)
 ITIVLHI         equ     0D1h            ; INTERVAL high (W/R)
 ITCTRL          equ     0D2h            ; W: CONTROL   R: STATUS
 ITCMD           equ     0D3h            ; W: COMMAND   R: STATUS
+ITICK           equ     0D4h            ; W: latch tick, R: latched byte (LSB first)
 ITC_RUN         equ     01h
 ITC_IE          equ     02h
 ITC_AUTO        equ     04h
@@ -326,6 +331,7 @@ cal_rep:
                 call    t_im1
                 call    t_ie
                 call    t_halt
+                call    t_tick
                 ld      hl,msg_it_sum
                 call    puts
                 ld      a,(nbad)
@@ -814,6 +820,81 @@ halt_skip:      ld      hl,msg_skip
 halt_done:
                 ret
 
+; ---- 6i. tick counter ($D4) -----------------------------------------------
+t_tick:
+                ld      hl,msg_it_tick
+                call    puts
+                call    itquiet
+                ld      hl,1
+                call    itsetms                   ; 1 ms; zeroes tick
+                ld      a,ITC_RUN+ITC_AUTO      ; IE = 0: expiries, no INT
+                out     (ITCTRL),a
+                call    itwaitack               ; tick = 1
+                call    itwaitack               ; tick = 2
+                call    itwaitack               ; tick = 3
+                out     (ITICK),a               ; latch (data ignored)
+                ld      hl,tickv
+                call    itrdtick                ; 4 bytes LSB first, pointer wraps
+                ld      hl,tickv
+                call    putdec32
+                ld      a,(tickv)
+                cp      3
+                jr      nz,tk_bad
+                ld      a,(tickv+1)
+                or      (tickv+2)
+                or      (tickv+3)
+                jr      nz,tk_bad
+                xor     a
+                jr      tk_rep
+tk_bad:         or      1
+tk_rep:         call    check
+; the four bytes re-read identically after the pointer wraps
+                ld      hl,tickv+4
+                call    itrdtick
+                xor     a
+                ld      hl,tickv+4
+                ld      de,tickv
+                ld      b,4
+tkw_l:          ld      a,(de)
+                xor     (hl)
+                jr      nz,tkw_bad
+                inc     hl
+                inc     de
+                djnz    tkw_l
+                xor     a
+                jr      tkw_rep
+tkw_bad:        or      1
+tkw_rep:        call    check
+; rewriting INTERVAL with the SAME value zeroes the tick
+                ld      hl,1
+                call    itsetms
+                ld      a,ITC_RUN+ITC_AUTO      ; already running: no restart
+                out     (ITCTRL),a
+                xor     a
+                out     (ITICK),a               ; latch
+                ld      hl,tickv
+                call    itrdtick
+                ld      hl,msg_it_tick2
+                call    puts
+                ld      hl,tickv
+                call    putdec32
+                xor     a
+                ld      hl,tickv
+                or      (hl)
+                inc     hl
+                or      (hl)
+                inc     hl
+                or      (hl)
+                inc     hl
+                or      (hl)
+                jr      nz,tkz_bad
+                xor     a
+                jr      tkz_rep
+tkz_bad:        or      1
+tkz_rep:        call    check
+                call    itquiet
+                ret
+
 ; ---- IntervalTimer helpers -------------------------------------------------
 ; itquiet: stop the timer (IE, AUTO cleared) and clear EXPIRED and OVERFLOW.
 itquiet:
@@ -877,6 +958,16 @@ itwaitack:
                 ld      a,ITK_ACK
                 out     (ITCMD),a
                 or      1                       ; NZ
+                ret
+
+; itrdtick: read the four latched tick bytes from $D4 into (HL), LSB first.
+; Clobbers A, B, HL.
+itrdtick:
+                ld      b,4
+itr_l:          in      a,(ITICK)
+                ld      (hl),a
+                inc     hl
+                djnz    itr_l
                 ret
 
 ; waitisr: wait up to HL ms for isrcnt >= A (interrupts enabled by the caller).
@@ -1023,7 +1114,7 @@ msg_mseq:       db      ' ms = ',0
 msg_us:         db      ' us  ',0
 msg_total:      db      'Total run time: ',0
 msg_done:       db      ' ms. Done.',0Dh,0Ah,0
-msg_it:         db      0Dh,0Ah,'IntervalTimer test (ports D0h-D3h)',0Dh,0Ah,0
+msg_it:         db      0Dh,0Ah,'IntervalTimer test (ports D0h-D7h)',0Dh,0Ah,0
 msg_it_reg:     db      'Registers, status clear: ',0
 msg_it_per:     db      'Periodic 10 ms x 10, polled: ',0
 msg_it_one:     db      'One-shot 20 ms: ',0
@@ -1038,6 +1129,8 @@ msg_it_isr:     db      'ISR status=',0
 msg_spur:       db      ' spurious=',0
 msg_it_ie:      db      'IE=0 holds INT off, IE=1 interrupts: ',0
 msg_it_halt:    db      'IM 1, wake from HALT at 10 ms: ',0
+msg_it_tick:      db      'Tick $D4: latched (want 3, wrap-reread) : ',0
+msg_it_tick2:     db      'tick after INTERVAL rewrite (want 0): ',0
 msg_skip:       db      'SKIPPED (interrupts failed)',0
 msg_it_sum:     db      'IntervalTimer: ',0
 msg_allpass:    db      'all PASS',0
@@ -1078,6 +1171,7 @@ round:          ds      1
 nbad:           ds      1
 nbad0:          ds      1
 isrcnt:         ds      1
+tickv:          ds      8
 spurious:       ds      1
 laststat:       ds      1
 itn:            ds      1

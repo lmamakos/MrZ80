@@ -10,7 +10,11 @@
 -- CLROVF; one-shot stop and re-arm; IE as a mask that holds the pending state;
 -- RESET restarting the interval; RUN=0 stopping; interval 0 and live interval
 -- change; an ACK swept across every phase against an expiry (no false
--- overflow, no lost expiry); reset_n clearing everything.
+-- overflow, no lost expiry); the $D4 tick counter (counts expiries whatever
+-- IE/ACK do, LSB-first latch readout with a wrapping byte pointer, zeroed
+-- only by an INTERVAL write or reset_n, clear-wins vs a coincident expiry,
+-- frozen across further expiries); $D5-$D7 reserved read 0; reset_n clearing
+-- everything.
 --
 -- Run: sim/run_interval_timer.sh
 
@@ -30,7 +34,8 @@ architecture sim of tb_interval_timer is
     signal reset_n : std_logic := '0';
     signal io_cs   : std_logic := '0';
     signal wr_n    : std_logic := '1';
-    signal addr    : std_logic_vector(1 downto 0) := "00";
+    signal rd_n    : std_logic := '1';
+    signal addr    : std_logic_vector(2 downto 0) := "000";
     signal din     : std_logic_vector(7 downto 0) := (others => '0');
     signal dout    : std_logic_vector(7 downto 0);
     signal int_n   : std_logic;
@@ -41,10 +46,11 @@ architecture sim of tb_interval_timer is
     signal errors  : natural := 0;
     signal checks  : natural := 0;
 
-    constant P_IVL_LO : std_logic_vector(1 downto 0) := "00";
-    constant P_IVL_HI : std_logic_vector(1 downto 0) := "01";
-    constant P_CTRL   : std_logic_vector(1 downto 0) := "10";
-    constant P_CMD    : std_logic_vector(1 downto 0) := "11";
+    constant P_IVL_LO : std_logic_vector(2 downto 0) := "000";
+    constant P_IVL_HI : std_logic_vector(2 downto 0) := "001";
+    constant P_CTRL   : std_logic_vector(2 downto 0) := "010";
+    constant P_CMD    : std_logic_vector(2 downto 0) := "011";
+    constant P_TICK   : std_logic_vector(2 downto 0) := "100";
 
     -- status bits
     constant S_EXP : integer := 0;
@@ -69,7 +75,7 @@ begin
     dut : entity work.IntervalTimer
         generic map (CLK_HZ => CLK_HZ)
         port map (clk => clk, reset_n => reset_n, io_cs => io_cs, wr_n => wr_n,
-                  addr => addr, din => din, dout => dout, int_n => int_n);
+                  rd_n => rd_n, addr => addr, din => din, dout => dout, int_n => int_n);
 
     counter : process (clk)
     begin
@@ -107,20 +113,23 @@ begin
 
         -- Z80-style I/O write: held 8 clocks; returns on the clock the
         -- timer acts (the strobe has just ended).
-        procedure wr(a : std_logic_vector(1 downto 0); d : std_logic_vector(7 downto 0)) is
+        procedure wr(a : std_logic_vector(2 downto 0); d : std_logic_vector(7 downto 0)) is
         begin
-            addr <= a; din <= d; io_cs <= '1'; wr_n <= '0';
+            addr <= a; din <= d; io_cs <= '1'; wr_n <= '0'; rd_n <= '1';
             tick(8);
             io_cs <= '0'; wr_n <= '1'; din <= (others => 'X');
             tick(1);
         end procedure;
 
-        procedure rd(a : std_logic_vector(1 downto 0); v : out std_logic_vector(7 downto 0)) is
+        -- Z80-style I/O read: held while sampled; the trailing clock is when
+        -- any read side effect (the $D4 byte pointer) lands.
+        procedure rd(a : std_logic_vector(2 downto 0); v : out std_logic_vector(7 downto 0)) is
         begin
-            addr <= a; io_cs <= '1';
+            addr <= a; io_cs <= '1'; wr_n <= '1'; rd_n <= '0';
             tick(2);
             v := dout;
-            io_cs <= '0';
+            io_cs <= '0'; rd_n <= '1';
+            tick(1);
         end procedure;
 
         procedure status(v : out std_logic_vector(7 downto 0)) is
@@ -153,8 +162,27 @@ begin
             end loop;
         end procedure;
 
+        -- Wait (polled, up to 4 ms) for EXPIRED, then ACK it; counts a check
+        -- that the expiry arrived.  Polling STATUS means IE may be 0 (no INT).
+        procedure exp_ack(what : string) is
+            variable sv   : std_logic_vector(7 downto 0);
+            variable got  : boolean := false;
+        begin
+            for i in 1 to 4 * MS loop
+                tick(1);
+                status(sv);
+                if sv(S_EXP) = '1' then got := true; exit; end if;
+            end loop;
+            expect(got, what);
+            if got then
+                wr(P_CMD, K_ACK);
+            end if;
+        end procedure;
+
         variable k, k2, t0, n_set : integer;
         variable s     : std_logic_vector(7 downto 0);
+        variable bb0, bb1, bb2, bb3, sc : std_logic_vector(7 downto 0);
+        variable v32a, v32b, dwant : integer;
         variable ovf_seen : boolean;
         variable exp_last : std_logic;
     begin
@@ -305,6 +333,139 @@ begin
                 end if;
             end loop;
         end loop;
+        wr(P_CTRL, x"00");
+        wr(P_CMD, K_ACK or K_OVF);
+
+        -- ---- tick counter ($D4) ----------------------------------------------
+        -- tick counts expiries whatever IE/ACK do; only an INTERVAL write
+        -- (even of the same value) or reset_n zeroes it; a write to $D4
+        -- freezes it and IN returns the latched bytes LSB-first through a
+        -- wrapping byte pointer.  $D5-$D7 read 0x00 and ignore writes.
+        rd(P_TICK, s);
+        expect(s = x"00", "tick byte reads 0 before the first latch");
+
+        -- reserved ports
+        for i in 0 to 2 loop
+            rd(std_logic_vector(to_unsigned(5 + i, 3)), s);
+            expect(s = x"00", "reserved port $D" & integer'image(5 + i) & " reads 0");
+            wr(std_logic_vector(to_unsigned(5 + i, 3)), x"FF");
+            rd(std_logic_vector(to_unsigned(5 + i, 3)), s);
+            expect(s = x"00", "reserved port $D" & integer'image(5 + i)
+                   & " ignores writes");
+        end loop;
+
+        -- three masked expiries (IE = 0): tick counts them
+        wr(P_IVL_LO, x"03"); wr(P_IVL_HI, x"00");      -- tick := 0
+        wr(P_CTRL, C_RUN or C_AUTO);                     -- IE = 0
+        for i in 1 to 3 loop
+            exp_ack("masked expiry " & integer'image(i));
+        end loop;
+        wr(P_TICK, x"00");
+        rd(P_TICK, bb0); rd(P_TICK, bb1); rd(P_TICK, bb2); rd(P_TICK, bb3);
+        expect(bb0 = x"03" and bb1 = x"00" and bb2 = x"00" and bb3 = x"00",
+               "tick = 3 masked expiries");
+
+        -- a same-value INTERVAL write zeroes the tick (timer keeps running)
+        wr(P_IVL_LO, x"03"); wr(P_IVL_HI, x"00");
+        wr(P_TICK, x"00");
+        rd(P_TICK, s);
+        expect(s = x"00", "same-value INTERVAL write zeroes tick");
+
+        -- counting resumes from 0; RUN stop/restart, RESET, ACK/CLROVF and
+        -- plain reads do NOT clear the tick
+        exp_ack("expiry after reprogram");               -- tick = 1
+        wr(P_CTRL, C_AUTO);                              -- RUN = 0
+        wr(P_CTRL, C_RUN or C_AUTO);                     -- restart from 0
+        wr(P_CMD, K_RST or K_ACK or K_OVF);              -- re-phase, flags
+        wr(P_TICK, x"00");
+        rd(P_TICK, s);
+        expect(s = x"01", "tick survives RUN stop/restart and RESET");
+
+        -- one-shot counts its single expiry (on top of the running total)
+        wr(P_CTRL, C_RUN or C_IE);                       -- one-shot, 3 ms
+        exp_ack("one-shot expiry");                      -- tick = 2
+        tick(10 * MS);
+        wr(P_TICK, x"00");
+        rd(P_TICK, s);
+        expect(s = x"02", "one-shot expiry counted, timer stopped after it");
+
+        -- LSB-first byte order at 257 (0x0101): 257 expiries at 1 ms
+        wr(P_IVL_LO, x"01"); wr(P_IVL_HI, x"00");       -- tick := 0
+        wr(P_CTRL, C_RUN or C_AUTO);                     -- IE = 0
+        for i in 1 to 257 loop
+            exp_ack("1 ms expiry");
+        end loop;
+        wr(P_TICK, x"00");
+        rd(P_TICK, bb0); rd(P_TICK, bb1); rd(P_TICK, bb2); rd(P_TICK, bb3);
+        expect(bb0 = x"01" and bb1 = x"01" and bb2 = x"00" and bb3 = x"00",
+               "tick 257 latched LSB-first");
+        v32a := to_integer(unsigned(bb3 & bb2 & bb1 & bb0));
+
+        -- reads of other ports leave the byte pointer alone: byte 0, then a
+        -- STATUS read, then byte 1 -- 01 at 257.  If the STATUS read had
+        -- moved the pointer, the second tick read would show byte 3 (00).
+        rd(P_TICK, s);
+        expect(s = x"01", "pointer back at byte 0 after the wrap");
+        rd(P_CTRL, sc);
+        rd(P_TICK, s);
+        expect(s = x"01", "STATUS read does not move the byte pointer");
+        wr(P_TICK, x"00");                              -- relatch, pointer 0
+
+        -- the latch is frozen while the timer keeps ticking, and the pointer
+        -- wraps so the four bytes re-read identically
+        tick(5 * MS + 7);                                -- ~5 more expiries pass
+        rd(P_TICK, s); expect(s = bb0, "frozen byte 0 re-read after wrap");
+        rd(P_TICK, s); expect(s = bb1, "frozen byte 1 re-read after wrap");
+        rd(P_TICK, s); expect(s = bb2, "frozen byte 2 re-read after wrap");
+        rd(P_TICK, s); expect(s = bb3, "frozen byte 3 re-read after wrap");
+        wr(P_TICK, x"00");                              -- relatch: newer value
+        rd(P_TICK, bb0); rd(P_TICK, bb1); rd(P_TICK, bb2); rd(P_TICK, bb3);
+        v32b := to_integer(unsigned(bb3 & bb2 & bb1 & bb0));
+        expect(v32b >= v32a + 5 and v32b <= v32a + 7,
+               "relatch shows the newer tick (" & integer'image(v32b)
+               & " after " & integer'image(v32a) & ")");
+        wr(P_CTRL, x"00");
+        wr(P_CMD, K_ACK or K_OVF);
+
+        -- an INTERVAL write landing on the expiry clock: the clear wins (the
+        -- coincident expiry is not counted).  Sweep the write phase across the
+        -- second expiry E+4ms of a 2 ms periodic run; the first expiry left
+        -- tick = 1, the write zeroes it, and only expiry 2 -- if it is counted
+        -- (write strictly before it) -- brings it back to 1.
+        wr(P_IVL_LO, x"02"); wr(P_IVL_HI, x"00");       -- tick := 0
+        for d in -4 to 4 loop
+            wr(P_CTRL, x"00");
+            wr(P_CMD, K_ACK or K_OVF);
+            wr(P_IVL_LO, x"02"); wr(P_IVL_HI, x"00");   -- tick := 0
+            wr(P_CTRL, C_RUN or C_AUTO or C_IE);         -- action edge E
+            tick(4 * MS + d - 9);
+            wr(P_IVL_LO, x"02");                        -- acts at E + 4*MS + d
+            tick(MS / 2);
+            wr(P_TICK, x"00");
+            rd(P_TICK, s);
+            dwant := 1;
+            if d >= 0 then
+                dwant := 0;
+            end if;
+            expect(to_integer(unsigned(s)) = dwant,
+                   "interval write at expiry" & integer'image(d) & ": tick="
+                   & integer'image(to_integer(unsigned(s))));
+            wr(P_CMD, K_ACK or K_OVF);
+        end loop;
+        wr(P_CTRL, x"00");
+
+        -- reset_n zeroes the tick too: one expiry after a reset reads 1,
+        -- not the carried-over count
+        wr(P_CMD, K_ACK or K_OVF);
+        reset_n <= '0'; tick(2); reset_n <= '1'; tick(2);
+        rd(P_TICK, s);
+        expect(s = x"00", "tick latch cleared by reset_n");
+        wr(P_IVL_LO, x"01"); wr(P_IVL_HI, x"00");
+        wr(P_CTRL, C_RUN or C_AUTO);                     -- IE = 0
+        exp_ack("first expiry after reset_n");
+        wr(P_TICK, x"00");
+        rd(P_TICK, s);
+        expect(s = x"01", "tick restarts from 0 after reset_n");
         wr(P_CTRL, x"00");
         wr(P_CMD, K_ACK or K_OVF);
 

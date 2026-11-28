@@ -1,5 +1,6 @@
 ; tb_itimer_z80.asm -- Z-80 program for sim/tb_itimer_z80.vhd: the IntervalTimer
-; ($D0-$D3) raising INT through the real MicrocomputerZ80CPM fabric.
+; ($D0-$D7) raising INT through the real MicrocomputerZ80CPM fabric, plus a
+; poll of the $D4 tick-counter latch.
 ;
 ; Results (watched by the bench through the block-RAM write bus):
 ;   0900h FAIL  0 = all steps passed, else the code of the first failing check
@@ -9,7 +10,8 @@
 ; Check codes: 1 IM 0 INTA took RST 38h, 2 IM 1 periodic count, 3 status seen in
 ; the ISR, 4 pending-while-DI count, 5 status after the ISR, 6 nothing pending
 ; after ACK, 7 one-shot count, 8 one-shot ISR status, 9 one-shot final status,
-; 10 IE=0 raised no INT, 11 IE=0 status.
+; 10 IE=0 raised no INT, 11 IE=0 status, 12 tick latch at $D4 (5 expiries,
+; LSB-first), 13 same-value INTERVAL write zeroes the tick.
 ;
 ; Assemble: tools/z80asm.sh -o <base> sim/tb_itimer_z80.asm  (sim/run_itimer_z80.sh)
 
@@ -22,11 +24,13 @@ GOT     EQU 0902h
 WANT    EQU 0903h
 ISRCNT  EQU 0910h
 LASTST  EQU 0911h
+CNTV    EQU 0912h
 
 IVLLO   EQU 0D0h
 IVLHI   EQU 0D1h
 CTRL    EQU 0D2h               ; write CONTROL, read STATUS
 CMD     EQU 0D3h
+TICK    EQU 0D4h               ; W: latch tick, R: latched byte (LSB first)
 
         ORG 0000h
         JP START
@@ -221,6 +225,52 @@ P1:     HALT
         AND 09h                 ; EXPIRED set, INTREQ clear
         LD B,01h
         LD C,11
+        CALL CHK
+
+; 12/13. tick counter at $D4: expiries count whatever IE/ACK do (this runs
+; with IE = 0); OUT freezes the 32-bit count, IN reads it LSB-first through a
+; wrapping byte pointer; rewriting INTERVAL (same value) zeroes the counter.
+        CALL QUIET
+        LD A,1
+        CALL SETIVL             ; 1 ms; zeroes tick
+        LD A,05h                ; RUN AUTO, IE = 0
+        OUT (CTRL),A
+        LD A,5
+        LD (CNTV),A
+T1:     LD D,01h                ; EXPIRED
+        CALL WAITST
+        LD A,02h                ; ACK each expiry promptly: no OVERFLOW
+        OUT (CMD),A
+        LD A,(CNTV)
+        DEC A
+        LD (CNTV),A
+        JR NZ,T1
+        LD A,04h                ; CLROVF, defensive
+        OUT (CMD),A
+        OUT (TICK),A            ; latch (data ignored)
+        IN A,(TICK)
+        LD B,5
+        LD C,12
+        CALL CHK
+        IN A,(TICK)
+        LD B,0
+        LD C,12
+        CALL CHK
+        IN A,(TICK)
+        LD B,0
+        LD C,12
+        CALL CHK
+        IN A,(TICK)
+        LD B,0
+        LD C,12
+        CALL CHK
+        LD A,1
+        CALL SETIVL             ; same value: tick := 0
+        XOR A
+        OUT (TICK),A            ; latch
+        IN A,(TICK)
+        LD B,0
+        LD C,13
         CALL CHK
         CALL QUIET
         JP FINISH

@@ -4125,3 +4125,31 @@ every build; `FP_LIVE` = 0 only means the pin is ignored.
   board is first connected.
 - The p1a Verilator lane now includes `fp_capture`; its debounce counters became one
   flat vector (an unpacked array had cost that lane ~50 % in speed; ~28 % remains).
+
+## Interval timer tick counter (2026-11-28)
+
+Owner request. The interval timer ($D0-$D3) grew a 32-bit tick counter and
+its window widened to $D0-$D7 ($D5-$D7 reserved, read 0). Simulation-green,
+not yet on hardware.
+
+- **TICK** increments once per expiry, independent of IE and ACK -- it
+  counts expiries, not delivered interrupts; a masked or one-shot expiry
+  counts, an OVERFLOW expiry counts once.
+- Zeroed by **any** write to INTERVAL, including a write of the same value,
+  and by reset; RUN stop/start, RESET, ACK and CLROVF leave it alone.
+- **Latch at $D4:** a write freezes the count; reads then return it least
+  significant byte first through an internal byte pointer that advances after
+  each $D4 read and wraps (the MMU direct-access port $BC idiom), frozen
+  while the timer keeps running. The entity gained an `rd_n` input so the
+  pointer advances exactly once per `IN`, not once per clock.
+- Coincident-clock rulings, both pinned by unit-bench sweeps: an INTERVAL
+  write landing on the expiry clock wins (that expiry is not counted); a $D4
+  latch write includes a same-clock increment.
+- No rollover sticky bit (owner): at 1 ms ticks the counter wraps after
+  ~49.7 days.
+- Touched: `Components/TIMER/IntervalTimer.vhd`; its decode and instance in
+  `MicrocomputerZ80CPM.vhd` (sim copy resynced); `sim/tb_interval_timer.vhd`
+  (now 345 checks), `sim/tb_itimer_z80.asm` (check codes 12/13),
+  `testing/timertest.asm` (test 6i). Docs: `HARDWARE.md` (summary map,
+  reference row, window detail) and `REQUIREMENTS.md` item 7. The stale
+  "SSP mailbox reserved $D0-$D3" note in `HARDWARE.md` is withdrawn (owner).

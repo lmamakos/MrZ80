@@ -17,7 +17,7 @@
 ;
 ; Decoded ports skipped: 0E-0F Dazzler (R48), 50-51 PSG 1, 60 and 68 PSG 2,
 ; 70-71 RTC, 80-83 UARTs, 88-8F SD, 90-97 HPS block device, A0-A7 front panel,
-; B0-BF MMU, C0-CF benchmark timers, D0-D3 interval timer, F8-FF front-panel
+; B0-BF MMU, C0-CF benchmark timers, D0-D7 interval timer, F8-FF front-panel
 ; sense ports (R50: reads; FF is also the latch, write-only).
 ;
 ; Build: tools/z80asm.sh -o /tmp/sim_unused_io sim/sim_unused_io.asm
@@ -86,8 +86,8 @@ nextc:          ld      a,c
                 jr      c,test          ; A8-AF
                 cp      0D0h
                 jr      c,skip          ; B0-CF
-                cp      0D4h
-                jr      c,skip          ; D0-D3 interval timer
+                cp      0D8h
+                jr      c,skip          ; D0-D7 interval timer + tick latch
                 cp      0F8h
                 jr      nc,skip         ; F8-FF panel sense ports (R50)
 test:           in      a,(c)

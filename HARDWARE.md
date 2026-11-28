@@ -1,3 +1,27 @@
+## I/O port map (summary)
+
+One row per device; ranges are inclusive.  Port ranges are not contiguous —
+everything not listed here is unmapped.  Register-level detail for each device
+is in the [I/O port map (reference)](#io-port-map-reference) section below.
+
+| Port range       | Device                                                            |
+|------------------|-------------------------------------------------------------------|
+| `0x0E`-`0x0F`    | Cromemco "TV Dazzler" colour graphics                             |
+| `0x50`-`0x51`    | PSG device 1 (YM2149 / AY-3-8910)                                |
+| `0x60`, `0x68`   | PSG device 2 (YM2149 / AY-3-8910; non-contiguous DATA/SELECT)    |
+| `0x70`-`0x71`    | DS12887 real-time clock                                           |
+| `0x80`-`0x81`    | Video terminal and keyboard (6850 ACIA model; RomWBW ACIA unit 1) |
+| `0x82`-`0x83`    | Serial port, buffered UART (6850 ACIA model; RomWBW ACIA unit 0) |
+| `0x88`-`0x8F`    | SPI SD card controller (physical SD socket)                        |
+| `0x90`-`0x97`    | HPS image block device (mounted image file)                        |
+| `0xA0`-`0xA7`    | Front-panel subsystem control                                      |
+| `0xB0`-`0xBF`    | MMU register window                                                |
+| `0xC0`-`0xCF`    | Benchmark timers                                                   |
+| `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
+| `0xF8`-`0xFF`    | Front-panel sense ports (read) and data latch (write, `0xFF`)      |
+
+Note: `0x38` is unmapped — the former ROM-disable trigger, now ignored.
+
 ## Memory Map
 
 Pages are 16K each (14 bits).   Total address space is 256MB,
@@ -254,7 +278,7 @@ Entries should be kept in sync with the `n_*CS` decodes in the
 | `0xA0`-`0xA7` | 8     | Front-panel subsystem control window (`n_fpSubsysCS`). See Front-panel I/O register map below.            |
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
-| `0xD0`-`0xD3` | 4     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). See below. |
+| `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (R50, `n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xFF`        | 1     | Front-panel data latch, **write**: drives the 8-bit transparent capture chain.  Its read-back was replaced by the sense port above in R50 (no Z80 program read it). |
 
@@ -686,7 +710,7 @@ returns channel 0 (ms) and `US@ ( -- ud )` channel 2 (µs), each latched at
 the start of the word, as an unsigned double (low cell, high cell on top).
 Channels 1 and 3 are not used by the kernel.
 
-### Interval timer window detail (`0xD0`-`0xD3`)
+### Interval timer window detail (`0xD0`-`0xD7`)
 
 `Components/TIMER/IntervalTimer.vhd`. Counts milliseconds from the 50 MHz
 system clock (independent of the CPU clock and wait states) and raises a
@@ -707,6 +731,8 @@ timer keeps counting and EXPIRED stays set.
 | `D1` | INTERVAL, high byte         | INTERVAL, high byte        |
 | `D2` | CONTROL (levels)            | STATUS                     |
 | `D3` | COMMAND (one-shot strobes)  | STATUS (same as `D2`)      |
+| `D4` | TICK latch (value ignored)  | latched TICK byte, LSB first (see below) |
+| `D5`-`D7` | reserved (writes ignored) | reserved, reads `0x00`  |
 
 INTERVAL is 16 bits of milliseconds (1 = every ms, 0 counts as 1; up to
 65535 ms). It may be changed while running.
@@ -726,6 +752,34 @@ COMMAND (nothing is stored; write 1 to act):
 | 0 | RESET  | clear the count to 0; a running timer keeps running and counts a full interval |
 | 1 | ACK    | clear EXPIRED, which releases the interrupt request |
 | 2 | CLROVF | clear OVERFLOW |
+
+TICK (`D4`, 32-bit tick counter): the number of interval expiries since the
+interval was last programmed -- a running count of elapsed ticks.
+
+- Increments once per expiry, **independent of `IE` and of ACK**: it counts
+  expiries, not delivered interrupts. A masked one-shot counts its expiry,
+  and an expiry that sets `OVERFLOW` still counts as one tick.
+- Cleared to 0 by **any** write to `INTERVAL` (`D0`/`D1`) -- including a write
+  of the same value -- and by a Z80 reset. *Not* cleared by `RUN` stop/start,
+  `RESET`, `ACK` or `CLROVF`. An `INTERVAL` write whose strobe ends on the
+  same clock as an expiry: the clear wins (that expiry is not counted).
+- A **write** to `D4` freezes the counter into a 32-bit latch and resets an
+  internal byte pointer; **reads** of `D4` then return the latched bytes
+  *least significant byte first*, the pointer advancing after each read (only
+  `D4` reads touch it) and wrapping after the fourth byte, so further reads
+  repeat the same four bytes until the next latch write. The value stays
+  frozen while the timer keeps running; reads before the first latch return
+  `0x00`.
+- At 1 ms ticks the counter wraps after ~49.7 days; there is no rollover
+  flag and STATUS bits 7:6 stay 0.
+
+```
+        OUT  (0D4h),A      ; freeze the tick count
+        IN   A,(0D4h)      ; bits  7:0
+        IN   A,(0D4h)      ; bits 15:8
+        IN   A,(0D4h)      ; bits 23:16
+        IN   A,(0D4h)      ; bits 31:24
+```
 
 STATUS:
 
@@ -1011,7 +1065,8 @@ machine a debug console.  It claims **no Z80 I/O ports** today: it reaches the
 Z80 side only through the CPU's bus-request path (parking the T80 on an
 instruction boundary) and, for physical memory, by borrowing the SDRAM client
 wiring while the Z80 is parked.  With the OSD **SSP Monitor** item off it is
-electrically transparent.  Reserved for later: `0xD0`-`0xD3` (mailbox).  The
+electrically transparent.  (An earlier plan to reserve `0xD0`-`0xD3` for an
+SSP mailbox is withdrawn: that window belongs to the interval timer.)  The
 panel's sense ports `0xFB`-`0xFF` (R50) are served by the switch interface,
 not by the SSP firmware.
 
