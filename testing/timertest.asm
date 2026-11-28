@@ -841,8 +841,10 @@ t_tick:
                 cp      3
                 jr      nz,tk_bad
                 ld      a,(tickv+1)
-                or      (tickv+2)
-                or      (tickv+3)
+                ld      hl,tickv+2      ; NB Z80 ALU ops have no direct-memory
+                or      (hl)            ; form: "or (VAR)" parses as OR imm with
+                inc     hl            ; low 8 bits of the expression VAR.
+                or      (hl)            ; Memory compares must go through (HL).
                 jr      nz,tk_bad
                 xor     a
                 jr      tk_rep

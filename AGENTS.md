@@ -185,6 +185,17 @@ um80 accepts `.PHASE`/`.DEPHASE` but silently IGNORES them (no address
 shift). For code copied to and run at another address, write its absolute
 self-references as `label+OFFSET` (see `IM` in `testing/sdramstress.asm`).
 
+Z80 ALU ops (`ADD`/`ADC`/`SUB`/`SBC`/`AND`/`OR`/`XOR`/`CP`) take only
+registers, `(HL)`, `(IX/IY+d)` or an immediate — **no direct memory operand**;
+direct addressing is a `LD` privilege. So `or (VAR+2)` is not a memory
+instruction: to um80 the parentheses are just a grouping of a constant
+expression, which is then truncated to its low 8 bits and used as the OR
+*immediate* (`F6 xx`) — legitimate assembler behavior, no diagnostic, because
+it is a valid immediate instruction with the wrong expression. Memory compares
+must be written as `LD A,(VAR)` plus register/`(HL)` ops; check the `.prn`
+bytes when adding them to a test program. See `t_tick` in
+`testing/timertest.asm`.
+
 ## Running bare-metal code without hardware
 
 Two quick emulator wrappers live in `tools/`. Use them for fast edit/run
