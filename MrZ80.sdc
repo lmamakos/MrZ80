@@ -71,7 +71,9 @@ set_multicycle_path -hold  -end 3 -from $t80_regs -to $mem_regs
 
 # Front-panel LED capture chain: snapshots cpuAddress/cpuDataIn every clk
 # purely for display on the LED string. A wrong sample is never used by the
-# CPU and is overwritten on the next clk.
+# CPU and is overwritten on the next clk. With refresh hold-off ($A4 bit 1)
+# the RFSH_n -> captured_bits freeze gate rides the same structure; a timing
+# miss there is likewise display-only.
 set_false_path -from $t80_regs -to [get_registers "$core|Transparent_Capture_Chain:*|captured_bits[*]"]
 
 # ---- clk_sys <-> clk_ram CDC (MrZ80.sv SDRAM adapter) -----------

@@ -25,6 +25,15 @@
 --                      MSB (bit TOTAL_WIDTH-1) as chain_out.
 -- latch takes priority over shift_en if both are asserted.
 --
+-- Refresh hold-off (MrZ80, 2026-11): `freeze` (optional, default '0' so
+-- existing callers are unchanged) clock-enables the capture stage. While it
+-- is '1', captured_bits holds its previous value and ignores combined_data;
+-- latch, shift_en and the shift register are unaffected, so an in-progress
+-- serial frame continues normally. The integrator uses this to keep the chain
+-- from sampling the Z-80 refresh phase (the I:R refresh address on the bus
+-- during M1 T3/T4 and HALT retries); see FrontPanel_Subsystem (mode port +4
+-- bit 1) and MicrocomputerZ80CPM.vhd.
+--
 -- Bit order: combined_data's MSB (bit TOTAL_WIDTH-1) is captured and
 -- output FIRST, immediately after latch, followed by TOTAL_WIDTH-2,
 -- TOTAL_WIDTH-3, ... down to bit 0 last. This lets a source register's
@@ -46,6 +55,7 @@ entity Transparent_Capture_Chain is
         reset         : in  std_logic;
         latch         : in  std_logic;
         shift_en      : in  std_logic;
+        freeze        : in  std_logic := '0';  -- hold capture stage (see header)
         combined_data : in  std_logic_vector(TOTAL_WIDTH-1 downto 0);
         chain_in      : in  std_logic;
         chain_out     : out std_logic
@@ -60,12 +70,16 @@ begin
     -- Capture stage: one register per bit, transparent passthrough.
     -- This matches the timing of Universal_Capture_Chain's transparent
     -- path so the two can be safely interleaved in one logical chain.
+    -- freeze (default '0', see header) holds the registers' previous value
+    -- while asserted: the chain then never samples the source.
     process(clk, reset)
     begin
         if reset = '1' then
             captured_bits <= (others => '0');
         elsif rising_edge(clk) then
-            captured_bits <= combined_data;
+            if freeze = '0' then
+                captured_bits <= combined_data;
+            end if;
         end if;
     end process;
 

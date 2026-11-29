@@ -4153,3 +4153,40 @@ not yet on hardware.
   `testing/timertest.asm` (test 6i). Docs: `HARDWARE.md` (summary map,
   reference row, window detail) and `REQUIREMENTS.md` item 7. The stale
   "SSP mailbox reserved $D0-$D3" note in `HARDWARE.md` is withdrawn (owner).
+
+## Front-panel refresh hold-off: the capture chain ignores Z-80 refresh cycles (2026-11-29)
+
+Owner request. During refresh (M1 T3/T4, and HALT retries) the Z-80 puts
+the refresh address I:R on the address bus, so a 75 Hz frame latch landing
+in that window painted refresh addresses on the address LEDs. Now the
+capture chain freezes its input registers for as long as the T80 asserts
+its (previously unconnected) `RFSH_n` output, and every frame reports the
+last pre-refresh bus state. Controlled by a new mode-register bit 1
+(port `$A4`, resets to 1); writing 0 restores the old raw sampling
+bit-for-bit. Simulation-green and confirmed working on hardware.
+
+- The three chain components gained an optional `freeze` input (default
+  '0'): a clock enable over the capture stage only; latch/shift/PHY paths
+  and the subsystem's own I/O logic are never affected.
+- `FrontPanel_Subsystem` gained `rfsh_n`/`capture_freeze` ports and a
+  two-bit mode register (+4 read-back reports both bits).
+- In the Strobe chain the `latch` sticky-clear stays active while frozen,
+  so a delivered event is never reported twice by a freeze; a rising edge
+  arriving inside the window is detected at release if the line is still
+  high then. Only a pulse starting *and* ending inside one window
+  (~200 ns at 10 MHz) would be missed -- impossible for this chain's CPU
+  strobes and ms-granular interrupt sources.
+- Dual Z80/SSP access comes for free: `OUT $A4` from running code, and the
+  monitor's `O A4 02` / `O A4 00` (engine-driven port writes over the
+  parked bus, the same path the F9± levers use for $B0/$B4). No bridge,
+  register-map or firmware changes.
+- Touched: `Components/FRONTPANEL/{Transparent,Universal,Strobe}_Capture_Chain.vhd`,
+  `Components/FRONTPANEL/FrontPanel_Subsystem.vhd`; `RFSH_n` wiring, the
+  freeze fan-out and all seven segment port maps in
+  `MicrocomputerZ80CPM.vhd` (sim copy resynced). Tests: new
+  `sim/tb_fp_freeze.vhd` + `sim/run_fp_freeze.sh` (default-on and
+  round-trip, hold across the window, resume at release, legacy behaviour
+  when disabled, re-enable, strobe edge semantics); `sim/tb_frontpanel.vhd`
+  extended (+4 default and round-trip). Docs: `HARDWARE.md` ($A4 row),
+  `Components/FRONTPANEL/README.md` (+4 and *Refresh hold-off*),
+  `doc/SIGNAL-CAPTURES.md` (*Refresh hold-off*).

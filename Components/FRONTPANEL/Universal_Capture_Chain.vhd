@@ -32,6 +32,17 @@
 -- latch and shift_en are not expected to be asserted simultaneously
 -- by the controller; if they are, latch takes priority.
 --
+-- Refresh hold-off (MrZ80, 2026-11): `freeze` (optional, default '0' so
+-- existing callers are unchanged) clock-enables the whole capture stage --
+-- the transparent registers AND the stretched-bit counters -- while leaving
+-- latch/shift_en and the shift register alone. While frozen, a stretch hold
+-- just pauses: its remaining time is unchanged, its expiry moves later by the
+-- freeze span; and a pulse that starts and ends entirely inside the freeze
+-- window is missed. The integrator freezes the chain only during the Z-80
+-- refresh phase (M1 T3/T4 and HALT retries, I:R on the address bus), which
+-- carries no CPU bus strobes and, for the interrupt sources here (ms-
+-- granular), no edges either -- see doc/SIGNAL-CAPTURES.md.
+--
 -- Bit order: combined_data's MSB (bit TOTAL_WIDTH-1) is captured and
 -- output FIRST, immediately after latch, followed by TOTAL_WIDTH-2,
 -- TOTAL_WIDTH-3, ... down to bit 0 last -- matching
@@ -67,6 +78,7 @@ entity Universal_Capture_Chain is
         reset         : in  std_logic;
         latch         : in  std_logic;
         shift_en      : in  std_logic;
+        freeze        : in  std_logic := '0';  -- hold capture stage (see header)
         combined_data : in  std_logic_vector(TOTAL_WIDTH-1 downto 0);
         chain_in      : in  std_logic;
         chain_out     : out std_logic
@@ -110,17 +122,19 @@ begin
                     hold_count       <= 0;
                     captured_bits(i) <= '0';
                 elsif rising_edge(clk) then
-                    if combined_data(i) = '1' then
-                        -- Trigger / refresh the hold timer
-                        hold_count       <= HOLD_CYCLES;
-                        captured_bits(i) <= '1';
-                    elsif hold_count > 0 then
-                        -- Currently holding
-                        hold_count       <= hold_count - 1;
-                        captured_bits(i) <= '1';
-                    else
-                        -- Timeout reached
-                        captured_bits(i) <= '0';
+                    if freeze = '0' then
+                        if combined_data(i) = '1' then
+                            -- Trigger / refresh the hold timer
+                            hold_count       <= HOLD_CYCLES;
+                            captured_bits(i) <= '1';
+                        elsif hold_count > 0 then
+                            -- Currently holding
+                            hold_count       <= hold_count - 1;
+                            captured_bits(i) <= '1';
+                        else
+                            -- Timeout reached
+                            captured_bits(i) <= '0';
+                        end if;
                     end if;
                 end if;
             end process;
@@ -128,7 +142,8 @@ begin
 
         -- Transparent bit: captured_bits(i) follows combined_data(i)
         -- through one register (so the timing matches the stretched
-        -- path and shift_reg sees consistent data on latch).
+        -- path and shift_reg sees consistent data on latch). freeze
+        -- holds it, exactly as in Transparent_Capture_Chain.
         gen_transparent : if MASK_N(i) = '0' generate
         begin
             process(clk, reset)
@@ -136,7 +151,9 @@ begin
                 if reset = '1' then
                     captured_bits(i) <= '0';
                 elsif rising_edge(clk) then
-                    captured_bits(i) <= combined_data(i);
+                    if freeze = '0' then
+                        captured_bits(i) <= combined_data(i);
+                    end if;
                 end if;
             end process;
         end generate gen_transparent;

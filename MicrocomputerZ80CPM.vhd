@@ -238,6 +238,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal t80_rd_n					: std_logic;
 	signal t80_wr_n					: std_logic;
 	signal t80_m1_n					: std_logic;
+	signal t80_rfsh_n				: std_logic;	-- T80 refresh phase (M1 T3/T4, HALT retries): I:R on the address bus
 	signal t80_mrd_t1				: std_logic;
 	signal t80_rst_n				: std_logic;
 	signal t80_din					: std_logic_vector(7 downto 0);	-- cpuDataIn + trampoline
@@ -485,6 +486,15 @@ architecture struct of MicrocomputerZ80CPM is
 	-- One signal per segment boundary (VHDL cannot wire two component
 	-- ports together directly). Listed in chain order, lowest bits first.
 	--
+	-- All segments additionally share a freeze input (fpChainFreeze, from
+	-- fpSubsys): the refresh hold-off. While the T80 asserts RFSH_n (M1
+	-- T3/T4 / HALT retries, I:R on the address bus) and the $A4 bit-1
+	-- enable is set (it resets to 1), the capture registers of every
+	-- segment hold their previous value, so a frame latch can never
+	-- sample refresh-phase bus state. latch/shift_en and the shift
+	-- registers are unaffected. See Components/FRONTPANEL/README.md and
+	-- doc/SIGNAL-CAPTURES.md.
+	--
 	-- NOTE: Any change to the chain segments below (add/remove/reorder,
 	-- width or signal changes) MUST be reflected in SIGNAL-CAPTURES.md,
 	-- the authoritative bit-allocation reference for this chain.
@@ -498,6 +508,7 @@ architecture struct of MicrocomputerZ80CPM is
 	-- Capture-chain control, fanned out to every segment:
 	signal fpChainLatch				: std_logic;
 	signal fpChainShiftEn			: std_logic;
+	signal fpChainFreeze			: std_logic;	-- refresh hold-off (from fpSubsys, enabled by $A4 bit 1, on at reset)
 	-- Chain 8-31 capture data: address bus plus the data bus seen by the
 	-- CPU (bus contents during reads/idle, CPU-driven value during writes).
 	-- Hoisted into a signal because VHDL does not allow when/else conditional
@@ -553,6 +564,7 @@ port map(
 	rd_n => t80_rd_n,
 	wr_n => t80_wr_n,
 	m1_n => t80_m1_n,
+	rfsh_n => t80_rfsh_n,	-- refresh phase (feeds fpSubsys refresh hold-off, $A4 bit 1)
 	halt_n => n_HALT,
 	busak_n => n_BUSAK,
 	a => t80_addr,
@@ -973,6 +985,7 @@ fpChain : entity work.Transparent_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data => fpLatch,
 
@@ -997,6 +1010,7 @@ fpChainStaticTest : entity work.Transparent_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data => fpStaticBusData,
 
@@ -1017,6 +1031,7 @@ fpChainRegs : entity work.Transparent_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data => dbgReg_A & dbgReg_F & dbgReg_A_alt & dbgReg_F_alt &
 			--       [32-39]    [40-47]    [48-55]        [56-63]
@@ -1043,6 +1058,7 @@ fpChainPhysAddrBus :  entity work.Transparent_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data => mmu_phys_addr,
 
@@ -1060,6 +1076,7 @@ fpChainCPUctl :  entity work.Transparent_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data => not n_WR    & not n_RD & not n_INT  & not n_NMI &
 			--              [252]       [253]      [254]       [255]
@@ -1082,6 +1099,7 @@ fpChainEnd :  entity work.Universal_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data =>
                     b"0000_0000" &                       -- 8 bit
@@ -1114,6 +1132,7 @@ fpChainStrobe :  entity work.Strobe_Capture_Chain
 		reset         => not N_RESET,
 		latch         => fpChainLatch,
 		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
 
 		combined_data =>
                     not n_int_itimer & not n_int1 &   not n_int2 & not n_INT_ssp & -- 4 bits
@@ -1140,6 +1159,8 @@ fpSubsys : entity work.FrontPanel_Subsystem
 		reset        => not N_RESET,
 		refresh_tick => fpRefreshTick,
 
+		rfsh_n       => t80_rfsh_n,	-- Z80 refresh phase -> refresh hold-off (mode $A4 bit 1)
+
 		iorq_n       => n_IORQ,
 		wr_n         => n_WR,
 		rd_n         => n_RD,
@@ -1151,6 +1172,7 @@ fpSubsys : entity work.FrontPanel_Subsystem
 		latch        => fpChainLatch,
 		shift_en     => fpChainShiftEn,
 		chain_in     => fpChainSerial,
+		capture_freeze => fpChainFreeze,	-- to every chain segment's freeze input
 
 		fp_dl_active  => fp_dl_active,
 		fp_dl_we      => fp_dl_we,

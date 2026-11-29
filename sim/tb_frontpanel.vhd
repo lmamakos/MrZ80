@@ -18,6 +18,10 @@
 --     content after reset; soft reset reloads the file (discarding Z-80
 --     modifications); profile_clear (hard reset) reverts to defaults
 --   * invalid files (bad magic, truncated, too long) are ignored
+--   * mode port +4: refresh hold-off enable (bit 1) resets to 1 and
+--     round-trips 0/2. Here rfsh_n is left at its inactive default and
+--     the chain pattern is static, so hold-off never acts on the frames;
+--     the functional freeze behaviour is covered by tb_fp_freeze.
 --
 -- Run with sim/run_frontpanel.sh (takes a minute or so: each frame is
 -- ~400k clk cycles of WS2812 shifting).
@@ -368,6 +372,14 @@ begin
         report "T0: defaults after power-up reset";
         loaded := false;
         do_reset;
+        -- mode register (+4): bit 0 = chain mirror, bit 1 = refresh hold-off,
+        -- which must come up enabled and round-trip writes.
+        io_rd(4, d);
+        if d /= 16#02# then fail("T0: mode register after reset = " & integer'image(d) & ", expected 02"); end if;
+        io_wr(4, 0); io_rd(4, d);
+        if d /= 16#00# then fail("T0: +4 readback after write 00 = " & integer'image(d)); end if;
+        io_wr(4, 2); io_rd(4, d);
+        if d /= 16#02# then fail("T0: +4 readback after write 02 = " & integer'image(d)); end if;
         check_profile(0, "T0 defaults");
         check_profile(7, "T0 defaults");
 

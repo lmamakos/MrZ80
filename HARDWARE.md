@@ -1052,7 +1052,7 @@ shift accordingly.
 | `0xA1`| R/W | Map high: write sets map bits 9:8 for later `0xA5` writes (chain longer than 256 bits); read returns map bits 9:8 of the entry at the global pointer (read before `0xA5`). Replaces the former inert fade-rate register -- see `Components/FRONTPANEL/README.md`. |
 | `0xA2`| R/W | Global pointer (LED index used by `0xA3`, `0xA5`, `0xA6`). Auto-advance on `0xA3`/`0xA5`/`0xA6` wraps at `NUM_LEDS` back to 0. |
 | `0xA3`| W   | Colour stream, R,G,B order (not the LEDs' native GRB -- reordered internally, hidden from software). Six bytes per LED: on-R, on-G, on-B, off-R, off-G, off-B. The sixth byte auto-advances the global pointer.|
-| `0xA4`| R/W | Mode register. Bit 0: 0 = mirror capture chain, 1 = framebuffer.                          |
+| `0xA4`| R/W | Mode register. Bit 0: 0 = mirror capture chain, 1 = framebuffer. Bit 1: refresh hold-off (resets to 1) -- while the T80's RFSH_n is low (M1 T3/T4 / HALT, I:R on the address bus) the capture chain's input registers freeze, so a frame never samples refresh state. See `Components/FRONTPANEL/README.md`. |
 | `0xA5`| R/W | Mapping-table entry at the global pointer. Both reads and writes auto-advance the pointer.|
 | `0xA6`| R/W | Framebuffer bit at the global pointer. Both reads and writes auto-advance the pointer.    |
 | `0xA7`| R/W | Active profile number (low 3 bits, 0 at reset). Selects the profile whose map/colours `0xA3`/`0xA5` access and that drives the LEDs (latched per refresh frame). The OSD item "Front Panel Profile" can override the displayed profile without affecting this register. See `Components/FRONTPANEL/README.md`. |

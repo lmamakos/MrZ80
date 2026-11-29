@@ -73,12 +73,27 @@ downto 0)`, so the decoder sets the base).
 | `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Only meaningful when the chain is longer than 256 bits; see *Long capture chains*. |
 | `+2` | R/W | Global pointer (LED index used by `+3`, `+5`, `+6`). |
 | `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. |
-| `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. |
+| `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. |
 | `+5` | R/W | Mapping-table entry of the profile at the pointer (low byte). Reads and writes auto-advance the pointer. |
 | `+6` | R/W | Framebuffer bit at the pointer. Reads and writes auto-advance. |
 | `+7` | R/W | Active profile number (low 3 bits, reads 0..7, 0 after reset). |
 
 Pointer auto-advance on `+3`/`+5`/`+6` wraps at `NUM_LEDS` back to 0.
+
+### Refresh hold-off (`+4` bit 1, default on)
+
+During its refresh cycles (M1 T3/T4, and HALT retries) the Z-80 puts the
+refresh address I:R on the address bus. With the hold-off enabled, the
+capture chain's input registers freeze for the duration of every refresh
+phase, so a frame snapshot can never catch I:R — the address and data
+LEDs keep showing the last real bus state (typically the address of the
+instruction being fetched, or the halted PC). Frames themselves are
+unaffected: nothing stalls, and the freeze lasts at most ~200 ns. Write
+`0` to bit 1 (e.g. `OUT $A4,0x00` for mirror mode without hold-off) to
+restore the raw sampling of earlier builds. The setting is global, not
+per profile, and resets to enabled. The SSP monitor reaches the same
+register with its `O` (output) command: `O A4 02` enables, `O A4 00`
+disables.
 
 ## Profiles
 

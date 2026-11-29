@@ -84,7 +84,11 @@
 --   +2   R/W  global pointer (LED index for +3, +5, +6)
 --   +3   W    colour stream: 6 bytes per LED (on-R, on-G, on-B,
 --                    off-R, off-G, off-B); auto-advances pointer.
---   +4   R/W  mode register (bit 0: 0 = mirror chain, 1 = framebuffer)
+--   +4   R/W  mode register (bit 0: 0 = mirror chain, 1 = framebuffer;
+--              bit 1: refresh hold-off, resets to 1 -- while rfsh_n is
+--              low the external capture chain's capture registers are
+--              frozen (capture_freeze), so a frame latch never samples
+--              the Z-80 refresh phase; see rfsh_n)
 --   +5   R/W  mapping table entry at global_ptr (read or write
 --              auto-advances the pointer).
 --   +6   R/W  framebuffer bit at global_ptr (read or write
@@ -120,6 +124,15 @@ entity FrontPanel_Subsystem is
         reset        : in  std_logic;
         refresh_tick : in  std_logic; -- ~60Hz Pulse, kicks off a frame
 
+        -- Z80 bus refresh phase, active low (T80 RFSH_n: low during M1
+        -- T3/T4 and HALT retries -- the cycles where the address bus
+        -- carries the refresh address I:R). This is NOT the LED
+        -- refresh_tick above. With mode register +4 bit 1 set (the reset
+        -- default), an active phase drives capture_freeze so the external
+        -- capture chain pauses its sampling; tie high (default) to
+        -- disable the feature entirely.
+        rfsh_n       : in  std_logic := '1';
+
         -- Z80 Bus Interface. io_cs is asserted by the external I/O
         -- decoder when an I/O cycle targets this block's 8-port
         -- window; this module then uses addr(2 downto 0) as the
@@ -136,6 +149,11 @@ entity FrontPanel_Subsystem is
         latch        : out std_logic;
         shift_en     : out std_logic;
         chain_in     : in  std_logic;
+        -- Refresh hold-off (see rfsh_n and mode +4 bit 1): drives the
+        -- `freeze` input of every external capture-chain segment. While
+        -- high, the segments' capture registers hold their previous value,
+        -- so a frame latch can never sample refresh-phase bus state.
+        capture_freeze : out std_logic;
 
         -- Profile file download (from the MiSTer OSD "FC5" file).
         -- fp_dl_active is high for the whole download; fp_dl_we pulses
@@ -203,7 +221,10 @@ architecture rtl of FrontPanel_Subsystem is
     signal map_hi_wr     : unsigned(1 downto 0) := (others => '0');
     signal map_wr10      : unsigned(9 downto 0);
     signal dout_map_pad  : unsigned(9 downto 0);
-    signal mode_reg      : std_logic := '0';
+    -- +4 mode register: bit 0 = mirror chain / framebuffer; bit 1 =
+    -- refresh hold-off (freeze the capture chain while rfsh_n is low).
+    -- Resets to "10": mirror chain, hold-off enabled.
+    signal mode_reg      : std_logic_vector(1 downto 0) := "10";
     -- Profile selected by the Z-80 (port +7) and the profile latched
     -- for the refresh frame currently being sent to the LEDs.
     signal profile_sel   : unsigned(2 downto 0) := (others => '0');
@@ -327,6 +348,13 @@ begin
     wr_pulse      <= '1' when (write_active = '1' and write_active_d = '0') else '0';
     rd_done_pulse <= '1' when (read_active = '0' and read_active_d = '1') else '0';
 
+    -- Refresh hold-off (see rfsh_n and mode +4 bit 1): while the CPU is in
+    -- its refresh phase (rfsh_n low, address bus carries I:R) and the
+    -- enable bit is set (default on), freeze the external capture chain so
+    -- its capture registers hold the last valid bus state. Purely
+    -- combinational off two registers; the segments gate synchronously.
+    capture_freeze <= mode_reg(1) and not rfsh_n;
+
     -- 2. Z80 I/O Streaming Port Decoder
     --
     -- NOTE: clk runs far faster than the (divided-down) Z-80 clock, so
@@ -344,7 +372,7 @@ begin
             sub_ptr <= 0;
             global_bright <= x"40"; -- need to revisit this with real hardware
             map_hi_wr <= (others => '0');
-            mode_reg <= '0';
+            mode_reg <= "10";
             profile_sel <= (others => '0');
             color_buf <= (others => '0');
             we_col <= '0';
@@ -399,7 +427,7 @@ begin
                         if sub_ptr = 5 then
                             we_col <= '1'; sub_ptr <= 0; pending_incr <= '1';
                         else sub_ptr <= sub_ptr + 1; end if;
-                    when "100" => mode_reg <= din(0);
+                    when "100" => mode_reg <= din(1 downto 0);
                     when "101" => we_map <= '1'; pending_incr <= '1';
                     when "110" => we_fb  <= '1'; pending_incr <= '1';
                     when others => profile_sel <= unsigned(din(2 downto 0)); -- +7
@@ -414,7 +442,7 @@ begin
                     when "000" => dout <= std_logic_vector(global_bright);
                     when "001" => dout <= "000000" & std_logic_vector(dout_map_pad(9 downto 8));
                     when "010" => dout <= std_logic_vector(global_ptr);
-                    when "100" => dout <= (0 => mode_reg, others => '0');
+                    when "100" => dout <= "000000" & mode_reg;
                     when "101" => dout <= std_logic_vector(dout_map_pad(7 downto 0));
                     when "110" => dout <= (0 => dout_fb, others => '0');
                     when "111" => dout <= "00000" & std_logic_vector(profile_sel);
@@ -601,7 +629,7 @@ begin
                     -- stored -- see FP_RAM_Store.vhd) for brightness
                     -- scaling and GRB reordering in SCALE_BRIGHT below.
                     -- No fade ramp/interpolation between on and off.
-                    if mode_reg = '0' then
+                    if mode_reg(0) = '0' then
                       -- A map value beyond the chain shows OFF.
                       if to_integer(r_map_b) < CHAIN_BITS then
                         want_on := shadow_reg(to_integer(r_map_b));

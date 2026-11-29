@@ -37,6 +37,18 @@
 -- same clock as latch is NOT lost: it is too late for that snapshot, so
 -- the set wins over the clear and the next latch reports it.
 --
+-- Refresh hold-off (MrZ80, 2026-11): `freeze` (optional, default '0' so
+-- existing callers are unchanged) pauses the edge detection, the sticky set
+-- and the hold countdown while asserted; the latch-driven sticky clear and
+-- the shift register keep working, so an event already delivered by a frame
+-- is never reported twice because of a freeze. A rising edge that arrives
+-- while frozen is NOT lost if the line is still high when the freeze
+-- releases (prev stayed low, so the edge is detected then); a pulse that
+-- starts and ends entirely inside the freeze window is missed. The
+-- integrator freezes the chain only during the Z-80 refresh phase (M1
+-- T3/T4 and HALT retries), which carries no interrupt edges for the
+-- ms-granular sources here -- see doc/SIGNAL-CAPTURES.md.
+--
 -- Edge detection samples combined_data on clk, so a strobe must be
 -- present at one clk rising edge (>= 1 clk wide, synchronous to clk).
 -- A strobe that is still high when reset is released counts as an edge.
@@ -84,6 +96,7 @@ entity Strobe_Capture_Chain is
         reset         : in  std_logic;
         latch         : in  std_logic;
         shift_en      : in  std_logic;
+        freeze        : in  std_logic := '0';  -- hold capture stage (see header)
         combined_data : in  std_logic_vector(TOTAL_WIDTH-1 downto 0);
         chain_in      : in  std_logic;
         chain_out     : out std_logic
@@ -129,17 +142,20 @@ begin
                     seen       <= '0';
                     hold_count <= 0;
                 elsif rising_edge(clk) then
-                    prev <= combined_data(i);
+                    -- The sticky clear on latch stays active even while
+                    -- frozen, so an event already delivered to a frame's
+                    -- snapshot is never reported twice because of a freeze.
+                    if latch = '1' then
+                        seen <= '0';
+                    end if;
+                    if freeze = '0' then
+                        prev <= combined_data(i);
 
-                    if edge_det = '1' then
-                        -- Set wins over a same-clock latch clear.
-                        seen       <= '1';
-                        hold_count <= HOLD_CYCLES;
-                    else
-                        if latch = '1' then
-                            seen <= '0';
-                        end if;
-                        if hold_count > 0 then
+                        if edge_det = '1' then
+                            -- Set wins over a same-clock latch clear.
+                            seen       <= '1';
+                            hold_count <= HOLD_CYCLES;
+                        elsif hold_count > 0 then
                             hold_count <= hold_count - 1;
                         end if;
                     end if;
@@ -156,7 +172,9 @@ begin
                 if reset = '1' then
                     q <= '0';
                 elsif rising_edge(clk) then
-                    q <= combined_data(i);
+                    if freeze = '0' then
+                        q <= combined_data(i);
+                    end if;
                 end if;
             end process;
             captured_bits(i) <= q;

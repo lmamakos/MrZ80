@@ -22,6 +22,25 @@ Segments, in daisy-chain order toward the output:
 `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain` → `FrontPanel_Subsystem`.
 
+## Refresh hold-off (freeze)
+
+The Z-80 replaces the address bus with the refresh address (I:R) during
+M1 T3/T4 and HALT retries (`RFSH_n`). Because the chain samples the bus
+freely, a frame latch landing in that window used to paint refresh
+addresses on the address LEDs. While the T80 asserts `RFSH_n` and the
+hold-off enable is set — **mode port `$A4` bit 1, which resets to 1** —
+`FrontPanel_Subsystem` drives `capture_freeze` and the capture registers
+of **every segment** hold their previous value, so each frame reports the
+last pre-refresh bus state instead of I:R. The latch/shift/PHY machinery
+is untouched, and disabling the bit restores the pre-feature behaviour
+bit-for-bit. Windows are short (200 ns at 10 MHz CPU): a level-stretched
+or strobe-captured event merely pauses its timers across a window; a
+rising edge that arrives while frozen and is still high at release is
+detected then (not lost), and only a pulse starting *and* ending inside
+one window would be missed — impossible for this chain's CPU strobes and
+ms-granular interrupt sources. See
+`Components/FRONTPANEL/README.md` and `sim/tb_fp_freeze.vhd`.
+
 ## Capture bit table
 
 | Start | End | Width | Signal | Source | Segment | Notes |
