@@ -4190,3 +4190,38 @@ bit-for-bit. Simulation-green and confirmed working on hardware.
   extended (+4 default and round-trip). Docs: `HARDWARE.md` ($A4 row),
   `Components/FRONTPANEL/README.md` (+4 and *Refresh hold-off*),
   `doc/SIGNAL-CAPTURES.md` (*Refresh hold-off*).
+
+## Fix: front-panel map entries too narrow to store the beyond-chain sentinel (2026-11-29)
+
+Found while stress-running `tb_frontpanel` at `CHAIN_BITS=512` during the
+refresh hold-off work (the failure reproduced identically at pristine
+HEAD, so it predates that feature). The spec says a map value ≥ CHAIN_BITS
+shows the LED's OFF colour, but `map_width` returned the bits needed for
+the *indices only* (≤256 → 8, ≤512 → 9), and both write paths truncated:
+on a 512-bit chain the sentinel 513 wrapped to bit 1 and lit instead of
+showing OFF (11 LEDs, all `map=513`, each got exactly its ON colour).
+CB=256 had passed for months by pure luck -- mkpat's chain bits 0..2
+happen to be 0, so the wrapped sentinels (mod 2^8) displayed OFF
+anyway. Latent on the shipped CB=384: maps 384..511 honoured the rule,
+but anything ≥ 512 -- writable via the `+1` page register or the file's
+16-bit map field -- wrapped onto a valid bit.
+
+- `map_width` is now ceil(log2(CHAIN_BITS+1)) (8/9/10/11 for ≤255/511/
+  1023/1024): always wide enough to store the sentinel CHAIN_BITS itself.
+- Truncating stores became **saturating** stores: `map_sat` in the port
+  path (`+1`+`+5`) and `map_sat16` in `FP_RAM_Store`'s file-download
+  init clamp oversized maps to all-ones -- ≥ CHAIN_BITS by the width
+  guarantee, so oversized still means OFF. `+1/+5` read-back clamps at
+  1023 (the port's 10-bit granularity); CB=1024's sentinels are
+  file-only, since +1 carries only bits 9:8.
+- TB hardened so luck cannot mask a regression: mkpat forces chain bits
+  0..2 high (the truncation landing zone), and T1b now round-trips the
+  smallest sentinel through `+1/+5` (map=CB stored and read back exactly,
+  guarded to CB ≤ 1023 where the ports can express it).
+- Stress checkpoints should henceforth include powers of two: 256, 512
+  and 600 run green after the fix (512 previously died at its first
+  beyond-chain display test and never reached T7). Verified on hardware.
+- Touched: `Components/FRONTPANEL/FrontPanel_Subsystem.vhd`,
+  `Components/FRONTPANEL/FP_RAM_Store.vhd`, `sim/tb_frontpanel.vhd`.
+  Docs: `Components/FRONTPANEL/README.md` (+1 row, *Long capture
+  chains*, file-record row).

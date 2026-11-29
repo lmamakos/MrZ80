@@ -44,9 +44,12 @@
 -- chain. The framebuffer mode (+4 bit 0 = 1) is still one bit per LED
 -- (max NUM_LEDS).
 --
--- Map entries are 8 bits for CHAIN_BITS <= 256 and up to 10 bits above
--- that. Port +5 carries the low 8 bits; the Z-80 reaches bits 9:8 through
--- port +1 (see the register map).
+-- A map entry is stored in ceil(log2(CHAIN_BITS+1)) bits (8..11): wide
+-- enough to hold every valid index AND the smallest beyond-chain value
+-- CHAIN_BITS itself, so the "map >= CHAIN_BITS shows OFF" rule survives
+-- the RAM. Port +5 carries the low 8 bits; the Z-80 reaches bits 9:8
+-- through port +1 (see the register map; port-written maps top out at
+-- 1023, file maps saturate at the entry width instead of truncating).
 --
 -- OSD override: the osd_profile input can force the displayed profile
 -- independently of the Z-80 (see its port comment); the Z-80's own
@@ -77,8 +80,9 @@
 --              every channel of whichever colour -- on or off -- is
 --              selected for display; see SCALE_BRIGHT below).
 --   +1   R/W  write: "map high" -- bits 1:0 are map bits 9:8 for
---              subsequent +5 writes (sticky; reset to 0; ignored if
---              CHAIN_BITS <= 256). read: map bits 9:8 of the entry at
+--              subsequent +5 writes (sticky; reset to 0; a combination
+--              wider than the map entry saturates to all-ones, which
+--              shows OFF). read: map bits 9:8 of the entry at
 --              global_ptr (read it BEFORE the +5 read, which advances
 --              the pointer). Replaces the old, inert fade-rate register.
 --   +2   R/W  global pointer (LED index for +3, +5, +6)
@@ -183,15 +187,38 @@ entity FrontPanel_Subsystem is
 end entity;
 
 architecture rtl of FrontPanel_Subsystem is
-    -- Width of a map entry: 8 bits up to a 256-bit chain, else 9/10.
+    -- Width of a map entry: bits that store every valid chain index AND
+    -- the smallest beyond-chain sentinel (CHAIN_BITS itself) --
+    -- ceil(log2(n+1)): 8 bits for chains up to 255, 9 up to 511, 10 up
+    -- to 1023, 11 for 1024. A width that merely covers indices 0..n-1
+    -- (as this function once did: <=256 -> 8, <=512 -> 9) cannot store
+    -- the sentinel: the write path truncated it onto valid low bits
+    -- (map 513 -> bit 1 on a 512-bit chain), so "beyond the chain shows
+    -- OFF" silently aliased to a live chain bit.
     function map_width(n : integer) return integer is
     begin
-        if n <= 256 then return 8;
-        elsif n <= 512 then return 9;
-        else return 10;
+        if n <= 255 then return 8;
+        elsif n <= 511 then return 9;
+        elsif n <= 1023 then return 10;
+        else return 11;
         end if;
     end function;
     constant MAP_W : integer := map_width(CHAIN_BITS);
+
+    -- Saturating pack of a port-constructed map value into the entry
+    -- width: any value above the largest representable clamps to
+    -- all-ones, which map_width guarantees is >= CHAIN_BITS and
+    -- therefore shows OFF -- instead of wrapping onto a valid bit.
+    function map_sat(m : unsigned(9 downto 0)) return unsigned is
+        variable r : unsigned(MAP_W-1 downto 0);
+    begin
+        if resize(m, 11) > to_unsigned(2**MAP_W - 1, 11) then
+            r := (others => '1');
+        else
+            r := resize(m, MAP_W);
+        end if;
+        return r;
+    end function;
 
     -- -----------------------------------------------------------------
     -- PHY timing constants derived from SYS_CLK. WS2812/SK6812 use a
@@ -308,7 +335,7 @@ begin
             profile_a => profile_sel,
             addr_a => global_ptr,
             we_color => we_col, we_map => we_map, we_fb => we_fb,
-            din_color => color_buf, din_map => map_wr10(MAP_W-1 downto 0), din_fb => din(0),
+            din_color => color_buf, din_map => map_sat(map_wr10), din_fb => din(0),
             dout_map => dout_map, dout_fb => dout_fb,
             profile_b => ctrl_profile,
             addr_b => ctrl_idx,
@@ -319,10 +346,13 @@ begin
     write_active <= '1' when (io_cs = '1' and iorq_n = '0' and wr_n = '0') else '0';
     read_active  <= '1' when (io_cs = '1' and iorq_n = '0' and rd_n = '0') else '0';
 
-    -- Map entry being written through +5: {map_hi_wr, din}, truncated to
-    -- MAP_W bits at the RAM. Map entry read back as 10 bits (zero padded).
+    -- Map entry being written through +5: {map_hi_wr, din}, saturated to
+    -- the entry width at the RAM (see map_sat; beyond-chain values stay
+    -- beyond-chain instead of wrapping). Map entry read back as 10 bits
+    -- (zero padded; an entry saturated above 1023 reports 1023).
     map_wr10     <= map_hi_wr & unsigned(din);
-    dout_map_pad <= resize(dout_map, 10);
+    dout_map_pad <= (others => '1') when resize(dout_map, 16) > to_unsigned(1023, 16)
+                   else resize(dout_map, 10);
 
     -- global_ptr's auto-increment target, wrapped at NUM_LEDS (see
     -- signal declaration above for why).

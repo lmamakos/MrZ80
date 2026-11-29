@@ -6,7 +6,7 @@
 -- (pulse widths -> bits -> GRB -> RGB) into complete 256-LED frames and
 -- compares every LED of a frame against a behavioural model of what the
 -- selected profile should show:
---      LED i colour = scale8( chain bit PAT(255 - map(i)) ? on : off )
+--      LED i colour = scale8( chain bit PAT(CB-1 - map(i)) ? on : off )
 --
 -- Covered:
 --   * profile 0 defaults after reset (identity map, red/blue) and the
@@ -67,6 +67,14 @@ architecture sim of tb_frontpanel is
             x := x(30 downto 0) & (x(31) xor x(21) xor x(1) xor x(0));
             v(i) := x(0);
         end loop;
+        -- Chain bits 0..2 deliberately 1. If map-entry storage ever
+        -- regresses to truncation, beyond-chain sentinels wrap onto
+        -- exactly these low bits, and the wrongly-lit LEDs are caught
+        -- instead of hiding behind a lucky zero (which is how the
+        -- 8-bit-entry width bug passed CB=256 for months).
+        v(CB-1) := '1';
+        if CB >= 2 then v(CB-2) := '1'; end if;
+        if CB >= 3 then v(CB-3) := '1'; end if;
         return v;
     end function;
     constant PAT : std_logic_vector(CB-1 downto 0) := mkpat;
@@ -404,7 +412,18 @@ begin
             select_profile(4);
             set_map(4, 10, CB - 1);               -- last chain bit
             set_map(4, 11, 256);                  -- first bit above 8-bit range
-            set_map(4, 12, CB);                   -- beyond the chain: OFF
+            if CB <= 1023 then
+                -- Smallest beyond-chain value, expressible through the
+                -- +1/+5 pair: must survive storage AND read back exactly
+                -- (it must not truncate onto bit 0; the OFF display is
+                -- checked by compare_frame below). +1 carries only bits
+                -- 9:8, so CB=1024 is not port-reachable and is skipped.
+                set_map(4, 12, CB);               -- beyond the chain: OFF
+                io_wr(2, 12); io_rd(1, d);
+                if d /= CB / 256 then fail("T1b sentinel map-high readback " & integer'image(d)); end if;
+                io_rd(5, d);
+                if d /= CB mod 256 then fail("T1b sentinel map-low readback " & integer'image(d)); end if;
+            end if;
             set_map(4, 13, 3);                    -- low value after high ones
             io_wr(1, 3);                          -- leave map_hi_wr non-zero ...
             io_wr(2, 20); io_wr(1, 0);            -- ... then clear it

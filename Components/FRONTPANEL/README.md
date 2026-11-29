@@ -70,7 +70,7 @@ downto 0)`, so the decoder sets the base).
 | Offset | R/W | Function |
 |--------|-----|----------|
 | `+0` | R/W | Global brightness (scale8 factor; `0xFF` ≈ full, `0x00` off). |
-| `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Only meaningful when the chain is longer than 256 bits; see *Long capture chains*. |
+| `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset; the combined value saturates at the map-entry width, never wraps). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Meaningless only for chains up to 255 bits; see *Long capture chains*. |
 | `+2` | R/W | Global pointer (LED index used by `+3`, `+5`, `+6`). |
 | `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. |
 | `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. |
@@ -161,6 +161,11 @@ core builds 384): the LED string stays 256, but a profile map may select
 any of `CHAIN_BITS` chain positions, so different profiles can paint
 different slices of a longer chain (one for registers, one for bus
 signals). A map value ≥ `CHAIN_BITS` renders that LED's OFF colour.
+Map entries are stored `ceil(log2(CHAIN_BITS+1))` bits wide (8..11) —
+never merely wide enough for the indices — so the smallest beyond-chain
+value is itself representable, and any write (port or profile file) of a
+value wider than the entry **saturates** to all-ones, which stays ≥
+`CHAIN_BITS` and still shows OFF; it never wraps onto a valid bit.
 Cost: one `shadow_reg` flop per extra bit, a wider map RAM, and a
 longer capture phase per frame. Framebuffer mode is unchanged (one bit
 per LED, 256 max).
@@ -168,7 +173,9 @@ per LED, 256 max).
 Z-80 access to map entries above 255: write the high bits (map 9:8) to
 `+1`, then the low byte to `+5`; the high bits stay sticky for subsequent
 `+5` writes — clear `+1` when done. Software that never touches `+1`
-sees and writes maps 0..255 exactly as before. To read an entry back:
+sees and writes maps 0..255 exactly as before (and `+1` itself saturates
+against the entry width, so `+1`≠0 on a chain that cannot use those bits
+selects beyond-chain = OFF, not a wrapped low bit). To read an entry back:
 set the pointer, read `+1` (high bits), then `+5` (low byte, advances
 the pointer).
 
@@ -183,7 +190,7 @@ Version 2, exactly **16400 bytes** (all values are bytes):
 | 5      | 1    | Number of profiles, `08` |
 | 6      | 2    | LEDs per profile, little endian, `01 00` (256) |
 | 8      | 8    | Reserved (ignored; the tool writes zeros) |
-| 16     | 8 × 256 × 8 | Profile 0 LED 0..255, then profile 1, ... profile 7. Each record: `map low, map high, onR, onG, onB, offR, offG, offB` (map is 16-bit little-endian, valid < `CHAIN_BITS`). |
+| 16     | 8 × 256 × 8 | Profile 0 LED 0..255, then profile 1, ... profile 7. Each record: `map low, map high, onR, onG, onB, offR, offG, offB` (map is 16-bit little-endian; ≥ `CHAIN_BITS` renders OFF, oversized values saturate — see *Long capture chains*). |
 
 Version 1 files (1-byte maps, 14352 bytes) are no longer accepted by the
 hardware; `fpprofile.py --dump` can still decode them.

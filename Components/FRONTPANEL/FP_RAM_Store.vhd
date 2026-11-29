@@ -4,10 +4,13 @@
 -- Dual-port storage for the front-panel LED state. Holds NUM_PROFILES
 -- (8) *profiles*; each profile is, per physical LED:
 --   * color_ram : 48 bits = ON colour (R,G,B) & OFF colour (R,G,B)
---   * map_ram   : 8 bits  = capture-chain bit index feeding that LED
+--   * map_ram   : MAP_W bits = capture-chain bit index feeding that LED
 -- plus one GLOBAL (not per-profile) framebuffer bit per LED (fb_ram).
--- The map is MAP_W bits wide (8 for a <=256-bit capture chain, up to 10
--- for a 1024-bit one); the colour RAM and everything else is unchanged.
+-- The map is MAP_W bits wide -- ceil(log2(CHAIN_BITS+1)): 8 bits up to a
+-- 255-bit chain, 11 for 1024 (see FrontPanel_Subsystem.map_width). The
+-- width deliberately leaves headroom so a beyond-chain map value (>= the
+-- chain length, which must show OFF) is representable; the colour RAM and
+-- everything else is unchanged.
 --
 -- color_ram/map_ram are addressed by {profile(3), led(8)} (2048
 -- entries); fb_ram by led(8) only.
@@ -15,8 +18,8 @@
 -- Profile ROM image ("pristine" store)
 -- ------------------------------------
 -- A profile file loaded from the MiSTer OSD is written (by
--- FrontPanel_Subsystem, which assembles the file's 7-byte records into
--- 56-bit words) into pri_ram, a write-only-from-outside shadow copy.
+-- FrontPanel_Subsystem, which assembles the file's 8-byte records into
+-- 64-bit words) into pri_ram, a write-only-from-outside shadow copy.
 -- Every time reset is asserted, an init sequencer copies ALL 2048
 -- entries from pri_ram into color_ram/map_ram when profile_loaded = '1',
 -- or writes the built-in defaults (identity map, DEFAULT_COLOR) when it
@@ -34,8 +37,12 @@
 --
 -- pri_ram word layout (64 bits): map low byte(63:56) & map high byte(55:48)
 -- & on RGB(47:24) & off RGB(23:0) -- the same byte order as one 8-byte
--- record of the profile file (version 2). Only the low MAP_W bits of the
--- 16-bit map are kept in map_ram.
+-- record of the profile file (version 2). The 16-bit map is SATURATED into
+-- map_ram, never truncated: a value wider than the entry clamps to
+-- all-ones, which stays >= CHAIN_BITS (map_width leaves that headroom) and
+-- therefore keeps showing the LED's OFF colour. Truncation would alias such
+-- sentinels onto valid low chain bits (map 513 -> bit 1 on a 512-bit
+-- chain).
 -- =====================================================================
 
 library ieee;
@@ -45,7 +52,7 @@ use ieee.numeric_std.all;
 entity FP_RAM_Store is
     generic (
         NUM_LEDS : integer := 256;  -- RAM is always 256 LEDs/profile deep
-        MAP_W    : integer := 8     -- width of a map entry (8..10)
+        MAP_W    : integer := 8     -- width of a map entry (8..11)
     );
     port (
         clk           : in  std_logic;
@@ -112,6 +119,21 @@ architecture rtl of FP_RAM_Store is
     signal pri_q : std_logic_vector(63 downto 0);
     signal pri_map16 : unsigned(15 downto 0);
 
+    -- Saturating fit of the file's 16-bit map into the MAP_W entry width.
+    -- Clamping (not truncating) keeps beyond-chain values beyond-chain:
+    -- all-ones >= CHAIN_BITS by construction (map_width headroom), so the
+    -- display rule "map >= CHAIN_BITS shows OFF" holds for any map value.
+    function map_sat16(m : unsigned(15 downto 0)) return unsigned is
+        variable r : unsigned(MAP_W-1 downto 0);
+    begin
+        if m > to_unsigned(2**MAP_W - 1, 16) then
+            r := (others => '1');
+        else
+            r := resize(m, MAP_W);
+        end if;
+        return r;
+    end function;
+
     -- Init sequencer. Issue stage steps init_addr over all entries
     -- (pri_ram read data appears one clk later in pri_q); the write
     -- stage (init_wr_v/init_wr_addr) commits it one clk after that.
@@ -177,7 +199,7 @@ begin
             if init_wr_v = '1' then
                 if profile_loaded = '1' then
                     color_ram(to_integer(init_wr_addr)) <= pri_q(47 downto 0);
-                    map_ram(to_integer(init_wr_addr))   <= pri_map16(MAP_W-1 downto 0);
+                    map_ram(to_integer(init_wr_addr))   <= map_sat16(pri_map16);
                 else
                     color_ram(to_integer(init_wr_addr)) <= DEFAULT_COLOR;
                     map_ram(to_integer(init_wr_addr))   <= resize(init_wr_addr(7 downto 0), MAP_W);
