@@ -62,6 +62,7 @@ Planning documents are not kept outside `doc/`.
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
+| Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
 
 ### 1.2 What is on hardware
 
@@ -394,6 +395,33 @@ each by default (`stackspace`) plus the task header, in RV RAM (64 KiB).
 Everything below up to the R49 review is the pre-R50 record; the R49 rules were
 adopted as written, with B9 decided as built ($BC direct-access cycles never match;
 an `S n` trace stops on a data hit, a hardware multi-step does not).
+
+**Hooks (D-46):** `B n aaaa [t] WORD` -- a hit of a hooked slot runs `WORD ( n type paddr pc by -- )`
+with the Z80 parked, then releases it; the Z80's console is not taken (`BP_HOOK`).  Example, count
+the hits of a slot and stop after a thousand:
+
+```
+F
+0 variable hits
+: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;
+mon
+B 0 100 X tally          \ B0 X-- 0100 -> 0080100  HOOK tally
+G
+```
+
+`BP-X`, `BP-R`, `BP-W` (1, 2, 4) name the types.  Cost to the Z80: ~1,670 clk_sys cycles (~33 us at
+50 MHz) per hit for the empty `tally` above, step-off included (p1a lane, simulation); about 0.2 %
+on code run once per 20 ms tick, but a loop hit tens of thousands of times a second is visibly slowed.
+The word's own run time adds to this one for one.  A word
+may run up to ~0.4 s (park watchdog, kicked per hit).  **Hardware check to add:** a hooked slot
+on a loop that runs while a serial program prints -- the output must be undisturbed, `hits @ .`
+at the `F` prompt must grow, and `B` must list the `HOOK` word.  Remember that a logical
+address is translated through the MMU map in force when the slot is set: under RomWBW the escape
+usually parks the CPU inside the HBIOS bank (`MAP` shows lower frames of pages `$20`/`$21`), not the
+TPA bank, so use `PHY` and the user bank's physical address.  Known limits: hooks are served
+only from the monitor's idle wait (not at the `F` prompt); `^]` is not recognised while the Z80 is
+parked, so on a near-continuously hit address use the OSD Enter SSP Monitor or `BP-STOP`; Reset SSP
+turns hooked slots back into plain breakpoints.
 
 **Hardware check to run (needs the new bitstream AND the regenerated
 `ssp/fw/forth_rom.mif`, or mount `ssp/fw/build/mrz80-ssp.mrz` with the new bitstream):**

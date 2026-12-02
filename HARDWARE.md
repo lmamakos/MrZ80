@@ -1073,7 +1073,18 @@ not by the SSP firmware.
 * **Breakpoints (R50):** monitor `B` / `BC`; four slots compared by hardware
   (`ssp/rtl/ssp_bp.vhd`) with the MMU's physical address of every Z80 memory
   cycle -- execute slots stop before the instruction, data read/write slots stop
-  after it.  See `doc/SSP_DESIGN.md` §8 and §17 R50.
+  after it.  See `doc/SSP_DESIGN.md` §8 and §17 R50.  A slot can be a **hook**:
+  `B n aaaa [t] WORD` runs the Forth word `WORD` on each hit and lets the Z80 go
+  again, without taking its console.  The bridge register `BP_HOOK` (`0x184`, one
+  bit per slot) marks the hook slots: a hit of only hook slots parks the Z80 but
+  leaves `CTRL.CONSOLE_OWN` clear, so the Z80's serial and video console is not
+  switched away while the monitor firmware runs the word.  Any hit that includes a
+  non-hook slot hands the console over as before.  Cost to the Z80: it is parked
+  (not clocked, INT stays pending) for the firmware's service time, about 1,670
+  `clk_sys` cycles (~33 us at 50 MHz) per hit for an empty counting word such as
+  `: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;`
+  (simulation, p1a lane); a longer word adds its own run time.  See `doc/OVERVIEW.md`
+  §6 "Breakpoint hooks".
 * **Front-panel levers (R50):** the macro sequencer (`ssp/rtl/fp_engine.v`)
   runs EXAMINE, DEPOSIT, PORT, LOAD, RESET CPU / SYSTEM, RUN / STOP, STEP and the
   MMU switch in hardware, without the firmware.  Until the panel board exists

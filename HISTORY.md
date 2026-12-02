@@ -4256,3 +4256,40 @@ physical address of its first opcode byte; the monitor's **`T [n] [R]`** lists t
   Part M.  Not yet run on hardware.
 - It replaces the planned jump-history ring (`J`), which needed a T80 change and only saw
   jumps.
+
+## Breakpoint hooks: a Forth word run on a hit (2026-12-02)
+
+Owner request: let a breakpoint call a Forth word instead of trapping into the
+monitor, so a hit can be counted or logged without a human and the Z80 carries on.
+
+- **Syntax:** `B n aaaa [t] [WORD]`. `WORD` is looked up when `B` is typed and called,
+  with the Z80 parked, as `WORD ( n type paddr pc by -- )`: slot, type (`BP-X`/`BP-R`/`BP-W`
+  or'd), physical address, where the Z80 stopped, and the instruction that made a data
+  access. The listing shows `HOOK WORD`. `BP-STOP` inside the word keeps the Z80 parked and
+  gives the operator the console with the usual `BREAK` line, so "count, then stop" works.
+- **Why one register in the bridge:** while `CONSOLE_OWN` is set the Z80's serial TX is cut
+  off and received bytes are pushed into the monitor's FIFO, so a hook that took the
+  console on every hit would corrupt the Z80's console traffic. New `BP_HOOK` (`0x184`, one
+  bit per slot): a hit of only hook slots parks the Z80 but leaves `CONSOLE_OWN` clear. A
+  hit that includes any non-hook slot hands the console over as before, and the hook slots
+  that hit with it still have their words run first.
+- **Firmware:** the idle wait in `mon` now also polls the breakpoint event bit and runs
+  the hooks (`m-hrun`): kick the park watchdog, read `BP_HIT`, call the words, step off an
+  execute hit (execute matches are suppressed during the step; a hit made by the step is
+  served in turn), release. The same hook dispatch is in `m-bphit?`, so the banner, `S` and
+  `G`'s own step run hooks too and only report what is left. `init` clears `BP_HOOK`: the
+  word table is RAM, so after Reset SSP every slot is an ordinary breakpoint again.
+- **Speed:** in the p1a lane an execute hook with an empty counting word holds the Z80
+  about 1,670 clocks (~33 us at 50 MHz) per hit, step-off included, against a 20 ms RomWBW
+  tick. Held for the hook's duration the Z80 loses nothing; its INT stays pending.
+- **Known limits:** hooks are served only while the monitor sits in its idle wait (not at
+  the `F` prompt); the `^]` escape is not recognised while the Z80 is parked (`esc_hit`
+  needs `!parked`), so a hook on an address hit nearly continuously makes it unreliable (the
+  OSD "Enter SSP Monitor" and `BP-STOP` still work); an unknown word prints
+  `? NO SUCH WORD`, which also covers a mistyped type letter now that `B 3 1234 Q` reads
+  `Q` as a word; the type given to the word is the hit's types intersected with the slot's,
+  approximate if two slots hit one instruction.
+- **Verification:** smoke Part N (20 hits counted by an execute hook then `BP-STOP`; data
+  hook context values; a hooked write hit during `G`'s own step; a hook slot beside an
+  interactive slot on one address; `BP_HOOK` cleared by `BC`), and the 20 execute hits the
+  hardware reported match the hook's count. Not yet on hardware.

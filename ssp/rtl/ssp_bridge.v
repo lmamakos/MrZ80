@@ -55,7 +55,9 @@
 //   * A hit hands over like the escape (R49 B6): CTRL hold + console set in
 //     hardware, so the monitor's command loop wakes up as it does on ^]; the
 //     hit latches BP_HIT/BP_HIT_ADDR/BP_HIT_PC and IRQ_PENDING.BPn, and the
-//     park it causes reports HALT_REASON 2 (execute) or 5 (data).
+//     park it causes reports HALT_REASON 2 (execute) or 5 (data).  A slot
+//     marked in BP_HOOK still parks but does not take the console: the
+//     monitor firmware runs that slot's Forth word and releases the Z80.
 //   * fp_engine (instanced here) runs the panel levers on the same park
 //     controller, engine and step sequencer.  Sovereignty is split by
 //     originator (R49 / OQ-28a): firmware controls need SSP_ACTIVE AND a
@@ -269,6 +271,7 @@ module ssp_bridge #(
         `SSP_RIDX_HIST_CTL, `SSP_RIDX_HIST_STAT, `SSP_RIDX_HIST_IDX,
         `SSP_RIDX_HIST_ENT0, `SSP_RIDX_HIST_ENT1, `SSP_RIDX_HIST_ENT2,
         `SSP_RIDX_HIST_ENT3, `SSP_RIDX_HIST_ENT4, `SSP_RIDX_HIST_ENT5,
+        `SSP_RIDX_BP_HOOK,
         `SSP_RIDX_TICK_US, `SSP_RIDX_UART_TXDATA, `SSP_RIDX_UART_RXDATA,
         `SSP_RIDX_UART_STAT, `SSP_RIDX_UART_CTRL, `SSP_RIDX_DEC_ERR_COUNT:
             offset_known = 1'b1;
@@ -761,6 +764,7 @@ module ssp_bridge #(
     // ------------------------------------------------ register file ------
     reg  [15:0] tramp_addr;
     reg  [31:0] bp0, bp1, bp2, bp3;    // {X, W, R, EN, ADDR[27:0]} (D-42, R50)
+    reg  [3:0]  bp_hook;               // slots whose hit keeps the console with the Z80
     reg  [6:0]  bp_hit_r;              // BP_HIT: {W, R, X, SLOTS} sticky, RC
     reg  [27:0] bp_hit_addr_r;
     reg  [15:0] bp_hit_pc_r;
@@ -827,6 +831,7 @@ module ssp_bridge #(
             tramp_addr <= 16'd0; step_ctl <= 11'd0;
             step_err <= 1'b0; step_go <= 1'b0;
             bp0 <= 32'd0; bp1 <= 32'd0; bp2 <= 32'd0; bp3 <= 32'd0;
+            bp_hook <= 4'd0;
             hist_en <= 1'b1; hist_idx <= 16'd0;
             bp_hit_r <= 7'd0; bp_hit_addr_r <= 28'd0; bp_hit_pc_r <= 16'd0;
             bp_pending <= 1'b0; bp_pend_x <= 1'b0;
@@ -1018,6 +1023,7 @@ module ssp_bridge #(
                 end
                 `SSP_RIDX_ESC_CHAR:   if (mem_wmask[0]) esc_char <= w;
                 `SSP_RIDX_HIST_CTL:   if (mem_wmask[0]) hist_en <= w[0];
+                `SSP_RIDX_BP_HOOK:    if (mem_wmask[0]) bp_hook <= w[3:0];
                 `SSP_RIDX_HIST_IDX: begin
                     if (mem_wmask[0]) hist_idx[7:0]  <= w;
                     if (mem_wmask[1]) hist_idx[15:8] <= w1;
@@ -1089,9 +1095,12 @@ module ssp_bridge #(
             // escape (operator sovereignty; D-14 hardware hand-over, R25).
             // R50: a breakpoint hit hands over the same way (R49 B6) but
             // keeps the console routing the firmware chose.
+            // A hit of only HOOK slots (BP_HOOK) parks the Z80 but leaves its
+            // console alone: firmware runs the slot's Forth word and releases.
             if (bp_take) begin
                 ctr[`SSP_BIT_CTRL_Z_BUSRQ_N]    <= 1'b1;
-                ctr[`SSP_BIT_CTRL_CONSOLE_OWN]  <= 1'b1;
+                if ((bp_hit_slots & ~bp_hook) != 4'd0)
+                    ctr[`SSP_BIT_CTRL_CONSOLE_OWN] <= 1'b1;
             end
             if (esc_take || osd_take) begin
                 if (!park_act) esc_pending       <= 1'b1;
@@ -1327,6 +1336,7 @@ module ssp_bridge #(
                                           hist_regs_q[63:56],   hist_regs_q[55:48]};
         `SSP_RIDX_HIST_ENT4:     q_reg = hist_regs_q[47:16];
         `SSP_RIDX_HIST_ENT5:     q_reg = {16'd0, hist_regs_q[15:0]};
+        `SSP_RIDX_BP_HOOK:       q_reg = {28'd0, bp_hook};
         `SSP_RIDX_ESC_CHAR:      q_reg = {24'd0, esc_char};
         `SSP_RIDX_TICK_US:       q_reg = tick_us;
         `SSP_RIDX_UART_RXDATA:   q_reg = {24'd0, uart_rx_avail ? uart_rx_rnext

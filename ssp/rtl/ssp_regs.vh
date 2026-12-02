@@ -905,6 +905,14 @@
 `define SSP_HI_HIST_ENT5_IY         15          // field high index
 `define SSP_LO_HIST_ENT5_IY         0          // field low index
 
+`define SSP_BP_HOOK          32'h20000184  // RW reset 32'h00000000 | breakpoint hook mask: a set bit makes breakpoint slot n a HOOK slot. A hit of only hook slots parks the Z80 as usual (BP_HIT, BP_HIT_ADDR/PC and IRQ_PENDING.BPn latch) but does NOT hand the console to the monitor (CTRL.CONSOLE_OWN stays 0), so the Z80's serial/video console is undisturbed while firmware runs the slot's Forth word and releases the Z80 again. A hit that includes any non-hook slot hands over as before
+`define SSP_RIDX_BP_HOOK      10'h061      // word index (offset/4)
+`define SSP_BP_HOOK_RESET 32'h00000000          // reset value
+`define SSP_BP_HOOK_RESET_4 4'h0     // reset, 4-bit sized
+`define SSP_BP_HOOK_SLOTS          32'h0000000F  // 3:0
+`define SSP_HI_BP_HOOK_SLOTS      3          // field high index
+`define SSP_LO_BP_HOOK_SLOTS      0          // field low index
+
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)
 `define SSP_DEC_ERR_COUNT_RESET 32'h00000000          // reset value

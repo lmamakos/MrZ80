@@ -396,7 +396,7 @@ The command set is deliberately tiny and classic:
 | `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z80 executed, oldest first: back-count, logical and physical address, bytes and mnemonic; an instruction that repeats in place is one line with its count (`X1023`). `R` adds the registers `A F BC DE HL SP IX IY` at the start of each of the newest 1024 entries. `T CLEAR` / `T OFF` / `T ON`. Recorded in hardware (`ssp_hist`, 4096 entries), so nothing runs slower and the history is there after a crash or `RESET CPU` |
 | `U [aaaa [n]]` | **Unassemble** — address, instruction bytes and Z-80 mnemonic, `n` instructions (default 16; a bare `U` carries on); `JR`/`DJNZ` show the target address; understands `F_NEXT`/`PUSHIX`/`POPIX`; any key breaks out. The decoder is the same source CamelFORTH uses (`forth/disasm/`) |
 | `PHY` / `LOG` | Switch examine/deposit between the **28-bit physical** SDRAM view (up to 7-digit addresses, `0000000`–`7FFFFFF`) and the Z80's logical, MMU-translated view |
-| `B [n aaaa [t]]` / `BC [n]` | **Breakpoints** — four hardware slots. `B` lists them; `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read or wrote it). The hardware compares physical addresses, so the same logical address in another bank never matches. A hit parks the Z80 and hands you the console with `BREAK n T @ppppppp PC=aaaa`; `G` steps off the breakpoint and carries on. `BC` clears one slot or all four |
+| `B [n aaaa [t] [word]]` / `BC [n]` | **Breakpoints** — four hardware slots. `B` lists them; `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read or wrote it). The hardware compares physical addresses, so the same logical address in another bank never matches. A hit parks the Z80 and hands you the console with `BREAK n T @ppppppp PC=aaaa`; `G` steps off the breakpoint and carries on. Name a Forth **hook word** last and a hit no longer stops you: the word is called with the slot, the access type (`BP-X`/`BP-R`/`BP-W`), the physical address, the PC and the address of the instruction that made the access, then the Z80 carries on with its console untouched. Count hits, log them, or call `BP-STOP` to drop into the monitor. `BC` clears one slot or all four |
 | `PANEL ...` | **Virtual front panel** — a stand-in for the panel board. `PANEL ON`/`OFF` plugs it in; `PANEL SW xxxxxxxx` sets the 32 toggles; levers by name (`PANEL EXAMINE`, `EXNEXT`, `DEPOSIT`, `DEPNEXT`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+`, `F8-` …), each followed by the engine's result line; `PANEL ENC`, `PUSH` and `ESC` work the encoder and the escape toggle |
 | `RESET CPU` | **Reset the Z80 only** — the CPU's own `/RESET` pin: it restarts at `$0000` with the MMU map, peripherals and memory exactly as they were. Needs the CPU parked |
 | `RESET SYSTEM` | **Reset the whole core** (~65 ms), the monitor too — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts, and the front-panel profile goes back to its default; type the escape again to get the monitor back |
@@ -455,6 +455,50 @@ boundary — and prints the next instruction's address, bytes and disassembly
 plus the registers after the one that just ran, so a trace reads like a
 listing. The interrupt line is masked for the whole sequence, so a clock tick
 cannot hijack it. `U` lists code the same way without running anything.
+
+### Breakpoint hooks: counting without stopping
+
+A breakpoint normally stops you at the monitor. Name a Forth word as the last
+argument of `B` and the hit calls that word instead; the Z80 then carries on
+and its console is never touched. The classic use is a counter. Define the
+word at the `F` prompt, then set the breakpoint:
+
+```
+F
+0 variable hits
+: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;
+mon
+PHY
+B 0 0270100 X tally
+G
+```
+
+The word is called as `( n type paddr pc by -- )`: the slot, the access type
+(`BP-X`, `BP-R`, `BP-W`, or'd together), the physical address, the Z80's PC
+and the address of the instruction that made the access. `tally` has no use
+for them, so it drops all five, adds one to `hits`, and after a thousand hits
+calls `BP-STOP`, which keeps the Z80 parked and gives you the monitor and a
+normal `BREAK` line. Any time before that, `F` and `hits @ .` read the count
+while the machine runs. `B` lists the slot with `HOOK tally`.
+
+**What it costs the Z80.** Each hit parks the Z80 for the time the monitor
+needs to read the hit, run the word, step the Z80 off an execute breakpoint and
+release it. Measured in simulation, an empty counting word holds the Z80 for
+about 1,670 clocks of the 50 MHz system clock, roughly **33 µs** per hit.
+Nothing is lost during the hold: the Z80 is simply not clocked, and a pending
+interrupt stays pending. A hook on code that runs once per 20 ms RomWBW tick
+costs about 0.2 %; on a tight loop it is a slowdown of whatever that loop's
+period is plus 33 µs per pass, so a hook on an address hit tens of thousands of
+times a second is no longer invisible. A heavier word costs more in proportion
+(the monitor's Forth runs on a small RISC-V core), and a word that runs longer
+than about 0.4 s trips the park watchdog. These figures come from simulation,
+not yet from hardware.
+
+Limits: hooks run only while the monitor sits at its idle wait, not at the `F`
+prompt; `^]` is not recognised while the Z80 is parked, so on an address that
+is hit almost continuously use the OSD **Enter SSP Monitor** item or have the
+word call `BP-STOP`; **Reset SSP** turns hooked slots back into ordinary
+breakpoints.
 
 ### One disassembler, two Forths
 

@@ -103,4 +103,5 @@ W1C, RCW (shared FW/engine, G-3).
 | 0x178 | `HIST_ENT3` | R | `00000000` | D 31:24; E 23:16; H 15:8; L 7:0 | entry registers, continued: DE and HL (the active set); 0 unless HIST_ENT1.REGS |
 | 0x17C | `HIST_ENT4` | R | `00000000` | SP 31:16; IX 15:0 | entry registers, continued: SP and IX; 0 unless HIST_ENT1.REGS |
 | 0x180 | `HIST_ENT5` | R | `00000000` | IY 15:0 | entry registers, continued: IY; 0 unless HIST_ENT1.REGS |
+| 0x184 | `BP_HOOK` | RW | `00000000` | SLOTS 3:0 | breakpoint hook mask: a set bit makes breakpoint slot n a HOOK slot. A hit of only hook slots parks the Z80 as usual (BP_HIT, BP_HIT_ADDR/PC and IRQ_PENDING.BPn latch) but does NOT hand the console to the monitor (CTRL.CONSOLE_OWN stays 0), so the Z80's serial/video console is undisturbed while firmware runs the slot's Forth word and releases the Z80 again. A hit that includes any non-hook slot hands over as before |
 | 0xFF0 | `DEC_ERR_COUNT` | R | `00000000` | COUNT 7:0 | unimplemented-offset counter (saturating) |

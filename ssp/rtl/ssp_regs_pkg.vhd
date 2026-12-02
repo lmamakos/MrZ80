@@ -379,6 +379,9 @@ package ssp_regs_pkg is
     constant C_SSP_HIST_ENT5      : natural := 536871296;  -- 0x20000180 R | entry registers, continued: IY; 0 unless HIST_ENT1.REGS
     constant C_SSP_HIST_ENT5_IY           : natural range 0 to 31 := 15;  -- field 15:0
 
+    constant C_SSP_BP_HOOK        : natural := 536871300;  -- 0x20000184 RW | breakpoint hook mask: a set bit makes breakpoint slot n a HOOK slot. A hit of only hook slots parks the Z80 as usual (BP_HIT, BP_HIT_ADDR/PC and IRQ_PENDING.BPn latch) but does NOT hand the console to the monitor (CTRL.CONSOLE_OWN stays 0), so the Z80's serial/video console is undisturbed while firmware runs the slot's Forth word and releases the Z80 again. A hit that includes any non-hook slot hands over as before
+    constant C_SSP_BP_HOOK_SLOTS        : natural range 0 to 31 := 3;  -- field 3:0
+
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0
 

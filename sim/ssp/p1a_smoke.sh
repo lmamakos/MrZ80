@@ -36,7 +36,7 @@ fi
 
 fail=0
 # PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJKLM}" == *$1* ]]; }
+want() { [[ "${PARTS:-ABCDEFGHIJKLMN}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -845,7 +845,7 @@ TAG=K
   printf 'B 4 100\r'                                 # no slot 4 -> ?
   printf 'B 1 1234 r\r'                              # data read (type letters any case)
   printf 'B 2 1235 W\r'                              # data write
-  printf 'B 3 1234 Q\r'                              # no type Q -> ?
+  printf 'B 3 1234 Q\r'                              # not a type: a hook word named Q -> ? NO SUCH WORD
   printf 'B 3 12345\r'                               # logical > FFFF -> ?
   printf 'B\r'                                       # three set, one OFF
   printf 'G\r'                                       # steps off 0100, runs, hits 0100 again
@@ -869,7 +869,7 @@ TAG=K
   printf '$20000054 @ hex. cr\r'                     # BP0 cleared
 } | runmodel K +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part K console ---"; cat "$WORK/K.norm.log"
-check "help lists B"                                  '^B \[N AAAA \[T\]\] BREAKPOINTS'
+check "help lists B"                                  '^B \[N AAAA \[T\] \[WORD\]\] BREAKPOINTS'
 n_off=$(grep -ac '^B[0-3] OFF$' "$WORK/K.norm.log")
 [ "$n_off" -eq 11 ] && echo "  ok: OFF lines: 4 + 1 + 1 + 1 + 4 (empty, one left, BC 0, slot 0 after PHY, after BC)" \
   || { echo "  FAIL: expected 11 'Bn OFF' lines, got $n_off"; fail=1; }
@@ -877,8 +877,9 @@ check "B 0 100: execute slot, logical -> physical"    '^B0 X-- 0100 -> EEFC100$'
 check "B 1 1234 r: data read slot"                    '^B1 -R- 1234 -> EEFD234$'
 check "B 2 1235 W: data write slot"                   '^B2 --W 1235 -> EEFD235$'
 n_qK=$(grep -ac '^?$' "$WORK/K.norm.log")
-[ "$n_qK" -eq 3 ] && echo "  ok: 3 '?' (slot 4, type Q, address 12345)" \
-  || { echo "  FAIL: expected 3 '?', got $n_qK"; fail=1; }
+[ "$n_qK" -eq 2 ] && echo "  ok: 2 '?' (slot 4, address 12345)" \
+  || { echo "  FAIL: expected 2 '?', got $n_qK"; fail=1; }
+check "type Q is read as a hook word, which does not exist" '^\? NO SUCH WORD$'
 check "execute hit: stopped BEFORE 0100"              '^BREAK 0 X @EEFC100 PC=0100$'
 check "...R shows PC=0100"                            '^PC=0100 '
 check "BC 0 clears slot 0"                            '^B0 OFF$'
@@ -1103,6 +1104,106 @@ check "HIST_STAT.LOG2RDEPTH = 10 (1024 entries)"      '^[$]20000164 @ [$]3E00000
 check "newest entry: A = 26, F = 00 in ENT2"          '^0 [$]20000168 ! [$]20000174 @ hex\. cr +26000000 *$'
 absent "no unknown words"                             'not found'
 if grep -aq 'p1a-ERR' "$WORK/M.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part M)"; fail=1; fi
+fi
+
+# ======================= Part N: breakpoint hooks (B n aaaa [t] WORD) ===================
+# A hooked slot parks the Z80 WITHOUT taking its console (BP_HOOK), the monitor runs the
+# word and lets the Z80 go.  Hooks that end the run call BP-STOP (the ^] escape is not
+# recognised while the Z80 is parked, so a hot hook cannot be interrupted by it).  Same
+# image as Part K: JP 0100 at 0100; at 0600 LD A,(1234) ; LD (1235),A ; JP 0600.
+if want N; then
+TAG=N
+{
+  printf '\x1d'
+  printf 'F\r'
+  printf '0 variable hits\r'
+  printf '0 variable vn\r0 variable vt\r0 variable va\r0 variable vp\r0 variable vb\r'
+  printf ': tal 2drop 2drop drop 1 hits +! hits @ 20 = if bp-stop then ;\r'
+  printf '\x01\x01\x01\x01'                              # a colon definition compiles slowly
+  printf ': cnt 2drop 2drop drop 1 hits +! ;\r'
+  printf '\x01\x01\x01\x01'                              # a colon definition compiles slowly
+  printf ': rec vb ! vp ! va ! vt ! vn ! 1 hits +! hits @ 3 = if bp-stop then ;\r'
+  printf '\x01\x01\x01\x01'                              # a colon definition compiles slowly
+  printf ': one 2drop 2drop drop bp-stop ;\r'
+  printf '\x01\x01\x01\x01'                              # a colon definition compiles slowly
+  printf 'mon\r'
+  printf 'B 1 1234 R nosuch\r'                       # unknown word -> ? NO SUCH WORD
+  printf 'B 0 100 X tal\r'                           # hook on an execute slot
+  printf 'B 1 1234 R rec\r'                          # hook on a data slot (type then word)
+  printf 'B 2 1235 one\r'                            # word alone: type defaults to X
+  printf 'B\r'
+  printf 'BC 2\r'
+  printf 'G\r'                                       # 20 hits of slot 0, then tal calls BP-STOP
+  printf '\x01\x01\x01'
+  printf 'R\r'                                       # the operator has the console again
+  printf 'F\r'
+  printf 'hits @ . cr\r'                             # 20
+  printf '$20000184 @ hex. cr\r'                     # BP_HOOK: slots 0 and 1
+  printf '0 hits !\r'
+  printf 'mon\r'
+  printf 'BC 0\r'
+  printf 'G 600\r'                                   # LD A,(1234): slot 1 hook, 3 hits, stop
+  printf '\x01\x01\x01'
+  printf 'F\r'
+  printf 'hits @ . cr\r'                             # 3
+  printf 'vn @ . cr\r'                               # slot 1
+  printf 'vt @ . cr\r'                               # BP-R = 2
+  printf 'va @ hex. cr\r'                            # EEFD234
+  printf 'vp @ hex. cr\r'                            # PC = 0603 (next instruction)
+  printf 'vb @ hex. cr\r'                            # BY = 0600
+  printf 'mon\r'
+  printf 'BC 1\r'
+  printf 'B 2 1235 W one\r'
+  printf 'G\r'                                       # G steps LD (1235),A: hook BP-STOPs
+  printf 'B\r'
+  printf 'BC 2\r'
+  printf 'F\r'
+  printf '0 hits !\r'
+  printf 'mon\r'
+  printf 'B 1 1234 R cnt\r'                          # a hook slot and an interactive slot
+  printf 'B 3 1234 R\r'                              # on the same address
+  printf 'G 600\r'
+  printf '\x01\x01\x01'
+  printf 'F\r'
+  printf 'hits @ . cr\r'                             # 1: the hook ran before the report
+  printf 'mon\r'
+  printf 'BC\r'
+  printf 'F\r'
+  printf '$20000184 @ hex. cr\r'                     # BP_HOOK clear
+} | runmodel N +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part N console ---"; cat "$WORK/N.norm.log"
+check "unknown hook word"                             '^\? NO SUCH WORD$'
+check "listing shows the hook word"                   '^B0 X-- 0100 -> EEFC100  HOOK tal$'
+check "type then word"                                '^B1 -R- 1234 -> EEFD234  HOOK rec$'
+check "word alone: execute slot"                      '^B2 X-- 1235 -> EEFD235  HOOK one$'
+check "BC clears slot 2's hook"                       '^B2 OFF$'
+check "20 hits ran the hook; BP-STOP stopped on the 20th" '^BREAK 0 X @EEFC100 PC=0100$'
+check "hits = 20"                                     '^hits @ \. cr +20 *$'
+check "BP_HOOK = slots 0 and 1"                       '^[$]20000184 @ hex\. cr +00000003 *$'
+check "data hook: BREAK after the 3rd read"           '^BREAK 1 R @EEFD234 BY 0600 PC=0603$'
+check "hits = 3"                                      '^hits @ \. cr +3 *$'
+check "context: slot"                                 '^vn @ \. cr +1 *$'
+check "context: type is BP-R"                         '^vt @ \. cr +2 *$'
+check "context: physical address"                     '^va @ hex\. cr +0EEFD234 *$'
+check "context: PC"                                   '^vp @ hex\. cr +00000603 *$'
+check "context: BY"                                   '^vb @ hex\. cr +00000600 *$'
+check "G's own step hit a hooked write slot"          '^BREAK 2 W @EEFD235 BY 0603 PC=0606$'
+check "interactive slot beside a hook slot: reported" '^BREAK 3 R @EEFD234 BY 0600 PC=0603$'
+check "...and the hook slot's word ran first"         '^hits @ \. cr +1 *$'
+check "BC clears BP_HOOK"                             '^[$]20000184 @ hex\. cr +00000000 *$'
+n_brN=$(grep -ac '^BREAK ' "$WORK/N.norm.log")
+[ "$n_brN" -eq 4 ] && echo "  ok: 4 BREAK lines (the 20 + 3 + 1 quiet hook hits printed nothing)" \
+  || { echo "  FAIL: expected 4 BREAK lines, got $n_brN"; fail=1; }
+n_goN=$(grep -ac '^GO$' "$WORK/N.norm.log")
+n_g6N=$(grep -ac '^GO 0600$' "$WORK/N.norm.log")
+[ "$n_goN" -eq 1 ] && [ "$n_g6N" -eq 2 ] \
+  && echo "  ok: GO only for the operator's own G (1 plain, 2 G 600); hook releases print nothing" \
+  || { echo "  FAIL: expected 1 'GO' and 2 'GO 0600', got $n_goN and $n_g6N"; fail=1; }
+n_x0=$(grep -aEc 'p1a-bp .*slots=0001 type=001 addr=eefc100' "$WORK/N.events.log")
+[ "$n_x0" -eq 20 ] && echo "  ok: the hardware saw exactly 20 execute hits of slot 0" \
+  || { echo "  FAIL: expected 20 execute hits, got $n_x0"; fail=1; }
+absent "no unknown words"                             'not found'
+if grep -aq 'p1a-ERR' "$WORK/N.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part N)"; fail=1; fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

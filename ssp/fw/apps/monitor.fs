@@ -49,6 +49,33 @@
 \                 addresses, so the same logical address in another bank never
 \                 matches; the translation is made once, when the slot is set.
 \   BC [n]        clear slot n, or all four
+\   B n aaaa [t] WORD   a HOOK slot: a hit runs the Forth word WORD instead of
+\                 stopping for the operator, and the Z80 goes straight on.  The
+\                 word is looked up when B is typed (it must exist; the slot
+\                 lists as `HOOK WORD`) and is called, with the Z80 parked, as
+\                    WORD ( n type paddr pc by -- )
+\                 n = slot, type = BP-X / BP-R / BP-W or'd (the access types of
+\                 this hit that the slot watches), paddr = physical address of
+\                 the access, pc = where the Z80 is stopped (execute: the
+\                 instruction; data: the NEXT one), by = the instruction that made
+\                 the access (= pc for execute).  It must leave the stack as it
+\                 found it; the registers are the SSP_SNAP_* snapshot, as for R.
+\                 BP-STOP, called from it, keeps the Z80 parked and gives the
+\                 operator the console with the usual BREAK line (count, then
+\                 stop).  Without a type letter the word alone is read as the hook
+\                 (a word named like X/R/W letters needs an explicit type).
+\                 The hardware (SSP_BP_HOOK) parks the Z80 on a hook hit but does
+\                 NOT take its console, so serial traffic is undisturbed; a hit
+\                 that includes a non-hook slot is interactive as before.  Cost:
+\                 the Z80 is held ~35 us per hit for an empty word (execute hits
+\                 include the step off the breakpoint); the word may run up to
+\                 ~0.4 s (park watchdog, kicked per hit).  Limits: hooks are served
+\                 by the monitor's idle wait, so not while at the `F` prompt; the
+\                 ^] escape is not recognised while the Z80 is parked, so a hook on
+\                 a very hot address makes it unreliable (use the OSD Enter SSP
+\                 Monitor, or have the word call BP-STOP); a hook word is a RAM xt,
+\                 so Reset SSP turns every hooked slot back into a plain
+\                 breakpoint (B lists none).
 \                 A hit parks the Z80 and hands the console to the monitor, as
 \                 the escape does; the banner is followed by
 \                   BREAK n T @ppppppp [BY aaaa] PC=aaaa
@@ -342,9 +369,57 @@ SSP_CTRL_ESC_BREAK_EN
   ."  PC=" SSP_PC_LATCH @ $FFFF and m-h4 cr ;
 : m-bpirq-clr ( -- )  $F SSP_IRQ_PENDING ! ;   \ the sticky BPn event bits (W1C)
 : m-bpirq? ( -- f )  SSP_IRQ_PENDING @ $F and 0<> ;
-: m-bphit? ( -- f )   \ report a hit since the last look; true if there was one
+
+\ ---- breakpoint hooks: a Forth word run on a hit instead of the interactive stop --------
+\ B n aaaa [t] WORD makes slot n a HOOK slot.  m-bph holds the word's xt per slot (0 =
+\ interactive) and m-bphn its name for the listing (24 bytes: length, characters).  The
+\ hardware mask SSP_BP_HOOK is set in step with m-bph, so a hook-only hit parks the Z80
+\ without taking its console; m-hrun (the idle wait in `mon`) then runs the word and
+\ lets the Z80 go.  A hit that includes any non-hook slot is interactive as before.
+\ The word is called  ( n type paddr pc by -- )  with n = slot, type = BP-X / BP-R /
+\ BP-W (or'd), paddr = physical address of the hit, pc = where the Z80 is stopped
+\ (execute: the instruction; data: the NEXT one), by = the instruction that made the
+\ access (= pc for execute).  It must leave the stack as it found it.  The Z80's
+\ registers are in the SSP_SNAP_* snapshot, as for R.  BP-STOP, called from the word,
+\ keeps the Z80 parked and gives the console to the operator, with the usual BREAK line.
+16 buffer: m-bph
+96 buffer: m-bphn
+0 variable m-hstop
+0 variable m-hn
+0 variable m-ht
+1 constant bp-x
+2 constant bp-r
+4 constant bp-w
+: bp-stop ( -- )  1 m-hstop ! ;
+: m-htype ( n hit -- type )                   \ the access types of this hit that slot n watches
+  swap m-bpreg @ >r  0
+  over SSP_BP_HIT_X and 0<>  r@ SSP_BP0_X and 0<>  and if 1 or then
+  over SSP_BP_HIT_R and 0<>  r@ SSP_BP0_R and 0<>  and if 2 or then
+  over SSP_BP_HIT_W and 0<>  r@ SSP_BP0_W and 0<>  and if 4 or then
+  r> drop nip ;
+: m-hcall ( n hit -- )
+  over m-hn !  m-htype m-ht !
+  depth >r
+  m-hn @  m-ht @  SSP_BP_HIT_ADDR @  SSP_PC_LATCH @ $FFFF and  SSP_BP_HIT_PC @ $FFFF and
+  m-hn @ cells m-bph + @ execute
+  begin depth r@ > while drop repeat  r> drop ;
+: m-hooks ( hit -- hit' )                     \ run every hooked slot's word; hit' = the rest
+  4 0 do
+    dup 1 i lshift and if
+      i cells m-bph + @ if
+        i over m-hcall
+        1 i lshift invert and
+      then
+    then
+  loop ;
+: m-bphit? ( -- f )   \ handle a hit since the last look: hook words run, anything left is
+                     \ reported; true if the operator has something to look at
   m-bpirq-clr
   SSP_BP_HIT @ $7F and dup 0= if exit then
+  0 m-hstop !
+  dup m-hooks                                  \ ( hit rest )
+  m-hstop @ if drop else nip then              \ BP-STOP reports the whole hit
+  dup $F and 0= if drop false exit then
   m-bpreport true ;
 
 \ ---- S : single-step (STEP assist, R39) ----------------------------------------
@@ -730,15 +805,46 @@ SSP_CTRL_ESC_BREAK_EN
   $B4 r> + m-io@ 0= if 2drop false exit then
   $3F and 8 lshift or
   14 lshift swap $3FFF and or true ;
-: m-btype ( -- bits )   \ X / R / W letters in any order; none = X
-  m-token m-tl @ 0= if SSP_BP0_X exit then
+: m-xrw? ( -- f )                              \ the token is nothing but X / R / W letters
+  m-tl @ 0= if false exit then
+  true  m-tl @ 0 do
+    m-tok @ i + c@ m-up  dup [char] X = over [char] R = or swap [char] W = or  and
+  loop ;
+: m-ttype ( -- bits )                          \ the X / R / W letters of the token
   0  m-tl @ 0 do
     m-tok @ i + c@ m-up
     dup [char] X = if drop SSP_BP0_X or else
     dup [char] R = if drop SSP_BP0_R or else
-    dup [char] W = if drop SSP_BP0_W or else
-    drop 1 m-bad ! then then then
+    dup [char] W = if drop SSP_BP0_W or else drop then then then
   loop ;
+0 variable m-hx                                \ xt of the hook word B was given (0 = none)
+0 variable m-hnf                               \ the word was not found
+24 buffer: m-hnm                               \ its name: length, characters
+: m-hword ( -- )                               \ the token names the hook word
+  m-tl @ 23 u> if 1 m-bad ! 1 m-hnf ! exit then
+  m-tok @ m-tl @ find 0= if drop 1 m-bad ! 1 m-hnf ! exit then
+  m-hx !
+  m-tl @ m-hnm c!
+  m-tl @ 0 do  m-tok @ i + c@  m-hnm 1+ i + c!  loop ;
+: m-bargs ( -- bits )                          \ after the address:  [type] [word]
+  0 m-hx !  0 m-hnf !
+  m-token m-tl @ 0= if SSP_BP0_X exit then
+  m-xrw? if
+    m-ttype  m-token m-tl @ if m-hword then
+  else
+    SSP_BP0_X  m-hword
+  then ;
+: m-hset ( -- )                                \ record slot m-k's hook (or clear it)
+  m-hx @  m-k @ cells m-bph + !
+  m-k @ 24 * m-bphn +  24 0 do  m-hnm i + c@  over i + c!  loop  drop
+  SSP_BP_HOOK @  1 m-k @ lshift
+  m-hx @ if or else invert and then  SSP_BP_HOOK ! ;
+: m-hclr ( n -- )                              \ slot n has no hook
+  0 over cells m-bph + !
+  1 swap lshift invert SSP_BP_HOOK @ and SSP_BP_HOOK ! ;
+: m-hshow ( n -- )                             \ listing: the hook word's name
+  dup cells m-bph + @ 0= if drop exit then
+  ."   HOOK " 24 * m-bphn + dup c@ swap 1+ swap type ;
 : m-bplist1 ( n -- )   \ B1 X-- 1234 -> 0004234   /  B2 -RW PHYS 0012345  /  B3 OFF
   dup ." B" m-h1 space
   dup m-bpreg @  dup SSP_BP0_EN and 0= if 2drop ." OFF" cr exit then
@@ -746,13 +852,14 @@ SSP_CTRL_ESC_BREAK_EN
   dup SSP_BP0_R and if 82 else 45 then emit
   dup SSP_BP0_W and if 87 else 45 then emit space
   over m-bpl@ dup -1 = if drop ." PHYS " else m-h4 ."  -> " then
-  SSP_BP0_ADDR and m-h7 cr drop ;
+  SSP_BP0_ADDR and m-h7  dup m-hshow cr drop ;
 : m-bplist ( -- )  4 0 do i m-bplist1 loop ;
-: m-bset ( -- )        \ B n aaaa [t]
+: m-bset ( -- )        \ B n aaaa [t] [word]
   0 m-bad !
   m-num 0= if m-q exit then  dup 3 u> if drop m-q exit then  m-k !
   m-num 0= if m-q exit then  m-a !
-  m-btype m-n !  m-end
+  m-bargs m-n !  m-end
+  m-hnf @ if ." ? NO SUCH WORD" cr exit then
   m-bad @ m-n @ 0= or if m-q exit then
   m-phys? if
     m-a @ $0FFFFFFF u> if m-q exit then
@@ -764,6 +871,7 @@ SSP_CTRL_ESC_BREAK_EN
     m-a @
   then
   m-k @ m-bpl!
+  m-hset                                       \ the hook first: a hit must never see EN without it
   m-n @ or SSP_BP0_EN or  m-k @ m-bpreg !
   m-k @ m-bplist1 ;
 : m-break ( -- )       \ B : list ;  B n aaaa [t] : set
@@ -772,11 +880,11 @@ SSP_CTRL_ESC_BREAK_EN
 : m-bclear ( -- )      \ BC [n]
   0 m-bad !
   m-spaces m-getc 0= if
-    4 0 do 0 i m-bpreg ! loop ." CLEARED" cr exit
+    4 0 do 0 i m-bpreg !  i m-hclr loop ." CLEARED" cr exit
   then
   m-num 0= if m-q exit then  dup 3 u> if drop m-q exit then
   m-end  m-bad @ if drop m-q exit then
-  0 over m-bpreg !  m-bplist1 ;
+  0 over m-bpreg !  dup m-hclr  m-bplist1 ;
 
 \ ---- PANEL : the virtual front panel (R51) ------------------------------------------
 \ FP_VFRAME0 = toggles S31..S0, FP_VFRAME1 = {levers F1+..F9- at 21:4, PRESS 3, A 2,
@@ -1032,6 +1140,30 @@ $10 constant m-tdef                           \ entries shown by a bare T
   m-hcount dup 0= if drop ." HISTORY EMPTY" cr exit then
   m-n @ min m-tlist ;
 
+\ ---- hook service: the idle wait in `mon` (hook-only hits) -------------------------
+\ The Z80 is parked, its console still its own.  Run the hooked slots' words, then let it
+\ go: an execute hit is stepped over first (one step; the hardware suppresses execute
+\ matches during it), and a hit made by that step is served in turn.  The park watchdog
+\ is kicked at each pass, so a word may take up to ~0.4 s.  m-hpend carries a BP-STOP
+\ hit (or a step error, m-herr) to `mon`, which then shows the banner and the report.
+0 variable m-hh
+0 variable m-hpend
+0 variable m-herr
+: m-hrun ( -- )
+  m-parked? 0= if m-bpirq-clr exit then
+  begin
+    0 SSP_WDG_PARK_KICK !
+    m-bpirq-clr
+    SSP_BP_HIT @ $7F and m-hh !
+    m-hh @ 0= if m-c-cont SSP_CTRL ! exit then
+    0 m-hstop !
+    m-hh @ m-hooks drop
+    m-hstop @ if m-hh @ m-hpend !  m-c-park SSP_CTRL !  exit then
+    m-hh @ SSP_BP_HIT_X and 0= if m-c-cont SSP_CTRL ! exit then
+    SSP_STEP_CTL_MODE 2/ SSP_STEP_CTL_MODE and 1 or SSP_STEP_CTL !
+    m-stepwait 0= if 1 m-herr !  m-c-park SSP_CTRL !  exit then
+  again ;
+
 \ ---- command loop -----------------------------------------------------------------
 : m-help ( -- )
   ." E [AAAA [N]]  EXAMINE" cr
@@ -1046,7 +1178,8 @@ $10 constant m-tdef                           \ entries shown by a bare T
   ." PHY / LOG    E/D ADDRESS MODE: PHYSICAL (SDRAM) / LOGICAL" cr
   ." RESET CPU    RESET THE Z80 ONLY (MMU, I/O, MEMORY KEEP STATE)" cr
   ." RESET SYSTEM RESET THE WHOLE CORE, MONITOR TOO (MEMORY KEEPS STATE)" cr
-  ." B [N AAAA [T]] BREAKPOINTS: LIST / SET SLOT N, T = X R W (DEFAULT X)" cr
+  ." B [N AAAA [T] [WORD]] BREAKPOINTS: LIST / SET SLOT N, T = X R W (DEFAULT X)" cr
+  ."               WORD = HOOK ( N TYPE PADDR PC BY -- ) RUN ON A HIT, Z80 KEEPS GOING" cr
   ." BC [N]       CLEAR BREAKPOINT N (NO N = ALL)" cr
   ." T [N] [R]     HISTORY: THE LAST N (HEX, DEFAULT 10) INSTRUCTIONS RUN, OLDEST FIRST" cr
   ."               R = ALSO THE REGISTERS AT EACH INSTRUCTION'S START (NEWEST ONLY)" cr
@@ -1091,9 +1224,13 @@ $10 constant m-tdef                           \ entries shown by a bare T
 
 : mon ( -- )
   begin
-    begin m-console? until                    \ the operator's escape (or a breakpoint)
+    begin m-console? 0= while                 \ the operator's escape (or a breakpoint) ends it;
+      m-bpirq? if m-hrun then                 \ a hook-only hit is served here, Z80 undisturbed
+    repeat
     m-banner
-    m-bphit? drop                             \ R50: why we are here
+    m-herr @ if 0 m-herr ! ." HOOK STEP ERR" cr then
+    m-hpend @ if m-hpend @ 0 m-hpend ! m-bpreport  \ BP-STOP from a hook word
+    else m-bphit? drop then                   \ R50: why we are here
     0 m-state !
     begin ." ." m-line-in
           cr m-cmd
@@ -1107,4 +1244,6 @@ $10 constant m-tdef                           \ entries shown by a bare T
 
 : init ( -- )  0 m-next !  0 m-nextp !  m-dis-reg
   4 0 do -1 i m-bpl! loop                     \ R50: listing shadow (RAM)
+  0 SSP_BP_HOOK !  4 0 do 0 i cells m-bph + ! loop   \ the hook table is RAM: after a
+  0 m-hstop !  0 m-hpend !  0 m-herr !        \ Reset SSP every slot is interactive again
   mon ;
