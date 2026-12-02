@@ -4292,4 +4292,99 @@ monitor, so a hit can be counted or logged without a human and the Z80 carries o
 - **Verification:** smoke Part N (20 hits counted by an execute hook then `BP-STOP`; data
   hook context values; a hooked write hit during `G`'s own step; a hook slot beside an
   interactive slot on one address; `BP_HOOK` cleared by `BC`), and the 20 execute hits the
-  hardware reported match the hook's count. Not yet on hardware.
+  hardware reported match the hook's count. Works on MiSTer hardware (owner, 2026-12-02).
+
+## MrZ80 utilities disk: MZINFO and VibeTune (2026-12-02)
+
+Breakpoints need a physical address, and the owner's DDT trace showed how easy it is to
+type the wrong one: a logical address entered at the monitor is translated through the map
+the Z80 is parked in (usually the HBIOS bank), not the CP/M program's.
+
+- **`MZINFO.COM`** (`utils/mzinfo.asm`, assembled with um80/ul80): reads the four MMU frame
+  registers (B0h-B7h) and the HBIOS bank information (`SYSGET` BNKINFO, MEMINFO) and prints
+  each frame's page, 7-digit physical address and RomWBW bank (`RAM bank BEh +0100h`, user
+  bank, HBIOS bank, common), then the program's own physical address and the `PHY` / `B 0
+  0270100 X` to type. Further commands: `ADDR`, `BANK`, `PANEL` (sense ports F8h-FFh, panel
+  controller A0/A4/A7; `PANEL BRIGHTNESS n|+|-` writes A0, 0-255, +/- by 20; `PANEL PROFILE
+  n|+|-` writes A7, 0-7, +/- by 1; clipped, trailing junk rejected, nothing written on error), `SYS`, `PSG` (both chips and the stereo mixers; subcommands `TONE d ch hz [vol]` (28-20000 Hz,
+  period = (111861 + hz/2) / hz, R7 tone on / noise off for the channel, other R7 bits kept),
+  `OFF [d [ch]]`, `MIX d ch TONE|NOISE|BOTH|OFF`, `PAN d ch LEFT|CENTRE|RIGHT|lg rg` (96/32,
+  64/64, 32/96 as the OSD panning does, written through device 1's ports), `MASTER n [n]`;
+  the OSD PSG Stereo option rewrites the pan gains when it changes), `TIMER` (benchmark
+  uptime, interval timer status and tick count), `RTC`, `ALL`. Keywords shorten to any
+  prefix. It refuses any HBIOS platform but 29 before touching a port, and reads the
+  hardware only, with interrupts off around the PSG, RTC and tick-latch accesses.
+- **Test:** `utils/test_mzinfo.py` runs the `.COM` in the `z80` emulator with a stub HBIOS
+  and BDOS and a model of the hardware (MMU registers, panel ports, two PSGs, timers, RTC)
+  and checks the output (193 checks). It cannot show what the real ports return.
+- **Slice:** `Source/Images/hd_mrz80.txt` and `d_mrz80/` in the RomWBW tree build
+  `hd1k_mrz80.img`, 8 MB: the Z3PLUS slice (same system image, same files in users 0, 10,
+  15 and the rest; checked against `hd1k_z3plus.img`: only the label and user 5 differ)
+  plus, all in user area 5, `MZINFO.COM`, `VTUNE.COM`, `VTUNECFG.COM`, `VTUNE.CFG`, the PT3
+  tunes and a ReadMe. `make -C utils slice` does the whole chain. It is also the last slice
+  of RomWBW's `all.def` (after the two blanks, so no existing slice moves): `hd1k_all.img`
+  grew by exactly 8 MB.
+- **VibeTune for MrZ80:** in `vibetune.asm`, `TS_PORTS_TRY_PROBE` on platform 29 now names
+  the second YM2149 (`$68`/`$60`) as the second TurboSound chip, because RomWBW's AY driver
+  enumerates only the first. `VTUNE.CFG` on the slice sets ANSI colour 80x25, primary
+  auto (the HBIOS-reported chip), dual-card with the second chip EB `$68`/`$60`.
+  [Correction, same day: the first preset forced primary = Coleco, but vibetune's forced
+  Coleco card uses `$51` as SELECT and `$50` as DATA, the opposite of the MrZ80
+  (`HARDWARE.md`, PSG Software); the preset now leaves the primary on auto.] Assembled but not played on
+  hardware.
+
+## RTTTL ringtone player (2026-12-02)
+
+- **Module:** `utils/rtttl.inc` is the player; `utils/mzlib.inc` now holds the helpers that
+  `mzinfo` and the new `rtttl` share (console output, number printing, 32-bit divide,
+  interrupt save/restore, argument parsing, and `mz_check`, which refuses anything but
+  HBIOS platform 29 before a port is touched). `mzinfo.asm` was refactored onto it (its
+  tests did not change). `PSG PLAY` in MZINFO and the standalone `rtttl.com`
+  (`utils/rtttl.asm`) are both a few lines around `rt_run`.
+- **Command:** `[d] [ch] [/vol] source`; source is a file (default type `.RTX`, first
+  line, read through BDOS FCB calls into a 1 KB buffer) or RTTTL text (two colons).
+  Settings d (1-32, power of two), o (2-8, widened from 4-7 for the low-octave tunes), b (4-999); `H` is accepted as `B`; notes `[dur]letter[#][.][oct][.]`
+  or `P`, case-insensitive, blanks tolerated; a syntax error names the character and
+  silences the channel; any key stops the tune.
+- **Pitch and time:** PSG period of C4..B4 held x64 (`1789772/16` clock) and shifted for
+  higher octaves with rounding. Whole note = 240000 / b ms, dotted x1.5, from the
+  free-running ms counter (C0h-C3h, low 16 bits, so no note may exceed 65 s); 7/8 sounding,
+  1/8 silent. The player takes the channel's R7 tone bit on and noise off and leaves the
+  other R7 bits alone.
+- **Disk:** `rtttl.com` and twenty-three `.RTX` tunes (`FRERE` and `CANOND`, Pachelbel's Canon in D at 4.2 KB and about three minutes, have three voices; the tune buffer grew to 5 KB for it) (later additions `MISSION`, `TAKEONME`, `YESTERDA`, `SWEETCHI`, `WEARETHE`, `DANCEOFT`, `MEXICANH`, `ODE2JOY`, `FURELISE`, `HAPPYBDA`; `TWOSHORT`, `LONG`, `SIREN`, `SCALEUP`, added later) in user 5 of `hd1k_mrz80.img` (written from
+  memory; each parses and plays through in the emulator, but only by ear can they be judged).
+- **Multiple voices:** a file with up to three non-blank lines, or inline text split by
+  `|`, plays as that many voices on channels `ch`, `ch+1`, `ch+2` (an extension; RTTTL is
+  monophonic). Each voice has its own state block (text pointer, default duration and
+  octave, whole-note length, channel, 32-bit ms of its next note and of its pending
+  silent last eighth); the scheduler runs whichever voice's event is soonest and waits
+  the difference. Both timing modes now keep an absolute due time, so event-processing
+  time no longer accumulates as drift (it did, slightly, in direct mode). Errors name the
+  voice; stop/end/error silence every voice's channel. A one-line file plays as before;
+  a file whose second line used to be ignored now plays it as a second voice. Buffer
+  1 KB -> 5 KB. Tests: 340 checks (multi-voice in both modes, staggered tempos, channel
+  limits, four voices refused, error and key abort). Not heard on hardware.
+- **Fix: `/H` clicked instead of playing (2026-12-02):** the AY driver's play call writes
+  period and volume but never the mixer (R7). The direct-port player used to leave a
+  channel's R7 tone bit *off* when it finished, so a later `/H` run only stepped the volume
+  of a chip outputting a constant level (clicks at note boundaries, no tone). Now `/H`
+  starts with `SNDRESET` (the driver rewrites R7 = F8h: tones on) and the direct player
+  leaves the tone enabled at volume 0 when it finishes. `PSG OFF` and `PSG MIX` can still
+  switch a tone off in R7; `/H` repairs that on its next run. Reported on hardware; the fix
+  is verified only in the emulator.
+- **`/H` (HBIOS-only mode):** `RTTTL /H [d] [ch] [/vol] source` (also `MZINFO PSG PLAY /H ...`)
+  times from `SYSGET TIMER` (DE:HL ticks, C = frequency) and plays through `SNDPRD` /
+  `SNDVOL` (volume x17) / `SNDPLAY`, never touching a port or the R7 mixer. `d` is the sound
+  unit (checked against `SYSGET SNDCNT`), the channel against `SNDQUERY` channel count. Each
+  wait adds `ms*freq/1000` ticks to an absolute due time and carries the remainder, so the
+  50 Hz quantization never accumulates (a 2000 ms tune is 100 ticks). The MrZ80 platform
+  check moved from `mz_check` into `rt_run` (`mz_hbios` is the new HBIOS-only half) so that
+  `/H` runs on any RomWBW; without `/H` another platform is refused with a hint. Tested with
+  an HBIOS sound/timer stub (32 more checks). Not run on real hardware or an AY driver.
+- **Test:** `utils/test_mzinfo.py` (283 checks at first) runs both programs with a virtual
+  file system, a keypress source and a millisecond counter that advances per latch:
+  periods against the ideal frequency, note-to-note times (250 / 1000 ms for the test
+  tune), the 7/8 gap, chip/channel/volume selection, settings and dotted/sharp/octave
+  forms, files (type, drive, empty, missing, over-long), key abort, 16 syntax errors,
+  and the platform refusal. Real audio and the real BDOS keyboard poll are not tested.
+

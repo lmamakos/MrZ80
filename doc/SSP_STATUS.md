@@ -415,10 +415,10 @@ on code run once per 20 ms tick, but a loop hit tens of thousands of times a sec
 The word's own run time adds to this one for one.  A word
 may run up to ~0.4 s (park watchdog, kicked per hit).  **Hardware check to add:** a hooked slot
 on a loop that runs while a serial program prints -- the output must be undisturbed, `hits @ .`
-at the `F` prompt must grow, and `B` must list the `HOOK` word.  Remember that a logical
+at the `F` prompt must grow, and `B` must list the `HOOK` word (done on hardware 2026-12-02).  Remember that a logical
 address is translated through the MMU map in force when the slot is set: under RomWBW the escape
 usually parks the CPU inside the HBIOS bank (`MAP` shows lower frames of pages `$20`/`$21`), not the
-TPA bank, so use `PHY` and the user bank's physical address.  Known limits: hooks are served
+TPA bank, so use `PHY` and the user bank's physical address (`MZINFO.COM`, `utils/`, prints it).  Known limits: hooks are served
 only from the monitor's idle wait (not at the `F` prompt); `^]` is not recognised while the Z80 is
 parked, so on a near-continuously hit address use the OSD Enter SSP Monitor or `BP-STOP`; Reset SSP
 turns hooked slots back into plain breakpoints.

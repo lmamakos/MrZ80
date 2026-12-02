@@ -480,6 +480,8 @@ for them, so it drops all five, adds one to `hits`, and after a thousand hits
 calls `BP-STOP`, which keeps the Z80 parked and gives you the monitor and a
 normal `BREAK` line. Any time before that, `F` and `hits @ .` read the count
 while the machine runs. `B` lists the slot with `HOOK tally`.
+Under RomWBW, run `MZINFO` (§9) to get the physical address of the CP/M program
+to put after `B 0`.
 
 **What it costs the Z80.** Each hit parks the Z80 for the time the monitor
 needs to read the hit, run the word, step the Z80 off an execute breakpoint and
@@ -889,6 +891,96 @@ Related and worth knowing: with `INTMODE=1`, HBIOS and CP/M applications run wit
 interrupts enabled, so page zero needs the RST 38h vector in every bank.
 RomWBW's boot loader and CBIOS already arrange that; bare-metal code you load as
 a `.BIN` is not affected unless it executes `EI`.
+
+### The MrZ80 utilities disk: `MZINFO` and VibeTune
+
+A separate 8 MB RomWBW disk slice, `hd1k_mrz80.img`, carries programs that are
+specific to the MrZ80. It is the Z3PLUS slice (bootable Z-System on CP/M 3, with
+the usual RomWBW utilities in user areas 0, 10 and 15) with our files added in
+**user area 5**: `MZINFO.COM`, the MrZ80 build of VibeTune (`VTUNE.COM`,
+`VTUNECFG.COM`, a `VTUNE.CFG` preset), some PT3 tunes and a ReadMe. Mount it, give
+it a drive letter, `USER 5` and run the programs.
+
+**`MZINFO`** exists because of a trap in the SSP monitor. Breakpoints compare
+*physical* addresses, but a logical address typed at the monitor is translated
+through whatever map the Z80 is parked in, and under RomWBW that is usually the
+HBIOS bank, not the program's. `MZINFO` reads the MMU's frame registers
+(read-only) and the HBIOS bank information and tells you the physical address of
+the program itself:
+
+```
+A>MZINFO
+RomWBW bank IDs: HBIOS bank 80h, user bank BEh (the TPA when a CP/M program runs)
+
+MMU frames (read from ports B0h-B7h):
+  Frame  Logical      Page  Physical   Bank
+    0    0000-3FFF  009C  0270000   RAM bank BEh +0000h  (user bank)
+    1    4000-7FFF  009D  0274000   RAM bank BEh +4000h  (user bank)
+    2    8000-BFFF  009E  0278000   RAM bank BFh +0000h  (common)
+    3    C000-FFFF  009F  027C000   RAM bank BFh +4000h  (common)
+
+This program runs at 0100h in frame 0:
+  physical 0270100  RAM bank BEh +0100h  (user bank)
+
+To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
+  PHY
+  B 0 0270100 X
+```
+
+The other commands: `ADDR hhhh` (physical address of any logical address),
+`BANK bb oooo` (physical address of RomWBW bank `bb`, for example a breakpoint in
+the HBIOS bank), `PANEL` (the front-panel switches S31..S0 from the sense ports,
+the encoder, the panel controller's brightness, mode and profile; `PANEL BRIGHTNESS
+n|+|-` sets the brightness, 0-255 with `+`/`-` stepping by 20, and `PANEL PROFILE
+n|+|-` the profile, 0-7 with `+`/`-` stepping by one, both clipped at the ends), `SYS` (HBIOS
+version, platform, CPU clock, ROM and RAM bank counts, bank IDs), `PSG` (all
+registers of both YM2149s plus the stereo mixer registers; with arguments it plays and
+mixes: `PSG TONE d ch hz [vol]` plays a tone, `PSG OFF [d [ch]]` silences, `PSG MIX d ch
+TONE|NOISE|BOTH|OFF` sets the chip's tone/noise mixer, `PSG PAN d ch LEFT|CENTRE|RIGHT`
+or two gains places the channel in the stereo image, `PSG MASTER n [n]` sets the stereo
+master volume, `PSG PLAY [d] [ch] [/vol] source` plays an RTTTL ringtone; `d` is chip 1 or 2, `ch` is A, B or C), `TIMER` (the uptime
+counter and the interval timer's state), `RTC` (the DS12887 clock) and `ALL`.
+Keywords can be shortened to a prefix. It refuses to run on any other RomWBW
+platform and only reads the hardware (the PSG select latch, the RTC index and the
+interval timer's tick latch are touched, with interrupts off). Source and a
+test that runs it in an emulator against a model of the hardware are in
+`utils/`.
+
+**`RTTTL.COM`** plays Nokia **RTTTL** ringtones (`name:d=4,o=5,b=225:8e6,8d6,f#,...`)
+on one channel of one of the two YM2149s: `RTTTL [d] [ch] [/vol] source`, where the
+source is a file (type `.RTX`; the first line is the tune) or the tune itself on the
+command line (`RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a`).
+A file of up to three lines (or text with `|` between tunes) plays as up to three
+voices on channels `ch`, `ch+1`, `ch+2`, each with its own tempo, kept in step by a
+scheduler on one shared timeline; this is an extension, as RTTTL itself is monophonic.
+Pitch comes from a period table scaled for accuracy at every octave, and the note
+lengths from the free-running millisecond counter (ports `C0h`-`C3h`), so the tempo
+does not depend on the CPU clock or the interrupt tick. Each note sounds for 7/8 of
+its length so repeated notes stay separate, and any key stops the tune. With `/H`
+(`RTTTL /H [d] [ch] [/vol] source`) the player uses **only HBIOS**: no port is touched,
+time comes from the HBIOS tick counter (`SYSGET TIMER`, normally 50 Hz; the whole tune is
+kept on an absolute tick timeline with the sub-tick remainder carried, so it does not drift)
+and notes go through the sound API (`SNDPRD`, `SNDVOL`, `SNDPLAY`); `d` is then the HBIOS
+sound unit, the platform check is dropped (any RomWBW with an AY driver will do) and the
+chip mixer is left to the driver. Pitch is exact; timing is quantized to 20 ms. The same
+player is the `PSG PLAY` subcommand of `MZINFO`: it is one module, `utils/rtttl.inc`,
+included by both programs along with the shared library `utils/mzlib.inc`. The disk
+has twenty-three sample tunes (`NOKIA`, `MARIO`, `SMOKE`, `ENTRTNR`, `SIMPSONS`, `STARWARS`,
+`SCALE`, written from memory, plus `MISSION`, `TAKEONME`, `YESTERDA`, `SWEETCHI`, `WEARETHE`, `DANCEOFT`, `MEXICANH`, `ODE2JOY`, `FURELISE`, `HAPPYBDA`, the three-voice round `FRERE` (Frère Jacques), `CANOND` (Pachelbel's Canon in D, three voices) and the test tones `TWOSHORT`, `LONG`, `SIREN`, `SCALEUP`).
+
+**VibeTune** is the PT2/PT3 player from the VibeTune project, with one
+MrZ80-specific change: on platform 29 it names the second YM2149 (ports
+`$68`/`$60`) as the second TurboSound chip by itself, because RomWBW enumerates
+only the first (`$50`/`$51`). The preset `VTUNE.CFG` selects an ANSI colour
+80x25 display, the primary chip as RomWBW reports it and the second chip as the
+"EB" card (`$68`/`$60`); run `VTUNECFG` to change it, but never pick the Coleco
+card, whose forced ports swap select and data.
+
+To build the slice: `make -C utils slice` (assembles `MZINFO`, copies it into
+RomWBW's `Binary/Apps`, builds `Source/Images/hd1k_mrz80.img` from
+`hd_mrz80.txt` and `d_mrz80/`, and copies it to `Binary/`). VibeTune comes from
+`make` in its own repository. Mount the result as an SD card image, or append it
+to a combined disk image.
 
 ### Status and what is next
 
