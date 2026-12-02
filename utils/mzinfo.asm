@@ -9,8 +9,8 @@
 ;   MZINFO ADDR hhhh    physical address of a logical address (current map)
 ;   MZINFO BANK bb oooo physical address of RomWBW bank bb, offset oooo
 ;   MZINFO PANEL        front-panel switches (sense ports F8h-FFh), controls
-;   MZINFO PANEL BRIGHTNESS n|+|-   LED brightness (A0h): 0-255, +/- by 20
-;   MZINFO PANEL PROFILE n|+|-      panel profile (A7h): 0-7, +/- by 1
+;   MZINFO PANEL BRIGHTNESS [n|+|-] LED brightness (A0h): 0-255, +/- by 20; none = show
+;   MZINFO PANEL PROFILE [n|+|-]    panel profile (A7h): 0-7, +/- by 1; none = show
 ;   MZINFO SYS          HBIOS version, platform, CPU clock, memory, banks
 ;   MZINFO PSG          both YM2149s: registers, tone, mixer, volumes
 ;   MZINFO PSG TONE d ch hz [vol] | OFF [d [ch]] | MIX d ch mode |
@@ -194,8 +194,8 @@ cmd_help:
 	db	'  ADDR hhhh      physical address of logical address hhhh',13,10
 	db	'  BANK bb oooo   physical address of bank ID bb, offset oooo',13,10
 	db	'  PANEL          front-panel switches and controls',13,10
-	db	'  PANEL BRIGHTNESS n|+|-   panel LED brightness 0-255 (+/-: 20)',13,10
-	db	'  PANEL PROFILE n|+|-      panel profile 0-7 (+/-: 1)',13,10
+	db	'  PANEL BRIGHTNESS [n|+|-] panel LED brightness 0-255 (+/-: 20); alone: show',13,10
+	db	'  PANEL PROFILE [n|+|-]    panel profile 0-7 (+/-: 1); alone: show',13,10
 	db	'  SYS            HBIOS version, platform, CPU, memory, banks',13,10
 	db	'  PSG            both YM2149 chips; TONE, OFF, MIX, PAN, MASTER, PLAY (PSG ? for usage)',13,10
 	db	'  TIMER          uptime counter and interval timer',13,10
@@ -615,6 +615,8 @@ ps0:	ld	(pn_old),a
 	ld	hl,(argp)
 	call	skipsp
 	ld	a,(hl)
+	or	a
+	jr	z,ps_show	; no argument: just report the current value
 	cp	'+'
 	jr	z,ps_pm
 	cp	'-'
@@ -673,6 +675,10 @@ ps_go:	ld	(pn_new),a
 	call	print
 	db	' -> ',0
 	ld	a,(pn_new)
+	call	pdec8
+	call	crlf
+	ret
+ps_show: ld	a,(pn_old)
 	call	pdec8
 	call	crlf
 	ret

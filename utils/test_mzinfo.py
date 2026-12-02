@@ -295,12 +295,17 @@ def main():
         t, w = panel(arg, {0xA7: a7})
         check('panel %s from %d' % (arg, a7), t, 'Profile (A7h): ' + want)
         check('  writes A7 = %d' % wr, str(w), str([(0xA7, wr)]))
-    for arg in ['BRIGHTNESS 256', 'B 1000', 'B x', 'B', 'B -5', 'B 12x', 'B ++', 'P +1', 'PROFILE 8',
-                'P 99', 'P', 'P q']:
+    for arg in ['BRIGHTNESS 256', 'B 1000', 'B x', 'B -5', 'B 12x', 'B ++', 'P +1', 'PROFILE 8',
+                'P 99', 'P q']:
         t, w = panel(arg)
         lim = '7' if arg.upper().startswith('P') else '255'
         check('panel %s rejected' % arg, t, 'Give a number from 0 to ' + lim)
         check('  writes nothing', str(w), '[]')
+    for arg, port, v, lab in [('BRIGHTNESS', 0xA0, 173, 'Brightness (A0h): 173'), ('B', 0xA0, 0, 'Brightness (A0h): 0'),
+                              ('PROFILE', 0xA7, 5, 'Profile (A7h): 5'), ('P', 0xA7, 0x0D, 'Profile (A7h): 5')]:
+        t, w = panel(arg, {port: v})
+        check('panel %s alone reports the value' % arg, t, lab, absent=('->', 'Give a number'))
+        check('  and writes nothing', str(w), '[]')
     t, w = panel('FROB')
     check('panel unknown subcommand', t, 'unknown subcommand')
     t, w = panel('')
