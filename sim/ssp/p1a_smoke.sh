@@ -36,7 +36,7 @@ fi
 
 fail=0
 # PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJKL}" == *$1* ]]; }
+want() { [[ "${PARTS:-ABCDEFGHIJKLM}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -1011,6 +1011,98 @@ ev    "...the encoder commit"                        'p1a-fp .*enc commit 02'
 ev    "...the escape toggle"                         'p1a-fp .*esc -> 1'
 absent "no unknown words"                            'not found'
 if grep -aq 'p1a-ERR' "$WORK/L.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part L)"; fail=1; fi
+fi
+
+# ======================= Part M: the instruction history, T =============================
+# ssp_hist is fed by the BFM's instruction-start pulses (the RTL event stream is proven on
+# the real T80 by sim/tb_bp.vhd, the buffer by sim/ssp/tb_hist.v).  Built-in code: the
+# boot loop JP 0100 at 0100, and at 0600  LD A,(1234) ; LD (1235),A ; JP 0600.  The model
+# maps frame 0 to physical EEFC000 (block-RAM side, so the bytes are read logically).
+# The BFM models only A (LD A,(1234) loads 12^34 = 26) and SP (FFFE) of the registers.
+if want M; then
+TAG=M
+{
+  printf '\x1d'
+  printf '?\r'
+  printf 'T CLEAR\r'                                # empty, still recording
+  printf 'T\r'                                      # -> HISTORY EMPTY
+  printf 'G 600\r'                                  # the three-instruction loop runs
+  printf '\x1d'
+  printf 'T 6\r'                                    # six entries, oldest first
+  printf 'T 3 R\r'                                  # three entries, each with its registers
+  printf 'T R\r'                                    # default count, with registers
+  printf 'T 2R\r'                                   # R glued to the count -> ?
+  printf 'T 1\r'                                    # just the newest
+  printf 'T 0\r'                                    # -> ?
+  printf 'T ZZ\r'                                   # -> ?
+  printf 'T 1 2\r'                                  # -> ?
+  printf 'T CLEAR 1\r'                              # junk after a word -> ?
+  printf 'T OFF\r'                                  # stop recording ...
+  printf 'T CLEAR\r'                                # ... empty (stays off)
+  printf 'G 100\r'                                  # JP $ runs with recording off
+  printf '\x1d'
+  printf 'T\r'                                      # -> HISTORY EMPTY (nothing recorded)
+  printf 'T ON\r'
+  printf 'G 100\r'                                  # the boot loop: one entry, repeated
+  printf '\x1d'
+  printf 'T 5\r'                                    # clamps to the one entry
+  printf 'T10\r'                                    # glued form: $10 entries (one exists)
+  printf 'T CLEAR\r'
+  printf 'G 600\r'                                  # fill the history well past 1024 entries
+  printf '\x1d'
+  printf 'F\r'
+  printf '$3FF $20000168 ! $20000170 @ hex. cr\r'   # entry 1023: the last with registers (REGS, REP 1)
+  printf '$400 $20000168 ! $20000170 @ hex. cr\r'   # entry 1024: its address, no registers
+  printf '$400 $20000168 ! $2000016C @ $0FFFFFFF and $3FFF and hex. cr\r'  # ... and its address is there
+  printf '$20000164 @ $3E00000 and hex. cr\r'       # HIST_STAT.LOG2RDEPTH = 10
+  printf '0 $20000168 ! $20000174 @ hex. cr\r'      # newest entry: ENT2 = A F B C
+  printf '$20000160 @ hex. cr\r'                    # HIST_CTL: EN (recording back on after T)
+  printf '$20000164 @ $1F0000 and hex. cr\r'        # HIST_STAT.LOG2DEPTH = 12
+} | runmodel M +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part M console ---"; cat "$WORK/M.norm.log"
+check "help lists T"                                  '^T \[N\] \[R\]  '
+check "help lists T CLEAR|ON|OFF"                     '^T CLEAR[|]ON[|]OFF '
+check "T CLEAR: recording, empty, registers kept for 0400" '^HISTORY ON  ENTRIES=0000 OF 1000 REGS=0400$'
+check "T on an empty history"                         '^HISTORY EMPTY$'
+n_tM=$(grep -aEc '^000[0-5] 0(600|603|606) EEFC60[036]  ' "$WORK/M.norm.log")
+[ "$n_tM" -ge 6 ] && echo "  ok: T 6 lists six entries on the loop's addresses" \
+  || { echo "  FAIL: expected 6 loop lines in T 6, got $n_tM"; fail=1; }
+check "oldest first: the back-count runs 0005 .. 0000" '^0005 0(600|603|606) '
+check "...ending at 0000"                             '^0000 0(600|603|606) '
+check "LD A,(1234) at 0600 with its bytes"            '^000[0-9A-F] 0600 EEFC600  3A 34 12 +LD A, [(]1234h[)]'
+check "LD (1235),A at 0603"                           '^000[0-9A-F] 0603 EEFC603  32 35 12 +LD [(]1235h[)], A'
+check "JP 0600 at 0606"                               '^000[0-9A-F] 0606 EEFC606  C3 00 06 +JP 0600h'
+n_t1=$(grep -aEc '^0000 0(600|603|606) ' "$WORK/M.norm.log")
+[ "$n_t1" -eq 4 ] && echo "  ok: T 6, T 3 R, T R and T 1 each end at 0000 (four such lines)" \
+  || { echo "  FAIL: expected 4 lines at back-count 0000 before the JP loop, got $n_t1"; fail=1; }
+n_qM=$(grep -ac '^?$' "$WORK/M.norm.log")
+[ "$n_qM" -eq 5 ] && echo "  ok: 5 '?' (T 2R, T 0, T ZZ, T 1 2, T CLEAR 1)" \
+  || { echo "  FAIL: expected 5 '?', got $n_qM"; fail=1; }
+check "T OFF"                                         '^HISTORY OFF ENTRIES=[0-9A-F]{4} OF 1000 REGS=0400$'
+check "T CLEAR while off stays off"                   '^HISTORY OFF ENTRIES=0000 OF 1000 REGS=0400$'
+n_eM=$(grep -aEc '^HISTORY EMPTY$' "$WORK/M.norm.log")
+[ "$n_eM" -eq 2 ] && echo "  ok: nothing recorded while recording was off (2nd HISTORY EMPTY)" \
+  || { echo "  FAIL: expected 2 'HISTORY EMPTY', got $n_eM"; fail=1; }
+check "T ON"                                          '^HISTORY ON  ENTRIES=0000 OF 1000 REGS=0400$'
+n_rM=$(grep -aEc '^     A=26 F=00 BC=0000 DE=0000 HL=0000 SP=FFFE IX=0000 IY=0000$' "$WORK/M.norm.log")
+[ "$n_rM" -eq 19 ] && echo "  ok: T 3 R and T R: a register line under each of 3 + 16 entries" \
+  || { echo "  FAIL: expected 19 register lines (3 + 16), got $n_rM"; fail=1; }
+n_noR=$(grep -aEc '^     A=' "$WORK/M.norm.log")
+[ "$n_noR" -eq 19 ] && echo "  ok: plain T prints no register lines (19 in all)" \
+  || { echo "  FAIL: expected 19 register lines in all, got $n_noR"; fail=1; }
+check "a self-loop is one entry with its count"       '^0000 0100 EEFC100  C3 00 01 +JP 0100h +X1023 *$'
+n_jM=$(grep -aEc '^0000 0100 EEFC100  C3 00 01 +JP 0100h +X1023' "$WORK/M.norm.log")
+[ "$n_jM" -eq 2 ] && echo "  ok: T 5 and T10 both clamp to the single entry (2 lines)" \
+  || { echo "  FAIL: expected 2 loop-entry lines, got $n_jM"; fail=1; }
+check "HIST_CTL reads EN (reset 1, on again)"         '^[$]20000160 @ hex\. cr +00000001 *$'
+check "HIST_STAT.LOG2DEPTH = 12 (4096 entries)"       '^[$]20000164 @ [$]1F0000 and hex\. cr +000C0000 *$'
+check "entry 1023 has registers (REGS, REP 1)"         '^[$]3FF [$]20000168 ! [$]20000170 @ hex\. cr +00000401 *$'
+check "entry 1024 has none"                           '^[$]400 [$]20000168 ! [$]20000170 @ hex\. cr +00000001 *$'
+check "...but its address is there"                   '^[$]400 [$]20000168 ! [$]2000016C @ .*hex\. cr +0000060[036] *$'
+check "HIST_STAT.LOG2RDEPTH = 10 (1024 entries)"      '^[$]20000164 @ [$]3E00000 and hex\. cr +01400000 *$'
+check "newest entry: A = 26, F = 00 in ENT2"          '^0 [$]20000168 ! [$]20000174 @ hex\. cr +26000000 *$'
+absent "no unknown words"                             'not found'
+if grep -aq 'p1a-ERR' "$WORK/M.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part M)"; fail=1; fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

@@ -197,6 +197,12 @@ entity MicrocomputerZ80CPM is
 		ssp_bp_type		: out std_logic_vector(2 downto 0);
 		ssp_bp_addr		: out std_logic_vector(27 downto 0);
 		ssp_bp_pc		: out std_logic_vector(15 downto 0);
+		-- instruction history (ssp_hist): one pulse per instruction the T80
+		-- starts, with the logical and physical address of its opcode fetch.
+		ssp_hist_ev		: out std_logic;
+		ssp_hist_addr	: out std_logic_vector(15 downto 0);
+		ssp_hist_phys	: out std_logic_vector(27 downto 0);
+		ssp_hist_regs	: out std_logic_vector(111 downto 0);	-- {A F B C D E H L SP IX IY}
 		-- R50 front-panel sense ports (D-05, SSP_DESIGN 11.6): the debounced
 		-- toggle bank S31..S0 and the encoder cursor, read by the Z80 at
 		-- $FC-$FF and $FB.  All zero while no panel board is present.
@@ -227,6 +233,9 @@ architecture struct of MicrocomputerZ80CPM is
 	signal cpuDataOut				: std_logic_vector(7 downto 0);
 	signal cpuDataIn				: std_logic_vector(7 downto 0);
 	signal cpuDbgRegisters			: std_logic_vector(211 downto 0);
+	-- instruction history: the active register set the T80 exports in REG
+	-- (BC/DE/HL follow EXX), packed {A F B C D E H L SP IX IY}
+	signal hist_regs_in				: std_logic_vector(111 downto 0);
 
 	-- T80 pins before z80_bus_mux (the names above are the Z80 nets
 	-- AFTER the mux: n_MREQ/n_IORQ/n_RD/n_WR/n_M1, cpuAddress, cpuDataOut,
@@ -659,6 +668,7 @@ port map (
 	insn_start => t80_insn_start,
 	addr       => t80_addr,
 	phys       => mmu_phys_addr,
+	regs       => hist_regs_in,
 	din_in     => tramp_din,
 	din_out    => t80_din,
 	hit        => ssp_bp_hit,
@@ -666,7 +676,11 @@ port map (
 	hit_type   => ssp_bp_type,
 	hit_addr   => ssp_bp_addr,
 	hit_pc     => ssp_bp_pc,
-	injecting  => open
+	injecting  => open,
+	istart      => ssp_hist_ev,
+	istart_addr => ssp_hist_addr,
+	istart_phys => ssp_hist_phys,
+	istart_regs => ssp_hist_regs
 );
 
 ssp_cpu_cen        <= cpu_cen;
@@ -680,6 +694,10 @@ ssp_ts             <= t80_ts;
 ssp_alt            <= t80_alt;
 ssp_would_boundary <= t80_would_boundary;
 ssp_t80_reg        <= cpuDbgRegisters;
+hist_regs_in       <= cpuDbgRegisters(7 downto 0)     & cpuDbgRegisters(15 downto 8)    -- A, F
+                    & cpuDbgRegisters(95 downto 80)   & cpuDbgRegisters(111 downto 96)  -- BC, DE
+                    & cpuDbgRegisters(127 downto 112) & cpuDbgRegisters(63 downto 48)   -- HL, SP
+                    & cpuDbgRegisters(143 downto 128) & cpuDbgRegisters(207 downto 192);-- IX, IY
 
 -- The bus-request input is driven by the SSP. INT comes from the
 -- IntervalTimer ($D0-$D7), the Terminal and the ACIA devices

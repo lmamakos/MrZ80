@@ -333,6 +333,45 @@ $FFFFFFFF constant SSP_FP_RAW1_BITS ( field 31:0 )
 $20000158 constant SSP_FP_RAW2 ( R | last scanned frame bits 71:64, raw (SIG at 7:4) (R51) )
 $000000FF constant SSP_FP_RAW2_BITS ( field 7:0 )
 
+$20000160 constant SSP_HIST_CTL ( RW | instruction history (T command): EN = record instruction starts (reset 1; firmware clears it while it reads so the buffer holds still); CLR = write 1 to empty the buffer (self-clearing; reads 0). The history survives a Z80 reset )
+$00000001 constant SSP_HIST_CTL_EN ( field 0:0 )
+$00000002 constant SSP_HIST_CTL_CLR ( field 1:1 )
+
+$20000164 constant SSP_HIST_STAT ( R | instruction history fill: COUNT = valid entries (saturates at 2**LOG2DEPTH, then the oldest are overwritten); LOG2DEPTH = 12 (4096 entries); LOG2RDEPTH = log2 of how many of the newest entries also carry register state (10 = 1024; 0 = none, entries have no registers) )
+$0000FFFF constant SSP_HIST_STAT_COUNT ( field 15:0 )
+$001F0000 constant SSP_HIST_STAT_LOG2DEPTH ( field 20:16 )
+$03E00000 constant SSP_HIST_STAT_LOG2RDEPTH ( field 25:21 )
+
+$20000168 constant SSP_HIST_IDX ( RW | instruction history read index: 0 = newest entry, 1 = the one before, ... valid below COUNT; HIST_ENT0/1 show the entry at IDX a few clocks after it is written (an index at or past COUNT reads 0) )
+$0000FFFF constant SSP_HIST_IDX_IDX ( field 15:0 )
+
+$2000016C constant SSP_HIST_ENT0 ( R | entry at HIST_IDX: PHYS = physical address of the instruction's opcode fetch; FRAME = logical A15:A14. The logical address is {FRAME, PHYS[13:0]} -- the MMU only remaps the top two address bits into a 14-bit page, so the low 14 bits are common )
+$0FFFFFFF constant SSP_HIST_ENT0_PHYS ( field 27:0 )
+$30000000 constant SSP_HIST_ENT0_FRAME ( field 29:28 )
+
+$20000170 constant SSP_HIST_ENT1 ( R | entry at HIST_IDX: REP = how many times in a row the same instruction (same logical and physical address) was executed: 1 = once; JR $, JP $, DJNZ $ and LDIR/CPIR-style repeats do not make new entries but count here, saturating at 1023; REGS = this entry has register state in HIST_ENT2..5 (only the newest 2**LOG2RDEPTH entries do) )
+$000003FF constant SSP_HIST_ENT1_REP ( field 9:0 )
+$00000400 constant SSP_HIST_ENT1_REGS ( field 10:10 )
+
+$20000174 constant SSP_HIST_ENT2 ( R | registers at the start of the entry's instruction (the state after the previous one; BC follows EXX); for a repeated instruction, those of its latest iteration; 0 unless HIST_ENT1.REGS )
+$FF000000 constant SSP_HIST_ENT2_A ( field 31:24 )
+$00FF0000 constant SSP_HIST_ENT2_F ( field 23:16 )
+$0000FF00 constant SSP_HIST_ENT2_B ( field 15:8 )
+$000000FF constant SSP_HIST_ENT2_C ( field 7:0 )
+
+$20000178 constant SSP_HIST_ENT3 ( R | entry registers, continued: DE and HL (the active set); 0 unless HIST_ENT1.REGS )
+$FF000000 constant SSP_HIST_ENT3_D ( field 31:24 )
+$00FF0000 constant SSP_HIST_ENT3_E ( field 23:16 )
+$0000FF00 constant SSP_HIST_ENT3_H ( field 15:8 )
+$000000FF constant SSP_HIST_ENT3_L ( field 7:0 )
+
+$2000017C constant SSP_HIST_ENT4 ( R | entry registers, continued: SP and IX; 0 unless HIST_ENT1.REGS )
+$FFFF0000 constant SSP_HIST_ENT4_SP ( field 31:16 )
+$0000FFFF constant SSP_HIST_ENT4_IX ( field 15:0 )
+
+$20000180 constant SSP_HIST_ENT5 ( R | entry registers, continued: IY; 0 unless HIST_ENT1.REGS )
+$0000FFFF constant SSP_HIST_ENT5_IY ( field 15:0 )
+
 $20000FF0 constant SSP_DEC_ERR_COUNT ( R | unimplemented-offset counter (saturating) )
 $000000FF constant SSP_DEC_ERR_COUNT_COUNT ( field 7:0 )
 

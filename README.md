@@ -271,6 +271,7 @@ PC=00E9 SP=FFFE AF=0044 BC=0000 DE=0000 HL=00C3
 | `G [aaaa]` | Resume the Z80, or restart it at `aaaa` |
 | `S [n]` | Single-step `n` instructions, one line each: the next instruction (PC, bytes, mnemonic) and the registers after the step (interrupts held off) |
 | `U [aaaa [n]]` | Unassemble `n` instructions (default 16): address, bytes, Z-80 mnemonic; knows the custom CPU instructions |
+| `T [n] [R]` | **Instruction history**: the last `n` (hex, default 10) instructions the Z80 executed, oldest first, newest last: back-count, logical and physical address, bytes, mnemonic. A loop that repeats in place (`JR $`, `DJNZ $`, `LDIR`) is one line with its count (`X1023`). `R` adds a line per entry with `A F BC DE HL SP IX IY` as they were when that instruction started, for the newest 1024 entries. `T CLEAR` / `T OFF` / `T ON` empty the history / stop / resume recording and show the fill. Needs the Z80 parked; the history survives `RESET CPU` |
 | `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port |
 | `MAP` | The four MMU frames and the physical pages they map |
 | `PHY` / `LOG` | Examine/deposit by **28-bit physical** SDRAM address (`0000000`–`7FFFFFF`, bypassing the MMU) or by the Z80's logical address |

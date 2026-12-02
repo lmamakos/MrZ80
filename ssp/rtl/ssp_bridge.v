@@ -70,7 +70,9 @@ module ssp_bridge #(
     // the p1a simulation lane shortens it so the timeout path is testable.
     parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000,
     // R51: virtual-board ESC dead-man (clk_sys cycles, 2 s); shortened in sim
-    parameter [26:0] VESC_T = 27'd100_000_000
+    parameter [26:0] VESC_T = 27'd100_000_000,
+    parameter        HIST_AW = 12,       // instruction history: 2**AW address entries
+    parameter        HIST_RW = 10        // ... of which the newest 2**RW also carry registers (0 = none)
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -187,6 +189,11 @@ module ssp_bridge #(
     input  wire [2:0]  bp_hit_type,      // {W, R, X}
     input  wire [27:0] bp_hit_addr,
     input  wire [15:0] bp_hit_pc,
+    // instruction history (ssp_hist): one pulse per instruction the Z80 starts
+    input  wire        hist_ev,
+    input  wire [15:0] hist_addr,         // logical address of its opcode fetch
+    input  wire [27:0] hist_phys,         // physical address of the same
+    input  wire [111:0] hist_regs,        // registers then: {A F B C D E H L SP IX IY}
 
     // ---------------- front panel (R50; fp_capture at the integrator) -------
     input  wire        fp_present,
@@ -259,6 +266,9 @@ module ssp_bridge #(
         `SSP_RIDX_FP_VCTRL, `SSP_RIDX_FP_VFRAME0, `SSP_RIDX_FP_VFRAME1,
         `SSP_RIDX_FP_VFRAME2, `SSP_RIDX_FP_SCAN, `SSP_RIDX_FP_RAW0,
         `SSP_RIDX_FP_RAW1, `SSP_RIDX_FP_RAW2,
+        `SSP_RIDX_HIST_CTL, `SSP_RIDX_HIST_STAT, `SSP_RIDX_HIST_IDX,
+        `SSP_RIDX_HIST_ENT0, `SSP_RIDX_HIST_ENT1, `SSP_RIDX_HIST_ENT2,
+        `SSP_RIDX_HIST_ENT3, `SSP_RIDX_HIST_ENT4, `SSP_RIDX_HIST_ENT5,
         `SSP_RIDX_TICK_US, `SSP_RIDX_UART_TXDATA, `SSP_RIDX_UART_RXDATA,
         `SSP_RIDX_UART_STAT, `SSP_RIDX_UART_CTRL, `SSP_RIDX_DEC_ERR_COUNT:
             offset_known = 1'b1;
@@ -817,6 +827,7 @@ module ssp_bridge #(
             tramp_addr <= 16'd0; step_ctl <= 11'd0;
             step_err <= 1'b0; step_go <= 1'b0;
             bp0 <= 32'd0; bp1 <= 32'd0; bp2 <= 32'd0; bp3 <= 32'd0;
+            hist_en <= 1'b1; hist_idx <= 16'd0;
             bp_hit_r <= 7'd0; bp_hit_addr_r <= 28'd0; bp_hit_pc_r <= 16'd0;
             bp_pending <= 1'b0; bp_pend_x <= 1'b0;
             eng_log_addr <= 28'd0; eng_log_data <= 8'd0;
@@ -1006,6 +1017,11 @@ module ssp_bridge #(
                     if (mem_wmask[2]) led_data1[23:16] <= w2;
                 end
                 `SSP_RIDX_ESC_CHAR:   if (mem_wmask[0]) esc_char <= w;
+                `SSP_RIDX_HIST_CTL:   if (mem_wmask[0]) hist_en <= w[0];
+                `SSP_RIDX_HIST_IDX: begin
+                    if (mem_wmask[0]) hist_idx[7:0]  <= w;
+                    if (mem_wmask[1]) hist_idx[15:8] <= w1;
+                end
                 `SSP_RIDX_UART_TXDATA: if (mem_wmask[0]) begin
                                           uart_tx_wdata_r <= w;
                                           uart_tx_wr_r    <= 1'b1;
@@ -1089,6 +1105,32 @@ module ssp_bridge #(
 
     // ------------------------------------------------ breakpoints (R50) ---
     assign bp_cfg  = {bp3, bp2, bp1, bp0};
+
+    // ---- instruction history (ssp_hist; T command) --------------------------
+    // HIST_CTL.CLR is a one-clock pulse from a write of 1 to bit 1; HIST_IDX
+    // selects the entry HIST_ENT0/1 show (registered in the buffer, so the data
+    // follows the index by one clock -- firmware reads many clocks later).
+    localparam [4:0] HIST_AW5 = HIST_AW;
+    localparam [4:0] HIST_RW5 = HIST_RW;
+    reg         hist_en;
+    reg  [15:0] hist_idx;
+    wire        hist_clr = wr_fire && (widx == `SSP_RIDX_HIST_CTL)
+                           && mem_wmask[0] && w[1];
+    wire [HIST_AW:0] hist_count;
+    wire [27:0] hist_phys_q;
+    wire [1:0]  hist_frame;
+    wire [9:0]  hist_rep;
+    wire [111:0] hist_regs_q;
+    wire        hist_regs_ok;
+    ssp_hist #(.AW(HIST_AW), .RW(HIST_RW)) u_hist (
+        .clk (clk), .rst_n (rst_n),
+        .en (hist_en), .clr (hist_clr),
+        .ev (hist_ev), .ev_addr (hist_addr), .ev_phys (hist_phys),
+        .ev_regs (hist_regs),
+        .rd_idx (hist_idx), .count (hist_count),
+        .rd_phys (hist_phys_q), .rd_frame (hist_frame), .rd_rep (hist_rep),
+        .rd_regs (hist_regs_q), .rd_regs_ok (hist_regs_ok)
+    );
     assign bp_arm  = ssp_active & rv_ctrl_ok;     // = the FW park gating (B1)
     assign bp_xsup = step_busy;                   // step / continue (B5)
 
@@ -1273,6 +1315,18 @@ module ssp_bridge #(
         `SSP_RIDX_FP_RAW0:       q_reg = fp_frame[31:0];
         `SSP_RIDX_FP_RAW1:       q_reg = fp_frame[63:32];
         `SSP_RIDX_FP_RAW2:       q_reg = {24'd0, fp_frame[71:64]};
+        `SSP_RIDX_HIST_CTL:      q_reg = {31'd0, hist_en};
+        `SSP_RIDX_HIST_STAT:     q_reg = {6'd0, HIST_RW5, HIST_AW5,
+                                          {(16-(HIST_AW+1)){1'b0}}, hist_count};
+        `SSP_RIDX_HIST_IDX:      q_reg = {16'd0, hist_idx};
+        `SSP_RIDX_HIST_ENT0:     q_reg = {2'd0, hist_frame, hist_phys_q};
+        `SSP_RIDX_HIST_ENT1:     q_reg = {21'd0, hist_regs_ok, hist_rep};
+        `SSP_RIDX_HIST_ENT2:     q_reg = {hist_regs_q[111:104], hist_regs_q[103:96],
+                                          hist_regs_q[95:88],   hist_regs_q[87:80]};
+        `SSP_RIDX_HIST_ENT3:     q_reg = {hist_regs_q[79:72],   hist_regs_q[71:64],
+                                          hist_regs_q[63:56],   hist_regs_q[55:48]};
+        `SSP_RIDX_HIST_ENT4:     q_reg = hist_regs_q[47:16];
+        `SSP_RIDX_HIST_ENT5:     q_reg = {16'd0, hist_regs_q[15:0]};
         `SSP_RIDX_ESC_CHAR:      q_reg = {24'd0, esc_char};
         `SSP_RIDX_TICK_US:       q_reg = tick_us;
         `SSP_RIDX_UART_RXDATA:   q_reg = {24'd0, uart_rx_avail ? uart_rx_rnext

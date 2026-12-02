@@ -71,6 +71,8 @@ entity ssp_bp is
         insn_start : in  std_logic;                       -- T80 export (R50)
         addr       : in  std_logic_vector(15 downto 0);   -- T80 address
         phys       : in  std_logic_vector(27 downto 0);   -- MMU output
+        regs       : in  std_logic_vector(111 downto 0) := (others => '0');
+                                                          -- {A F B C D E H L SP IX IY} (history)
 
         -- CPU data input override (chained after ssp_tramp)
         din_in     : in  std_logic_vector(7 downto 0);
@@ -82,7 +84,17 @@ entity ssp_bp is
         hit_type   : out std_logic_vector(2 downto 0);    -- W R X
         hit_addr   : out std_logic_vector(27 downto 0);
         hit_pc     : out std_logic_vector(15 downto 0);
-        injecting  : out std_logic                        -- diagnostics
+        injecting  : out std_logic;                       -- diagnostics
+
+        -- instruction-start event for the history buffer (ssp_hist): a 1-clk
+        -- pulse at the opcode fetch of every instruction the T80 itself starts,
+        -- with the logical and physical address of that fetch.  Not for a
+        -- prefixed byte, an interrupt acknowledge, a HALT re-fetch, engine
+        -- cycles (parked) or the reset-vector trampoline.
+        istart      : out std_logic;
+        istart_addr : out std_logic_vector(15 downto 0);
+        istart_phys : out std_logic_vector(27 downto 0);
+        istart_regs : out std_logic_vector(111 downto 0)  -- the registers at that instant
     );
 end ssp_bp;
 
@@ -102,6 +114,11 @@ architecture rtl of ssp_bp is
     signal type_r    : std_logic_vector(2 downto 0) := (others => '0');
     signal addr_r    : std_logic_vector(27 downto 0) := (others => '0');
     signal pc_r      : std_logic_vector(15 downto 0) := (others => '0');
+
+    signal ist_r     : std_logic := '0';
+    signal ist_addr_r : std_logic_vector(15 downto 0) := (others => '0');
+    signal ist_phys_r : std_logic_vector(27 downto 0) := (others => '0');
+    signal ist_regs_r : std_logic_vector(111 downto 0) := (others => '0');
 
     -- per-slot fields
     function s_x(c : std_logic_vector; n : natural) return std_logic is
@@ -129,6 +146,7 @@ begin
     begin
         if rising_edge(clk) then
             hit_r <= '0';
+            ist_r <= '0';
             if rst_n = '0' then
                 st     <= IDLE;
                 rd_q   <= '0';
@@ -155,6 +173,12 @@ begin
                 xok := fetch and insn_start = '1' and halt_n = '1';
                 if xok then
                     last_pc <= addr;
+                    if tramp_act = '0' then
+                        ist_r      <= '1';
+                        ist_addr_r <= addr;
+                        ist_phys_r <= phys;
+                        ist_regs_r <= regs;
+                    end if;
                 end if;
 
                 -- injection state: OPC = overriding this opcode read with 18,
@@ -218,5 +242,9 @@ begin
     hit_addr  <= addr_r;
     hit_pc    <= pc_r;
     injecting <= '1' when st /= IDLE else '0';
+    istart      <= ist_r;
+    istart_addr <= ist_addr_r;
+    istart_phys <= ist_phys_r;
+    istart_regs <= ist_regs_r;
 
 end rtl;

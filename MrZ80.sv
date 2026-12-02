@@ -1176,6 +1176,10 @@ wire [3:0]  ssp_bp_slots;
 wire [2:0]  ssp_bp_type;
 wire [27:0] ssp_bp_addr;
 wire [15:0] ssp_bp_pc;
+wire        ssp_hist_ev;                 // instruction history: one pulse per instruction start
+wire [15:0] ssp_hist_addr;
+wire [27:0] ssp_hist_phys;
+wire [111:0] ssp_hist_regs;              // {A F B C D E H L SP IX IY} at that instruction's start
 wire        ssp_irq, ssp_rv_alive;
 // M3 (R40): parked physical memory client seam (ssp_mem_client lives in the core)
 wire        ssp_ph_req, ssp_ph_we, ssp_ph_done, ssp_ph_err;
@@ -1296,6 +1300,10 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .ssp_bp_type        (ssp_bp_type),
     .ssp_bp_addr        (ssp_bp_addr),
     .ssp_bp_pc          (ssp_bp_pc),
+    .ssp_hist_ev        (ssp_hist_ev),          // instruction history
+    .ssp_hist_addr      (ssp_hist_addr),
+    .ssp_hist_phys      (ssp_hist_phys),
+    .ssp_hist_regs      (ssp_hist_regs),
     .fp_sense_sw        (fp_sw),                // R50 panel sense ports $FC-$FF
     .fp_sense_enc       (fp_enc_cnt),           //     and $FB
     .ssp_vdu_own        (ssp_vdu_show),         // R44: keys to the SSP terminal
@@ -1359,7 +1367,12 @@ ssp_vdu ssp_vdu
     .B        (ssp_vdu_b)
 );
 
-ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000)) ssp_top
+// Instruction history (T command): HIST_AW = log2 of the entries kept (12 = 4096),
+// HIST_RW = log2 of how many of the newest also keep the Z80 registers (10 = 1024; 0 =
+// none).  Each address entry is 40 bits, each register entry 112: M10K blocks used are
+// about 4 x 2**(AW-10) + 12 x 2**(RW-10).
+ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
+          .HIST_AW(12), .HIST_RW(10)) ssp_top
 (
     .clk            (clk_sys),
     .rst_n          (~reset_sys),
@@ -1409,6 +1422,10 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000)) ssp_top
     .bp_hit_type    (ssp_bp_type),
     .bp_hit_addr    (ssp_bp_addr),
     .bp_hit_pc      (ssp_bp_pc),
+    .hist_ev        (ssp_hist_ev),          // instruction history (ssp_hist in the bridge)
+    .hist_addr      (ssp_hist_addr),
+    .hist_phys      (ssp_hist_phys),
+    .hist_regs      (ssp_hist_regs),
     .sys_rst_req    (ssp_sys_rst_req),
     .eng_own        (ssp_eng_own),
     .eng_addr       (ssp_eng_addr),

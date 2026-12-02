@@ -128,6 +128,10 @@ module ssp_p1a_top (
     wire [2:0]  bp_hit_type;
     wire [27:0] bp_hit_addr;
     wire [15:0] bp_hit_pc;
+    wire        hist_ev;                 // instruction history: BFM -> bridge
+    wire [15:0] hist_addr;
+    wire [27:0] hist_phys;
+    wire [111:0] hist_regs;
 
 
     // debug taps from the BFM
@@ -421,6 +425,8 @@ module ssp_p1a_top (
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
         .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
         .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
+        .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
+        .hist_regs (hist_regs),
         .tramp_arm (tramp_arm), .tramp_target (tramp_target),
         .tramp_done (tramp_done),
         .eng_own (eng_own), .eng_addr (eng_addr), .eng_dout (eng_dout),
@@ -464,6 +470,8 @@ module ssp_p1a_top (
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
         .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
         .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
+        .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
+        .hist_regs (hist_regs),
         .guest_rxd (guest_rxd), .baud_increment (BAUD),
         .inject_wait (inject_wait),
         .fetch_count (fetch_count),

@@ -82,6 +82,7 @@ module tb_panel;
     wire [127:0] bp_cfg;
     wire        bp_arm, bp_xsup, bp_hit;
     wire [3:0]  bp_slots;  wire [2:0] bp_type;  wire [27:0] bp_addr;  wire [15:0] bp_pc;
+    wire        hist_ev;  wire [15:0] hist_addr;  wire [27:0] hist_phys;  wire [111:0] hist_regs;
     wire [31:0] fetch_count, guest_rx_count, io_wr_count, freeze_acc;
     wire [7:0]  guest_rx_last, io_wr_port, io_wr_data;
     wire        parked_dbg;
@@ -105,6 +106,8 @@ module tb_panel;
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup), .bp_hit (bp_hit),
         .bp_hit_slots (bp_slots), .bp_hit_type (bp_type), .bp_hit_addr (bp_addr),
         .bp_hit_pc (bp_pc),
+        .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
+        .hist_regs (hist_regs),
         .eng_own (eng_own), .eng_addr (eng_addr), .eng_dout (eng_dout),
         .eng_mreq_n (eng_mreq_n), .eng_iorq_n (eng_iorq_n), .eng_rd_n (eng_rd_n),
         .eng_wr_n (eng_wr_n), .eng_m1_n (eng_m1_n), .eng_mrd_t1 (eng_mrd_t1),
@@ -132,6 +135,8 @@ module tb_panel;
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup), .bp_hit (bp_hit),
         .bp_hit_slots (bp_slots), .bp_hit_type (bp_type), .bp_hit_addr (bp_addr),
         .bp_hit_pc (bp_pc),
+        .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
+        .hist_regs (hist_regs),
         .guest_rxd (1'b1), .baud_increment (16'd2416), .inject_wait (1'b0),
         .fetch_count (fetch_count), .guest_rx_count (guest_rx_count),
         .guest_rx_last (guest_rx_last), .io_wr_port (io_wr_port),

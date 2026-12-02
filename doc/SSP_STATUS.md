@@ -1,6 +1,9 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-11-23** (every `PANEL` lever also answers to its function's name
+Updated: **2026-12-02** (the **instruction history** and the monitor's `T` command:
+a hardware ring of the logical and physical address of every executed instruction,
+with a repeat count, plus `A F BC DE HL SP IX IY` for the newest 1024 -- D-45;
+simulation-green, not on hardware, not committed — §4.6) · **2026-11-23** (every `PANEL` lever also answers to its function's name
 -- `PANEL EXAMINE`, `DEPNEXT`, `RUN`, `RESET CPU`, ... -- owner directed; firmware
 only, simulation-green, not committed — §4.5) · **2026-11-21** (R51: a **virtual front panel** -- the SSP drives the switch
 interface through bridge registers, monitor command `PANEL`, so the panel engine is
@@ -58,6 +61,7 @@ Planning documents are not kept outside `doc/`.
 | R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `reset_from_mount` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
+| Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 
 ### 1.2 What is on hardware
 
@@ -108,7 +112,7 @@ with post-fit runs).
 - Firmware: Mecrisp-Quintus port in `ssp/fw/`; monitor in
   `ssp/fw/apps/monitor.fs` (`E D G R I O MAP PHY LOG S U F ?`, plus
   `RESET CPU` / `RESET SYSTEM` and unique-prefix matching since R47, `B` / `BC`
-  since R50, `PANEL` since R51).
+  since R50, `PANEL` since R51, `T` instruction history since D-45).
   monitor.fs may
   contain `\ @include <repo-relative file>` lines, expanded by
   `sim/ssp/dictbuild.sh` (used for the shared disassembler core).
@@ -116,6 +120,18 @@ with post-fit runs).
   (commands in §7).
 
 ### 1.4 Known gaps
+
+- **The instruction history (D-45) is simulation-only.**  The event stream and the
+  registers are proven on the real T80 and MMU (`make -C sim bp`, cases 10-13:
+  prefixes, `DJNZ`/`LDIR` iterations, HALT, interrupt wake, remapped addresses,
+  every register including right after the instruction that wrote it); the buffer by
+  `make -C sim hist`; the monitor path against the Z80 BFM (smoke Part M, which
+  models only A and SP).  Not stored: `R`, `I`, `IFF`, `IM`, the shadow `AF'/BC'/DE'/HL'`
+  (only the active set), and `PC` beyond the address itself.  The block-RAM page is
+  not reachable by physical address, so a `T` line for code there reads its bytes by
+  logical address, and says `(NOT MAPPED NOW)` if the map has changed since -- the
+  SDRAM branch of that logic is not exercised by any simulation (the BFM's code is
+  all on the block-RAM side), only the physical read path it uses is (Part G).
 
 - **R51 is simulation-only** (the virtual panel, D-44): smoke Part L drives it through
   the real `fp_capture` and `fp_engine` against the Z80 BFM; nothing has run on the
@@ -556,6 +572,45 @@ export; 300–363 is what fits.
 
 ---
 
+### 4.6 Instruction history (D-45): built, simulation-green
+
+`T [n] [R]` lists the last `n` (hex, default 16) executed instructions, oldest first, the
+newest last.  A line is `back-count logical physical bytes mnemonic [Xrepeat]`; with `R`
+each entry gets a second line `A=.. F=.. BC=.. DE=.. HL=.. SP=.. IX=.. IY=..` -- the state
+when that instruction started -- for the newest `REGS` entries (`T CLEAR`, `T ON` and
+`T OFF` show the fill and `REGS`).  An instruction that repeats in place is one line with
+its count (`X1023` saturates); a loop of several instructions is not collapsed.  After a
+breakpoint stop the last line is the instruction the breakpoint is on (it has not run);
+after `S`, `G` or a panel step it has.  The Z80 must be parked, as for `U`.
+
+```
+.T 3 R
+0002 0606 EEFC606  C3 00 06      JP 0600h
+     A=26 F=00 BC=0000 DE=0000 HL=0000 SP=FFFE IX=0000 IY=0000
+0001 0600 EEFC600  3A 34 12      LD A, (1234h)
+     A=26 F=00 BC=0000 DE=0000 HL=0000 SP=FFFE IX=0000 IY=0000
+0000 0603 EEFC603  32 35 12      LD (1235h), A
+     A=26 F=00 BC=0000 DE=0000 HL=0000 SP=FFFE IX=0000 IY=0000
+```
+
+**Tuning.**  `ssp_top` parameters `HIST_AW` (log2 of the entries, 12) and `HIST_RW` (log2
+of how many of the newest also keep registers, 10; 0 = none) are set on the instance in
+`MrZ80.sv`; M10K cost is about 4 x 2^(AW-10) for the addresses and 12 x 2^(RW-10) for the
+registers.  Registers for all 4096 would be about 64 blocks.  `HIST_STAT` reports both.
+
+**Quartus 17.0 full compile** (build_id 261202): 17,338 ALMs (41 %), 381 of 553 RAM
+blocks (69 %), 3.07 M of 5.66 M block-memory bits; worst setup slack 0.82 ns (the HDMI
+framework clock), the two PLL clocks the core runs on 2.24 and 2.27 ns, hold, recovery,
+removal and pulse-width all positive.  The history is 16 + 12 of those blocks.
+
+**Hardware check** (§4.3 style): flash the new bitstream, escape into the monitor,
+`T CLEAR`, `G` and escape again after a second: `T` should show the program's real loop,
+`T R` its registers, `T CLEAR` the fill `ENTRIES=` / `REGS=0400`.  Things only hardware can
+show: that the registers are settled at the sample point at the board's real clock (the
+bench proves it on the T80 at the production 1-in-5 enable), and that no `T` line reads
+`(NOT MAPPED NOW)` or `RD ERR` for code in SDRAM.
+
+
 ## 5. Owner questions outstanding
 
 | # | Question | Blocks |
@@ -697,7 +752,8 @@ make -C sim p1a-vcd               # traced twin, +VCD -> sim/ssp/p1a.vcd
 make -C sim tramp                 # G aaaa: ssp_tramp vs the REAL T80 (GHDL, 176 checks)
 make -C sim tramp-p1a             # G aaaa: FW-side handshake on the p1a lane
 make -C sim uart-fifo             # ssp_uart RX FIFO unit bench, depths 8 and 128 (iverilog)
-make -C sim dict-rtl smoke-p1a    # monitor dictionary build (~12 min since R51) + operator-session smoke (Parts A-L: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints, R51 virtual panel)
+make -C sim dict-rtl smoke-p1a    # monitor dictionary build (~12 min since R51) + operator-session smoke (Parts A-M: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints, R51 virtual panel, M instruction history T)
+make -C sim hist                   # ssp_hist unit bench (buffer layout, repeats, wrap, hold, clear, register ring; Verilator, seconds)
 make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
 make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset (GHDL, R44), ~5 s

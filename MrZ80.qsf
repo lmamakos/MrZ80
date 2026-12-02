@@ -374,6 +374,7 @@ set_global_assignment -name QIP_FILE Components/TERMINAL/CGABoldRomReduced.qip
 set_global_assignment -name SEARCH_PATH ssp/rtl
 set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_top.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_bridge.v
+set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_hist.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_uart.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/fp_engine.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/fp_capture.v

@@ -94,4 +94,13 @@ W1C, RCW (shared FW/engine, G-3).
 | 0x150 | `FP_RAW0` | R | `00000000` | BITS 31:0 | last scanned frame bits 31:0, raw (before the checks and debounce): bring-up view of the real or virtual chain (R51) |
 | 0x154 | `FP_RAW1` | R | `00000000` | BITS 31:0 | last scanned frame bits 63:32, raw (R51) |
 | 0x158 | `FP_RAW2` | R | `00000000` | BITS 7:0 | last scanned frame bits 71:64, raw (SIG at 7:4) (R51) |
+| 0x160 | `HIST_CTL` | RW | `00000001` | EN 0:0; CLR 1:1 | instruction history (T command): EN = record instruction starts (reset 1; firmware clears it while it reads so the buffer holds still); CLR = write 1 to empty the buffer (self-clearing; reads 0). The history survives a Z80 reset |
+| 0x164 | `HIST_STAT` | R | `00000000` | COUNT 15:0; LOG2DEPTH 20:16; LOG2RDEPTH 25:21 | instruction history fill: COUNT = valid entries (saturates at 2**LOG2DEPTH, then the oldest are overwritten); LOG2DEPTH = 12 (4096 entries); LOG2RDEPTH = log2 of how many of the newest entries also carry register state (10 = 1024; 0 = none, entries have no registers) |
+| 0x168 | `HIST_IDX` | RW | `00000000` | IDX 15:0 | instruction history read index: 0 = newest entry, 1 = the one before, ... valid below COUNT; HIST_ENT0/1 show the entry at IDX a few clocks after it is written (an index at or past COUNT reads 0) |
+| 0x16C | `HIST_ENT0` | R | `00000000` | PHYS 27:0; FRAME 29:28 | entry at HIST_IDX: PHYS = physical address of the instruction's opcode fetch; FRAME = logical A15:A14. The logical address is {FRAME, PHYS[13:0]} -- the MMU only remaps the top two address bits into a 14-bit page, so the low 14 bits are common |
+| 0x170 | `HIST_ENT1` | R | `00000000` | REP 9:0; REGS 10:10 | entry at HIST_IDX: REP = how many times in a row the same instruction (same logical and physical address) was executed: 1 = once; JR $, JP $, DJNZ $ and LDIR/CPIR-style repeats do not make new entries but count here, saturating at 1023; REGS = this entry has register state in HIST_ENT2..5 (only the newest 2**LOG2RDEPTH entries do) |
+| 0x174 | `HIST_ENT2` | R | `00000000` | A 31:24; F 23:16; B 15:8; C 7:0 | registers at the start of the entry's instruction (the state after the previous one; BC follows EXX); for a repeated instruction, those of its latest iteration; 0 unless HIST_ENT1.REGS |
+| 0x178 | `HIST_ENT3` | R | `00000000` | D 31:24; E 23:16; H 15:8; L 7:0 | entry registers, continued: DE and HL (the active set); 0 unless HIST_ENT1.REGS |
+| 0x17C | `HIST_ENT4` | R | `00000000` | SP 31:16; IX 15:0 | entry registers, continued: SP and IX; 0 unless HIST_ENT1.REGS |
+| 0x180 | `HIST_ENT5` | R | `00000000` | IY 15:0 | entry registers, continued: IY; 0 unless HIST_ENT1.REGS |
 | 0xFF0 | `DEC_ERR_COUNT` | R | `00000000` | COUNT 7:0 | unimplemented-offset counter (saturating) |

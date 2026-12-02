@@ -33,10 +33,12 @@ rebuilt around two deliberate goals:
 Around those two goals sits a complete, practical microcomputer: 128 MB of
 SDRAM, an 80×25 color ANSI VGA terminal, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
-millisecond-resolution counters, a bootable ANS Forth, and an embedded RISC-V
-"system support processor" running Forth that gives the machine a
-PDP-11-ODT-style debug console. And none of this comes close to filling the
-chip: the current build occupies barely a third of the FPGA fabric, which
+millisecond-resolution counters, a programmable interval timer and interrupt
+source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
+page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
+running Forth that gives the machine a PDP-11-ODT-style debug console with
+breakpoints, single-step, an instruction history and a virtual front panel. And none of this comes close to filling the
+chip: the current build occupies about 41% of the FPGA's logic, which
 matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -72,6 +74,9 @@ world you program against. Every device is a chip-select in I/O space, and
 
 | Ports | Device | What it is |
 |-------|--------|-----------|
+| `$0E`–`$0F` | Cromemco Dazzler | Colour graphics: `$0E` enables the picture and sets its base address, `$0F` sets the format. Your writes into the picture window are snooped from the memory bus, so there is no DMA and no wait state (`doc/DAZZLER.md`). |
+| `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
+| `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
 | `$80`–`$81` | VGA text terminal | 80×25 ANSI terminal: color (SGR) attributes, cursor positioning, line erasure; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
@@ -80,7 +85,8 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, profile select for the blinkenlights (§4). |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
 | `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that never reset — monotonic across CPU resets, core reloads, everything. Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
-| `$FF` | Output latch | An IMSAI-style 8-bit latch that feeds the LED panel: `OUT ($FF),A` and the lights show your byte. |
+| `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
+| `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel; `OUT ($FF),A` and the lights show your byte. |
 
 Three details programmers will care about:
 
@@ -247,15 +253,19 @@ OSD. Your register map is
 a *software* artifact now. Dream it, edit the YAML, re-mount, and the panel
 physically re-interprets the machine.
 
-**Coming next (P2):** the other half of the IMSAI ritual — switches. A bridge
-board design exists for **32 toggle switches** (dual personality: panel inputs
-*and* classic sense switches readable by your Z80 code at `$FC`–`$FF`),
-two-way function levers for EXAM/DEPOSIT/START/BP-ARM/FREEZE, a rotary
-encoder, and a hardware **panel engine** that executes Reset, Step, Examine and
-Deposit *in the FPGA itself* — so the panel works even if the monitor firmware
-(§6) is absent or hung. The lights are shipping today; the switches are on the
-drawing board — literally: a **PCB design** to interface the panel to the
-MiSTer's USER header and drive the LED string is upcoming hardware work (§8).
+**The other half: switches.** The IMSAI ritual needs toggles as well as lamps,
+and the core side of that is built: a switch interface that scans **32 toggle
+switches** (dual personality: panel inputs *and* classic sense switches
+readable by your Z80 code at `$FC`–`$FF`), two-way function levers for
+EXAMINE/DEPOSIT/RUN/STOP/STEP and the rest, a rotary encoder, and a hardware
+**panel engine** that executes Reset, Step, Examine and Deposit *in the FPGA
+itself*, so the panel works even if the monitor firmware (§6) is absent or
+hung. What does not exist yet is the **board**: the switch interface has a
+schematic, and the PCB that connects it and the LED string to the MiSTer's USER
+header is upcoming hardware work (§8). Until then the SSP's **virtual front
+panel** (the monitor's `PANEL` command, §6) stands in for the board and is
+scanned by the real switch interface, so you can flick levers and set toggles
+from the console and watch the engine and your Z80 programs react.
 
 ---
 
@@ -383,8 +393,11 @@ The command set is deliberately tiny and classic:
 | `I aaaa` / `O aaaa dd` | **Input/Output** — master Z80 I/O ports while the CPU is parked |
 | `MAP` | **MMU decode** — the four logical frames and the physical pages they point at |
 | `S [n]` | **Single-step** — one line per instruction: `PC`, its bytes, the registers after the step and the **disassembled next instruction**; CR repeats; any key breaks out. `HALTED` when the CPU halts. |
+| `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z80 executed, oldest first: back-count, logical and physical address, bytes and mnemonic; an instruction that repeats in place is one line with its count (`X1023`). `R` adds the registers `A F BC DE HL SP IX IY` at the start of each of the newest 1024 entries. `T CLEAR` / `T OFF` / `T ON`. Recorded in hardware (`ssp_hist`, 4096 entries), so nothing runs slower and the history is there after a crash or `RESET CPU` |
 | `U [aaaa [n]]` | **Unassemble** — address, instruction bytes and Z-80 mnemonic, `n` instructions (default 16; a bare `U` carries on); `JR`/`DJNZ` show the target address; understands `F_NEXT`/`PUSHIX`/`POPIX`; any key breaks out. The decoder is the same source CamelFORTH uses (`forth/disasm/`) |
 | `PHY` / `LOG` | Switch examine/deposit between the **28-bit physical** SDRAM view (up to 7-digit addresses, `0000000`–`7FFFFFF`) and the Z80's logical, MMU-translated view |
+| `B [n aaaa [t]]` / `BC [n]` | **Breakpoints** — four hardware slots. `B` lists them; `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read or wrote it). The hardware compares physical addresses, so the same logical address in another bank never matches. A hit parks the Z80 and hands you the console with `BREAK n T @ppppppp PC=aaaa`; `G` steps off the breakpoint and carries on. `BC` clears one slot or all four |
+| `PANEL ...` | **Virtual front panel** — a stand-in for the panel board. `PANEL ON`/`OFF` plugs it in; `PANEL SW xxxxxxxx` sets the 32 toggles; levers by name (`PANEL EXAMINE`, `EXNEXT`, `DEPOSIT`, `DEPNEXT`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+`, `F8-` …), each followed by the engine's result line; `PANEL ENC`, `PUSH` and `ESC` work the encoder and the escape toggle |
 | `RESET CPU` | **Reset the Z80 only** — the CPU's own `/RESET` pin: it restarts at `$0000` with the MMU map, peripherals and memory exactly as they were. Needs the CPU parked |
 | `RESET SYSTEM` | **Reset the whole core** (~65 ms), the monitor too — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts, and the front-panel profile goes back to its default; type the escape again to get the monitor back |
 | `F` | Drop out of the ODT skin into the **raw Mecrisp Forth** that the monitor is written in |
@@ -577,13 +590,29 @@ bridge and the kernel runs whatever dictionary is in the ROM.
   the OSD.
 * **Interrupts held during stepping** so a 50 Hz clock tick can't hijack your
   trace; pending sources stay visible.
-* **Roadmap:** breakpoints with stop-before-execute (the hardware injects a
-  self-loop at the matched opcode so `PC` is exactly the breakpoint), a
-  16-entry jump-history ring, and
-  integration with the switch panel and lamp pages (profile 7 is reserved by
-  design for the monitor's own lamps). A mailbox at Z80 ports `$D0`–`$D3` is
-  reserved as the seed of HBIOS cooperation — the RomWBW world talking to the
-  Forth world deliberately, not just observingly.
+* **Instruction history (`T`):** a hardware ring records the address of every
+  instruction the Z80 starts — logical and physical, with a repeat count so a
+  waiting loop is one line — and, for the newest 1024, the registers
+  (`A F BC DE HL SP IX IY`) as they were when it started. After a stop, a
+  breakpoint or a crash you can see how the program got there, and `RESET CPU`
+  does not erase it. It costs the CPU nothing: it is a passive copy of what the
+  Z80's bus already shows. It replaces the earlier plan for a 16-entry
+  jump-history ring. Built and simulation-tested; not yet on hardware.
+* **Breakpoints (`B`):** four hardware slots comparing *physical* addresses, so
+  banking cannot fool them. An execute breakpoint stops *before* the
+  instruction runs: the hardware injects a self-loop at the matched opcode so
+  `PC` is exactly the breakpoint. Read and write breakpoints stop just after
+  the access. Built and simulation-tested; not yet on hardware.
+* **Virtual front panel (`PANEL`):** the SSP writes switch positions into the
+  same scanner the real board will use, so the panel engine, the Z80's sense
+  ports and the `EXAMINE`/`DEPOSIT`/`STEP` behaviour can be exercised and
+  demonstrated before the board exists.
+* **Roadmap:** lamp pages for the monitor's own state (profile 7 is reserved by
+  design for them) and the rest of the panel's modifiers (BP-ARM, FREEZE). The
+  once-planned Z80-to-monitor mailbox at `$D0`–`$D3` was withdrawn when those
+  ports became the interval timer; any future HBIOS cooperation — the RomWBW
+  world talking to the Forth world deliberately, not just observingly — would
+  need a new port window.
 
 **Status today:** the full escape → park → examine/deposit → resume cycle has
 been proven on hardware, as has transparency with the SSP disabled. The later
@@ -595,14 +624,17 @@ and then a check on the bench. Newest of all, the two reset commands —
 `RESET CPU` (the Z80 on its own) and `RESET SYSTEM` (the whole core, monitor
 included) — together with the rule that every command answers to any unique prefix
 of its name, are built, went through a full simulation campaign,
-and are **now confirmed on the bench (owner, 2026-11-06)**. It's a live development, and §7 says how to
-follow it.
+and were **confirmed on the bench (owner, 2026-11-06)**. Since then the monitor
+has grown breakpoints (`B`/`BC`), the virtual front panel (`PANEL`) and the
+instruction history (`T`). Each has been through a simulation campaign, the history
+against the real T80 as well, and each is **waiting for its first run on
+hardware**. It's a live development, and §7 says how to follow it.
 
 ---
 
 ## 7. Status at a glance
 
-*As of 2026-11-06.*
+*As of 2026-12-02.*
 
 | Area | State |
 |------|-------|
@@ -610,18 +642,23 @@ follow it.
 | Memory speed — SDRAM within 0.7% of block RAM | Working on hardware |
 | VGA ANSI terminal, serial console, RTC, timers, SD + image block devices | Working |
 | Front panel: 256-LED panel, profiles, OSD override | Shipping |
-| Front panel: switch panel + LED-driver PCB, hardware panel engine | PCB design upcoming; panel engine spec'd (P2) |
+| Front panel: hardware panel engine, switch interface and sense ports `$F8`–`$FF` | Built, simulation-green; idle until a board is present (`FP_LIVE` = 0). The 500 kHz scan clock on the USER header is verified on hardware (2026-11-13) |
+| Front panel: switch panel + LED-driver PCB | Switch-interface schematic done; board not built |
+| SSP: virtual front panel, monitor `PANEL` | Simulation-green; not yet on hardware |
 | CamelFORTH standalone & CP/M, custom instructions, RAM-disk blocks | Working |
 | CP/M 2.2/3.0 boot images | Working |
 | RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver is built but awaiting a hardware check, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
 | AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning (`REQUIREMENTS.md` item 6) | Working on hardware (owner, 2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
-| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D3` (`REQUIREMENTS.md` item 7) | Working on hardware (owner, 2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9) |
+| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7` (`REQUIREMENTS.md` item 7); `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (owner, 2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9); tick counter simulation only |
 | Cromemco Dazzler colour graphics page: ports `$0E`/`$0F`, write-snooped picture window, `doc/DAZZLER.md` | RTL done; synthesis clean; simulation lane `make -C sim dazzler` passes; demo `testing/dazzldemo.bin`; **hardware-verified 2026-11-06** (orientation V-1/V-2 closed; page scroll fixed by mirroring the terminal's 526-line frame) |
 | SSP monitor: escape/park/E/D/G/R | Proven on hardware |
 | SSP: `I`/`O`, `MAP`, `S` (single-step), `PHY`/`LOG` (physical SDRAM examine/deposit) | Working — verified in simulation and on hardware |
 | SSP: `U` (unassemble, shared with CamelFORTH's `DISASM`); `S` shows the next instruction | Working on hardware (owner, 2026-11-01 and 2026-11-02) |
 | SSP: `RESET CPU` / `RESET SYSTEM`, and unique-prefix command matching | Working on hardware (owner, 2026-11-06); simulation-green 189-check smoke + mutation campaign behind it |
-| SSP: breakpoints, BRAM-page physical access, panel integration | Roadmap |
+| SSP: instruction history `T` (every executed instruction's address, registers for the newest 1024) | Simulation-green, including against the real T80; not yet on hardware |
+| SSP: breakpoints `B`/`BC` (execute, read and write; physical-address compare) | Simulation-green; not yet on hardware |
+| SSP: BRAM-page physical access, lamp pages for the monitor, panel BP-ARM and FREEZE | Roadmap |
+| MuxLink: four extra ACIA ports and GPIO to an ESP32-S3 over two USER-port pins (`doc/MUXLINK_DESIGN.md`) | Design; phase-1 loopback link test only |
 | SSP: T-state/machine-cycle stepping | Shelved: no schedule |
 | SSP: monitor ROM (128 KB) loaded from the OSD, no FPGA rebuild; words compiled into it survive Reset SSP | Working on hardware (owner, 2026-11-01). Forth source packs from the OSD: not planned for now |
 | SSP on its own screen + keyboard; OSD "Enter SSP Monitor" | Working on hardware (owner, 2026-11-02) |
@@ -633,10 +670,11 @@ follow it.
 
 Headroom *is* a feature. The latest fit report puts the entire machine — CPU,
 MMU, SDRAM controller, terminal, UARTs, front-panel engine, the whole
-SSP — at **14,191 of 41,910 ALMs: about 34% of the FPGA's logic elements**,
-with under half the block-RAM bits and a third of the DSPs in use. Less than
-half the fabric spoken for — barely a third — is not a finish line; it's real
-estate. Another serial port, new peripherals, whatever gets dreamed up next:
+SSP, with its 4096-entry instruction history — at **17,338 of 41,910 ALMs:
+about 41% of the FPGA's logic elements**, with just over half the block-RAM
+bits (381 of 553 M10K blocks) in use. Well under half the logic spoken for is
+not a finish line; it's real estate. (The history is the largest recent
+consumer of memory: 28 of those blocks, and its depth is a build parameter.) Another serial port, new peripherals, whatever gets dreamed up next:
 there's a place for it.
 
 * **The memory penalty, designed out instead of cached over.** SDRAM used to
@@ -651,6 +689,12 @@ there's a place for it.
   interfaces to the MiSTer's USER header, drives the 256-WS2812 light strip,
   and carries the toggle bank, function levers and encoder from §4's panel
   engine. The IMSAI reference becomes physical.
+* **MuxLink, a serial expansion.** A designed (not yet built) multiplexed link
+  to an ESP32-S3 over two USER-port pins at 1 Mbaud: four more 6850-style serial
+  ports for RomWBW's ACIA driver, a block of GPIO, and a browser terminal and
+  Wi-Fi management on the ESP32 side, with the Z80 machine unaffected when the
+  ESP32 is absent. Only the phase-1 loopback link test exists
+  (`doc/MUXLINK_DESIGN.md`).
 * **PSG audio, now in.** The General Instrument **AY-3-8910** — the
   three-voice programmable sound generator (three square waves, noise,
   envelopes) that sang in the ZX Spectrum 128K, the Amstrad CPC, the Atari ST
@@ -824,6 +868,7 @@ a `.BIN` is not affected unless it executes `EI`.
 | [`doc/SSP_DESIGN.md`](SSP_DESIGN.md) / [`doc/SSP_STATUS.md`](SSP_STATUS.md) | SSP architecture and decisions / live milestone status |
 | [`doc/SSP_REGS.md`](SSP_REGS.md) | SSP bridge register map (generated from `ssp/regs/ssp_regs.csv`) |
 | [`doc/SSP_PANEL_UX.md`](SSP_PANEL_UX.md) | The classic switch-panel user-experience spec |
+| [`doc/DAZZLER.md`](DAZZLER.md) / [`doc/MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | The Cromemco Dazzler page, and the proposed ESP32 serial-expansion link |
 | [`HISTORY.md`](../HISTORY.md) / [`REQUIREMENTS.md`](../REQUIREMENTS.md) | Design rationale, development log, requirements and roadmap |
 | [`AGENTS.md`](../AGENTS.md) | Contributor guide: repository layout, build commands, toolchain |
 | `~/RomWBW/AGENTS.md`, `~/RomWBW/Source/HBIOS/itim.asm`, `mrz80sd.asm`, `cfg_MRZ80.asm` | The RomWBW side of §9: port status, drivers, configuration |

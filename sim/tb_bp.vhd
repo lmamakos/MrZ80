@@ -27,6 +27,18 @@
 --    slot on the target stops at the target
 --  9 physical: a slot on another bank's page never matches; a page mapped
 --    through two frames matches through both
+-- 10 instruction history events (ssp_bp istart): exactly one per instruction
+--    the T80 starts -- one for DD/CB/ED/DDCB instructions (not per prefix
+--    byte), one per DJNZ $ / LDIR iteration, one for HALT and none for its
+--    re-fetches, none for the trampoline's injected JP
+-- 11 interrupt: the acknowledge cycle is no instruction; the ISR's first fetch
+--    is, and the instruction after the HALT it woke from
+-- 12 physical in the event: logical 4100 and 8100 through two frames of one
+--    page give two events with different logical and the same physical address
+-- 13 registers in the event: each event carries A F BC DE HL SP IX IY as they were
+--    when the instruction started -- the state the previous instruction left,
+--    including the instruction right before (LD IY, XOR A, SCF, EXX) and the
+--    active set after EXX
 --
 -- Run from the project root:  sim/run_bp.sh
 
@@ -103,6 +115,20 @@ architecture sim of tb_bp is
     signal hit_pc     : std_logic_vector(15 downto 0);
     signal injecting  : std_logic;
 
+    -- instruction-start events (ssp_hist's feed), collected by the bench
+    signal ist        : std_logic;
+    signal ist_addr   : std_logic_vector(15 downto 0);
+    signal ist_phys   : std_logic_vector(27 downto 0);
+    signal int_n      : std_logic := '1';
+    signal hist_regs  : std_logic_vector(111 downto 0);
+    type nat_arr is array (0 to 1023) of natural;
+    type nat_vec is array (natural range <>) of natural;
+    type reg_arr is array (0 to 1023) of std_logic_vector(111 downto 0);
+    signal ist_regs   : std_logic_vector(111 downto 0);
+    signal h_r        : reg_arr := (others => (others => '0'));
+    signal h_a, h_p   : nat_arr := (others => 0);
+    signal hist_n     : natural := 0;
+
     -- the bench's "bridge": hold from hits + hold from the test sequence
     signal hold_tb    : std_logic := '0';
     signal hold_hit   : std_logic := '0';
@@ -138,7 +164,7 @@ begin
         generic map (Mode => 1, T2Write => 1, IOWait => 0)
         port map (
             RESET_n => t80_rst_n, CLK_n => clk, CEN => cen, WAIT_n => '1',
-            INT_n => '1', NMI_n => '1', BUSRQ_n => busrq_n,
+            INT_n => int_n, NMI_n => '1', BUSRQ_n => busrq_n,
             M1_n => m1_n, MREQ_n => mreq_n, IORQ_n => iorq_n, RD_n => rd_n,
             WR_n => wr_n, RFSH_n => open, HALT_n => halt_n, BUSAK_n => busak_n,
             A => addr, DI => din_cpu, DO => dout, MRD_T1 => open,
@@ -194,9 +220,29 @@ begin
             tramp_act => tr_act, busak_n => busak_n, m1_n => m1_n,
             mreq_n => mreq_n, rd_n => rd_n, wr_n => wr_n, halt_n => halt_n,
             insn_start => insn_start, addr => addr, phys => phys,
-            din_in => din_tr, din_out => din_cpu,
+            regs => hist_regs, din_in => din_tr, din_out => din_cpu,
             hit => hit, hit_slots => hit_slots, hit_type => hit_type,
-            hit_addr => hit_addr, hit_pc => hit_pc, injecting => injecting);
+            hit_addr => hit_addr, hit_pc => hit_pc, injecting => injecting,
+            istart => ist, istart_addr => ist_addr, istart_phys => ist_phys,
+            istart_regs => ist_regs);
+
+    -- the registers as ssp_hist's feed packs them: {A F B C D E H L SP IX IY}
+    hist_regs <= reg(7 downto 0) & reg(15 downto 8) & reg(95 downto 80) &
+                 reg(111 downto 96) & reg(127 downto 112) & reg(63 downto 48) &
+                 reg(143 downto 128) & reg(207 downto 192);
+
+    -- the history feed: every istart pulse is an event
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            if ist = '1' and hist_n < 1023 then
+                h_a(hist_n) <= to_integer(unsigned(ist_addr));
+                h_p(hist_n) <= to_integer(unsigned(ist_phys));
+                h_r(hist_n) <= ist_regs;
+                hist_n      <= hist_n + 1;
+            end if;
+        end if;
+    end process;
 
     -- the hit hold reaches the line HOLD_LAT clocks late, as through the bridge
     signal_hold_dly : block
@@ -343,7 +389,29 @@ begin
             check(hits = n0 and busak_n = '1', msg);
         end procedure;
 
+        -- events since h0 are exactly `exp` (logical addresses), nothing extra
+        procedure check_seq(h0 : natural; exp : nat_vec; msg : string) is
+            variable good : boolean := (hist_n - h0 >= exp'length);
+        begin
+            if good then
+                for k in 0 to exp'length - 1 loop
+                    if h_a(h0 + k) /= exp(exp'low + k) then
+                        good := false;
+                        report "    event " & integer'image(k) & ": got " &
+                               to_hstring(std_logic_vector(to_unsigned(h_a(h0 + k), 16))) &
+                               " want " &
+                               to_hstring(std_logic_vector(to_unsigned(exp(exp'low + k), 16)));
+                    end if;
+                end loop;
+            else
+                report "    only " & integer'image(hist_n - h0) & " events, want " &
+                       integer'image(exp'length);
+            end if;
+            check(good, msg);
+        end procedure;
+
         variable n0 : natural;
+        variable h0 : natural;
         variable ok : boolean;
     begin
         -- ---------------------------------------------------------- image
@@ -364,6 +432,24 @@ begin
         poke(16#0500#, x"3E05" & x"D3B1" & x"3E05" & x"D3B2" & x"C30041");
         poke(16#04100#, x"76");                 -- page 1: NOT the code we run
         poke(16#14100#, x"C30081");             -- page 5: JP 8100 (via frame 2)
+        -- case 10: 0600 NOP ; LD A,12 ; LD IX,1234 ; BIT 0,A ; NEG ; BIT 0,(IX+5) ;
+        --          060F LD B,3 ; 0611 DJNZ $ ; 0613 LD HL,0700 ; LD DE,0800 ;
+        --          LD BC,3 ; 061C LDIR ; 061E HALT
+        poke(16#0600#, x"00" & x"3E12" & x"DD213412" & x"CB47" & x"ED44" &
+                       x"DDCB0546" & x"0603" & x"10FE" & x"210007" & x"110008" &
+                       x"010300" & x"EDB0" & x"76");
+        poke(16#0700#, x"010203");
+        -- case 11: 0640 IM 1 ; EI ; HALT ; NOP ; JR $ ; ISR 0038 INC A ; EI ; RET
+        poke(16#0640#, x"ED56" & x"FB" & x"76" & x"00" & x"18FE");
+        poke(16#0038#, x"3C" & x"FB" & x"C9");
+        -- case 13: 0680 EXX ; LD BC,AA11 ; LD DE,BB22 ; LD HL,CC33 ; 068A EXX ;
+        --   068B LD A,11 ; LD B,22 ; LD C,33 ; LD D,44 ; LD E,55 ; LD H,66 ; LD L,77 ;
+        --   0699 LD SP,9000 ; 069C LD IX,1234 ; 06A0 LD IY,5678 ; 06A4 XOR A ;
+        --   06A5 SCF ; 06A6 EXX ; 06A7 JR $
+        poke(16#0680#, x"D9" & x"0111AA" & x"1122BB" & x"2133CC" & x"D9" &
+                       x"3E11" & x"0622" & x"0E33" & x"1644" & x"1E55" & x"2666" &
+                       x"2E77" & x"310090" & x"DD213412" & x"FD217856" & x"AF" &
+                       x"37" & x"D9" & x"18FE");
 
         sys_rst_n <= '0';  clks(20);  sys_rst_n <= '1';
         hold_tb <= '1';                         -- park at the first boundary
@@ -512,6 +598,88 @@ begin
         cont;
         expect_hit(n0 + 1, "001", 16#14100#, 16#8100#, 16#8100#,
                    "the same page through frame 2 (logical 8100)");
+
+        -- ---------------------------------------------------------- case 10
+        report "case 10: instruction-start events";
+        cfg <= OFF & OFF & OFF & OFF;
+        go(16#0600#);
+        h0 := hist_n;
+        wait until halt_n = '0' for 2 ms;
+        check(halt_n = '0', "the program reached HALT");
+        clks(3000);                                      -- HALT re-fetches 061F
+        check_seq(h0, (16#0600#, 16#0601#, 16#0603#, 16#0607#, 16#0609#, 16#060B#,
+                       16#060F#, 16#0611#, 16#0611#, 16#0611#, 16#0613#, 16#0616#,
+                       16#0619#, 16#061C#, 16#061C#, 16#061C#, 16#061E#),
+                  "one event per instruction: prefixes and DDCB once, DJNZ $ and " &
+                  "LDIR per iteration, HALT once, no trampoline JP");
+        check(hist_n = h0 + 17, "no event for the halted re-fetches (" &
+              integer'image(hist_n - h0) & " events)");
+        check(h_p(h0) = 16#0600#, "physical = logical in frame 0 / page 0");
+
+        -- ---------------------------------------------------------- case 11
+        report "case 11: interrupt wake from HALT";
+        go(16#0640#);
+        h0 := hist_n;
+        wait until halt_n = '0' for 2 ms;
+        check(halt_n = '0', "halted with interrupts on");
+        clks(500);
+        check(hist_n = h0 + 3, "IM 1, EI, HALT: three events");
+        int_n <= '0';
+        wait until iorq_n = '0' and m1_n = '0' for 2 ms;
+        check(iorq_n = '0' and m1_n = '0', "the interrupt was acknowledged");
+        int_n <= '1';
+        clks(4000);
+        check_seq(h0, (16#0640#, 16#0642#, 16#0643#, 16#0038#, 16#0039#, 16#003A#,
+                       16#0644#, 16#0645#, 16#0645#),
+                  "the acknowledge is no event; ISR fetches and the instruction " &
+                  "after the HALT are");
+
+        -- ---------------------------------------------------------- case 12
+        report "case 12: physical address in the event";
+        go(16#0500#);
+        h0 := hist_n;
+        clks(6000);
+        check_seq(h0, (16#0500#, 16#0502#, 16#0504#, 16#0506#, 16#0508#, 16#4100#,
+                       16#8100#, 16#8100#),
+                  "logical addresses through the remap");
+        check(h_p(h0 + 5) = 16#14100# and h_p(h0 + 6) = 16#14100#,
+              "4100 and 8100 are both physical 14100 (" &
+              to_hstring(std_logic_vector(to_unsigned(h_p(h0 + 5), 28))) & ", " &
+              to_hstring(std_logic_vector(to_unsigned(h_p(h0 + 6), 28))) & ")");
+
+        -- ---------------------------------------------------------- case 13
+        report "case 13: registers in the event";
+        go(16#0680#);
+        h0 := hist_n;
+        wait until hist_n >= h0 + 20 for 2 ms;
+        check_seq(h0, (16#0680#, 16#0681#, 16#0684#, 16#0687#, 16#068A#, 16#068B#,
+                       16#068D#, 16#068F#, 16#0691#, 16#0693#, 16#0695#, 16#0697#,
+                       16#0699#, 16#069C#, 16#06A0#, 16#06A4#, 16#06A5#, 16#06A6#,
+                       16#06A7#),
+                  "the register-setting program ran as expected");
+        -- field positions in the packed vector {A F B C D E H L SP IX IY}
+        -- event 12 = 0699 (before LD SP): A..L set by the seven loads before it
+        check(h_r(h0 + 12)(111 downto 104) = x"11" and h_r(h0 + 12)(95 downto 88) = x"22" and
+              h_r(h0 + 12)(87 downto 80) = x"33" and h_r(h0 + 12)(79 downto 72) = x"44" and
+              h_r(h0 + 12)(71 downto 64) = x"55" and h_r(h0 + 12)(63 downto 56) = x"66" and
+              h_r(h0 + 12)(55 downto 48) = x"77",
+              "A B C D E H L as the loads left them, the instruction before included");
+        check(h_r(h0 + 13)(47 downto 32) = x"9000", "SP = 9000 at 069C (LD SP just before)");
+        check(h_r(h0 + 14)(31 downto 16) = x"1234", "IX = 1234 at 06A0 (LD IX, DD prefix, just before)");
+        check(h_r(h0 + 15)(15 downto 0) = x"5678", "IY = 5678 at 06A4 (LD IY, FD prefix, just before)");
+        check(h_r(h0 + 15)(111 downto 104) = x"11", "A is still 11 before XOR A");
+        check(h_r(h0 + 16)(111 downto 104) = x"00" and h_r(h0 + 16)(103 downto 96) = x"44",
+              "A = 00, F = 44 at 06A5, the state XOR A just left");
+        check(h_r(h0 + 17)(103 downto 96) = x"45", "F = 45 at 06A6, after SCF (" &
+              to_hstring(h_r(h0 + 17)(103 downto 96)) & ")");
+        check(h_r(h0 + 17)(95 downto 80) = x"2233" and h_r(h0 + 17)(79 downto 64) = x"4455" and
+              h_r(h0 + 17)(63 downto 48) = x"6677", "BC DE HL = 2233 4455 6677 before EXX");
+        check(h_r(h0 + 18)(95 downto 80) = x"AA11" and h_r(h0 + 18)(79 downto 64) = x"BB22" and
+              h_r(h0 + 18)(63 downto 48) = x"CC33",
+              "BC DE HL = AA11 BB22 CC33 at 06A7: the active set after EXX");
+        check(h_r(h0 + 18)(47 downto 32) = x"9000" and h_r(h0 + 18)(31 downto 16) = x"1234" and
+              h_r(h0 + 18)(15 downto 0) = x"5678" and h_r(h0 + 18)(111 downto 96) = x"0045",
+              "SP IX IY A F unchanged across EXX");
 
         -- ---------------------------------------------------------- end
         errors <= e;

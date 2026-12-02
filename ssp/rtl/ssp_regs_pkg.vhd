@@ -340,6 +340,45 @@ package ssp_regs_pkg is
     constant C_SSP_FP_RAW2        : natural := 536871256;  -- 0x20000158 R | last scanned frame bits 71:64, raw (SIG at 7:4) (R51)
     constant C_SSP_FP_RAW2_BITS         : natural range 0 to 31 := 7;  -- field 7:0
 
+    constant C_SSP_HIST_CTL       : natural := 536871264;  -- 0x20000160 RW | instruction history (T command): EN = record instruction starts (reset 1; firmware clears it while it reads so the buffer holds still); CLR = write 1 to empty the buffer (self-clearing; reads 0). The history survives a Z80 reset
+    constant C_SSP_HIST_CTL_EN           : natural range 0 to 31 := 0;  -- field 0:0
+    constant C_SSP_HIST_CTL_CLR          : natural range 0 to 31 := 1;  -- field 1:1
+
+    constant C_SSP_HIST_STAT      : natural := 536871268;  -- 0x20000164 R | instruction history fill: COUNT = valid entries (saturates at 2**LOG2DEPTH, then the oldest are overwritten); LOG2DEPTH = 12 (4096 entries); LOG2RDEPTH = log2 of how many of the newest entries also carry register state (10 = 1024; 0 = none, entries have no registers)
+    constant C_SSP_HIST_STAT_COUNT        : natural range 0 to 31 := 15;  -- field 15:0
+    constant C_SSP_HIST_STAT_LOG2DEPTH    : natural range 0 to 31 := 20;  -- field 20:16
+    constant C_SSP_HIST_STAT_LOG2RDEPTH   : natural range 0 to 31 := 25;  -- field 25:21
+
+    constant C_SSP_HIST_IDX       : natural := 536871272;  -- 0x20000168 RW | instruction history read index: 0 = newest entry, 1 = the one before, ... valid below COUNT; HIST_ENT0/1 show the entry at IDX a few clocks after it is written (an index at or past COUNT reads 0)
+    constant C_SSP_HIST_IDX_IDX          : natural range 0 to 31 := 15;  -- field 15:0
+
+    constant C_SSP_HIST_ENT0      : natural := 536871276;  -- 0x2000016C R | entry at HIST_IDX: PHYS = physical address of the instruction's opcode fetch; FRAME = logical A15:A14. The logical address is {FRAME, PHYS[13:0]} -- the MMU only remaps the top two address bits into a 14-bit page, so the low 14 bits are common
+    constant C_SSP_HIST_ENT0_PHYS         : natural range 0 to 31 := 27;  -- field 27:0
+    constant C_SSP_HIST_ENT0_FRAME        : natural range 0 to 31 := 29;  -- field 29:28
+
+    constant C_SSP_HIST_ENT1      : natural := 536871280;  -- 0x20000170 R | entry at HIST_IDX: REP = how many times in a row the same instruction (same logical and physical address) was executed: 1 = once; JR $, JP $, DJNZ $ and LDIR/CPIR-style repeats do not make new entries but count here, saturating at 1023; REGS = this entry has register state in HIST_ENT2..5 (only the newest 2**LOG2RDEPTH entries do)
+    constant C_SSP_HIST_ENT1_REP          : natural range 0 to 31 := 9;  -- field 9:0
+    constant C_SSP_HIST_ENT1_REGS         : natural range 0 to 31 := 10;  -- field 10:10
+
+    constant C_SSP_HIST_ENT2      : natural := 536871284;  -- 0x20000174 R | registers at the start of the entry's instruction (the state after the previous one; BC follows EXX); for a repeated instruction, those of its latest iteration; 0 unless HIST_ENT1.REGS
+    constant C_SSP_HIST_ENT2_A            : natural range 0 to 31 := 31;  -- field 31:24
+    constant C_SSP_HIST_ENT2_F            : natural range 0 to 31 := 23;  -- field 23:16
+    constant C_SSP_HIST_ENT2_B            : natural range 0 to 31 := 15;  -- field 15:8
+    constant C_SSP_HIST_ENT2_C            : natural range 0 to 31 := 7;  -- field 7:0
+
+    constant C_SSP_HIST_ENT3      : natural := 536871288;  -- 0x20000178 R | entry registers, continued: DE and HL (the active set); 0 unless HIST_ENT1.REGS
+    constant C_SSP_HIST_ENT3_D            : natural range 0 to 31 := 31;  -- field 31:24
+    constant C_SSP_HIST_ENT3_E            : natural range 0 to 31 := 23;  -- field 23:16
+    constant C_SSP_HIST_ENT3_H            : natural range 0 to 31 := 15;  -- field 15:8
+    constant C_SSP_HIST_ENT3_L            : natural range 0 to 31 := 7;  -- field 7:0
+
+    constant C_SSP_HIST_ENT4      : natural := 536871292;  -- 0x2000017C R | entry registers, continued: SP and IX; 0 unless HIST_ENT1.REGS
+    constant C_SSP_HIST_ENT4_SP           : natural range 0 to 31 := 31;  -- field 31:16
+    constant C_SSP_HIST_ENT4_IX           : natural range 0 to 31 := 15;  -- field 15:0
+
+    constant C_SSP_HIST_ENT5      : natural := 536871296;  -- 0x20000180 R | entry registers, continued: IY; 0 unless HIST_ENT1.REGS
+    constant C_SSP_HIST_ENT5_IY           : natural range 0 to 31 := 15;  -- field 15:0
+
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0
 

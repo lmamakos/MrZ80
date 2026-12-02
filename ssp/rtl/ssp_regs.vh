@@ -803,6 +803,108 @@
 `define SSP_HI_FP_RAW2_BITS       7          // field high index
 `define SSP_LO_FP_RAW2_BITS       0          // field low index
 
+`define SSP_HIST_CTL         32'h20000160  // RW reset 32'h00000001 | instruction history (T command): EN = record instruction starts (reset 1; firmware clears it while it reads so the buffer holds still); CLR = write 1 to empty the buffer (self-clearing; reads 0). The history survives a Z80 reset
+`define SSP_RIDX_HIST_CTL     10'h058      // word index (offset/4)
+`define SSP_HIST_CTL_RESET 32'h00000001          // reset value
+`define SSP_HIST_CTL_RESET_2 2'h1     // reset, 2-bit sized
+`define SSP_HIST_CTL_EN             32'h00000001  // 0:0
+`define SSP_BIT_HIST_CTL_EN         0         // bit index
+`define SSP_HIST_CTL_CLR            32'h00000002  // 1:1
+`define SSP_BIT_HIST_CTL_CLR        1         // bit index
+
+`define SSP_HIST_STAT        32'h20000164  // R reset 32'h00000000 | instruction history fill: COUNT = valid entries (saturates at 2**LOG2DEPTH, then the oldest are overwritten); LOG2DEPTH = 12 (4096 entries); LOG2RDEPTH = log2 of how many of the newest entries also carry register state (10 = 1024; 0 = none, entries have no registers)
+`define SSP_RIDX_HIST_STAT    10'h059      // word index (offset/4)
+`define SSP_HIST_STAT_RESET 32'h00000000          // reset value
+`define SSP_HIST_STAT_RESET_26 26'h0     // reset, 26-bit sized
+`define SSP_HIST_STAT_COUNT          32'h0000FFFF  // 15:0
+`define SSP_HI_HIST_STAT_COUNT      15          // field high index
+`define SSP_LO_HIST_STAT_COUNT      0          // field low index
+`define SSP_HIST_STAT_LOG2DEPTH      32'h001F0000  // 20:16
+`define SSP_HI_HIST_STAT_LOG2DEPTH  20          // field high index
+`define SSP_LO_HIST_STAT_LOG2DEPTH  16          // field low index
+`define SSP_HIST_STAT_LOG2RDEPTH     32'h03E00000  // 25:21
+`define SSP_HI_HIST_STAT_LOG2RDEPTH 25          // field high index
+`define SSP_LO_HIST_STAT_LOG2RDEPTH 21          // field low index
+
+`define SSP_HIST_IDX         32'h20000168  // RW reset 32'h00000000 | instruction history read index: 0 = newest entry, 1 = the one before, ... valid below COUNT; HIST_ENT0/1 show the entry at IDX a few clocks after it is written (an index at or past COUNT reads 0)
+`define SSP_RIDX_HIST_IDX     10'h05A      // word index (offset/4)
+`define SSP_HIST_IDX_RESET 32'h00000000          // reset value
+`define SSP_HIST_IDX_RESET_16 16'h0     // reset, 16-bit sized
+`define SSP_HIST_IDX_IDX            32'h0000FFFF  // 15:0
+`define SSP_HI_HIST_IDX_IDX        15          // field high index
+`define SSP_LO_HIST_IDX_IDX        0          // field low index
+
+`define SSP_HIST_ENT0        32'h2000016C  // R reset 32'h00000000 | entry at HIST_IDX: PHYS = physical address of the instruction's opcode fetch; FRAME = logical A15:A14. The logical address is {FRAME, PHYS[13:0]} -- the MMU only remaps the top two address bits into a 14-bit page, so the low 14 bits are common
+`define SSP_RIDX_HIST_ENT0    10'h05B      // word index (offset/4)
+`define SSP_HIST_ENT0_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT0_RESET_30 30'h0     // reset, 30-bit sized
+`define SSP_HIST_ENT0_PHYS           32'h0FFFFFFF  // 27:0
+`define SSP_HI_HIST_ENT0_PHYS       27          // field high index
+`define SSP_LO_HIST_ENT0_PHYS       0          // field low index
+`define SSP_HIST_ENT0_FRAME          32'h30000000  // 29:28
+`define SSP_HI_HIST_ENT0_FRAME      29          // field high index
+`define SSP_LO_HIST_ENT0_FRAME      28          // field low index
+
+`define SSP_HIST_ENT1        32'h20000170  // R reset 32'h00000000 | entry at HIST_IDX: REP = how many times in a row the same instruction (same logical and physical address) was executed: 1 = once; JR $, JP $, DJNZ $ and LDIR/CPIR-style repeats do not make new entries but count here, saturating at 1023; REGS = this entry has register state in HIST_ENT2..5 (only the newest 2**LOG2RDEPTH entries do)
+`define SSP_RIDX_HIST_ENT1    10'h05C      // word index (offset/4)
+`define SSP_HIST_ENT1_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT1_RESET_11 11'h0     // reset, 11-bit sized
+`define SSP_HIST_ENT1_REP            32'h000003FF  // 9:0
+`define SSP_HI_HIST_ENT1_REP        9          // field high index
+`define SSP_LO_HIST_ENT1_REP        0          // field low index
+`define SSP_HIST_ENT1_REGS           32'h00000400  // 10:10
+`define SSP_BIT_HIST_ENT1_REGS       10         // bit index
+
+`define SSP_HIST_ENT2        32'h20000174  // R reset 32'h00000000 | registers at the start of the entry's instruction (the state after the previous one; BC follows EXX); for a repeated instruction, those of its latest iteration; 0 unless HIST_ENT1.REGS
+`define SSP_RIDX_HIST_ENT2    10'h05D      // word index (offset/4)
+`define SSP_HIST_ENT2_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT2_A              32'hFF000000  // 31:24
+`define SSP_HI_HIST_ENT2_A          31          // field high index
+`define SSP_LO_HIST_ENT2_A          24          // field low index
+`define SSP_HIST_ENT2_F              32'h00FF0000  // 23:16
+`define SSP_HI_HIST_ENT2_F          23          // field high index
+`define SSP_LO_HIST_ENT2_F          16          // field low index
+`define SSP_HIST_ENT2_B              32'h0000FF00  // 15:8
+`define SSP_HI_HIST_ENT2_B          15          // field high index
+`define SSP_LO_HIST_ENT2_B          8          // field low index
+`define SSP_HIST_ENT2_C              32'h000000FF  // 7:0
+`define SSP_HI_HIST_ENT2_C          7          // field high index
+`define SSP_LO_HIST_ENT2_C          0          // field low index
+
+`define SSP_HIST_ENT3        32'h20000178  // R reset 32'h00000000 | entry registers, continued: DE and HL (the active set); 0 unless HIST_ENT1.REGS
+`define SSP_RIDX_HIST_ENT3    10'h05E      // word index (offset/4)
+`define SSP_HIST_ENT3_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT3_D              32'hFF000000  // 31:24
+`define SSP_HI_HIST_ENT3_D          31          // field high index
+`define SSP_LO_HIST_ENT3_D          24          // field low index
+`define SSP_HIST_ENT3_E              32'h00FF0000  // 23:16
+`define SSP_HI_HIST_ENT3_E          23          // field high index
+`define SSP_LO_HIST_ENT3_E          16          // field low index
+`define SSP_HIST_ENT3_H              32'h0000FF00  // 15:8
+`define SSP_HI_HIST_ENT3_H          15          // field high index
+`define SSP_LO_HIST_ENT3_H          8          // field low index
+`define SSP_HIST_ENT3_L              32'h000000FF  // 7:0
+`define SSP_HI_HIST_ENT3_L          7          // field high index
+`define SSP_LO_HIST_ENT3_L          0          // field low index
+
+`define SSP_HIST_ENT4        32'h2000017C  // R reset 32'h00000000 | entry registers, continued: SP and IX; 0 unless HIST_ENT1.REGS
+`define SSP_RIDX_HIST_ENT4    10'h05F      // word index (offset/4)
+`define SSP_HIST_ENT4_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT4_SP             32'hFFFF0000  // 31:16
+`define SSP_HI_HIST_ENT4_SP         31          // field high index
+`define SSP_LO_HIST_ENT4_SP         16          // field low index
+`define SSP_HIST_ENT4_IX             32'h0000FFFF  // 15:0
+`define SSP_HI_HIST_ENT4_IX         15          // field high index
+`define SSP_LO_HIST_ENT4_IX         0          // field low index
+
+`define SSP_HIST_ENT5        32'h20000180  // R reset 32'h00000000 | entry registers, continued: IY; 0 unless HIST_ENT1.REGS
+`define SSP_RIDX_HIST_ENT5    10'h060      // word index (offset/4)
+`define SSP_HIST_ENT5_RESET 32'h00000000          // reset value
+`define SSP_HIST_ENT5_RESET_16 16'h0     // reset, 16-bit sized
+`define SSP_HIST_ENT5_IY             32'h0000FFFF  // 15:0
+`define SSP_HI_HIST_ENT5_IY         15          // field high index
+`define SSP_LO_HIST_ENT5_IY         0          // field low index
+
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)
 `define SSP_DEC_ERR_COUNT_RESET 32'h00000000          // reset value

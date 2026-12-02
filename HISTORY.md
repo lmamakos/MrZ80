@@ -4225,3 +4225,34 @@ but anything ≥ 512 -- writable via the `+1` page register or the file's
   `Components/FRONTPANEL/FP_RAM_Store.vhd`, `sim/tb_frontpanel.vhd`.
   Docs: `Components/FRONTPANEL/README.md` (+1 row, *Long capture
   chains*, file-record row).
+
+## Instruction history and the monitor's `T` command (2026-12-02)
+
+The SSP monitor can now show what the Z80 was doing before it stopped.  New hardware
+(`ssp/rtl/ssp_hist.v`) records, for every instruction the Z80 starts, the logical and
+physical address of its first opcode byte; the monitor's **`T [n] [R]`** lists the last
+`n` instructions, oldest first, with their bytes and disassembly.
+
+- **No cost to the CPU.**  It is a passive copy of what the breakpoint unit already sees
+  on the Z80's own bus; nothing in the T80 changed, and nothing waits on it.  It records
+  once per instruction, not per bus cycle: prefix bytes, interrupt acknowledges, the
+  re-fetches while halted, the SSP's own bus cycles and the reset trampoline are not
+  entries.  The history survives `RESET CPU`, so it is still there after a crash and
+  restart.
+- **Waiting loops are one line.**  An instruction that repeats in place -- `JR $`,
+  `DJNZ $`, one `LDIR` -- is a single entry with a repeat count (`X1023`), instead of
+  flushing the buffer.  A loop of several instructions is not collapsed.
+- **Registers for the recent past.**  The newest 1024 entries (of 4096) also keep
+  `A F BC DE HL SP IX IY` as they were when the instruction started; `T R` prints them
+  under each line.  Both depths are parameters (`HIST_AW`, `HIST_RW` on the `ssp_top`
+  instance in `MrZ80.sv`) so they can be tuned with experience; the registers for all
+  4096 would cost about 64 M10K blocks.
+- **Proved on the real CPU model.**  `make -C sim bp` runs the event stream and the
+  registers against the real T80 and MMU: prefixed and `DDCB` instructions, `DJNZ` and
+  `LDIR` iterations, HALT and the interrupt that wakes it, a remapped page seen through
+  two frames, and a program that sets every register in turn (including `LD IY`, `XOR A`,
+  `SCF` and `EXX` immediately before the sample).  Mutants of the filters are caught.
+  The buffer has its own unit bench (`make -C sim hist`) and the monitor path is smoke
+  Part M.  Not yet run on hardware.
+- It replaces the planned jump-history ring (`J`), which needed a T80 change and only saw
+  jumps.

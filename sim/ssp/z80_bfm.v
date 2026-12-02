@@ -108,6 +108,11 @@ module z80_bfm (
     output reg  [2:0]  bp_hit_type,
     output reg  [27:0] bp_hit_addr,
     output reg  [15:0] bp_hit_pc,
+    // instruction history: one pulse per instruction start, as ssp_bp's istart
+    output reg         hist_ev,
+    output reg  [15:0] hist_addr,
+    output reg  [27:0] hist_phys,
+    output reg  [111:0] hist_regs,     // {A F B C D E H L SP IX IY}: only A and SP are modelled
 
     // console-side wire tap (guest ACIA RX model)
     input  wire        guest_rxd,
@@ -192,6 +197,7 @@ module z80_bfm (
         areg = 8'h00;  jr_cnt = 2'd0;  op = 8'h00;  g_wr = 1'b0;
         bp_hit = 1'b0;  bp_hit_slots = 4'd0;  bp_hit_type = 3'd0;
         bp_hit_addr = 28'd0;  bp_hit_pc = 16'd0;
+        hist_ev = 1'b0;  hist_addr = 16'd0;  hist_phys = 28'd0;  hist_regs = 112'd0;
     end
 
     // R50 breakpoint compare (twin of ssp_bp.vhd), on this model's "physical"
@@ -257,6 +263,7 @@ module z80_bfm (
     always @(posedge clk) begin
         tramp_done <= 1'b0;
         bp_hit     <= 1'b0;
+        hist_ev    <= 1'b0;
         g_wr       <= 1'b0;
         if (!cpu_rst_n) begin
             pc <= 16'h0000;              // Z80 reset vector
@@ -290,6 +297,14 @@ module z80_bfm (
                 m1_n <= (cyc == 2'd0) ? 1'b0 : 1'b1;
                 fetch_count <= fetch_count + 32'd1;
                 if (cyc == 2'd0 && jr_cnt == 2'd0) insn_pc <= pc;
+                // instruction history: the first opcode fetch of an instruction
+                // (not the HALT re-fetches, not the injected trampoline JP)
+                if (cyc == 2'd0 && jr_cnt == 2'd0 && !halted && !inj_armed) begin
+                    hist_ev   <= 1'b1;
+                    hist_addr <= pc;
+                    hist_phys <= phys_of(pc);
+                    hist_regs <= {areg, 8'h00, 48'd0, 16'hFFFE, 32'd0};   // A, F, BCDEHL, SP, IX, IY
+                end
                 if (jr_cnt != 2'd0) begin
                     // R50: the rest of the injected JR $ (PC stays put)
                     jr_cnt <= jr_cnt - 2'd1;

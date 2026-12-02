@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy
+.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -54,7 +54,7 @@ lint-ssp:
 	  -Wno-VARHIDDEN -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY \
 	  -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
 	  -Issp/rtl --top-module ssp_top \
-	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
+	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v
 	@echo lint-ssp: OK
 
@@ -64,7 +64,7 @@ p1a:
 	  -Issp/rtl \
 	  --top-module ssp_p1a_top -o ssp_p1a \
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
-	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
+	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
 	  -Mdir sim/ssp/obj_p1a
 
@@ -75,7 +75,7 @@ p1a-vcd:
 	  -Issp/rtl \
 	  --top-module ssp_p1a_top -o ssp_p1a_dbg \
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
-	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
+	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
 	  -Mdir sim/ssp/obj_p1adbg
 
@@ -115,6 +115,12 @@ integ-core:
 # real fabric into a Z80 program in interrupt modes 0 and 1 (GHDL, ~1 min)
 interval-timer:
 	$(ROOT)/sim/run_interval_timer.sh
+
+# Instruction-history buffer (ssp_hist: layout, newest-first reads, repeat counting,
+# wrap, hold, clear, register ring); the event stream and registers it is fed with
+# are proven on the real T80 by `make -C sim bp` (Verilator, seconds)
+hist:
+	$(ROOT)/sim/ssp/run_hist.sh
 
 # MuxLink physical layer (doc/MUXLINK_DESIGN.md): UART at 1 and 2 Mbaud
 # against a peer 2% fast and slow (Icarus Verilog, seconds)

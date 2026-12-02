@@ -96,6 +96,21 @@
 \                                   Z80 runs, then it re-parks and we resume
 \                 Each change is held long enough for the debounce: ~30 scan
 \                 frames (~6 ms) for a lever, toggle or press, 4 per encoder step.
+\   T [n] [R]     the instruction history: the last n (hex, default $10) instructions
+\                 the Z80 executed, OLDEST FIRST, the last line being the most
+\                 recent -- back-count, logical and physical address, bytes and
+\                 disassembly (the Z80 must be parked, as for U).  With R each
+\                 entry also gets a line with the registers A F BC DE HL SP IX IY
+\                 as they were when that instruction started (= after the one
+\                 before it); the hardware keeps them for the newest REGS entries
+\                 only (T CLEAR shows how many), older lines have none.  The hardware
+\                 records every instruction start (4096 entries, survives a Z80
+\                 reset); an instruction that repeats in place (JR $, DJNZ $,
+\                 LDIR ...) is one line with its count: `X1023`.  After a
+\                 breakpoint stop the last line is the instruction the breakpoint
+\                 is on (it has not run); after S, G or a panel step it has.
+\                   T CLEAR / T OFF / T ON   empty the history / stop / resume
+\                                   recording (also shows the fill and REGS)
 \   F             leave to the Forth REPL (`mon` re-enters)
 \   ? / H         help
 \ Numbers are hex, 1..8 digits, any case.  E/D use the Z80's LOGICAL space
@@ -607,7 +622,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ is the old glued form (E100, DA00, S10).  More than one prefix match, or a
 \ serious command (RESET) not spelled in full, prints the candidates.
 \ Command codes: 1 E 2 D 3 G 4 R 5 I 6 O 7 M 8 S 9 U 10 P 11 L 12 F 13 H 14 B 15 BC,
-\ 16 PANEL, 20 RESET
+\ 16 PANEL, 17 TRACE (T), 20 RESET
 \ (>= 20 = serious: must be typed in full).
 0 variable m-tok                              \ address of the command token
 0 variable m-tl                               \ its length
@@ -654,6 +669,7 @@ SSP_CTRL_ESC_BREAK_EN
   s" BREAK"      14 [char] B m-try
   s" BCLEAR"     15 0        m-try
   s" PANEL"      16 0        m-try
+  s" TRACE"      17 [char] T m-try
   s" RESET"      20 0        m-try ;
 : m-cands ( -- )                              \ ? TOKEN: NAME NAME ...
   ." ? " m-tok @ m-tl @ type ." :"
@@ -673,6 +689,7 @@ SSP_CTRL_ESC_BREAK_EN
   dup [char] S = if drop 8 exit then
   dup [char] U = if drop 9 exit then
   dup [char] B = if drop 14 exit then
+  dup [char] T = if drop 17 exit then
   drop 0 ;
 : m-pick ( -- code )                          \ 0 = nothing to run (already answered)
   0 m-pm !  m-resolve
@@ -925,6 +942,96 @@ SSP_CTRL_ESC_BREAK_EN
   s" ESC"  m-is? if m-pesc  exit then
   m-q ;
 
+\ ---- T : the instruction history (ssp_hist) ------------------------------------------
+\ HIST_IDX picks an entry (0 = newest); HIST_ENT0 = {FRAME 29:28, PHYS 27:0}, HIST_ENT1 =
+\ REP.  logical = {FRAME, PHYS[13:0]}: the MMU only remaps A15:A14 into a 14-bit page.
+\ Recording is stopped while the list is read (HIST_CTL.EN), so nothing moves under it.
+$10 constant m-tdef                           \ entries shown by a bare T
+0 variable m-hi                               \ the entry being shown
+0 variable m-hp                               \ its physical / logical address, repeat count
+0 variable m-hl
+0 variable m-hr
+0 variable m-tn
+0 variable m-tmd                              \ MD, restored after the listing
+0 variable m-ten                              \ HIST_CTL.EN, restored likewise
+0 variable m-treg                             \ T R: show the registers
+: m-hcount ( -- n )  SSP_HIST_STAT @ SSP_HIST_STAT_COUNT and ;
+: m-hstate ( -- )   \ HISTORY ON  ENTRIES=0123 OF 1000
+  ." HISTORY "
+  SSP_HIST_CTL @ SSP_HIST_CTL_EN and if ." ON  " else ." OFF " then
+  ." ENTRIES=" m-hcount m-h4  ."  OF "  1 SSP_HIST_STAT @ SSP_HIST_STAT_LOG2DEPTH and
+  16 rshift lshift m-h4
+  ."  REGS=" SSP_HIST_STAT @ SSP_HIST_STAT_LOG2RDEPTH and 21 rshift
+  dup if 1 swap lshift then m-h4 cr ;
+: m-hload ( i -- )
+  SSP_HIST_IDX !  SSP_HIST_IDX @ drop         \ the entry follows the index a clock later
+  SSP_HIST_ENT0 @  dup SSP_HIST_ENT0_PHYS and m-hp !
+  28 rshift 3 and 14 lshift  m-hp @ $3FFF and or  m-hl !
+  SSP_HIST_ENT1 @ $3FF and m-hr ! ;
+\ Where the instruction's bytes can be read now: its physical address if that is in
+\ SDRAM (right whatever the map is today), else (block RAM, which PHY cannot reach)
+\ its logical address if the map still sends it to the same physical address.
+: m-hsrc ( -- addr true | false )
+  m-hp @ $8000000 u< if  1 m-pa !  1 SSP_MD !  m-hp @ true exit then
+  m-hl @ m-xlate 0= if false exit then
+  m-hp @ = 0= if false exit then
+  0 m-pa !  0 SSP_MD !  m-hl @ true ;
+: m-hdis ( -- )
+  m-hsrc 0= if ." (NOT MAPPED NOW)" exit then
+  m-a !  0 m-dzbad !
+  m-a @ m-dlen m-k !
+  m-dzbad @ if ." RD ERR" exit then
+  m-a @ m-k @ m-ubytes  m-a @ dz-op drop ;
+: m-hregs ( -- )                              \ the registers line of the entry just loaded
+  SSP_HIST_ENT1 @ SSP_HIST_ENT1_REGS and 0= if exit then
+  ."      A=" SSP_HIST_ENT2 @ dup 24 rshift m-h2
+  ."  F=" dup 16 rshift m-h2
+  ."  BC=" $FFFF and m-h4
+  ."  DE=" SSP_HIST_ENT3 @ dup 16 rshift m-h4
+  ."  HL=" $FFFF and m-h4
+  ."  SP=" SSP_HIST_ENT4 @ dup 16 rshift m-h4
+  ."  IX=" $FFFF and m-h4
+  ."  IY=" SSP_HIST_ENT5 @ $FFFF and m-h4 cr ;
+: m-hline ( i -- )
+  dup m-hi !  m-hload
+  m-hi @ m-h4 space  m-hl @ m-h4 space  m-hp @ m-h7 space space
+  m-hdis
+  m-hr @ 1 > if ."   X" m-hr @ . then cr
+  m-treg @ if m-hregs then ;
+: m-tlist ( n -- )                            \ the n newest, oldest first
+  m-tn !
+  SSP_MD @ m-tmd !  SSP_HIST_CTL @ SSP_HIST_CTL_EN and m-ten !
+  0 SSP_HIST_CTL !                            \ freeze while reading
+  begin m-tn @ while
+    -1 m-tn +!  m-tn @ m-hline
+    m-key? if ." BREAK" cr 0 m-tn ! then
+  repeat
+  m-ten @ SSP_HIST_CTL !  m-tmd @ SSP_MD ! ;
+: m-trace ( -- )                              \ T [n] | T CLEAR | T ON | T OFF
+  0 m-bad !
+  m-pos @  m-token
+  s" CLEAR" m-is? if
+    drop m-end m-bad @ if m-q exit then
+    SSP_HIST_CTL @ SSP_HIST_CTL_EN and SSP_HIST_CTL_CLR or SSP_HIST_CTL !
+    m-hstate exit then
+  s" ON"    m-is? if
+    drop m-end m-bad @ if m-q exit then
+    SSP_HIST_CTL_EN SSP_HIST_CTL !  m-hstate exit then
+  s" OFF"   m-is? if
+    drop m-end m-bad @ if m-q exit then
+    0 SSP_HIST_CTL !  m-hstate exit then
+  m-pos !                                     \ not a word: read a count
+  m-tdef m-arg m-n !
+  0 m-treg !  m-spaces m-getc m-up [char] R = if
+    m-pos @ if m-pos @ 1- m-line + c@ m-digit 0< 0= if 1 m-bad ! then then   \ 2R is not 2 R
+    m-adv 1 m-treg !
+  then
+  m-end
+  m-bad @ m-n @ 0= or if m-q exit then
+  m-need-park 0= if exit then
+  m-hcount dup 0= if drop ." HISTORY EMPTY" cr exit then
+  m-n @ min m-tlist ;
+
 \ ---- command loop -----------------------------------------------------------------
 : m-help ( -- )
   ." E [AAAA [N]]  EXAMINE" cr
@@ -941,6 +1048,9 @@ SSP_CTRL_ESC_BREAK_EN
   ." RESET SYSTEM RESET THE WHOLE CORE, MONITOR TOO (MEMORY KEEPS STATE)" cr
   ." B [N AAAA [T]] BREAKPOINTS: LIST / SET SLOT N, T = X R W (DEFAULT X)" cr
   ." BC [N]       CLEAR BREAKPOINT N (NO N = ALL)" cr
+  ." T [N] [R]     HISTORY: THE LAST N (HEX, DEFAULT 10) INSTRUCTIONS RUN, OLDEST FIRST" cr
+  ."               R = ALSO THE REGISTERS AT EACH INSTRUCTION'S START (NEWEST ONLY)" cr
+  ." T CLEAR|ON|OFF  EMPTY THE HISTORY / STOP / RESUME RECORDING" cr
   ." PANEL [ON|OFF]  VIRTUAL FRONT PANEL: STATUS / PLUG IN / TAKE OUT" cr
   ." PANEL SW XXXXXXXX  SET THE TOGGLES S31..S0" cr
   ." PANEL FN+ / FN- [XXXXXXXX]  FLICK LEVER N (1-9), OPTIONALLY SET SW FIRST" cr
@@ -969,6 +1079,7 @@ SSP_CTRL_ESC_BREAK_EN
   dup 14 = if drop m-break exit then
   dup 15 = if drop m-bclear exit then
   dup 16 = if drop m-panel exit then
+  dup 17 = if drop m-trace exit then
   dup 20 = if drop m-reset exit then
   drop ;
 : m-cmd ( -- )

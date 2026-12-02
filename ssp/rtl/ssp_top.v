@@ -75,7 +75,9 @@ module ssp_top #(
     parameter [16:0] DICT_BASE = 17'h05000,
     // R39: step phase watchdog, passed to ssp_bridge (default = WDG_PARK budget)
     parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000,
-    parameter [26:0] VESC_T = 27'd100_000_000     // R51 virtual ESC dead-man
+    parameter [26:0] VESC_T = 27'd100_000_000,    // R51 virtual ESC dead-man
+    parameter        HIST_AW = 12,                // instruction history: 2**AW entries (addresses)
+    parameter        HIST_RW = 10                 // ... the newest 2**RW also keep the registers (0 = none)
 ) (
     input  wire        clk,             // clk_sys 50 MHz (shared domain)
     input  wire        rst_n,         // subsystem reset (the integrator's
@@ -138,6 +140,11 @@ module ssp_top #(
     input  wire [2:0]  bp_hit_type,
     input  wire [27:0] bp_hit_addr,
     input  wire [15:0] bp_hit_pc,
+    // instruction history: one pulse per instruction start (ssp_bp's istart)
+    input  wire        hist_ev,
+    input  wire [15:0] hist_addr,
+    input  wire [27:0] hist_phys,
+    input  wire [111:0] hist_regs,
     // engine master (mux inputs)
     output wire        eng_own,
     output wire [15:0] eng_addr,
@@ -334,7 +341,8 @@ module ssp_top #(
     wire        mon_txd, relay_txd;
     wire        console_own, parked;
 
-    ssp_bridge #(.STEP_TIMEOUT_T(STEP_TIMEOUT_T), .VESC_T(VESC_T)) u_bridge (
+    ssp_bridge #(.STEP_TIMEOUT_T(STEP_TIMEOUT_T), .VESC_T(VESC_T),
+                 .HIST_AW(HIST_AW), .HIST_RW(HIST_RW)) u_bridge (
         .clk (clk), .rst_n (srst_n),
         .mem_addr (mem_addr), .mem_wdata (mem_wdata), .mem_wmask (mem_wmask),
         .mem_rstrb (mem_rstrb), .mem_rdata (bridge_rdata),
@@ -375,6 +383,8 @@ module ssp_top #(
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
         .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
         .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
+        .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
+        .hist_regs (hist_regs),
         .fp_present (fp_present), .fp_sw (fp_sw), .fp_fn (fp_fn),
         .fp_enc_cnt (fp_enc_cnt), .fp_enc_commit (fp_enc_commit),
         .fp_enc_dbl (fp_enc_dbl),

@@ -21,7 +21,7 @@ build_run() { # $1 = top, rest = sources
 }
 build_run tb_fp_capture sim/ssp/tb_fp_capture.v sim/ssp/fp_board_model.v ssp/rtl/fp_capture.v
 build_run tb_panel sim/ssp/tb_panel.v sim/ssp/fp_board_model.v ssp/rtl/fp_capture.v \
-    ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
+    ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
     sim/ssp/ssp_sdp_ram.v sim/ssp/z80_bfm.v Components/RISCV/femtorv32_gracilis.v
 [ $fail -eq 0 ] && echo "panel: PASS" || echo "panel: FAIL"
 exit $fail

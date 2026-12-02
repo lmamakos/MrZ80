@@ -1092,7 +1092,8 @@ not by the SSP firmware.
   console to the monitor (whatever **SSP Console** says).  `G` hands it back.
 * **Commands:** `E`/`D` examine/deposit, `R` registers, `G [aaaa]` go/continue,
   `I`/`O` Z80 I/O ports, `MAP` MMU frames, `S [n]` single-step (interrupts held
-  off during the sequence), `U [aaaa [n]]` unassemble, `PHY`/`LOG` address mode,
+  off during the sequence), `U [aaaa [n]]` unassemble, `T [n] [R]` instruction history
+  (see below), `PHY`/`LOG` address mode,
   `RESET CPU` (Z80 only: the vent + `JP $0000`; MMU and peripherals untouched) and
   `RESET SYSTEM` (whole core ~65 ms, the SSP too, boot image and SDRAM kept: the
   OSD **Reset** depth), `F` raw Forth, `?` help.  Every command also answers to a
@@ -1102,6 +1103,17 @@ not by the SSP firmware.
   `0x0000000`-`0x7FFFFFF`, bypassing the MMU.  The block-RAM page (physical
   `0x8000000`) is not reachable in physical mode (rejected with `?`); use the
   logical view for it.  Physical access works only while the Z80 is parked.
+* **Instruction history (`T`):** `ssp/rtl/ssp_hist.v` records one entry per
+  instruction the Z80 starts -- the logical and physical address of its first opcode
+  byte, from the opcode fetch itself, so it costs the CPU nothing and survives a
+  `RESET CPU`.  Not recorded: the prefix bytes of one instruction, interrupt
+  acknowledge cycles, the re-fetches while halted, the SSP's own bus cycles, and the
+  trampoline's injected `JP`.  Consecutive executions of the same instruction (a
+  `JR $` wait loop, `DJNZ $`, `LDIR`) are one entry with a count.  The buffer holds
+  4096 entries (16 M10K blocks); the newest 1024 also keep `A F BC DE HL SP IX IY`
+  as they were when that instruction started (12 more M10K blocks; BC/DE/HL follow
+  `EXX`).  Both depths are parameters on the `ssp_top` instance in `MrZ80.sv`
+  (`HIST_AW`, `HIST_RW`); the bridge registers `HIST_*` report them.
 * **Reference:** user tour `doc/OVERVIEW.md` §6; design `doc/SSP_DESIGN.md`;
   live state `doc/SSP_STATUS.md`; register map `doc/SSP_REGS.md`.
 
