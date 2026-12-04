@@ -82,7 +82,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
-| `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, profile select for the blinkenlights (§4). |
+| `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
 | `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that never reset — monotonic across CPU resets, core reloads, everything. Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
@@ -160,6 +160,8 @@ The MrZ80 OSD menu, and what it means:
   tolerant.*
 * **Front Panel Profiles** (`.FPP`) and **Front Panel Profile** — load and
   live-select the blinkenlights maps (§4).
+* **Front Panel Lamps** — Software (the Z80's choice at `$A4`), Snapshot, LED
+  or Incandescent: how the blinkenlights render signal activity (§4).
 * **SSP Monitor / SSP Serial Escape / SSP Console / Enter SSP Monitor / Reset
   SSP** — enable and use the embedded debug console (§6), on the serial port or
   on its own screen with the keyboard. **SSP Monitor ROM** (`.MRZ`) loads a new
@@ -213,7 +215,9 @@ MrZ80 asks: *what if the CPU lives in an FPGA, and every internal signal is
 already visible?* Its answer is a strip of **256 WS2812/SK6812 RGB LEDs driven
 from a single FPGA pin** (the MiSTer USER header), refreshed 75 times a
 second, each LED independently colored and independently mapped to *any* bit of
-the machine.
+the machine. Every one of those bits is sampled continuously, about 130,000
+times a second, and each lamp glows in proportion to how much of the time its
+signal is true, just as a lamp wired straight to the signal would.
 
 What the LED string can show, straight out of the shipped core:
 
@@ -227,7 +231,23 @@ What the LED string can show, straight out of the shipped core:
 * A legacy **8-bit output latch** at port `$FF`, because an IMSAI panel isn't
   complete without a byte you drive yourself.
 
-Bus strobes last microseconds — invisible at 60 Hz. So the capture hardware
+**Choose the kind of lamp.** How a signal's activity turns into light is
+selectable, from software (port `$A4`) or live from the OSD item **Front Panel
+Lamps**:
+
+* **LED** (the default): brightness follows the signal's duty cycle, so the
+  low address lines of a running program sit at a steady half glow and a
+  rarely asserted line is faint, the way LEDs on a real panel look.
+* **Incandescent**: the same duty cycle drives a little thermal model of a
+  filament. Lamps warm up over a few tens of milliseconds, fade out more
+  slowly, and barely glow at low power, the look of a vintage panel with
+  bulbs.
+* **Snapshot**: each lamp is fully on or off from one sample per frame, which
+  is the crisp register-dump look and what the panel showed before
+  continuous sampling.
+
+Bus strobes last microseconds, too brief to register even as a duty cycle.
+So the capture hardware
 **stretches** selected pulses: a `/RD` or `/WR` glows for about 50 ms, long
 enough to see, and so do four interrupt lamps (the interval timer's request,
 the two UARTs' interrupt outputs, and `INT` as the CPU sees it). Reading memory
@@ -688,6 +708,7 @@ hardware**. It's a live development, and §7 says how to follow it.
 | Memory speed — SDRAM within 0.7% of block RAM | Working on hardware |
 | VGA ANSI terminal, serial console, RTC, timers, SD + image block devices | Working |
 | Front panel: 256-LED panel, profiles, OSD override | Shipping |
+| Front panel: duty-cycle sampling with Snapshot / LED / Incandescent lamp models | Shipping (verified on hardware 2026-12-04) |
 | Front panel: hardware panel engine, switch interface and sense ports `$F8`–`$FF` | Built, simulation-green; idle until a board is present (`FP_LIVE` = 0). The 500 kHz scan clock on the USER header is verified on hardware (2026-11-13) |
 | Front panel: switch panel + LED-driver PCB | Switch-interface schematic done; board not built |
 | SSP: virtual front panel, monitor `PANEL` | Simulation-green; not yet on hardware |
