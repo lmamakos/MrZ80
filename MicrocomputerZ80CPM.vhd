@@ -81,6 +81,10 @@ entity MicrocomputerZ80CPM is
 		-- OSD front-panel profile override: 0..7 = force that profile,
 		-- "1xxx" = none (Z-80 port $A7 selects). See FrontPanel_Subsystem.
 		fp_osd_profile	: in  std_logic_vector(3 downto 0) := "1111";
+		-- OSD front-panel lamp-model override: "0mm" = force model mm
+		-- (00 snapshot, 01 LED, 10 incandescent), "1xx" = none (Z-80
+		-- port $A4 bits 3:2 select). See FrontPanel_Subsystem.
+		fp_osd_lamp		: in  std_logic_vector(2 downto 0) := "100";
 
 		-- SDRAM client interface. The Z-80's logical address is
 		-- translated by the on-core MMU; any physical address that
@@ -1197,6 +1201,7 @@ fpSubsys : entity work.FrontPanel_Subsystem
 		fp_dl_data    => fp_dl_data,
 		profile_clear => fp_profile_clear,
 		osd_profile   => fp_osd_profile,
+		osd_lamp      => fp_osd_lamp,
 
 		led_serial   => fpLED_serial
 	);

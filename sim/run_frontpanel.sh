@@ -16,6 +16,7 @@ mkdir -p "$WORKDIR"
 GHDL_FLAGS=(--std=08 -fsynopsys --workdir="$WORKDIR")
 
 for f in Components/FRONTPANEL/FP_RAM_Store.vhd \
+         Components/FRONTPANEL/FP_Duty_Sampler.vhd \
          Components/FRONTPANEL/Transparent_Capture_Chain.vhd \
          Components/FRONTPANEL/FrontPanel_Subsystem.vhd \
          sim/tb_frontpanel.vhd; do

@@ -378,6 +378,13 @@ conflicting driver from the pin-swap commit. Clean this up so there is a
 single, correctly-commented signal path from `FrontPanel_Subsystem` to the
 physical pin.
 
+**2026-12-04: the once-per-frame snapshot and the missing fade are both
+superseded.** The chain is now sampled continuously and every LED shows
+its signal's duty cycle, through a selectable lamp model (snapshot, LED,
+incandescent with warm-up/cool-down) that blends the OFF and ON colours —
+the gradual fade this item deferred. See `HISTORY.md` (2026-12-04) and
+`Components/FRONTPANEL/README.md`.
+
 ### 4. Future: SDRAM execution performance (CPU clock and/or SDRAM cache)
 
 **Status.** SDRAM is now functionally reliable for sustained access and

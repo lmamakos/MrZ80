@@ -392,6 +392,7 @@ parameter CONF_STR = {
 	                                                  // indices 3,4: reserved for larger RAM-disk images (SDRAM, DSK-style slots)
 	"FC5,FPP,Front Panel Profiles;",                  // index 5: front-panel LED profiles -> FrontPanel_Subsystem (not SDRAM)
 	"OGJ,Front Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
+	"OST,Front Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
 	"OD,Boot Load Target,SDRAM,Block RAM;",          // status[13]: 0=BIN->SDRAM (default), 1=BIN->block RAM (debug, manual load only; NOT valid with "FC" auto-load)
 	"-;",
 	"S,IMG,SD card image;",
@@ -425,6 +426,8 @@ parameter CONF_STR = {
 // bit 20 = SSP Monitor enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = SSP Serial Escape ("OM"),
 // bit 23 = Reset SSP (trigger "TN"), bit 24 = SSP Console Serial/Video ("OO")
 // bits 25-26 = PSG Stereo ("OPQ"): 0 = Mono, 1 = ABC, 2 = ACB (3 unused, treated as Mono)
+// bit 27 = User Port ESP Link ("OR")
+// bits 28-29 = Front Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -1149,6 +1152,11 @@ wire        fp_profile_clear = hard_reset_req & ~hard_reset_d;
 // no CPU reset, no handshake with the Z-80. Anything else = no override.
 wire  [3:0] fp_osd_profile = (status[19:16] >= 4'd1 && status[19:16] <= 4'd8)
                              ? (status[19:16] - 4'd1) : 4'hF;
+// OSD lamp-model override (status[29:28]): 0 = "Software" -> no override
+// (3'b100: port $A4 bits 3:2 select); 1..3 -> force model 0..2 (snapshot,
+// LED, incandescent). Sampled once per LED frame, invisible to the Z-80.
+wire  [2:0] fp_osd_lamp = (status[29:28] == 2'd0) ? 3'b100
+                                                  : {1'b0, status[29:28] - 2'd1};
 
 // SSP seam nets (ssp_top instance below, after the core)
 // R44: SSP video terminal (ssp_vdu, below) -- also steers the Z80 terminal's keys
@@ -1225,6 +1233,7 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .fp_dl_data(ioctl_dout),
     .fp_profile_clear(fp_profile_clear),
     .fp_osd_profile(fp_osd_profile),
+    .fp_osd_lamp(fp_osd_lamp),
     .sdram_addr (z80_sdram_addr),
     .sdram_din  (z80_sdram_din),
     .sdram_we   (z80_sdram_we),

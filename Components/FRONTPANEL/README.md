@@ -21,6 +21,8 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 | Capture-chain length | `CHAIN_BITS => 384` at the `FrontPanel_Subsystem` instantiation |
 | LED count | `NUM_LEDS = 256` |
 | Refresh rate | 75 Hz (a `refresh_tick` every 666 666 clk at 50 MHz) |
+| Sampling rate | every chain bit, continuously: one pass per `CHAIN_BITS`+2 clk plus 0–3 clk jitter (≈ 130 kHz, ≈ 1 700 samples per 75 Hz frame) — see *Duty-cycle display and lamp models* |
+| Simulation (duty display) | `sim/tb_fp_duty.vhd` — duty accuracy, the three lamp models, the OSD override; `make -C sim fp-duty` |
 | Simulation | `sim/tb_frontpanel.vhd` — decodes the WS2812 stream and checks every LED; run via `sim/run_frontpanel.sh` |
 
 ### Current behaviour notes
@@ -28,10 +30,11 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 * Bits shift out of the capture chains **MSB-first**; with the default
   identity profile, LED *i* shows bit *i* of the chain in natural
   left-to-right order.
-* LED state changes are **instant**. Gradual fade between the ON and OFF
-  colours (simulated incandescent lag) is designed but not currently
-  implemented; the `+1` port was repurposed (see the register map) and
-  the fade machinery is future work.
+* Each LED shows the **duty cycle** of its signal over the last frame
+  (≈ 13 ms), blended between its OFF and ON colours, by default as an
+  LED wired to the signal would look (*lamp model* LED). An incandescent
+  model (gradual warm-up and cool-down) and the old instant on/off
+  *snapshot* are selectable — see *Duty-cycle display and lamp models*.
 * **Global brightness (`+0`) is live**: each output channel is scaled by
   the classic 8-bit `scale8` rule (`out = ch * bright / 256`); `0xFF` ≈
   full, `0x00` fully off.
@@ -52,7 +55,10 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 ## Concept
 
 If the CPU lives in an FPGA, every internal signal is observable — so
-show them all. Each LED has independent, programmable ON and OFF colours
+show them all, the way a real front panel would: every signal is sampled
+continuously, and an LED glows in proportion to how much of the time its
+signal is true, so a busy address line looks half-lit and a rarely
+asserted strobe looks faint. Each LED has independent, programmable ON and OFF colours
 (OFF is usually dim, not dark, so a register of all-zeros still glows
 faintly), and the mapping from LED to signal bit is a per-profile RAM
 table. Briefly-pulsed signals (interrupts, bus strobes) can be
@@ -73,7 +79,7 @@ downto 0)`, so the decoder sets the base).
 | `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset; the combined value saturates at the map-entry width, never wraps). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Meaningless only for chains up to 255 bits; see *Long capture chains*. |
 | `+2` | R/W | Global pointer (LED index used by `+3`, `+5`, `+6`). |
 | `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. |
-| `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. |
+| `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. Bits 3:2 = lamp model: `00` snapshot, `01` LED (default), `10` incandescent, `11` reserved (acts as LED): see *Duty-cycle display and lamp models*. Bits 7:4 read 0. Reset value `0x06`. |
 | `+5` | R/W | Mapping-table entry of the profile at the pointer (low byte). Reads and writes auto-advance the pointer. |
 | `+6` | R/W | Framebuffer bit at the pointer. Reads and writes auto-advance. |
 | `+7` | R/W | Active profile number (low 3 bits, reads 0..7, 0 after reset). |
@@ -85,15 +91,63 @@ Pointer auto-advance on `+3`/`+5`/`+6` wraps at `NUM_LEDS` back to 0.
 During its refresh cycles (M1 T3/T4, and HALT retries) the Z-80 puts the
 refresh address I:R on the address bus. With the hold-off enabled, the
 capture chain's input registers freeze for the duration of every refresh
-phase, so a frame snapshot can never catch I:R — the address and data
-LEDs keep showing the last real bus state (typically the address of the
-instruction being fetched, or the halted PC). Frames themselves are
-unaffected: nothing stalls, and the freeze lasts at most ~200 ns. Write
-`0` to bit 1 (e.g. `OUT $A4,0x00` for mirror mode without hold-off) to
-restore the raw sampling of earlier builds. The setting is global, not
-per profile, and resets to enabled. The SSP monitor reaches the same
-register with its `O` (output) command: `O A4 02` enables, `O A4 00`
-disables.
+phase, so no sample ever catches I:R — samples taken during a refresh
+repeat the last real bus state (typically the address of the instruction
+being fetched, or the halted PC), and the address LEDs' duty cycles
+describe only real bus cycles. Sampling itself is unaffected: nothing
+stalls, and the freeze lasts at most ~200 ns. Write `0` to bit 1 to let
+the refresh addresses through (a real panel wired to the bus would show
+them blended in). The setting is global, not per profile, and resets to
+enabled. Mind bits 3:2 when writing the register: `OUT $A4,0x06`
+(hold-off on, LED model, the reset value) or `OUT $A4,0x04` (hold-off
+off, LED model); `0x02`/`0x00`, the values earlier builds used, also
+select the snapshot lamp model. The SSP monitor reaches the same register
+with its `O` (output) command, e.g. `O A4 06`.
+
+## Duty-cycle display and lamp models
+
+**Sampling.** `FP_Duty_Sampler` runs the capture chain's latch-and-shift
+sequence back to back instead of once per frame: one *pass* is a latch, a
+settle clock, `CHAIN_BITS` shifts and 0–3 idle clocks of pseudo-random
+jitter — 386–389 clk for the shipped 384-bit chain, so every signal is
+sampled at ≈ 130 kHz, all of them at the same instant of each pass. Per
+chain position, a block-RAM accumulator counts the passes that saw a 1.
+Each `refresh_tick` closes a *window* at the next pass boundary (≈ 1 700
+passes at 75 Hz); the two accumulator banks swap, and the LED frame that
+follows shows the frozen window while the next one accumulates. The
+jitter keeps a program loop whose period is close to a pass length from
+phase-locking with the sampling and beating.
+
+What this resolves: a signal's duty cycle with a sampling noise of about
+±1 % (one standard deviation, worst at 50 %; ±1–2 counts of 255 on the
+LED), and anything above one sample per window (≈ 0.06 %). A 100 ns `/INT` pulse every 20 ms is 0.0005 % —
+it reads 0, as it would on a real LED wired to it. Short *events* are
+what the stretched and edge-strobe chain bits (276–283, 292–299) are
+for; they work as before (see their sections below).
+
+**Lamp models.** The renderer turns each LED's duty cycle *d* into a
+light level *L* (0..1) and shows
+
+    colour = (ON × L + OFF × (1 − L)) × brightness
+
+so an LED fades from its OFF colour to its ON colour, not from black.
+
+| `+4` bits 3:2 | Model | Light level |
+|---|---|---|
+| `00` | Snapshot | 1 or 0: the signal's value in the window's **last** pass. This is the instant on/off look of earlier builds, which sampled once per frame. |
+| `01` | **LED** (reset default) | *L = d*. An LED wired to the signal switches in microseconds; the eye averages its light, so it looks *d* bright. The WS2812's own PWM is linear, so no gamma correction is applied. |
+| `10` | Incandescent | A per-LED thermal state *T* follows *d* with a first-order lag: each frame it moves ½ of the way to a higher *d* (generic `K_UP` = 1) and ⅛ of the way to a lower one (`K_DN` = 3); *L = T²*. At 75 Hz a lamp reaches 90 % light ≈ 60 ms after switch-on and drops to 10 % ≈ 115 ms after switch-off, and a lamp at 30 % power glows at 9 %. |
+| `11` | reserved | behaves as LED |
+
+In framebuffer mode each LED's bit is fed through the same model as a
+duty of 0 or 100 %, so the incandescent fade works there too. A settled
+lamp always lands exactly on its ON or OFF colour.
+
+**OSD.** The OSD item **Front Panel Lamps** (`Software`, `Snapshot`,
+`LED`, `Incandescent`) overrides the lamp model on the fly, like **Front
+Panel Profile**: `Software` (default) lets `+4` bits 3:2 decide; the
+others force a model without touching what `+4` reads back. It is
+sampled once per frame and saved in the MiSTer settings.
 
 ## Profiles
 
@@ -271,20 +325,24 @@ Notes:
   `fpLatch` echo, and the edge-strobe copies at 292–299) need a profile
   that maps them explicitly (maps are 16-bit).
 * Edge-strobe bits (292–299) are the same eight signals captured by
-  `Strobe_Capture_Chain` instead: only the rising edge counts, the event is
-  latched so no refresh can miss it, and the LED holds for a *minimum* of
-  `HOLD_CYCLES` (20 ms at the default). Compare against the level-stretched
-  copies at 276–283 — with a dense bus the level stretcher keeps the lamp
-  permanently lit, while the edge strobe gives one flash per event, held at
-  least 20 ms even if the refresh cadence is much faster. RomWBW's 50 Hz tick
-  (20 ms) therefore makes `INT_TMR` and `INT_CPU` look steadily on; the
-  transparent `/INT` at 254 is the raw level and is too brief to see.
+  `Strobe_Capture_Chain` instead: only the rising edge counts, and the LED
+  holds for a *minimum* of `HOLD_CYCLES` (20 ms at the default). Compare
+  against the level-stretched copies at 276–283 — with a dense bus the
+  level stretcher keeps the lamp permanently lit, while the edge strobe
+  gives one flash per event. Under the duty-cycle display both kinds show
+  the duty of their *stretched* signal: a 20 ms hold per 20 ms RomWBW tick
+  makes `INT_TMR` and `INT_CPU` look steadily on, while the transparent
+  `/INT` at 254 is the raw level and too brief to see. (Reworking the
+  stretch and strobe segments to suit the duty display is left for a later
+  phase.)
 
 ## Capture-chain components
 
 Three interoperable PISO capture entities share the same
 `latch` / `shift_en` / `chain_in` / `chain_out` handshake, so any mix
-daisy-chains into one logical chain. Both capture `combined_data` and
+daisy-chains into one logical chain. Since the duty-cycle display, that
+handshake comes from `FP_Duty_Sampler`, which latches the chain once
+per *pass* (every ≈ 7.7 µs for the shipped chain), not once per LED frame. Both capture `combined_data` and
 shift it out **MSB-first**: bit `TOTAL_WIDTH-1` leaves first (right after
 `latch`), bit 0 last — a source register's MSB reaches the first LED
 position, matching left-to-right layouts rather than a bit-reversed one.
@@ -339,7 +397,9 @@ transition on a strobe bit is one *event*; the event
   ~13 ms would otherwise blank a 20 ms hold).
 
 The bit reads 1 while the flag is set **or** the counter is running; a new
-edge during the hold reloads it. A signal that merely stays high is a
+edge during the hold reloads it. (With the duty sampler latching every
+pass, the sticky flag alone lasts ≈ 7.7 µs; the hold counter is what
+keeps an event visible.) A signal that merely stays high is a
 single event, not a lit lamp. An edge sampled on the same clock as `latch`
 is reported by the next latch, not lost. The strobe must be present at a
 `clk` rising edge (>= 1 clk, synchronous). `sim/run_strobe_chain.sh`
@@ -400,5 +460,8 @@ The WS2812/SK6812 bit time is fixed at 1.25 µs:
 
 ⇒ one full-string update ≈ **7.76 ms**, so the physical ceiling is
 1/0.00776 ≈ **129 Hz**. The design ticks a refresh every 666 666 clk
-(75 Hz at 50 MHz), comfortably inside the budget even with the
-longer capture phase of a 384-bit chain.
+(75 Hz at 50 MHz), comfortably inside the budget. The renderer's
+per-LED work (map, accumulator read, lamp model, blend, brightness) takes
+≈ 25 clk against the ≈ 1 500 clk the PHY needs to send one LED, and the
+sampler runs independently, so neither adds to the frame time. Keep the
+tick faster than ≈ 32 Hz: a window is capped at 4 095 passes.

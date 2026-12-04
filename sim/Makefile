@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist
+.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -142,6 +142,11 @@ universal-chain:
 # Front-panel Strobe_Capture_Chain: edge capture, sticky-until-latch, minimum hold (GHDL, seconds)
 strobe-chain:
 	$(ROOT)/sim/run_strobe_chain.sh
+
+# Front-panel duty-cycle display: FP_Duty_Sampler accuracy, snapshot/LED/incandescent
+# lamp models, OSD lamp override (GHDL, ~1.5 min)
+fp-duty:
+	$(ROOT)/sim/run_fp_duty.sh
 
 # R48: Cromemco Dazzler peripheral (Components/DAZZLER/dazzler.vhd): port
 # regs, window snoop, cell map, RGBI decode, status bits (GHDL, seconds)

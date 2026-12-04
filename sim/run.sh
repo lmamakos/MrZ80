@@ -42,6 +42,7 @@ FILES=(
     Components/FRONTPANEL/Strobe_Capture_Chain.vhd
     Components/FRONTPANEL/Universal_Capture_Chain.vhd
     Components/FRONTPANEL/FP_RAM_Store.vhd
+    Components/FRONTPANEL/FP_Duty_Sampler.vhd
     Components/FRONTPANEL/FrontPanel_Subsystem.vhd
     Components/TIMER/BenchTimer.vhd
     Components/TIMER/IntervalTimer.vhd

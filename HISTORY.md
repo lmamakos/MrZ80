@@ -4388,3 +4388,58 @@ the Z80 is parked in (usually the HBIOS bank), not the CP/M program's.
   forms, files (type, drive, empty, missing, over-long), key abort, 16 syntax errors,
   and the platform refusal. Real audio and the real BDOS keyboard poll are not tested.
 
+
+## Front panel shows duty cycles: continuous sampling and lamp models (2026-12-04)
+
+Owner request. The panel used to sample the capture chain once per 75 Hz LED
+frame -- a 7.7 us look every 13.3 ms -- so any signal faster than the frame
+rate was a random draw. Now the chain is sampled continuously and every LED
+shows its signal's **duty cycle** over the frame, as an indicator wired to
+the signal would look, through a selectable lamp model.
+
+- New `Components/FRONTPANEL/FP_Duty_Sampler.vhd`: runs latch + shift back
+  to back (one pass every `CHAIN_BITS`+2 clk plus 0..3 clk LFSR jitter; 386
+  clk = ~130 kHz per bit for the shipped 384-bit chain) and adds each bit
+  into a per-position accumulator in block RAM (pipelined read-modify-write,
+  one bit per clock). Two banks: `refresh_tick` closes a window at the next
+  pass boundary and freezes it for the renderer while the other bank fills.
+  Each word also keeps the bit of the window's last pass (= the old
+  snapshot). The jitter LFSR free-runs every clock; stepping it once per
+  pass left neighbouring jitter values correlated and visibly noisier.
+- `FrontPanel_Subsystem`: the Master Controller no longer drives the chain
+  (`shadow_reg` and its 384 flops are gone); per frame it computes
+  `ceil(2^20/n)` for the window's pass count once, then per LED reads the
+  accumulator for its mapped position, forms L = duty (0..256, exact at 0
+  and 100 %), runs the lamp model and blends `(ON*L + OFF*(256-L))`, then
+  applies brightness with one rounding (identical to the old `scale8` for a
+  pure ON or OFF colour). Lamp models in `$A4` bits 3:2: `00` snapshot,
+  `01` LED (reset default; register resets to `0x06`), `10` incandescent
+  (per-LED 16-bit thermal state, faster up `K_UP`=1 than down `K_DN`=3 per
+  frame, light = T^2 from a ROM). `11` acts as LED.
+- OSD item **Front Panel Lamps** (`OST`, status[29:28]: Software /
+  Snapshot / LED / Incandescent) forces a model on the fly, like Front Panel
+  Profile; `$A4` reads back unchanged. Plumbed as `fp_osd_lamp` through
+  `MrZ80.sv` and `MicrocomputerZ80CPM.vhd` (sim copy resynced) to the new
+  `osd_lamp` port.
+- Behaviour change for software: writing `$A4` with the old values `0x02` /
+  `0x00` now also selects the snapshot model; `0x06` / `0x04` keep the LED
+  model.
+- Stretch and strobe segments are unchanged (owner: revisit in a later
+  phase). They now show the duty cycle of their stretched signal, and the
+  strobe chain's sticky flag lasts one pass instead of one frame; its hold
+  counter is what keeps an event visible.
+- Tests: new `sim/tb_fp_duty.vhd` + `sim/run_fp_duty.sh` (`make -C sim
+  fp-duty`): duty accuracy of six signals incl. a 1-clk pulse train,
+  snapshot is binary, incandescent rise/fall monotonic and settling
+  exactly, cooling slower than heating, OSD override, LED model has no lag.
+  `sim/tb_frontpanel.vhd`: +4 resets to 06; static pattern checked under
+  snapshot, LED and settled incandescent. `sim/tb_fp_freeze.vhd`: checks
+  the first pass latched after each check point; S3 looks inside the
+  strobe hold. Seven sim scripts and `MrZ80.qsf` list the new file.
+- Docs: `Components/FRONTPANEL/README.md` (*Duty-cycle display and lamp
+  models*, +4, hold-off, strobe notes), `HARDWARE.md` ($A4 row),
+  `doc/SIGNAL-CAPTURES.md`, `REQUIREMENTS.md` item 3 note.
+- Build: full compile clean, timing met (worst setup slack +0.728 ns).
+  Registers 22 097 -> 21 896, RAM blocks 381 -> 385, DSP blocks 39 -> 43.
+  Confirmed working on hardware (owner); tuning for short, infrequent
+  pulses is left to a later capture-chain phase.

@@ -315,6 +315,7 @@ set_global_assignment -name USE_SIGNALTAP_FILE "output_files/status13-stp1.stp"
 # writes. Runs at ~100 MHz (clk_ram) with a CDC adapter in MrZ80.sv.
 set_global_assignment -name SYSTEMVERILOG_FILE Components/SDRAM/sdram2.sv
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FP_RAM_Store.vhd
+set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FP_Duty_Sampler.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Transparent_Capture_Chain.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Strobe_Capture_Chain.vhd
 set_global_assignment -name VHDL_FILE Components/FRONTPANEL/Universal_Capture_Chain.vhd

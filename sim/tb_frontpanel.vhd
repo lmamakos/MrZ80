@@ -18,8 +18,11 @@
 --     content after reset; soft reset reloads the file (discarding Z-80
 --     modifications); profile_clear (hard reset) reverts to defaults
 --   * invalid files (bad magic, truncated, too long) are ignored
---   * mode port +4: refresh hold-off enable (bit 1) resets to 1 and
---     round-trips 0/2. Here rfsh_n is left at its inactive default and
+--   * mode port +4: resets to 06 (refresh hold-off on, LED lamp model)
+--     and round-trips; with a static pattern the snapshot, LED and
+--     incandescent (settled) lamp models all show exact ON/OFF colours.
+--     Duty-cycle accuracy and lamp dynamics are covered by tb_fp_duty.
+--     Here rfsh_n is left at its inactive default and
 --     the chain pattern is static, so hold-off never acts on the frames;
 --     the functional freeze behaviour is covered by tb_fp_freeze.
 --
@@ -381,13 +384,24 @@ begin
         loaded := false;
         do_reset;
         -- mode register (+4): bit 0 = chain mirror, bit 1 = refresh hold-off,
-        -- which must come up enabled and round-trip writes.
+        -- bits 3:2 = lamp model; resets to 06 (hold-off on, LED model)
+        -- and round-trips writes (bits 7:4 read 0).
         io_rd(4, d);
-        if d /= 16#02# then fail("T0: mode register after reset = " & integer'image(d) & ", expected 02"); end if;
+        if d /= 16#06# then fail("T0: mode register after reset = " & integer'image(d) & ", expected 06"); end if;
         io_wr(4, 0); io_rd(4, d);
         if d /= 16#00# then fail("T0: +4 readback after write 00 = " & integer'image(d)); end if;
-        io_wr(4, 2); io_rd(4, d);
-        if d /= 16#02# then fail("T0: +4 readback after write 02 = " & integer'image(d)); end if;
+        io_wr(4, 16#FA#); io_rd(4, d);
+        if d /= 16#0A# then fail("T0: +4 readback after write FA = " & integer'image(d)); end if;
+        -- The chain pattern is static, so every lamp model shows exactly
+        -- the ON or OFF colour once settled: check snapshot (00) and the
+        -- incandescent model (10, given a few frames to settle), then
+        -- run the rest of the bench in the reset default (LED, 06).
+        io_wr(4, 2);
+        check_profile(0, "T0 defaults, snapshot model");
+        io_wr(4, 16#0A#);
+        wait_frames(12);
+        check_profile(0, "T0 defaults, incandescent model");
+        io_wr(4, 6);
         check_profile(0, "T0 defaults");
         check_profile(7, "T0 defaults");
 

@@ -6,16 +6,29 @@
 -- framebuffer), and the WS2812/SK6812 PHY that shifts the final pixel
 -- data out on a single GPIO pin.
 --
--- SIMPLIFIED FOR INITIAL BRING-UP: each LED shows its RAM-stored "on"
--- colour or "off" colour, scaled by the global brightness register,
--- selected by the mapped chain bit (or framebuffer bit) for that LED
--- -- an instant on/off switch, with no gradual fade *between* the two
--- colours (the former fade-rate register at +1 has been repurposed as
--- the map-high register, so there is currently no fade). The
--- mapping table (+5) and framebuffer (+4/+6) are unchanged and fully
--- functional, and the global-brightness (+0) register is fully active
--- (see the SCALE_BRIGHT state below). See REQUIREMENTS.md / HISTORY.md
--- for context.
+-- Duty-cycle display (R-FP-duty, 2026-12): the capture chain is no
+-- longer sampled once per LED frame. FP_Duty_Sampler shifts it out
+-- continuously (one pass every CHAIN_BITS+2 clk plus jitter, ~130 kHz
+-- for the shipped 384-bit chain) and counts, per chain position, how
+-- many passes of the current window saw a '1'. Every refresh_tick
+-- closes a window; the renderer (the Master Controller below) then
+-- turns each LED's mapped duty cycle into a light level through the
+-- selected LAMP MODEL and blends the LED's OFF and ON colours by it:
+--
+--     colour = (ON * L + OFF * (256 - L)) / 256 * brightness / 256
+--
+-- with L in 0..256. Lamp models (mode register +4 bits 3:2, or forced by
+-- the osd_lamp input):
+--   00 snapshot      L = 256 * (bit in the window's last pass): the
+--                    instant on/off behaviour of earlier builds.
+--   01 LED (reset)   L = 256 * duty: what an LED wired straight to the
+--                    signal looks like, as the eye averages its light.
+--   10 incandescent  a per-LED thermal state T follows the duty with a
+--                    first-order lag, faster heating (K_UP) than cooling
+--                    (K_DN); L = 256 * (T)^2, so a lamp at low power
+--                    barely glows.
+--   11              reserved, behaves as LED.
+-- Framebuffer mode feeds duty 0 or 100% through the same model.
 --
 -- Clocking: a single clk (frequency = SYS_CLK Hz) clocks everything.
 -- The PHY bit-time constants are derived from SYS_CLK so the WS2812
@@ -77,8 +90,8 @@
 -- boundary, decoded relative to the io_cs chip-select input that the
 -- external decoder drives):
 --   +0   R/W  global brightness (0..255, 8-bit linear scale applied to
---              every channel of whichever colour -- on or off -- is
---              selected for display; see SCALE_BRIGHT below).
+--              every channel of the LED's blended OFF..ON colour; see
+--              SCALE_BRIGHT below).
 --   +1   R/W  write: "map high" -- bits 1:0 are map bits 9:8 for
 --              subsequent +5 writes (sticky; reset to 0; a combination
 --              wider than the map entry saturates to all-ones, which
@@ -91,8 +104,10 @@
 --   +4   R/W  mode register (bit 0: 0 = mirror chain, 1 = framebuffer;
 --              bit 1: refresh hold-off, resets to 1 -- while rfsh_n is
 --              low the external capture chain's capture registers are
---              frozen (capture_freeze), so a frame latch never samples
---              the Z-80 refresh phase; see rfsh_n)
+--              frozen (capture_freeze), so no sample is taken of the
+--              Z-80 refresh phase; see rfsh_n; bits 3:2: lamp model,
+--              resets to 01 = LED -- see above. Reset value 0x06.
+--              Bits 7:4 read 0.)
 --   +5   R/W  mapping table entry at global_ptr (read or write
 --              auto-advances the pointer).
 --   +6   R/W  framebuffer bit at global_ptr (read or write
@@ -121,12 +136,24 @@ entity FrontPanel_Subsystem is
     generic (
         NUM_LEDS   : integer := 256;
         CHAIN_BITS : integer range 1 to 1024 := 256;  -- capture chain length
-        SYS_CLK    : integer := 50000000 -- 50MHz default
+        SYS_CLK    : integer := 50000000; -- 50MHz default
+        -- Incandescent lamp model: per frame, the thermal state moves
+        -- 1/2**K_UP of the way toward a higher target and 1/2**K_DN
+        -- toward a lower one. At 75 Hz, K_UP = 1 reaches 90% light in
+        -- ~60 ms and K_DN = 3 drops to 10% in ~115 ms.
+        K_UP       : integer range 0 to 7 := 1;
+        K_DN       : integer range 0 to 7 := 3;
+        -- Sampler: idle clocks of random jitter between passes
+        -- (0..2**JITTER_BITS-1); see FP_Duty_Sampler.
+        JITTER_BITS : integer range 0 to 4 := 2
     );
     port (
         clk          : in  std_logic;
         reset        : in  std_logic;
-        refresh_tick : in  std_logic; -- ~60Hz Pulse, kicks off a frame
+        -- ~75 Hz pulse: closes the current duty-cycle window and starts
+        -- an LED frame showing it. The window is at most 4095 sampler
+        -- passes long (~31 ms for a 384-bit chain); keep the tick faster.
+        refresh_tick : in  std_logic;
 
         -- Z80 bus refresh phase, active low (T80 RFSH_n: low during M1
         -- T3/T4 and HALT retries -- the cycles where the address bus
@@ -149,7 +176,8 @@ entity FrontPanel_Subsystem is
         din          : in  std_logic_vector(7 downto 0);
         dout         : out std_logic_vector(7 downto 0);
 
-        -- Z80 PISO Chain Interface (to Universal_Capture_Chain instances)
+        -- PISO capture-chain interface (to every chain segment), driven
+        -- continuously by FP_Duty_Sampler.
         latch        : out std_logic;
         shift_en     : out std_logic;
         chain_in     : in  std_logic;
@@ -180,6 +208,12 @@ entity FrontPanel_Subsystem is
         -- profile). It does not alter port +7 or where Z-80 colour/map
         -- writes land (those always use the Z-80's own selection).
         osd_profile  : in  std_logic_vector(3 downto 0) := "1111";
+
+        -- OSD lamp-model override. "0mm" forces lamp model mm (00
+        -- snapshot, 01 LED, 10 incandescent); "1xx" (default) means no
+        -- override: mode register +4 bits 3:2 select. Sampled once per
+        -- frame; +4 still reads back what the Z-80 wrote.
+        osd_lamp     : in  std_logic_vector(2 downto 0) := "100";
 
         -- Physical LED Output (WS2812/SK6812 single-wire)
         led_serial   : out std_logic
@@ -249,9 +283,10 @@ architecture rtl of FrontPanel_Subsystem is
     signal map_wr10      : unsigned(9 downto 0);
     signal dout_map_pad  : unsigned(9 downto 0);
     -- +4 mode register: bit 0 = mirror chain / framebuffer; bit 1 =
-    -- refresh hold-off (freeze the capture chain while rfsh_n is low).
-    -- Resets to "10": mirror chain, hold-off enabled.
-    signal mode_reg      : std_logic_vector(1 downto 0) := "10";
+    -- refresh hold-off (freeze the capture chain while rfsh_n is low);
+    -- bits 3:2 = lamp model. Resets to "0110": mirror chain, hold-off
+    -- enabled, LED lamp model.
+    signal mode_reg      : std_logic_vector(3 downto 0) := "0110";
     -- Profile selected by the Z-80 (port +7) and the profile latched
     -- for the refresh frame currently being sent to the LEDs.
     signal profile_sel   : unsigned(2 downto 0) := (others => '0');
@@ -299,22 +334,69 @@ architecture rtl of FrontPanel_Subsystem is
     signal pri_addr       : unsigned(10 downto 0) := (others => '0');
     signal pri_data       : std_logic_vector(63 downto 0) := (others => '0');
 
-    -- Master Controller State Machine
-    type state_t is (IDLE, LATCH_ST, LATCH_WAIT, SHADOW_SHIFT, FETCH_MEM, WAIT_MEM, WAIT_MEM2, SCALE_BRIGHT, SEND_PHY);
+    -- Master Controller (renderer) State Machine
+    type state_t is (IDLE, DIVIDE, FETCH_MEM, WAIT_MEM, WAIT_MEM2, ACC_WAIT,
+                     ACC_WAIT2, DUTY, LAMP, CURVE_WAIT, LEVEL, MIX,
+                     SCALE_BRIGHT, SEND_PHY);
     signal state : state_t := IDLE;
 
-    signal bit_counter : integer range 0 to CHAIN_BITS-1 := 0;
-    signal shadow_reg  : std_logic_vector(CHAIN_BITS-1 downto 0);
+    -- Duty sampler interface (see FP_Duty_Sampler).
+    constant ACC_W : integer := 12;
+    signal frame_go    : std_logic;
+    signal n_passes    : unsigned(ACC_W-1 downto 0);
+    signal acc_idx     : unsigned(9 downto 0) := (others => '0');
+    signal acc_count   : unsigned(ACC_W-1 downto 0);
+    signal acc_last    : std_logic;
 
-    -- Colour selected for the LED currently at ctrl_idx: r_col_b's
-    -- "on" half or "off" half, verbatim, in the R,G,B byte order it's
-    -- stored in (see FP_RAM_Store.vhd). Brightness-scaled and
-    -- reordered into the PHY's G,R,B wire order in SCALE_BRIGHT below.
-    signal sel_rgb : std_logic_vector(23 downto 0);
+    -- Per-frame reciprocal of the window's pass count:
+    -- recip = ceil(2**20 / n), so duty L = (count * recip) >> 12 is
+    -- exactly 256 when count = n (n < 4096) and exactly 0 when count = 0.
+    signal recip       : unsigned(20 downto 0) := (others => '0');
+    signal div_n       : unsigned(ACC_W-1 downto 0) := (others => '0');
+    signal div_num     : unsigned(20 downto 0) := (others => '0');
+    signal div_rem     : unsigned(ACC_W downto 0) := (others => '0');
+    signal div_i       : integer range 0 to 21 := 0;
+
+    -- Lamp model selected for the current frame, and per-LED state.
+    signal ctrl_model  : std_logic_vector(1 downto 0) := "01";
+    signal beyond      : std_logic := '0';   -- map points past the chain
+    signal duty_prod   : unsigned(ACC_W+21-1 downto 0) := (others => '0');
+    signal tgt_l       : unsigned(8 downto 0) := (others => '0');  -- 0..256
+    signal lvl         : unsigned(8 downto 0) := (others => '0');  -- 0..256
+    -- Incandescent thermal state, one 16-bit word per physical LED.
+    -- lamp_valid = '0' until the first complete frame after reset: that
+    -- frame loads every lamp with its target instead of filtering
+    -- whatever the RAM held.
+    type lamp_mem_t is array (0 to 255) of unsigned(15 downto 0);
+    signal lamp_ram    : lamp_mem_t;
+    attribute ramstyle : string;
+    attribute ramstyle of lamp_ram : signal is "M10K";
+    signal lamp_q      : unsigned(15 downto 0);
+    signal lamp_we     : std_logic := '0';
+    signal lamp_wd     : unsigned(15 downto 0) := (others => '0');
+    signal lamp_valid  : std_logic := '0';
+    -- Incandescent light curve: L = round(256 * (T/255)^2), 0 -> 0 and
+    -- 255 -> 256 exactly (so a lamp settles on exactly its ON/OFF colour).
+    type curve_t is array (0 to 255) of unsigned(8 downto 0);
+    function mk_curve return curve_t is
+        variable c : curve_t;
+    begin
+        for i in 0 to 255 loop
+            c(i) := to_unsigned((i * i * 256 + 32512) / 65025, 9);
+        end loop;
+        return c;
+    end function;
+    constant CURVE    : curve_t := mk_curve;
+    signal curve_addr : unsigned(7 downto 0) := (others => '0');
+    signal curve_q    : unsigned(8 downto 0) := (others => '0');
+
+    -- Blended colour, per channel ON*L + OFF*(256-L) (16 bits each,
+    -- R,G,B order); brightness-scaled and reordered in SCALE_BRIGHT.
+    signal mix_r, mix_g, mix_b : unsigned(15 downto 0) := (others => '0');
 
     -- Final G,R,B value latched into the PHY shift register -- already
     -- brightness-scaled and byte-reordered by SCALE_BRIGHT.
-    signal final_rgb : std_logic_vector(23 downto 0);
+    signal final_rgb : std_logic_vector(23 downto 0) := (others => '0');
 
     -- PHY Signals
     signal phy_start, phy_busy : std_logic := '0';
@@ -341,6 +423,30 @@ begin
             addr_b => ctrl_idx,
             dout_color_b => r_col_b, dout_map_b => r_map_b, dout_fb_b => r_fb_b
         );
+
+    -- 1b. Continuous duty-cycle sampler: owns the chain handshake.
+    U_DUTY : entity work.FP_Duty_Sampler
+        generic map (CHAIN_BITS => CHAIN_BITS, ACC_W => ACC_W,
+                     JITTER_BITS => JITTER_BITS)
+        port map (
+            clk => clk, reset => reset, refresh_tick => refresh_tick,
+            latch => latch, shift_en => shift_en, chain_in => chain_in,
+            frame_go => frame_go, n_passes => n_passes,
+            rd_idx => acc_idx, rd_count => acc_count, rd_last => acc_last
+        );
+
+    -- 1c. Lamp state RAM (read at ctrl_idx, written back in LAMP) and the
+    -- registered light-curve ROM.
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            if lamp_we = '1' then
+                lamp_ram(to_integer(ctrl_idx)) <= lamp_wd;
+            end if;
+            lamp_q  <= lamp_ram(to_integer(ctrl_idx));
+            curve_q <= CURVE(to_integer(curve_addr));
+        end if;
+    end process;
 
     -- Bus-cycle-active levels, sampled combinationally every clk edge.
     write_active <= '1' when (io_cs = '1' and iorq_n = '0' and wr_n = '0') else '0';
@@ -402,7 +508,7 @@ begin
             sub_ptr <= 0;
             global_bright <= x"40"; -- need to revisit this with real hardware
             map_hi_wr <= (others => '0');
-            mode_reg <= "10";
+            mode_reg <= "0110";
             profile_sel <= (others => '0');
             color_buf <= (others => '0');
             we_col <= '0';
@@ -457,7 +563,7 @@ begin
                         if sub_ptr = 5 then
                             we_col <= '1'; sub_ptr <= 0; pending_incr <= '1';
                         else sub_ptr <= sub_ptr + 1; end if;
-                    when "100" => mode_reg <= din(1 downto 0);
+                    when "100" => mode_reg <= din(3 downto 0);
                     when "101" => we_map <= '1'; pending_incr <= '1';
                     when "110" => we_fb  <= '1'; pending_incr <= '1';
                     when others => profile_sel <= unsigned(din(2 downto 0)); -- +7
@@ -472,7 +578,7 @@ begin
                     when "000" => dout <= std_logic_vector(global_bright);
                     when "001" => dout <= "000000" & std_logic_vector(dout_map_pad(9 downto 8));
                     when "010" => dout <= std_logic_vector(global_ptr);
-                    when "100" => dout <= "000000" & mode_reg;
+                    when "100" => dout <= "0000" & mode_reg;
                     when "101" => dout <= std_logic_vector(dout_map_pad(7 downto 0));
                     when "110" => dout <= (0 => dout_fb, others => '0');
                     when "111" => dout <= "00000" & std_logic_vector(profile_sel);
@@ -564,144 +670,208 @@ begin
         end if;
     end process;
 
-    -- 3. Master Controller
+    -- 3. Master Controller (renderer). One frame per FP_Duty_Sampler
+    -- window (frame_go, i.e. the first pass boundary after each
+    -- refresh_tick). The sampler owns latch/shift_en now; this machine
+    -- only reads the frozen window.
+    --
+    -- Per LED (~25 clk of work; the PHY then needs ~1500 clk to send the
+    -- 24 bits, so nothing here is time-critical):
+    --   FETCH_MEM..WAIT_MEM2  map / colours / framebuffer bit of the LED
+    --                         (FP_RAM_Store port B) and its lamp state
+    --   ACC_WAIT..ACC_WAIT2   the mapped position's accumulator word
+    --   DUTY                  target level L = duty (0..256)
+    --   LAMP, CURVE_WAIT      thermal-state update and light curve
+    --   LEVEL                 pick the light level of the lamp model
+    --   MIX                   blend OFF..ON by the model's light level
+    --   SCALE_BRIGHT          global brightness, G,R,B reorder
+    --   SEND_PHY              hand the 24 bits to the PHY
     process(clk, reset)
-        -- Mirror-chain vs framebuffer select, computed locally so it's
-        -- available combinationally within the same cycle it's used
-        -- (avoids an extra state/cycle per LED).
         variable want_on : std_logic;
-        -- 8x8 -> 16-bit products for the SCALE_BRIGHT state below.
-        variable prod_r, prod_g, prod_b : unsigned(15 downto 0);
+        variable rem_v   : unsigned(ACC_W downto 0);
+        variable prod_r, prod_g, prod_b : unsigned(23 downto 0);
+        variable l_v     : unsigned(20 downto 0);
+        variable tgt16   : unsigned(16 downto 0);
+        variable t_old   : unsigned(16 downto 0);
+        variable t_new   : unsigned(16 downto 0);
+        variable on_c, off_c : unsigned(7 downto 0);
+        variable inv_l   : unsigned(8 downto 0);
     begin
         if reset = '1' then
-            state       <= IDLE;
-            bit_counter <= 0;
-            ctrl_idx    <= (others => '0');
+            state        <= IDLE;
+            ctrl_idx     <= (others => '0');
             ctrl_profile <= (others => '0');
-            shadow_reg  <= (others => '0');
-            final_rgb   <= (others => '0');
-            latch       <= '0';
-            shift_en    <= '0';
-            phy_start   <= '0';
+            ctrl_model   <= "01";
+            final_rgb    <= (others => '0');
+            phy_start    <= '0';
+            lamp_we      <= '0';
+            lamp_valid   <= '0';
+            recip        <= (others => '0');
         elsif rising_edge(clk) then
-            latch <= '0'; shift_en <= '0'; phy_start <= '0';
+            phy_start <= '0';
+            lamp_we   <= '0';
 
             case state is
                 when IDLE =>
                     -- Wait for FP_RAM_Store's post-reset init sequence
                     -- to finish before ever reading it via addr_b, so
                     -- the very first refresh after reset only ever
-                    -- sees fully-initialized RAM content.
-                    if refresh_tick = '1' and ram_init_done = '1' then
-                        -- Freeze the profile for this whole frame so a
-                        -- Z-80 profile switch can't mix two profiles.
+                    -- sees fully-initialized RAM content. A window that
+                    -- closes while a frame is still being sent is skipped.
+                    if frame_go = '1' and ram_init_done = '1' then
+                        -- Freeze the profile and lamp model for this whole
+                        -- frame so a switch can't mix two of them.
                         if osd_profile(3) = '0' then
                             ctrl_profile <= unsigned(osd_profile(2 downto 0));
                         else
                             ctrl_profile <= profile_sel;
                         end if;
-                        state <= LATCH_ST; bit_counter <= 0;
+                        if osd_lamp(2) = '0' then
+                            ctrl_model <= osd_lamp(1 downto 0);
+                        else
+                            ctrl_model <= mode_reg(3 downto 2);
+                        end if;
+                        -- recip = ceil(2**20 / n) by restoring division of
+                        -- 2**20 + n - 1, one quotient bit per clock.
+                        div_n   <= n_passes;
+                        div_num <= to_unsigned(2**20, 21) + resize(n_passes, 21) - 1;
+                        div_rem <= (others => '0');
+                        div_i   <= 21;
+                        state   <= DIVIDE;
                     end if;
 
-                when LATCH_ST =>
-                    latch <= '1'; state <= LATCH_WAIT;
-
-                when LATCH_WAIT =>
-                    -- The capture chains' parallel load only commits to
-                    -- their shift_reg one clk edge after `latch` is
-                    -- presented to them (chain_out is combinational off
-                    -- shift_reg, but shift_reg itself is an ordinary
-                    -- registered update) -- the same cross-entity
-                    -- registered-signal handoff latency documented for
-                    -- FETCH_MEM/WAIT_MEM below. Without this settle
-                    -- cycle, SHADOW_SHIFT's first sample would capture
-                    -- stale leftover chain data instead of the true,
-                    -- freshly-latched MSB: every real bit would land one
-                    -- shadow_reg slot later than intended, and the very
-                    -- last real bit would never be sampled at all.
-                    --
-                    -- shift_en is also raised here, a full state ahead
-                    -- of SHADOW_SHIFT's own first iteration, for the
-                    -- same reason: a shift committed to the chains'
-                    -- shift_reg only shows up on chain_out one clk edge
-                    -- later. latch still wins this cycle (the chains'
-                    -- own load-vs-shift priority), so this doesn't
-                    -- disturb the pending parallel load; it just means
-                    -- the chain's *first real shift* (exposing bit 1)
-                    -- has already committed by the time SHADOW_SHIFT
-                    -- samples it, instead of arriving one cycle late and
-                    -- producing a duplicated bit 0.
-                    shift_en <= '1';
-                    state <= SHADOW_SHIFT;
-
-                when SHADOW_SHIFT =>
-                    shift_en <= '1';
-                    shadow_reg <= chain_in & shadow_reg(CHAIN_BITS-1 downto 1);
-                    if bit_counter = CHAIN_BITS-1 then
+                when DIVIDE =>
+                    if div_n = 0 then
+                        recip <= (others => '0');      -- no window yet: dark
                         ctrl_idx <= (others => '0'); state <= FETCH_MEM;
-                    else bit_counter <= bit_counter + 1; end if;
+                    elsif div_i = 0 then
+                        ctrl_idx <= (others => '0'); state <= FETCH_MEM;
+                    else
+                        rem_v := div_rem(ACC_W-1 downto 0) & div_num(div_i-1);
+                        if rem_v >= ('0' & div_n) then
+                            rem_v := rem_v - ('0' & div_n);
+                            recip(div_i-1) <= '1';
+                        else
+                            recip(div_i-1) <= '0';
+                        end if;
+                        div_rem <= rem_v;
+                        div_i   <= div_i - 1;
+                    end if;
 
                 when FETCH_MEM =>
-                    -- Address was driven into the RAM in the previous
-                    -- state via ctrl_idx; the synchronous RAM presents
-                    -- valid r_col_b/r_map_b/r_fb_b on the next clock.
+                    -- Address was driven into the RAMs via ctrl_idx; the
+                    -- synchronous RAMs present valid data on the next clocks.
                     state <= WAIT_MEM;
 
                 when WAIT_MEM =>
-                    -- wait another tick
                     state <= WAIT_MEM2;
 
                 when WAIT_MEM2 =>
-                    -- r_col_b/r_map_b/r_fb_b are now valid. Pick this
-                    -- LED's target state (mirror captured chain bit,
-                    -- via the mapping table, or framebuffer bit) and
-                    -- select its stored on/off colour (R,G,B order, as
-                    -- stored -- see FP_RAM_Store.vhd) for brightness
-                    -- scaling and GRB reordering in SCALE_BRIGHT below.
-                    -- No fade ramp/interpolation between on and off.
-                    if mode_reg(0) = '0' then
-                      -- A map value beyond the chain shows OFF.
-                      if to_integer(r_map_b) < CHAIN_BITS then
-                        want_on := shadow_reg(to_integer(r_map_b));
-                      else
-                        want_on := '0';
-                      end if;
+                    -- r_col_b/r_map_b/r_fb_b and lamp_q are valid. Point
+                    -- the sampler's read port at the mapped chain position.
+                    if to_integer(r_map_b) < CHAIN_BITS then
+                        acc_idx <= resize(r_map_b, 10);
+                        beyond  <= '0';
                     else
-                      want_on := r_fb_b;
+                        acc_idx <= (others => '0');
+                        beyond  <= '1';            -- beyond the chain: OFF
                     end if;
+                    state <= ACC_WAIT;
 
-                    if want_on = '1' then
-                      sel_rgb <= r_col_b(47 downto 24); -- on colour (R,G,B)
+                when ACC_WAIT =>
+                    state <= ACC_WAIT2;
+
+                when ACC_WAIT2 =>
+                    -- acc_count/acc_last valid. Product registered here,
+                    -- reduced in DUTY.
+                    duty_prod <= acc_count * recip;
+                    state <= DUTY;
+
+                when DUTY =>
+                    -- Target level L (0..256) for this LED.
+                    if mode_reg(0) = '1' then
+                        want_on := r_fb_b;                  -- framebuffer
+                        if want_on = '1' then tgt_l <= to_unsigned(256, 9);
+                        else tgt_l <= (others => '0'); end if;
+                    elsif beyond = '1' then
+                        tgt_l <= (others => '0');
+                    elsif ctrl_model = "00" then            -- snapshot
+                        if acc_last = '1' then tgt_l <= to_unsigned(256, 9);
+                        else tgt_l <= (others => '0'); end if;
+                    else                                    -- duty cycle
+                        l_v := duty_prod(32 downto 12);
+                        if l_v >= 256 then tgt_l <= to_unsigned(256, 9);
+                        else tgt_l <= l_v(8 downto 0); end if;
+                    end if;
+                    state <= LAMP;
+
+                when LAMP =>
+                    -- Thermal state update (always run, so switching to
+                    -- the incandescent model starts from a sensible state).
+                    if tgt_l = 256 then
+                        tgt16 := to_unsigned(65535, 17);
                     else
-                      sel_rgb <= r_col_b(23 downto 0);  -- off colour (R,G,B)
+                        tgt16 := resize(tgt_l(7 downto 0) & x"00", 17);
                     end if;
+                    t_old := resize(lamp_q, 17);
+                    if lamp_valid = '0' then
+                        t_new := tgt16;
+                    elsif tgt16 > t_old then
+                        t_new := t_old + shift_right(tgt16 - t_old, K_UP);
+                    else
+                        t_new := t_old - shift_right(t_old - tgt16, K_DN);
+                    end if;
+                    lamp_wd    <= t_new(15 downto 0);
+                    lamp_we    <= '1';
+                    curve_addr <= t_new(15 downto 8);
+                    state <= CURVE_WAIT;
 
+                when CURVE_WAIT =>
+                    -- curve_addr registered last clock; ROM output next.
+                    state <= LEVEL;
+
+                when LEVEL =>
+                    if ctrl_model = "10" then
+                        lvl <= curve_q;                     -- incandescent
+                    else
+                        lvl <= tgt_l;                       -- snapshot / LED
+                    end if;
+                    state <= MIX;
+
+                when MIX =>
+                    -- Blend the stored OFF and ON colours (R,G,B order, see
+                    -- FP_RAM_Store.vhd) by lvl/256: exact ON at 256, OFF at 0.
+                    inv_l := to_unsigned(256, 9) - lvl;
+                    on_c  := unsigned(r_col_b(47 downto 40)); off_c := unsigned(r_col_b(23 downto 16));
+                    mix_r <= resize(on_c * lvl + off_c * inv_l, 16);
+                    on_c  := unsigned(r_col_b(39 downto 32)); off_c := unsigned(r_col_b(15 downto 8));
+                    mix_g <= resize(on_c * lvl + off_c * inv_l, 16);
+                    on_c  := unsigned(r_col_b(31 downto 24)); off_c := unsigned(r_col_b(7 downto 0));
+                    mix_b <= resize(on_c * lvl + off_c * inv_l, 16);
                     state <= SCALE_BRIGHT;
 
                 when SCALE_BRIGHT =>
-                    -- Apply global brightness (0..255) to each channel
-                    -- independently: scaled = (channel * global_bright)
-                    -- / 256 -- the common 8-bit "scale8" convention
-                    -- (e.g. FastLED's scale8()); global_bright=0xFF is
-                    -- ~full brightness (off by <1 count vs true /255),
-                    -- global_bright=0 is fully off. Also reorders
-                    -- sel_rgb's stored R,G,B order into the G,R,B order
-                    -- the WS2812/SK6812 wire protocol expects -- the
-                    -- only place this reorder happens, so it's hidden
-                    -- from software entirely.
-                    prod_r := unsigned(sel_rgb(23 downto 16)) * global_bright;
-                    prod_g := unsigned(sel_rgb(15 downto 8))  * global_bright;
-                    prod_b := unsigned(sel_rgb(7 downto 0))   * global_bright;
-                    final_rgb(23 downto 16) <= std_logic_vector(prod_g(15 downto 8)); -- G
-                    final_rgb(15 downto 8)  <= std_logic_vector(prod_r(15 downto 8)); -- R
-                    final_rgb(7 downto 0)   <= std_logic_vector(prod_b(15 downto 8)); -- B
-
+                    -- Apply global brightness (0..255) to each channel:
+                    -- out = mix * global_bright / 65536 -- for a pure ON or
+                    -- OFF colour this is exactly the classic 8-bit "scale8"
+                    -- (channel * bright / 256, e.g. FastLED's scale8()), and
+                    -- a blend is rounded once, here, rather than twice.
+                    -- Also reorders R,G,B into the G,R,B order the
+                    -- WS2812/SK6812 wire protocol expects -- the only place
+                    -- this reorder happens, so it's hidden from software.
+                    prod_r := mix_r * global_bright;
+                    prod_g := mix_g * global_bright;
+                    prod_b := mix_b * global_bright;
+                    final_rgb(23 downto 16) <= std_logic_vector(prod_g(23 downto 16)); -- G
+                    final_rgb(15 downto 8)  <= std_logic_vector(prod_r(23 downto 16)); -- R
+                    final_rgb(7 downto 0)   <= std_logic_vector(prod_b(23 downto 16)); -- B
                     state <= SEND_PHY;
 
                 when SEND_PHY =>
                     if phy_busy = '0' then
                         phy_start <= '1';
                         if ctrl_idx = NUM_LEDS-1 then
+                          lamp_valid <= '1';
                           state <= IDLE;
                         else
                           ctrl_idx <= ctrl_idx + 1;
