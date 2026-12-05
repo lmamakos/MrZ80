@@ -4458,4 +4458,7 @@ can still override what the LEDs show; MZINFO cannot see that.
 - `utils/test_mzinfo.py`: `$A4` writes are modelled; lamp names, prefixes,
   digits, stepping at both ends and from the reserved value, bit
   preservation, rejected arguments, the report line. 412 checks pass.
-- Docs: `doc/OVERVIEW.md` (MZINFO paragraph). Not yet run on hardware.
+- Docs: `doc/OVERVIEW.md` (MZINFO paragraph).
+- `utils/Makefile`: `make -C utils slice` also rebuilds `hd1k_all.img`
+  and copies it to `RomWBW/Binary` with `hd1k_mrz80.img`.
+- Confirmed working on hardware (owner, 2026-12-05).
