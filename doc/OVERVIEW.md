@@ -951,9 +951,13 @@ To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
 The other commands: `ADDR hhhh` (physical address of any logical address),
 `BANK bb oooo` (physical address of RomWBW bank `bb`, for example a breakpoint in
 the HBIOS bank), `PANEL` (the front-panel switches S31..S0 from the sense ports,
-the encoder, the panel controller's brightness, mode and profile; `PANEL BRIGHTNESS
+the encoder, the panel controller's brightness, mode, lamp model and profile; `PANEL BRIGHTNESS
 n|+|-` sets the brightness, 0-255 with `+`/`-` stepping by 20, and `PANEL PROFILE
-n|+|-` the profile, 0-7 with `+`/`-` stepping by one, both clipped at the ends; either one alone reports the current value), `SYS` (HBIOS
+n|+|-` the profile, 0-7 with `+`/`-` stepping by one, both clipped at the ends; `PANEL LAMP
+SNAPSHOT|LED|INCANDESCENT` (any prefix, or 0-2, or `+`/`-`) picks the lamp model (§4) in
+port `$A4` without touching its other bits; each one alone reports the current value. The OSD
+item **Front Panel Lamps**, when not set to Software, overrides the model the LEDs show and
+is invisible to the Z80), `SYS` (HBIOS
 version, platform, CPU clock, ROM and RAM bank counts, bank IDs), `PSG` (all
 registers of both YM2149s plus the stereo mixer registers; with arguments it plays and
 mixes: `PSG TONE d ch hz [vol]` plays a tone, `PSG OFF [d [ch]]` silences, `PSG MIX d ch

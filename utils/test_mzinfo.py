@@ -111,6 +111,8 @@ class Sim:
             self.tickp = 0
         elif p == 0xA0:
             self.ports[0xA0] = v
+        elif p == 0xA4:
+            self.ports[0xA4] = v & 0x0F       # mode: bits 7:4 read 0
         elif p == 0xA7:
             self.ports[0xA7] = v & 7          # 3-bit register
 
@@ -268,16 +270,26 @@ def main():
     t = s.run()
     check('panel', t, '(FFh) = 80h  1000 0000', '(FEh) = 01h  0000 0001',
           '(FCh) = A5h  1010 0101', 'S31..S0 = 800100A5h', 'cursor (FBh) = 07h',
-          'PHYS switch (S31)    = on', 'brightness A0h = FFh', 'framebuffer', 'profile A7h = 2')
+          'PHYS switch (S31)    = on', 'brightness A0h = FFh', 'framebuffer, lamps SNAPSHOT',
+          'profile A7h = 2')
     s, t = run(com, 'P')
-    check('panel with nothing connected', t, 'S31..S0 = 00000000h', 'PHYS switch (S31)    = off', 'mirror')
+    check('panel with nothing connected', t, 'S31..S0 = 00000000h', 'PHYS switch (S31)    = off',
+          'mirror, lamps SNAPSHOT')
+    for a4, lab in [(0x06, 'mode A4h = 06h (mirror, lamps LED)'),
+                    (0x0B, 'mode A4h = 0Bh (framebuffer, lamps INCANDESCENT)'),
+                    (0x0E, 'lamps reserved (as LED)')]:
+        s = Sim(com)
+        s.ports[0xA4] = a4
+        s.tail('PANEL')
+        t = s.run()
+        check('panel shows lamp model of A4 = %02X' % a4, t, lab)
 
     def panel(arg, ports=None):
         s = Sim(com)
         s.ports.update(ports or {})
         s.tail('PANEL ' + arg)
         t = s.run()
-        return t, [(p, v) for p, v in s.writes if p in (0xA0, 0xA7)]
+        return t, [(p, v) for p, v in s.writes if p in (0xA0, 0xA4, 0xA7)]
 
     for arg, a0, want, wr in [
             ('BRIGHTNESS 100', 50, '50 -> 100', 100), ('bri 0', 50, '50 -> 0', 0),
@@ -306,8 +318,36 @@ def main():
         t, w = panel(arg, {port: v})
         check('panel %s alone reports the value' % arg, t, lab, absent=('->', 'Give a number'))
         check('  and writes nothing', str(w), '[]')
+    # PANEL LAMP: names (any prefix), 0-2, +/-; bits 1:0 of A4 survive
+    for arg, a4, want, wr in [
+            ('LAMP SNAPSHOT', 0x06, 'LED -> SNAPSHOT', 0x02),
+            ('LAMP LED', 0x02, 'SNAPSHOT -> LED', 0x06),
+            ('LAMP INCANDESCENT', 0x06, 'LED -> INCANDESCENT', 0x0A),
+            ('L S', 0x07, 'LED -> SNAPSHOT', 0x03), ('L LE', 0x01, 'SNAPSHOT -> LED', 0x05),
+            ('L INC', 0x04, 'LED -> INCANDESCENT', 0x08), ('lamp i', 0x00, 'SNAPSHOT -> INCANDESCENT', 0x08),
+            ('L 0', 0x0A, 'INCANDESCENT -> SNAPSHOT', 0x02), ('L 1', 0x00, 'SNAPSHOT -> LED', 0x04),
+            ('L 2', 0x06, 'LED -> INCANDESCENT', 0x0A),
+            ('L +', 0x02, 'SNAPSHOT -> LED', 0x06), ('L +', 0x06, 'LED -> INCANDESCENT', 0x0A),
+            ('L +', 0x0A, 'INCANDESCENT -> INCANDESCENT', 0x0A), ('L -', 0x0A, 'INCANDESCENT -> LED', 0x06),
+            ('L -', 0x06, 'LED -> SNAPSHOT', 0x02), ('L -', 0x02, 'SNAPSHOT -> SNAPSHOT', 0x02),
+            ('L +', 0x0E, 'reserved (as LED) -> INCANDESCENT', 0x0A),
+            ('L -', 0x0E, 'reserved (as LED) -> SNAPSHOT', 0x02),
+            ('L LED', 0xF2, 'SNAPSHOT -> LED', 0x06)]:
+        t, w = panel(arg, {0xA4: a4})
+        check('panel %s from %02X' % (arg, a4), t, 'Lamp model (A4h bits 3:2): ' + want)
+        check('  writes A4 = %02X' % wr, str(w), str([(0xA4, wr)]))
+    for arg in ['LAMP 3', 'L 9', 'L LEDX', 'L X', 'L SNAPSHOTS', 'L ++', 'L LED 1', 'L +1', 'L 01']:
+        t, w = panel(arg, {0xA4: 0x06})
+        check('panel %s rejected' % arg, t, 'Give SNAPSHOT, LED or INCANDESCENT')
+        check('  writes nothing', str(w), '[]')
+    for arg, a4, lab in [('LAMP', 0x06, 'LED'), ('L', 0x0B, 'INCANDESCENT'), ('LA', 0x01, 'SNAPSHOT'),
+                         ('L', 0x0C, 'reserved (as LED)')]:
+        t, w = panel(arg, {0xA4: a4})
+        check('panel %s alone reports the model' % arg, t, 'Lamp model (A4h bits 3:2): ' + lab,
+              absent=('->', 'Give'))
+        check('  and writes nothing', str(w), '[]')
     t, w = panel('FROB')
-    check('panel unknown subcommand', t, 'unknown subcommand')
+    check('panel unknown subcommand', t, 'unknown subcommand', 'LAMP')
     t, w = panel('')
     check('panel plain still shows', t, 'Front panel sense ports')
 

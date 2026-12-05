@@ -16,7 +16,10 @@ clean:
 	rm -f *.com *.rel *.prn *.sym *.lst
 
 # Copy the programs where the RomWBW slice build (Source/Images/hd_mrz80.txt)
-# picks them up, then build the slice:  make -C utils slice
+# picks them up, then build the slice and the combined all-slices image
+# (all.def, whose last slice is mrz80):  make -C utils slice
+# hd1k_all.img lists hd1k_mrz80.img as a prerequisite in RomWBW's Makefile,
+# so it is re-concatenated whenever the slice is newer.
 ROMWBW ?= $(HOME)/RomWBW
 
 install: $(PROGS)
@@ -24,7 +27,7 @@ install: $(PROGS)
 
 slice: install
 	rm -f $(ROMWBW)/Source/Images/hd1k_mrz80.img   # the %.img rule does not see hd_mrz80.txt or the files
-	$(MAKE) -C $(ROMWBW)/Source/Images hd1k_mrz80.img
-	cp $(ROMWBW)/Source/Images/hd1k_mrz80.img $(ROMWBW)/Binary/
+	$(MAKE) -C $(ROMWBW)/Source/Images hd1k_mrz80.img hd1k_all.img
+	cp $(ROMWBW)/Source/Images/hd1k_mrz80.img $(ROMWBW)/Source/Images/hd1k_all.img $(ROMWBW)/Binary/
 
 .PHONY: all clean install slice

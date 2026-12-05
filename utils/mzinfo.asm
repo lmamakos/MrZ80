@@ -11,6 +11,8 @@
 ;   MZINFO PANEL        front-panel switches (sense ports F8h-FFh), controls
 ;   MZINFO PANEL BRIGHTNESS [n|+|-] LED brightness (A0h): 0-255, +/- by 20; none = show
 ;   MZINFO PANEL PROFILE [n|+|-]    panel profile (A7h): 0-7, +/- by 1; none = show
+;   MZINFO PANEL LAMP [model|n|+|-] lamp model (A4h bits 3:2): SNAPSHOT, LED,
+;                       INCANDESCENT (any prefix) or 0-2; none = show
 ;   MZINFO SYS          HBIOS version, platform, CPU clock, memory, banks
 ;   MZINFO PSG          both YM2149s: registers, tone, mixer, volumes
 ;   MZINFO PSG TONE d ch hz [vol] | OFF [d [ch]] | MIX d ch mode |
@@ -196,6 +198,7 @@ cmd_help:
 	db	'  PANEL          front-panel switches and controls',13,10
 	db	'  PANEL BRIGHTNESS [n|+|-] panel LED brightness 0-255 (+/-: 20); alone: show',13,10
 	db	'  PANEL PROFILE [n|+|-]    panel profile 0-7 (+/-: 1); alone: show',13,10
+	db	'  PANEL LAMP [m|n|+|-]     lamp model SNAPSHOT, LED, INCANDESCENT (0-2); alone: show',13,10
 	db	'  SYS            HBIOS version, platform, CPU, memory, banks',13,10
 	db	'  PSG            both YM2149 chips; TONE, OFF, MIX, PAN, MASTER, PLAY (PSG ? for usage)',13,10
 	db	'  TIMER          uptime counter and interval timer',13,10
@@ -566,13 +569,15 @@ cmd_panel:
 	jr	c,pnlbad
 	jp	(hl)
 pnlbad:	call	print
-	db	'PANEL: unknown subcommand (BRIGHTNESS or PROFILE).',13,10,0
+	db	'PANEL: unknown subcommand (BRIGHTNESS, PROFILE or LAMP).',13,10,0
 	ret
 
 pnlsub:	db	'BRIGHTNESS',0
 	dw	pnl_bri
 	db	'PROFILE',0
 	dw	pnl_pro
+	db	'LAMP',0
+	dw	pnl_lamp
 	db	0
 
 ; PANEL BRIGHTNESS n | + | -   (0-255; + and - move by 20, clipped)
@@ -693,6 +698,121 @@ ps_bad:	call	print
 	call	crlf
 	ret
 
+; PANEL LAMP model | n | + | -   lamp model in A4h bits 3:2 (0 SNAPSHOT,
+; 1 LED, 2 INCANDESCENT; 3 is reserved and shown, and stepped, as LED).
+; A read-modify-write: the mirror/framebuffer and refresh hold-off bits
+; (1:0) are kept.  The OSD item Front Panel Lamps, unless set to Software,
+; overrides what the LEDs show without changing A4h.
+pnl_lamp:
+	ld	c,FPA0+4
+	in	a,(c)
+	and	0Fh		; bits 7:4 read 0; keep only defined bits
+	ld	(pn_mode),a
+	rrca
+	rrca
+	and	3
+	ld	(pn_old),a
+	call	print
+	db	'Lamp model (A4h bits 3:2): ',0
+	ld	hl,(argp)
+	call	skipsp
+	ld	a,(hl)
+	or	a
+	jr	z,pl_show	; no argument: just report the current model
+	call	toklen		; B = token length; nothing may follow it
+	push	hl
+	ld	e,b
+	ld	d,0
+	add	hl,de
+	call	skipsp
+	ld	a,(hl)
+	pop	hl
+	or	a
+	jr	nz,pl_bad
+	ld	a,b
+	dec	a
+	jr	nz,pl_nam	; longer than one character: a name
+	ld	a,(hl)
+	cp	'+'
+	jr	z,pl_up
+	cp	'-'
+	jr	z,pl_dn
+	sub	'0'
+	cp	3
+	jr	c,pl_go		; 0, 1 or 2
+pl_nam:	ld	de,lampnm	; S, L, I or any longer prefix of a name
+	call	lookup2
+	jr	c,pl_bad
+	ld	a,l
+	jr	pl_go
+pl_up:	call	pl_norm
+	cp	2
+	jr	z,pl_go
+	inc	a
+	jr	pl_go
+pl_dn:	call	pl_norm
+	or	a
+	jr	z,pl_go
+	dec	a
+pl_go:	ld	(pn_new),a
+	rlca
+	rlca
+	ld	b,a
+	ld	a,(pn_mode)
+	and	03h
+	or	b
+	ld	c,FPA0+4
+	out	(c),a
+	ld	a,(pn_old)
+	call	plname
+	call	print
+	db	' -> ',0
+	ld	a,(pn_new)
+	call	plname
+	call	crlf
+	ret
+pl_show: ld	a,(pn_old)
+	call	plname
+	call	crlf
+	ret
+pl_bad:	call	print
+	db	13,10,'Give SNAPSHOT, LED or INCANDESCENT (or 0-2), or + or - to step',13,10,0
+	ret
+
+; current model with the reserved 3 taken as LED (1), for stepping
+pl_norm: ld	a,(pn_old)
+	cp	3
+	ret	nz
+	ld	a,1
+	ret
+
+; A = lamp model 0-3 -> its name
+plname:	and	3
+	ld	hl,lampstr
+	or	a
+	jr	z,pln2
+	ld	b,a
+pln1:	ld	a,(hl)
+	inc	hl
+	or	a
+	jr	nz,pln1
+	djnz	pln1
+pln2:	ld	a,(hl)
+	or	a
+	ret	z
+	call	putc
+	inc	hl
+	jr	pln2
+
+lampnm:	db	'SNAPSHOT',0
+	dw	0
+	db	'LED',0
+	dw	1
+	db	'INCANDESCENT',0
+	dw	2
+	db	0
+lampstr: db	'SNAPSHOT',0,'LED',0,'INCANDESCENT',0,'reserved (as LED)',0
+
 ; HL -> decimal digits -> DE (stops being valid above 255).  CF if no digit.
 getdec:	ld	de,0
 	ld	c,0
@@ -808,6 +928,12 @@ pn2:	call	print
 pn3:	call	print
 	db	'framebuffer',0
 pn4:	call	print
+	db	', lamps ',0
+	ld	a,(pnlv)
+	rrca
+	rrca
+	call	plname
+	call	print
 	db	')   profile A7h = ',0
 	ld	c,FPA0+7
 	in	a,(c)
@@ -1996,6 +2122,7 @@ pn_max:	db	0
 pn_step: db	0
 pn_old:	db	0
 pn_new:	db	0
+pn_mode: db	0
 psgsel:	db	0
 psgdat:	db	0
 psgn:	db	0

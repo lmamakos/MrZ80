@@ -4443,3 +4443,19 @@ the signal would look, through a selectable lamp model.
   Registers 22 097 -> 21 896, RAM blocks 381 -> 385, DSP blocks 39 -> 43.
   Confirmed working on hardware (owner); tuning for short, infrequent
   pulses is left to a later capture-chain phase.
+
+## MZINFO: PANEL LAMP selects the front panel's lamp model (2026-12-04)
+
+Owner request. `MZINFO PANEL LAMP SNAPSHOT|LED|INCANDESCENT` (any prefix, or
+0-2, or `+`/`-` to step, clipped) sets the lamp model in `$A4` bits 3:2 by
+read-modify-write, keeping the mirror/framebuffer and refresh hold-off bits;
+`PANEL LAMP` alone reports it. The reserved value 3 shows as "reserved (as
+LED)" and steps as LED. The plain `PANEL` report adds the model to the mode
+line (`mode A4h = 06h (mirror, lamps LED)`). The OSD item Front Panel Lamps
+can still override what the LEDs show; MZINFO cannot see that.
+
+- `utils/mzinfo.asm`: `pnl_lamp`, `plname`, help and header text.
+- `utils/test_mzinfo.py`: `$A4` writes are modelled; lamp names, prefixes,
+  digits, stepping at both ends and from the reserved value, bit
+  preservation, rejected arguments, the report line. 412 checks pass.
+- Docs: `doc/OVERVIEW.md` (MZINFO paragraph). Not yet run on hardware.
