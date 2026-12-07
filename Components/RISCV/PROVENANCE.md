@@ -61,6 +61,46 @@ only, not by the RTL; at P0 we build FW with our own
 `-march=rv32imc_zicsr_zifencei -mabi=ilp32` and ignore `NRV_ARCH`. Verify no
 `AMO*` instruction is decoded (grep at P0 harness commit) to close this.
 
+### `femtorv32_gracilis_mrz80.v` — local derivative, the SSP core (NOT verbatim)
+
+Since 2026-12-07 the SSP runs this derivative, not the vendored file: it is the
+one `MrZ80.qsf` and the Verilator lanes (`sim/Makefile` `lint-ssp`/`p1a`/
+`p1a-vcd`, `sim/ssp/run_panel.sh`) compile. `femtorv32_gracilis.v` stays
+verbatim so the delta is `diff femtorv32_gracilis.v femtorv32_gracilis_mrz80.v`;
+the `bakeoff/` projects still use the original. Changes (marked `[MrZ80]` in
+the source), each a defect against RV32IMC found in the 2026-12-07 review:
+
+1. **`MULHSU` signedness.** Upstream treated rs1 as unsigned and rs2 as
+   signed, the reverse of the spec (`-3 7 mulhsu` gave 6, not -1). One line.
+2. **Exact `SYSTEM` funct3=0 decode.** Upstream ran every such encoding as
+   `MRET` (jump to `mepc`); `ECALL`, `EBREAK` and `WFI` in Mecrisp all
+   rebooted it. Now `MRET` needs its exact encoding, `WFI` is a no-op,
+   `ECALL`/`EBREAK` trap to `mtvec` with `mepc` = the instruction and
+   `mcause` 11 / 3, and any other encoding traps with `mcause` 2 (illegal
+   instruction). A trapping instruction writes no register.
+3. **`C.EBREAK`** added to the decompressor; upstream decoded `0x9002` as
+   `C.JALR x0`, a jump to address 0.
+4. **`mepc` writable** by `CSRRW`/`CSRRS`/... (bit 0 forced to 0), so a
+   handler can step past the trapping instruction; **`mcause`** reads
+   `{interrupt, 27'b0, code}` instead of only bit 31, and keeps its value
+   across `MRET`. Interrupt behaviour is unchanged (cause `0x80000000`); a trap
+   of either kind blocks interrupts until `MRET`. `interrupt_request` is tied
+   to 0 in `ssp_top` anyway (D-27).
+
+Still not RV32IMC, deliberately unchanged: no misaligned-access trap or
+support (a misaligned load returns the aligned word, a misaligned store
+corrupts it); no illegal-instruction trap outside `SYSTEM` (custom opcodes and
+`AMO*` do nothing useful and may write 0 to rd); `AUIPC` and jump targets
+truncated to `ADDR_WIDTH`; and of the CSRs only `mstatus`, `mtvec`, `mepc`,
+`mcause` and `cycle`/`cycleh` exist; the rest (`misa`, `mscratch`, `instret`,
+`time`, ...) read 0 and ignore writes. The Mecrisp firmware uses none of these.
+
+Verified in the p1a Verilator lane with directed tests (all four trap kinds
+return through a Forth handler that reads `mcause`/`mepc`, bumps `mepc` and
+executes `MRET`), lint (`make -C sim lint-ssp`) and the p1a regression lanes.
+Mecrisp runs cycle-identically: none of the changes touches an instruction it
+executes in normal operation.
+
 ## femtorv32_petitbateau — FemtoRV32 "PetitBateau" (RV32IMFC, candidate FPU core)
 
 | | |
@@ -83,9 +123,9 @@ ebff1bccffa4a97106a082b9db212d9a0e5366430eb2b3e30829981ad0e9254d  femtorv32_peti
 The one deliberately modified file in this directory; the vendored originals
 above stay untouched so the delta is always reviewable with
 `diff femtorv32_petitbateau.v femtorv32_petitbateau_mrz80.v`. It still
-`` `include``s the unmodified `petitbateau.v`. Three changes, ISA behaviour
-unchanged (FP results bit-identical to upstream, integer and `MUL*` results
-identical to Gracilis, in the p1a lane):
+`` `include``s the unmodified `petitbateau.v`. Four changes; FP results
+bit-identical to upstream, integer results identical to Gracilis, in the
+p1a lane (both cores shared the `MULHSU` bug that change 4 fixes):
 
 1. **Register file in block RAM.** Upstream reads (two address sources) and
    the write share one if/else chain, which Quartus 17 does not recognise as a
@@ -100,6 +140,10 @@ identical to Gracilis, in the p1a lane):
 3. **Single-cycle `MUL*`.** The product is combinational and written back in
    `EXECUTE` (as Gracilis does); upstream registered it and waited a state.
    `DIV`/`REM` unchanged.
+4. **`MULHSU` signedness**, the same one-line fix as in
+   `femtorv32_gracilis_mrz80.v`. Its `SYSTEM` decode is still upstream's
+   (every funct3=0 encoding acts as `MRET`); port change 2 of the Gracilis
+   derivative before using this core as the SSP.
 
 Measured 2026-12-07, full Quartus 17.0 builds of the whole design (only the
 SSP core swapped) and the p1a Verilator lane running Mecrisp:

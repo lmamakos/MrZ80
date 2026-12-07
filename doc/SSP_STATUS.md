@@ -63,6 +63,7 @@ Planning documents are not kept outside `doc/`.
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
+| R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
 
 ### 1.2 What is on hardware
 
@@ -121,6 +122,13 @@ with post-fit runs).
   (commands in §7).
 
 ### 1.4 Known gaps
+
+- **R52 core fixes are simulation-only.** The derivative changes no instruction
+  Mecrisp executes in normal operation (cycle-identical on the p1a lane), so the
+  hardware check is a smoke boot plus, optionally, the trap test in
+  `SSP_DESIGN.md` §17 R52. Remaining RV32IMC gaps (no misaligned or
+  non-`SYSTEM` illegal-instruction traps, absent CSRs) are listed in
+  `Components/RISCV/PROVENANCE.md`.
 
 - **The instruction history (D-45) is simulation-only.**  The event stream and the
   registers are proven on the real T80 and MMU (`make -C sim bp`, cases 10-13:
@@ -202,7 +210,7 @@ with post-fit runs).
 
 | Area | State |
 |---|---|
-| Cores | FemtoRV32-gracilis (selected) and picorv32 (fallback, no longer simulated: the P0 stub lanes were retired R43) in `Components/RISCV/`, provenance in `PROVENANCE.md` |
+| Cores | FemtoRV32-gracilis (selected; since R52 the build compiles the local derivative `femtorv32_gracilis_mrz80.v`, the vendored file stays verbatim) and picorv32 (fallback, no longer simulated: the P0 stub lanes were retired R43) in `Components/RISCV/`, provenance in `PROVENANCE.md` |
 | Firmware base | Mecrisp-Quintus 1.1.2a port in `ssp/fw/` (no flash device; 128 KiB MROM whose window `0x5000..0x20000` is the `compiletoflash` dictionary, D-32/D-35 rev R43). Kernel source referenced in place from `~/mecrisp-quintus` (GPLv3; compliance per H-3/R16). Build: `cd ssp/fw && make` → `ssp/fw/build/mecrisp-ssp.hex` (build dir git-ignored). Monitor image (D-35): `make -C ssp/fw image` → `ssp/fw/build/mrz80-ssp.mrz` (also leaves `mecrisp-ssp-app.{bin,hex}`, `dict.{bin,hex}`); factory image `make -C ssp/fw rom` → committed `ssp/fw/forth_rom.mif` (D-38); plain `make -C ssp/fw` does both |
 | SSP RTL | `ssp_top.v` (core + MROM/RV RAM + decoder + bridge + UART + console mux), `ssp_bridge.v` (register file, park controller, D-30 sequencer for FW mem/IO kicks, WDG×2, `TICK_US`, R39 step sequencer), `ssp_uart.v` (8N1, 128-byte RX FIFO, escape recognizer, OQ-22 byte relay), `z80_bus_mux.vhd` and `ssp_tramp.vhd` (instantiated in the CPM core since R33) |
 | T80 changes (R25) | `T80.vhd`/`T80_Pack.vhd`/`T80s.vhd`: `would_boundary` export + boundary park gate (BusAck only when the next state is M1; prefix-gated). Wired since R33: `n_BUSRQ <= ssp_busrq_n`; `FREEZE_req_n` is a dead port (R28 finding). With the SSP idle the core is unchanged (P-B) |
@@ -896,6 +904,14 @@ FIFO push/pop, TXDATA writes). The `[p1a] done:` line counts whole-core resets a
   `mem_wmask`, stall with `mem_wbusy`.
 - No trap/halt output: `STATUS.RV_TRAP` reads 0 (reserved); liveness is
   `STATUS.RV_ALIVE` (R25).
+- R52 derivative (`Components/RISCV/femtorv32_gracilis_mrz80.v`): `MULHSU`
+  fixed; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec` (`mcause` 11/3), other
+  funct3=0 `SYSTEM` encodings trap with `mcause` 2, `WFI` is a no-op, `MRET`
+  only on its exact encoding; `mepc` is writable. Upstream ran all of
+  ECALL/EBREAK/WFI as `MRET`, and `C.EBREAK` jumped to 0. Mecrisp sets no
+  `mtvec` (not reset; powers up 0), so a stray trap still lands at 0, a
+  firmware restart, as before.
+  Details and the gaps left: `Components/RISCV/PROVENANCE.md`.
 - File-scope `` `define NRV_* `` macros are global within a Quartus
   compilation — harmless unless a name collides.
 - Register file is `registerFile[31:0]` (hierarchical probes:

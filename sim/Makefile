@@ -55,7 +55,7 @@ lint-ssp:
 	  -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
 	  -Issp/rtl --top-module ssp_top \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
-	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v
+	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v
 	@echo lint-ssp: OK
 
 p1a:
@@ -65,7 +65,7 @@ p1a:
 	  --top-module ssp_p1a_top -o ssp_p1a \
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
-	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
+	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
 	  -Mdir sim/ssp/obj_p1a
 
 # trace-instrumented twin for problem triage (+VCD -> sim/ssp/p1a.vcd)
@@ -76,7 +76,7 @@ p1a-vcd:
 	  --top-module ssp_p1a_top -o ssp_p1a_dbg \
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
-	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis.v \
+	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
 	  -Mdir sim/ssp/obj_p1adbg
 
 # "G aaaa" (D-02/D-39): reset vent + reset-vector JP injector.

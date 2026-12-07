@@ -20,7 +20,7 @@
 // MrZ80 local derivative (not verbatim upstream -- see PROVENANCE.md).
 // Derived from the vendored femtorv32_petitbateau.v (SHA-256 ebff1bcc...,
 // commit 3a882bc); BSD-3-Clause terms in LICENSE.learn-fpga apply.  The FPU
-// (petitbateau.v) is used unmodified.  Three changes, behaviour otherwise equal:
+// (petitbateau.v) is used unmodified.  Four changes, behaviour otherwise equal:
 //  1. Register file restructured for block-RAM inference: the write is in an
 //     always block of its own, and each read port (rs1/rs2/rs3) is a single
 //     enabled read with one address; rs3 (FMA only) reads a 32-entry shadow
@@ -33,6 +33,10 @@
 //  3. MUL/MULH/MULHSU/MULHU single-cycle: the product is combinational and
 //     written back in EXECUTE (as femtorv32_gracilis does); upstream
 //     registered it and waited one extra state.  DIV/REM unchanged.
+//  4. MULHSU: rs1 signed x rs2 unsigned, as the spec says (upstream had the
+//     two operands' signedness swapped, as in femtorv32_gracilis).
+//     The SYSTEM-instruction decode is still upstream's: ECALL, EBREAK and
+//     WFI run as MRET (see femtorv32_gracilis_mrz80.v for the fix).
 /******************************************************************************/
 
 `include "petitbateau.v"
@@ -182,8 +186,9 @@ module FemtoRV32(
    wire isMULH   = funct3Is[1];
    wire isMULHSU = funct3Is[2];
 
-   wire sign1 = aluIn1[31] &  isMULH;
-   wire sign2 = aluIn2[31] & (isMULH | isMULHSU);
+   // [MrZ80] MULH: both signed; MULHSU: rs1 signed, rs2 unsigned.
+   wire sign1 = aluIn1[31] & (isMULH | isMULHSU);
+   wire sign2 = aluIn2[31] &  isMULH;
 
    wire signed [32:0] signed1 = {sign1, aluIn1};
    wire signed [32:0] signed2 = {sign2, aluIn2};

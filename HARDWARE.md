@@ -246,9 +246,9 @@ keeps the simulation lane testing the configuration the hardware is built with.
 | Macro | Where |
 |-------|-------|
 | `SIMULATION` | `Components/YM2149/jt49_hdl/filter/jt49_dly.v` — zero-initialises the delay RAM so simulators start from a known state |
-| `BENCH` | `Components/RISCV/femtorv32_gracilis.v` (compiled) and `utils.v` (not compiled) — benchmark/trace hooks in the vendored core |
+| `BENCH` | `Components/RISCV/femtorv32_gracilis_mrz80.v` (compiled; the local derivative of the vendored `femtorv32_gracilis.v`) and `utils.v` (not compiled) — benchmark/trace hooks kept from the vendored core |
 | `verilator`, `QUIET`, `VERBOSE` | `Components/RISCV/utils.v`, which is not in the synthesis file list |
-| `DEBUG`, `DEBUGNETS`, `DEBUGREGS`, `DEBUGASM`, `FORMAL`, `RISCV_FORMAL*` | `Components/RISCV/picorv32.v`, which is **not compiled** into this build (the SSP runs `femtorv32_gracilis.v`); the file is kept for the CPU bakeoffs |
+| `DEBUG`, `DEBUGNETS`, `DEBUGREGS`, `DEBUGASM`, `FORMAL`, `RISCV_FORMAL*` | `Components/RISCV/picorv32.v`, which is **not compiled** into this build (the SSP runs `femtorv32_gracilis_mrz80.v`); the file is kept for the CPU bakeoffs |
 | `use_legacy_jt49` | `Components/YM2149/YM2149_PSG_system_tb.sv`, the vendored testbench, which is not in the synthesis file list |
 | `SSP_REGS_VH` | include guard of the generated `ssp/rtl/ssp_regs.vh` |
 

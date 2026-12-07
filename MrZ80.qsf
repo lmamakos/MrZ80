@@ -379,7 +379,7 @@ set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_hist.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/ssp_uart.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/fp_engine.v
 set_global_assignment -name VERILOG_FILE ssp/rtl/fp_capture.v
-set_global_assignment -name VERILOG_FILE Components/RISCV/femtorv32_gracilis.v
+set_global_assignment -name VERILOG_FILE Components/RISCV/femtorv32_gracilis_mrz80.v
 set_global_assignment -name VERILOG_FILE Components/MUXLINK/mux_phy.v
 set_global_assignment -name VERILOG_FILE Components/MUXLINK/mux_linktest.v
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_sdp_ram.vhd
