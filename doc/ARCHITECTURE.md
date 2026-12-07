@@ -99,6 +99,5 @@ Change the `.dot` source, never the rendered image.
 
 - [`HARDWARE.md`](../HARDWARE.md) — memory map, bit-level port detail, boot and reset behaviour, custom instructions.
 - [`doc/OVERVIEW.md`](OVERVIEW.md) — narrative tour of the machine, its Forth and the service monitor.
-- [`doc/SSP_DESIGN.md`](SSP_DESIGN.md), [`doc/SSP_STATUS.md`](SSP_STATUS.md), [`doc/SSP_REGS.md`](SSP_REGS.md) — service monitor decisions, status, register map.
+- [`USER.md`](../USER.md) — the user guide: installing and running the machine.
 - [`Components/FRONTPANEL/README.md`](../Components/FRONTPANEL/README.md) — panel datasheet and profile format.
-- [`REQUIREMENTS.md`](../REQUIREMENTS.md), [`HISTORY.md`](../HISTORY.md) — what was asked for, and why it ended up this way.

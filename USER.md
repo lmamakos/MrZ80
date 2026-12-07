@@ -1,0 +1,1086 @@
+# MrZ80 — User Guide
+
+A practical guide to **running** the MrZ80: a Z-80 microcomputer that lives
+entirely inside the FPGA of a [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
+board (DE10-Nano / Cyclone V `5CSEBA6U23I7`). It boots CP/M 2.2/3.0 and the
+RomWBW multi-boot environment, ships a standalone ANS Forth (CamelFORTH) and a
+legacy BASIC/monitor, drives up to 256 RGB "blinkenlights" LEDs that mirror the
+live CPU state, and carries an embedded RISC-V debug processor (the **SSP**)
+that gives you a PDP-11-ODT-style monitor over the Z-80 — park it, examine and
+deposit memory, single-step, set breakpoints, disassemble.
+
+This guide is for people who *use* the machine. It is self-contained for day to
+day operation; bit-level register detail lives in [`HARDWARE.md`](HARDWARE.md),
+the narrative tour in [`doc/OVERVIEW.md`](doc/OVERVIEW.md), and the block
+diagram in [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md). Building the files
+yourself from source is described separately, in
+[`doc/BUILDING.md`](doc/BUILDING.md).
+
+---
+
+## 1. The machine at a glance
+
+| | |
+|---|---|
+| CPU | T80 Z-80, 10 MHz (clock-enabled from the 50 MHz system clock) |
+| Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
+| Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
+| Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
+| Video | 80×25 colour ANSI text terminal on HDMI; optional Cromemco Dazzler colour-graphics page. Analog VGA is not available in the shipped build (§8.2) |
+| Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
+| Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
+| Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
+| Serial | 6850-ACIA console: MiSTer `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector |
+| Clock/calendar | DS12887 RTC, seeded automatically from the MiSTer's Linux clock |
+| Timers | Free-running µs/ms benchmark counters (four snapshot channels) and a programmable interval timer that drives the Z80 `INT` line |
+| Front panel | 256 addressable RGB LEDs (WS2812/SK6812) on one FPGA pin, 8 programmable profiles, live CPU state |
+| Service processor | FemtoRV32 RISC-V soft core running Mecrisp-Quintus Forth: the SSP debug monitor |
+| Boot | **No boot ROM.** Any `.BIN` you pick in the OSD becomes the machine's "ROM" |
+
+The Z80 sees 64 KB of logical address space at a time — four 16 KB frames the
+MMU points anywhere in the big address space. That banking is what lets one
+firmware image (RomWBW) carry whole operating systems, and it is why the SSP
+monitor can talk about *logical* addresses (the Z80's view) and *physical*
+addresses (the real 28-bit SDRAM byte) as two different things.
+
+## 2. What you need
+
+- A **MiSTer** (DE10-Nano or compatible Cyclone V board) with current firmware,
+  and its SD card.
+- An **HDMI display** and a **USB keyboard** (the keyboard is the machine's
+  terminal input). The shipped build gives up the analog VGA output so that
+  the SD socket works on boards without an I/O expander (§8.2).
+- A way to reach the **serial console** — any one of:
+  - a USB cable from your PC to the MiSTer's console port,
+  - network access (SSH into the MiSTer), or
+  - a 3.3 V TTL USB-serial adapter on the USER connector (§6.3).
+- The **MrZ80 distribution**: the core and the software it loads — a **boot
+  image** (`.BIN`/`.ROM`), disk images (`.IMG`), the Forth block file
+  (`.DSK`), front-panel profiles (`.FPP`) and the SSP monitor ROM (`.MRZ`).
+  It comes as one directory laid out like the MiSTer's SD card (§3).
+- Optional hardware: a WS2812/SK6812 LED strip for the front panel (its data
+  line is on the USER connector; a purpose-built panel board is not available
+  yet), with its own 5 V supply (§11), and a physical SD card for the
+  SD-socket drive.
+
+## 3. Installing
+
+### 3.1 The distribution
+
+Everything the MiSTer needs comes as one directory whose layout matches the
+MiSTer's SD card (`/media/fat`):
+
+```
+MrZ80.mgl                   menu launcher: RomWBW, with hd1k_all.img mounted
+MrZ80-CamelFORTH.mgl        menu launcher: bare-metal CamelFORTH
+_Computer/
+    MrZ80_YYYYMMDD.rbf      the core, dated by its build
+games/MrZ80/
+    MRZ80_std.rom           RomWBW (§9.1)
+    hd1k_all.img            RomWBW disk image: CP/M, Z-System, games, utilities
+    hd_mrz80.img            the MrZ80 utilities disk on its own (§9.2)
+    CPMBOOT.BIN             BASIC/monitor (§9.4)
+    camel80.bin             CamelFORTH, stock Z-80 (§9.3)
+    camelf.bin              CamelFORTH using the custom instructions (§9.3)
+    forth.dsk               the Forth block library (§9.3)
+    mrz80-ssp.mrz           SSP monitor ROM (§12.5)
+    profile.fpp             front-panel profiles (§11)
+    example_profiles.fpp    front-panel profiles, the annotated example set
+    cpm/                    CP/M programs to copy onto a disk image (§9.5)
+    diags/                  test and diagnostic boot images (§9.5)
+```
+
+Copy the whole directory onto the SD card, merging it with what is there:
+from a PC with the card mounted, or over the network into `/media/fat`.
+Nothing in it replaces another core's files.
+
+> **Disk images hold your data.** The core writes to a mounted `.IMG`. When
+> you install a newer distribution over an older one, skip the `.img` files
+> you have been using, or keep a copy first. Over the network, `rsync` does
+> both in one go (with `dist/` being the distribution directory):
+>
+> ```bash
+> rsync -rt --exclude='*.img' dist/ root@mister:/media/fat/
+> rsync -rt --ignore-existing dist/ root@mister:/media/fat/
+> ```
+
+The OSD shows the build date of the core you loaded, so you can always tell
+which build you are running.
+
+### 3.2 Starting the core
+
+Two ways, both from the MiSTer main menu:
+
+- **A launcher.** `MrZ80` and `MrZ80-CamelFORTH` appear at the top level of
+  the menu. Each starts the core with its files already loaded: `MrZ80` boots
+  RomWBW with `hd1k_all.img` mounted, the block library in the RAM disk, the
+  front-panel profiles and the SSP monitor ROM; `MrZ80-CamelFORTH` boots the
+  CamelFORTH kernel instead, with no disk image mounted.
+- **The bare core.** Open the **Computers** category and select **MrZ80**. The
+  core loads with **no software running**: the OSD prints the line *CPU Held
+  in Reset until ROM image loaded*, and that is normal — there is no boot ROM,
+  so the Z80 stays in reset until you pick a boot image (§4).
+
+### 3.3 The files the core loads
+
+The OSD file pickers browse the SD card; the distribution keeps everything in
+`/media/fat/games/MrZ80/`, where the pickers open by default.
+
+| File | Loaded by the OSD item | What it is |
+|------|------------------------|------------|
+| `MRZ80_std.rom`, `CPMBOOT.BIN`, `camel80.bin`, … (any `.BIN`/`.ROM`) | **Boot Rom Image** | the software the Z80 runs: RomWBW, a CP/M boot image, the CamelFORTH kernel, the BASIC/monitor, a diagnostic, or your own program |
+| `forth.dsk` (`.DSK`) | **8MB Disk Image** | a RAM-disk image streamed into the top 8 MB of SDRAM — the Forth block library |
+| `hd1k_all.img`, `hd_mrz80.img` (`.IMG`) | **SD card image** | a disk image mounted as the image "drive" (CP/M disks, RomWBW's combined image, the MrZ80 utilities disk; §9.2) |
+| `profile.fpp`, `example_profiles.fpp` (`.FPP`) | **Front Panel Profiles** | the 8 blinkenlights LED profiles (§11) |
+| `mrz80-ssp.mrz` (`.MRZ`) | **SSP Monitor ROM** | replacement debug-monitor firmware; loaded without disturbing the running Z80 (§12) |
+
+> **Note:** the pickers filter by extension (`.BIN`/`.ROM`, `.DSK`, `.IMG`,
+> `.FPP`, `.MRZ`). A file of your own with another extension has to be
+> renamed to a matching one first.
+
+## 4. First boot — quick start
+
+1. **Load the core** (§3.2). The OSD note *CPU Held in Reset until ROM image
+   loaded* appears; nothing runs yet. (Started from the `MrZ80` launcher
+   instead, the machine boots RomWBW straight away: connect a console and
+   carry on at *What to try first* below.)
+2. **Connect a console.** The easiest is SSH into the MiSTer and run
+   `screen /dev/ttyS0 115200`; or plug a USB cable from your PC to the
+   MiSTer's console port and open the serial device it creates (find it with
+   `dmesg | grep tty`) at 115200 baud, 8N1. The video terminal on your display
+   also works as a console as soon as software runs — no setup needed.
+3. **Pick a boot image.** Open the OSD (F12 / the OSD button on a gamepad),
+   choose **Boot Rom Image**, navigate to your file (e.g.
+   `games/MrZ80/CPMBOOT.BIN`, the bundled BASIC/monitor, or a RomWBW
+   `MRZ80_std.rom`) and select it. The file streams into memory and the Z80 is
+   released — within a second or two you should see output on the console you
+   are connected to (and on the video terminal for anything that drives it).
+4. **It is now "sticky".** The chosen file is remembered and auto-loaded every
+   time the core starts, so the machine boots into your software like a real
+   computer. To un-stick it (for example a bad image that hangs the machine):
+   open **Boot Rom Image** again and press **Backspace** in the file picker —
+   an undocumented but reliable MiSTer escape hatch that clears the saved
+   selection.
+
+What to try first, depending on the image you picked:
+
+- **BASIC/monitor (`CPMBOOT.BIN`)** → a BASIC prompt on the console; type
+  programs directly (§9.4).
+- **CamelFORTH (`camel80.bin`)** → a `ok`-style Forth prompt; try `5 3 + .`
+  and `.S` (§9.3).
+- **RomWBW (`MRZ80_std.rom`)** → the RomWBW banner and boot menu; it
+  multi-boots CP/M and friends (§9.1).
+- **Your own Z-80 program** → any `.BIN` assembled to run from `$0000` is a
+  bootable "ROM": no EPROM burner required.
+
+## 5. On-Screen Display (OSD) reference
+
+The OSD is drawn by the MiSTer (the board's Linux side), not the core: it is
+where boot, storage, serial and debug options live, it remembers your choices
+between sessions, and it re-applies them at power-up. Open it with F12 (or the
+OSD button). This is the complete menu of the current build:
+
+| OSD item | Options | What it does |
+|----------|---------|--------------|
+| **Boot Rom Image** | file picker (`.BIN`/`.ROM`) | The machine's "ROM": streamed into memory and run from address 0. Remembered ("sticky") and auto-loaded at core start. **Backspace** in the picker clears the saved choice. |
+| **8MB Disk Image** | file picker (`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
+| **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
+| **Front Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live, invisibly to the running software. |
+| **Front Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
+| **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
+| **SD card image** | mount (`.IMG`) | Mounts a disk-image file as the HPS block device at ports `$90`–`$97` (§8). Independent of the physical SD socket; both can be in use at once. Hot-swappable: mounting a new image aborts any transfer in progress. |
+| **Reset after Mount** | No, Yes | Reset the machine after every image mount. |
+| **Serial Port** | Console Port, User IO (SNAC) Port | Which physical port the ACIA console is wired to (§6.2). |
+| **Baud Rate tty** | 115200 … 2400 | Console baud rate. |
+| **Flow Control** | None, RTS/CTS | Hardware flow control on the USER-port serial. |
+| **User Port ESP Link** | Off, Loopback Test | Reserved for a future ESP32 serial-expansion adapter. *Loopback Test* is an electrical test in which the FPGA echoes every byte on `USER_IO[2]`/`[3]`. Leave at **Off**. |
+| **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
+| **SSP Monitor** | Off, On | Enables the debug subsystem. Off = it is electrically indistinguishable from absent and claims no resources (§12). |
+| **SSP Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
+| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
+| **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
+| **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; reloading the core restores the built-in ROM. |
+| **Reset SSP** | (action) | Restarts the monitor processor only (~1 ms pulse); the Z80 and its memory are untouched. The way out of a hung monitor. |
+| **Reset** | (action) | Restarts the loaded boot image (SDRAM contents survive); the peripherals and the SSP monitor are reset with it (§7). |
+
+The OSD also shows a status line: *CPU Held in Reset until ROM image loaded*.
+
+## 6. Consoles: screen, keyboard and serial
+
+The machine has two console surfaces, and software can use both at once
+(RomWBW does: serial is console unit 0, screen+keyboard is unit 1; a key
+pressed on either at the boot-loader prompt takes that console).
+
+### 6.1 Video terminal and keyboard
+
+- An **80×25 colour ANSI terminal** on HDMI: colour (SGR) attributes,
+  cursor positioning, line erasure — CP/M software can be as vivid (or as
+  WordStar-shaped) as you like.
+- Your **USB keyboard** is the terminal's input: the MiSTer captures it and the
+  core decodes it into characters, so the machine has a screen and keyboard
+  even though neither is physically attached to the core. Ctrl and Caps Lock
+  apply (Caps Lock starts on). Up to 15 keys are buffered; if the buffer
+  fills, extra keys are dropped.
+- Special keys send the usual VT100/xterm sequences: arrows
+  (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
+  (`ESC [ 2~/5~/6~`), F1–F12. The keypad always sends digits (no Num Lock
+  handling). Esc sends `1B`, Delete sends `7F`.
+- While the SSP monitor has its own video screen up (§12), this terminal keeps
+  no keys; they resume for the Z80 after `G`.
+
+### 6.2 Serial console
+
+The serial port is a 6850-ACIA-model device (status/control at `$82`, data at
+`$83`) and can be wired to either of two places, chosen in the OSD
+(**Serial Port**):
+
+1. **Console Port** — the MiSTer's virtual serial device, `/dev/ttyS0` on the
+   board. Reach it by SSHing into the MiSTer, or with a USB cable from your PC
+   to the MiSTer's console port.
+2. **User IO Port** — hardware 3.3 V TTL serial on the USER connector (§6.3),
+   for a real serial cable or USB-serial adapter.
+
+Connection settings: **115200 baud, 8 data bits, no parity, 1 stop bit** by
+default (the OSD selects 115200/38400/19200/9600/4800/2400, with optional
+RTS/CTS flow control).
+
+From a PC (Linux example):
+
+```bash
+dmesg | grep tty          # find the new serial device, often /dev/ttyUSB0
+screen /dev/ttyUSB0 115200
+# with hardware flow control on the USER port:
+stty -F /dev/ttyUSB0 crtscts
+```
+
+From the MiSTer itself (over SSH):
+
+```bash
+screen /dev/ttyS0 115200
+```
+
+Windows: PuTTY → Serial, 115200, 8N1. macOS: the device appears under
+`/dev/tty.*`.
+
+Details worth knowing:
+
+- The receiver is buffered 128 bytes deep; with flow control enabled, RTS is
+  asserted/de-asserted with hysteresis around that buffer, so bursts are
+  absorbed.
+- A **master reset** of the ACIA (a 6850-style control write) discards
+  buffered input and can truncate a character in flight — RomWBW's driver
+  detection relies on this behaviour; nothing to do, just be aware.
+- **Known limit:** the `DOWNLOAD.COM` serial-transfer program can drop
+  characters over CP/M at high baud. 2400 and 9600 have proven reliable;
+  115200 can drop characters even with flow control on.
+
+### 6.3 USER port pinout (hardware serial, front panel, expansion)
+
+The USER connector is a USB 3.1-A-style socket on the MiSTer I/O board. The
+signals are **3.3 V TTL — the FPGA is not 5 V tolerant.** Do not connect 5 V
+TTL equipment to these pins.
+
+| USB pin | Signal | MiSTer | Use |
+|---------|--------|--------|-----|
+| 1 | +5V | | power (do not exceed connector ratings) |
+| 2 | TX (SDA) | `USER_IO[1]` | core → adapter: serial TX |
+| 3 | RX (SCL) | `USER_IO[0]` | adapter → core: serial RX |
+| 4 | GND | | ground |
+| 5 | DSR (IO10) | `USER_IO[5]` | front-panel 500 kHz scan clock (for the future panel board) |
+| 6 | DTR (IO11) | `USER_IO[4]` | front-panel switch data in (future panel board) |
+| 7 | CTS (IO12) | `USER_IO[3]` | serial CTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **User Port ESP Link** is on |
+| 8 | RTS (IO13) | `USER_IO[2]` | serial RTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **User Port ESP Link** is on |
+| 9 | IO8 (USB-IO6) | `USER_IO[6]` | front-panel WS2812/SK6812 LED data string |
+| 10 | Shield | | |
+
+With an FT232-style USB-serial cable:
+
+| Wire | Name | MiSTer USER pin |
+|------|------|-----------------|
+| Red | 5V | not connected |
+| Black | GND | GND (pin 4) |
+| White | RXD | pin 2 (core TX) |
+| Green | TXD | pin 3 (core RX) |
+| Yellow | RTS | pin 7 |
+| Blue | CTS | pin 8 |
+
+> **I/O board slide switch `SW[1]` must be OFF.** On, it re-purposes
+> `USER_IO[2]`/`[4]`/`[5]` for HDMI audio, which would break the front-panel
+> lines and the ESP-link pins. (The user-port serial on pins 2/3/7/8 is
+> unaffected either way.) See `HARDWARE.md`, "The slide switches".
+
+For the official MiSTer console-connection methods, see the
+[MiSTer Console Connection Guide](https://MiSTer-devel.github.io/MkDocs_MiSTer/advanced/console/)
+and the Serial Port section of the Altair8800_MiSTer repository.
+
+## 7. Booting, resets and sticky images
+
+**There is no boot ROM in the core.** Everything the Z-80 runs comes from a
+bootable `.BIN` image that the MiSTer streams into memory; you pick it with
+**Boot Rom Image**. Until one is loaded the Z-80 is held in reset (the OSD says
+so). This makes *any* `.BIN` a bootable "ROM": a RomWBW ROM, a CP/M boot
+image, the CamelFORTH kernel, the BASIC/monitor, or your own program.
+
+### Reset types — what survives what
+
+| Reset | How | Loaded boot image | Notes |
+|-------|-----|-------------------|-------|
+| **Power-up / core (re)load** | FPGA configured, core started from the MiSTer menu | auto-loaded if saved ("sticky") | every sticky file item is re-loaded before the Z80 runs |
+| **Hard reset** | a reset request from the MiSTer's own software (the framework `RESET`); there is no OSD item for it | **discarded** — CPU stays in reset until you pick a boot image again; sticky files are *not* re-loaded (reload the core for that) | SDRAM is re-initialised; the front-panel profile file is also cleared |
+| **OSD Reset** | OSD item **Reset** | **kept** — the loaded image restarts from `$0000` | resets the Z80, its peripherals and the SSP monitor; SDRAM is not re-initialised |
+| **User button** | the MiSTer's user button | kept (restarted) | same depth as OSD Reset |
+| **Reset after Mount** | mounting a `.IMG` with that option = Yes | kept (restarted) | same depth as OSD Reset |
+| **File download** | picking any file in the OSD | the machine is held in reset during the download and for a short stretch after, then restarts | same depth as OSD Reset; a `.MRZ` download is the exception: the Z80 keeps running |
+
+Only two things ride through every reset: SDRAM contents (except after a hard
+reset) and the free-running benchmark counters (§13). The SSP monitor's own
+**Reset SSP** and its `RESET CPU` command are narrower still — see §12.
+
+Rules of thumb:
+
+- **OSD Reset restarts the software; a hard reset removes it.** Use OSD Reset
+  to restart a loaded image; re-select the Boot Rom Image after a hard reset.
+- A sticky selection survives every reset; only **Backspace in the file
+  picker** clears it. Clearing it does not stop anything already running.
+- Any Z80 write to the old ROM-disable port `$38` is ignored (there is no ROM
+  to disable).
+
+## 8. Storage
+
+The core has **two independent block devices** that can be in use at the same
+time, plus a RAM disk. The two block devices move 512-byte blocks addressed by
+block number (SDHC-style); the RAM disk is plain memory that software (the
+Forth block package) reads in 1 KB blocks.
+
+| Device | Z80 ports | Backing store | How you use it |
+|--------|-----------|---------------|----------------|
+| SPI SD card | `$88`–`$8F` | a physical SD/SDHC card in the socket | insert a card; software talks to it directly |
+| HPS block device | `$90`–`$97` | an image file on the MiSTer (`SD card image` mount) | mount a `.IMG` from the OSD; hot-swappable |
+| RAM disk | (memory, not ports) | top 8 MB of SDRAM at physical `0x7800000` | **8MB Disk Image** (`.DSK`) mount; used for Forth blocks |
+
+Neither block device can disturb the other's hardware. The mounted image can
+be swapped at any time — an in-flight transfer simply aborts. With no image
+mounted the device reports "no image"; with no card in the socket the SPI
+controller stays in its init state (that is how software sees an absent card).
+
+### 8.1 Preparing CP/M disk images on your PC
+
+The usual workflow: build the image on a PC with
+[cpmtools](https://www.cpm8680.com/cpmtools/) (Michael Haardt's `cpmls` /
+`cpmcp` suite; also packaged for Debian/Ubuntu as `cpmtools`), copy it to the
+MiSTer SD card, mount it:
+
+```bash
+cpmls -f z80pack-hd mydisk.img          # list contents
+cpmcp -f z80pack-hd mydisk.img hello.com 2:   # copy a file in
+```
+
+The `-f` format must match how the image was made. For **RomWBW** disks
+(`hd1k_all.img`, `hd_mrz80.img`, and disks you make for RomWBW) use the
+definitions in RomWBW's own `Tools/cpmtools/diskdefs` (part of the RomWBW
+distribution): run `cpmtools` from a directory holding
+a copy of that file (it reads a `diskdefs` in the current directory before the
+system one), or append its entries to your system `diskdefs`:
+
+```bash
+cpmls -f wbw_hd1k_0 hd_mrz80.img            # the MrZ80 utilities disk
+cpmls -f wbw_hd1k_0 hd1k_all.img            # slice 0 of the combined image
+```
+
+(`wbw_hd1k_N` addresses slice *N* of an image that starts with the standard
+1 MB prefix; `diskdefs` defines the first few slices — add more by raising the
+offset in 8 MB steps.)
+
+Then in the OSD choose **SD card image** → your file. Under RomWBW, give the
+disk a drive letter with `ASSIGN` (§9.2); a plain CP/M boot image maps its
+drives as that image's BIOS defines.
+
+### 8.2 The SD socket and I/O-board variants
+
+Whether the SPI controller can reach the physical socket depends on how your
+I/O board wires card-detect and the SD pins. The shipped build is configured
+for boards *without* the MCP23009 I/O expander (it ignores a missing
+card-detect and forces the SD routing); the configuration tested on hardware is
+a QMTech DE10-Nano clone. If the card is not seen:
+
+- run **`diags/sdcardtest.bin`** as a boot image — it prints the
+  controller's diagnostics (MISO/CS/SCLK levels, SDHC flag, card-detect, init
+  restarts);
+- consult `HARDWARE.md`, "FPGA build options for the SPI SD card socket", for
+  the board table and the slide-switch rules.
+
+> **Analog VGA is off in the shipped build.** On these boards the SD signals
+> share the `SDIO` pins with the analog video output. The shipped build always
+> routes those pins to the SD socket, so the analog VGA output does not work;
+> use HDMI. If your I/O board wires card-detect and you would rather have VGA
+> than the SD socket, that takes a differently configured build of the core
+> (`HARDWARE.md` has the board table).
+
+One software caveat: a read past the end of a real card hangs the SPI
+controller until reset — disk drivers should never ask for blocks beyond the
+card's capacity (RomWBW's driver is configured for this; its default assumes up
+to 8 GB, so set it no larger than the real card).
+
+### 8.3 RAM disk (8MB Disk Image)
+
+A `.DSK` file is streamed into the top 8 MB of SDRAM (physical `0x7800000`),
+out of the way of program memory. Its main use is the **Forth block library**:
+mount `forth.dsk` (§9.3), boot CamelFORTH, and the block device, screen editor
+and disassembler all come from it. It survives OSD Resets; like the boot image
+it is sticky.
+
+## 9. Software
+
+### 9.1 RomWBW and CP/M
+
+**RomWBW** (Wayne Warthen's ROM firmware + HBIOS driver layer) is the
+machine's primary target: one firmware image multi-boots a family of Z-80
+operating systems — **CP/M 2.2 and CP/M 3.0**, ZSDOS, the Z-System/ZPM3
+environment, bundled CamelFORTH, and other HBIOS-bootable systems (N8DOS and
+friends).
+
+- The MrZ80 image is `MRZ80_std.rom` (512 KB: HBIOS banks plus a 384 KB ROM
+  disk). Pick it with **Boot Rom Image**, or start the `MrZ80` launcher (§3.2).
+- RomWBW on the MrZ80 drives the MMU, both consoles, the ROM and RAM disks,
+  the mounted disk image and the SD socket, the clock, the front-panel LEDs,
+  sound and the interval-timer tick. Support is new: it boots and runs, but
+  has seen less use than the stand-alone CP/M boot images (§17).
+- Under RomWBW both consoles are live at once: the serial port is unit 0, the
+  screen+keyboard unit 1, and a key pressed on either at the boot-loader prompt
+  takes that console. The boot banner reports what was found (`AY:
+  MODE=COLECO IO=0x50`, the two ACIAs, the interval timer, …).
+- CP/M applications are ordinary `.COM` files: populate a disk image on your
+  PC (§8.1) and mount it, or transfer over serial at a modest baud (§6.2).
+
+**Booting an operating system.** After the banner, RomWBW lists the disk
+units it found and waits at its loader prompt, `Boot [H=Help]:`.
+
+- Press a key on the console you want to use: serial or screen and keyboard.
+- `H` shows the loader's commands.
+- To boot from a disk, type its unit number, optionally followed by a slice
+  number: `<unit>[.<slice>]`. The unit numbers are the ones in the banner's
+  disk list, which also names each unit's device. Besides the RAM and ROM
+  disks, there are the two MrZ80 disk devices:
+  - `MRZ80SD0` is the image mounted with **SD card image**;
+  - `MRZ80SD1` is the physical SD socket.
+
+  So with `hd1k_all.img` mounted, `<unit>.3` boots that image's CP/M 3 slice.
+
+Once an OS is up, RomWBW's `ASSIGN` command (no arguments) shows which drive
+letter is which disk unit and slice. `ASSIGN D:=MRZ80SD0:2` maps drive `D:`
+to slice 2 of the mounted image.
+
+### 9.2 The MrZ80 utilities disk: MZINFO, VibeTune, RTTTL
+
+A separate 8 MB RomWBW disk slice (bootable Z-System on CP/M 3, with the
+usual RomWBW utilities) carries MrZ80-specific programs in **user area 5**.
+It comes two ways:
+
+- **`hd_mrz80.img`** — the MrZ80 slice on its own (9 MB: RomWBW's 1 MB
+  partition-table prefix and the 8 MB slice). Mount it with **SD card
+  image**. The utilities are slice 0 of `MRZ80SD0`: boot with `<unit>` (or
+  `<unit>.0`) at the loader prompt, or, from a running OS, map the slice with
+  `ASSIGN D:=MRZ80SD0:0`.
+- **`hd1k_all.img`** — RomWBW's combined image, already prefixed: every
+  stock slice (CP/M 2.2, ZSDOS, NZCOM, CP/M 3, ZPM3, the language and game
+  slices, …) followed by the MrZ80 slice as the **last, 23rd slice
+  (slice 22)**. Mount it the same way and reach the utilities with
+  `ASSIGN D:=MRZ80SD0:22`.
+
+Then `D:`, `USER 5`, and run:
+
+- **`MZINFO`** — reads the hardware and tells you about it: the MMU frames and
+  RomWBW bank IDs, the physical address of the program itself (exactly what the
+  SSP monitor's breakpoints need — they compare *physical* addresses), HBIOS
+  version, uptime, the RTC, and both sound chips. Subcommands: `ADDR hhhh`
+  (physical address of a logical address), `BANK bb oooo`, `PANEL` (front-panel
+  switches/encoder/brightness/profile; `PANEL BRIGHTNESS n|+|-`, `PANEL PROFILE
+  n|+|-`, `PANEL LAMP SNAPSHOT|LED|INCANDESCENT`), `SYS`, `PSG` (dump both
+  chips and the mixers, or play: `PSG TONE d ch hz [vol]`, `PSG OFF`,
+  `PSG MIX`, `PSG PAN`, `PSG MASTER`, `PSG PLAY … source`), `TIMER`, `RTC`,
+  `ALL`; `WHERE` is the same as no argument, and `HELP` lists everything.
+  Keywords can be abbreviated. Example of what it tells you, for
+  breaking on a CP/M program from the SSP monitor:
+
+  ```
+  A>MZINFO
+  ...
+  This program runs at 0100h in frame 0:
+    physical 0270100  RAM bank BEh +0100h  (user bank)
+  To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
+    PHY
+    B 0 0270100 X
+  ```
+
+- **`RTTTL`** — plays Nokia RTTTL ringtones on either PSG:
+  `RTTTL [d] [ch] [/vol] source`, where the source is a `.RTX` file (first
+  line is the tune) or the tune on the command line, e.g.
+  `RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a`.
+  A file of up to three lines plays as up to three voices; any key stops the
+  tune; tempo comes from the hardware millisecond counter, so it is exact.
+  With `/H` the player uses only HBIOS (no direct port access). The disk
+  carries thirty-eight sample tunes (`NOKIA`, `MARIO`, `SMOKE`, `STARWARS`,
+  the three-voice round `FRERE`, Pachelbel's Canon `CANOND`, …).
+- **VibeTune** (`VTUNE.COM`, `VTUNECFG.COM`, `VTUNE.CFG`) — the PT2/PT3 music
+  player, configured for the machine's *second* PSG: run `VTUNECFG`, select
+  dual-card TurboSound with the second AY card as **EB** (`$68`/`$60`). Do
+  **not** use its `-coleco` switch — that configuration swaps the select and
+  data ports. The shipped preset already picks the ANSI colour display and the
+  right chips.
+- **`TUNE.COM`** (from the standard RomWBW utilities) plays PT3 tunes on the
+  first PSG: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer
+  mode` and plays, with or without switches.
+
+### 9.3 CamelFORTH (standalone and under CP/M)
+
+The core ships a port of the classic **CamelFORTH** for the Z-80. It runs two
+ways from the same dictionary:
+
+- **Standalone, bare metal** — a bootable `.BIN` with no OS: direct console
+  I/O, direct memory, and *you* own the machine. Two kernels:
+  - `camel80.bin` — stock-Z80 kernel;
+  - `camelf.bin` — the same kernel using this core's custom CPU instructions
+    (§15) for a measured ~30 % faster Forth loop. It verifies at startup that
+    the CPU implements them.
+- **Under CP/M** — `camel80cpm.com` (in the distribution's `cpm/`), a normal
+  application using BDOS.
+
+Boot a standalone kernel from **Boot Rom Image** and you have a full ANS Forth
+prompt at the console within a blink. Mount the block library with **8MB Disk
+Image** (`forth.dsk`), boot the kernel, and type `blocks`: that loads the
+block package and a line-oriented **screen editor**. What ships in the blocks:
+
+- a **screen editor** and `SEE` (read a definition back as source),
+- `DUMP` / `DUMPW` hex dumps,
+- **`DISASM`** — a full Z-80 disassembler: `HEX 0 2 DISASM` decodes the boot
+  vector; it knows the custom instructions by name and the undocumented
+  corners (`IXH`/`IXL`, `DDCB` forms, mirror encodings). The same source runs
+  inside the SSP monitor's `U` command (§12),
+- hardware-exploration words: `PC@`/`PC!` (raw port I/O — poke the RTC, write
+  the LED latch at `$FF`), `MS@`/`US@` (the monotonic hardware ms/µs
+  counters as 32-bit doubles), MMU access words to walk all 128 MB,
+- a benchmark suite (`timed`, `utimed`, `times`, `bench`) that measures the
+  machine with its own hardware timers, and Conway's **LIFE** game.
+
+The full word list is [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md). For
+the language itself,
+*Starting Forth* is the classic introduction: <https://www.forth.com/starting-forth/>.
+
+A first session looks like this:
+
+```forth
+5 3 2 .S        \ print the stack:  5 3 2
+DUP . SWAP .    \ stack manipulation
+: SQUARE ( n -- n^2 ) DUP * ;
+5 SQUARE .      \ 25
+VARIABLE COUNT  0 COUNT !
+COUNT @ .       \ 0
+HEX 0 4 DISASM  \ disassemble four instructions from 0
+```
+
+### 9.4 Legacy BASIC (basmon)
+
+Grant Searle's classic **BASIC/monitor** — the software that used to live in
+the old MultiComp boot ROM — is still available, now as just another bootable
+`.BIN`:
+
+- `CPMBOOT.BIN` (8 KB) is the image: pick it with **Boot Rom Image** and you
+  get the monitor + BASIC prompt on the console.
+- The **keyword reference** (Z80 BASIC 4.7b, including the `HEX$`/`BIN$`/
+  `&H`/`&B` extensions) and example programs are archived in
+  [`doc/BASIC.md`](doc/BASIC.md). A BASIC is also available inside the RomWBW
+  environment.
+- The 6502 and 6809 BASIC variants belonged to the original multi-CPU
+  MultiComp; those CPUs no longer exist in this core (the reference columns in
+  `doc/BASIC.md` are historical).
+
+### 9.5 Bundled test and diagnostic programs
+
+The distribution carries these programs for exploring and testing the
+machine. The `.BIN` boot images in `diags/` are selected with **Boot Rom
+Image**; the `.COM` programs in `cpm/` (and `diags/bnktest.com`) are copied
+onto a CP/M disk image (§8.1) and run from CP/M.
+
+| File | What it does |
+|------|--------------|
+| `CPMBOOT.BIN` | Grant Searle BASIC/monitor (basmon) — the legacy boot image (§9.4) |
+| `camel80.bin` | standalone CamelFORTH kernel, stock Z-80 (§9.3) |
+| `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
+| `forth.dsk` | the Forth block library — mount with **8MB Disk Image** (§9.3) |
+| `cpm/camel80cpm.com` | CamelFORTH for CP/M |
+| `cpm/mzinfo.com`, `cpm/rtttl.com` | the MrZ80 utilities (§9.2); also already on `hd_mrz80.img` and `hd1k_all.img` |
+| `diags/psgtest.bin` | probes both PSGs, prints the mixer settings and OSD mode, plays the *Close Encounters* motif on each chip (under ABC panning: left, then right) |
+| `diags/timertest.bin` | benchmark-timer snapshot channels and the interval timer, including interrupt modes 0 and 1 |
+| `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
+| `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
+| `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14) |
+| `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
+| `diags/sdramtest.bin` | SDRAM memory test |
+| `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |
+| `diags/bnktest.com` | RomWBW HBIOS inter-bank copy/peek/poke test with timings (runs on any RomWBW image) |
+
+## 10. Sound
+
+Two **YM2149 / AY-3-8910** PSGs — the chips of the ZX Spectrum 128, Amstrad
+CPC and countless arcades — give the machine six tone/noise voices mixed to
+**stereo** on the MiSTer audio output (HDMI and the analog jack). The chips
+run at the MSX clock (1.789772 MHz), so pitch does not depend on CPU speed.
+
+- **Device 1** (`$50` select / `$51` data) is the one RomWBW's stock AY driver
+  finds (Coleco port layout): `TUNE.COM` and HBIOS sound work out of the box.
+- **Device 2** (`$68` select / `$60` data) is for two-chip players — VibeTune's
+  TurboSound "EB" card (§9.2).
+- **OSD → PSG Stereo** picks the panning, live:
+  - **Mono** — every channel centred (MSX convention, the default);
+  - **ABC** — A left, B centre, C right (ZX Spectrum 128 / Amstrad CPC);
+  - **ACB** — A left, C centre, B right (Pentagon / demoscene).
+
+  Side channels are mixed 3:1 rather than hard-panned, so nothing disappears
+  from one ear; loudness is identical between modes. An OSD change rewrites
+  the panning gains only — software-set master volume, bass/treble and phase
+  survive; software gain changes are overwritten.
+- Both chips start **silent** after any reset: the core holds the mixers muted
+  for 200 ms (to let the DC filter settle), then applies the OSD panning.
+  Software may write the PSG registers at any time.
+- `MZINFO PSG` dumps every register of both chips and the mixers, and plays
+  tones/noise/RTTTL from the command line; `RTTTL` is the standalone player.
+- Bit-level register and mixer detail: `HARDWARE.md`, "PSG sound".
+
+## 11. Front panel — Maximum Blinkenlights
+
+The IMSAI 8080 front-panel idea, taken to its FPGA conclusion: because every
+internal signal of the CPU is observable, the core shows the *whole machine*.
+A strip of **256 WS2812/SK6812 RGB LEDs, driven from a single FPGA pin**
+(`USER_IO[6]`, USER connector pin 9), mirrors live CPU state, refreshed 75
+times a second:
+
+- the **address bus** (16 bits) and **data bus** (8 bits);
+- **every T80 register — all of it**: `A F B C D E H L`, the entire shadow
+  bank, `IX`, `IY`, `PC`, `SP`. You can watch `EXX` flip banks and `SP`
+  breathe as calls and returns run;
+- the MMU's **28-bit physical address** — logical banking made visible;
+- CPU **control signals** (`/WR` `/RD` `/INT` `/NMI` `/M1` `/HALT` …);
+- bus strobes and interrupt lines, **stretched** (~50 ms per pulse) so a
+  microsecond-wide `/RD` is visible to the eye;
+- an IMSAI-style **8-bit output latch** you drive yourself: `OUT ($FF),A` and
+  the lights show your byte.
+
+**Wiring the strip.** Connect the strip's data input to USER pin 9
+(`USER_IO[6]`) and its ground to USER pin 4. Power the strip from its **own
+5 V supply**, not the USER connector's 5 V pin: 256 LEDs at full white draw
+several amps. The two supplies need a common ground. The FPGA drives the data
+line at 3.3 V, which most SK6812 and many WS2812B strips accept. If yours
+flickers or shows wrong colours, add a 3.3 V → 5 V level shifter (e.g. a
+74AHCT125) in the data line.
+
+### Lamp models
+
+How signal activity becomes light is selectable — from software (port `$A4`
+bits 3:2; from CP/M, `MZINFO PANEL LAMP LED|INCANDESCENT|SNAPSHOT`, §9.2) or
+live from the OSD item **Front Panel Lamps**. Any OSD setting other than
+*Software* overrides what the software chose, and the override is invisible
+to the Z80: `MZINFO PANEL LAMP` still reports the software's choice.
+
+- **LED** (default): brightness follows the signal's duty cycle, like an LED
+  wired to the wire — busy address lines sit at a steady half-glow.
+- **Incandescent**: the same duty cycle drives a little thermal model of a
+  filament — lamps warm up over tens of milliseconds and fade slowly, the look
+  of a vintage bulb panel.
+- **Snapshot**: each lamp is fully on or off from one sample per frame — the
+  crisp register-dump look.
+
+### Profiles
+
+The subsystem holds **8 profiles**: each maps every LED to any bit of a
+384-bit internal "capture chain" and gives it independent ON/OFF colours. One
+profile can paint the registers, another the buses, another your telemetry.
+
+- **Load:** pick a `.FPP` file with **Front Panel Profiles**; the
+  distribution has `profile.fpp` and the annotated example set
+  `example_profiles.fpp`. The core resets after the download so the file
+  takes effect immediately.
+- **Make your own:** write profiles in YAML and compile them with the
+  `fpprofile.py` script into a 16,400-byte `.FPP` file (Python ≥ 3.9 with
+  PyYAML). The script, its guide
+  [`fpprofile.md`](Components/FRONTPANEL/tools/fpprofile.md) and the YAML
+  source of the examples, `example_profiles.yaml`, are in
+  `Components/FRONTPANEL/tools/`.
+- **Switch live:** **Front Panel Profile** (Software/0–7) overrides the
+  displayed profile instantly, without resetting or stalling the CPU — and
+  invisibly: software still reads back its own selection.
+- **Defaults:** with no profile file loaded, all 8 profiles are the identity
+  map (LED *n* shows capture-chain bit *n*) with red-on/dim-red-off colours.
+- **Brightness:** global, port `$A0` (0–255, `scale8` dimming — these LEDs can
+  be *blinding*), or via `MZINFO PANEL BRIGHTNESS`.
+- The exact capture-chain bit layout (which LED number is which signal) is in
+  [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md); the subsystem
+  datasheet, including the Z80 register interface at `$A0`–`$A7`, is
+  [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md).
+- Profile RAM re-initialises on every reset from the loaded file (or the
+  defaults) — Z80-side edits to profiles do not survive a reset.
+
+### Switches, levers and the panel board
+
+The core side of the *switch* half of an IMSAI panel is built: a 32-toggle
+interface (readable by your Z80 code at `$FC`–`$FF`), two-way function levers
+(EXAMINE/DEPOSIT/RUN/STOP/STEP …), a rotary encoder, and a hardware **panel
+engine** that executes those functions in the FPGA itself. What does not exist
+yet is the **board** that carries the switches and connects to the USER header
+(its schematic is in `Hardware/`; the board itself is not available yet). Until then:
+
+- the sense ports `$F8`–`$FF` read 0 (no panel present), and
+- the SSP monitor's **virtual front panel** (the `PANEL` command, §12) stands
+  in for the board: it is scanned by the real switch interface, so you can
+  flick levers and set toggles from the console and watch the panel engine and
+  your Z80 programs react.
+
+## 12. The SSP debug monitor
+
+The **System Support Processor** is a second, complete soft CPU in the FPGA
+alongside the Z-80 — a FemtoRV32 RISC-V core running Mecrisp-Quintus Forth —
+whose whole job is to know everything the Z-80 is doing and let you
+interrogate it. It is the PDP-11/ODT experience: type a letter and an address,
+the machine shows you memory; poke bytes; land the CPU wherever you like.
+
+It never disturbs the machine when you are not using it: with **SSP Monitor**
+Off it is electrically indistinguishable from absent and claims no Z80 I/O
+ports; while it watches you, the Z80's state, ports and MMU come back
+bit-identical when you type `G`.
+
+### 12.1 Enabling and entering
+
+1. OSD → **SSP Monitor: On**. (Optionally **SSP Serial Escape: On** for the
+   keyboard hatch below.)
+2. While any software runs, enter the monitor either:
+   - by typing the escape character **`^]`** on the serial console — the
+     escape is recognised in hardware and consumed, so the running software
+     never sees the byte (with **SSP Serial Escape** Off, no byte value has
+     any special meaning — WordStar `^K` sequences and binary uploads are
+     safe); or
+   - by choosing **Enter SSP Monitor** in the OSD (no escape needed). With
+     **SSP Console = Video**, the monitor comes up on its own green-on-black
+     80×25 screen with the keyboard; the Z80's screen is put aside untouched
+     until `G`, and the serial port stays the Z80's.
+3. The Z80 is parked **at an instruction boundary** — never mid-instruction —
+   and the console hands over:
+
+   ```
+   MrZ80 SSP MONITOR  ? = HELP
+   .R
+   PC=00E9 SP=FFFE AF=0044 BC=0000 DE=0000 HL=00C3
+   IX=0000 IY=0000 AF'=0000 BC'=0000 DE'=0000 HL'=0000
+   I=00 R=07 IM=1 IFF=3
+   .
+   ```
+
+### 12.2 Commands
+
+Numbers are hex (1–8 digits, any case). Routine commands are one letter, and
+every command also answers to any **unique prefix** of its name (`EX`, `STEP`,
+`PHYSICAL`); an ambiguous prefix lists the candidates instead of guessing. A
+letter glued straight to hex digits works (`E100`, `DA00`, `S10`). Everything
+but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
+**Enter SSP Monitor** does that).
+
+| Command | Function |
+|---------|----------|
+| `E [aaaa [n]]` | **Examine** — `n` bytes (default `$80`) at `aaaa`, hex + ASCII, 16 per line. A bare `E` continues where the last examine/deposit stopped. |
+| `D [aaaa]` | **Deposit** — prompts with each address and its current byte; type a value to replace it, a bare CR to skip, `.` to end. |
+| `G [aaaa]` | **Go** — bare `G` resumes the parked Z80 (console back to it); `G aaaa` restarts it at `aaaa`. |
+| `R` | **Registers** — PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops. |
+| `S [n]` | **Single-step** — `n` instructions (default 1), one line each: the next instruction (PC, bytes, mnemonic) and the registers after the step. Interrupts are held off for the whole sequence so a 50 Hz tick cannot hijack your trace; bare CR repeats; any key breaks out. |
+| `U [aaaa [n]]` | **Unassemble** — `n` instructions (default 16): address, bytes, Z-80 mnemonic; `JR`/`DJNZ` show their target; knows the custom instructions by name; any key breaks out. |
+| `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z-80 executed, oldest first: back-count, logical and physical address, bytes, mnemonic. A loop that repeats in place (`JR $`, `DJNZ $`, `LDIR`) is one line with its count (`X1023`). `R` adds a line per entry with `A F BC DE HL SP IX IY` as they were when that instruction started (newest 1024 entries). `T CLEAR` / `T OFF` / `T ON` empty / stop / resume recording. Recorded in hardware at zero CPU cost; survives `RESET CPU`. |
+| `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port while the CPU is parked. |
+| `MAP` | The four MMU frames: logical range → physical page. |
+| `PHY` / `LOG` | Switch examine/deposit between the Z80's **logical** 64 KB view (default) and the **28-bit physical** SDRAM view (`0000000`–`7FFFFFF`, bypassing the MMU). The 64 KB block-RAM page at physical `0x8000000` is reachable through the logical view only. |
+| `B [n aaaa [t] [word]]` | **Breakpoints** — four hardware slots. Bare `B` lists them. `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read/wrote it). The hardware compares **physical** addresses, so the same logical address in another bank never matches. A hit parks the Z80 and prints `BREAK n T @ppppppp PC=aaaa`; `G` steps off and carries on. Naming a Forth **hook word** last makes a hit call that word instead of stopping (see below). |
+| `BC [n]` | Clear breakpoint slot `n`, or all four. |
+| `PANEL …` | **Virtual front panel** — a stand-in for the (not-yet-built) panel board: `PANEL ON`/`OFF`, `PANEL SW xxxxxxxx` (32 toggles), levers by name (`PANEL EXAMINE`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+` … `F9-`), `PANEL ENC` / `PUSH` / `ESC` (encoder and escape toggle). Each lever shows the panel engine's result line. |
+| `RESET CPU` | Reset the **Z80 only** (its own `/RESET`: restarts at `$0000`; the MMU map, peripherals and memory keep their state). |
+| `RESET SYSTEM` | Reset the **whole core** for ~65 ms, monitor included — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts; type the escape again to get the monitor back. |
+| `F` | Leave to the raw Mecrisp **Forth** the monitor is written in (`mon` re-enters the monitor). |
+| `?` / `H` | Help. |
+
+The two `RESET` commands are deliberately wordy: `RESET` must be spelled out
+(`RES` prints `? RES: RESET`) and always takes a target — `RESET C` / `RESET S`
+are the shortest forms, there is no default, and a typo gets a `?`, never a
+reset.
+
+### 12.3 Breakpoint hooks: counting without stopping
+
+Name a Forth word as the last argument of `B` and a hit calls that word
+instead of stopping you; the Z80 then carries on and its console is never
+touched. The classic use is a counter — define the word at the `F` prompt,
+then set the breakpoint:
+
+```
+F
+0 variable hits
+: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;
+mon
+PHY
+B 0 0270100 X tally
+G
+```
+
+The word is called as `( n type paddr pc by -- )`: the slot, the access type
+(`BP-X`/`BP-R`/`BP-W`, or'd together), the physical address, the Z80's PC and
+the address of the instruction that made the access. `tally` drops all five,
+counts, and after a thousand hits calls `BP-STOP`, which parks the Z80 and
+hands you the monitor with a normal `BREAK` line. `F` and `hits @ .` read the
+count while the machine runs; `B` lists the slot as `HOOK tally`.
+
+Costs and limits: a hit parks the Z80 for the monitor's service time — about
+**35 µs** per hit for an empty counting word (the Z80 is simply not clocked; a
+pending interrupt stays pending). That is ~0.2 % on code that runs once per
+20 ms RomWBW tick, but a hook on an address hit tens of thousands of times a
+second is no longer invisible; a heavier word costs more in proportion, and one
+that runs longer than ~0.4 s trips the park watchdog. Hooks run only while the
+monitor sits at its idle wait (not at the `F` prompt); `^]` is not recognised
+while the Z80 is parked, so on an almost-continuously-hit address use the OSD
+**Enter SSP Monitor** or have the word call `BP-STOP`; **Reset SSP** turns
+hooked slots back into ordinary breakpoints. Under RomWBW, run `MZINFO` (§9.2)
+to get the physical address to put after `B 0`.
+
+### 12.4 A taste of it
+
+```
+.PHY
+PHYSICAL (SDRAM, 28-BIT)
+.E 2000000 10
+2000000: 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F  ................
+.LOG
+LOGICAL
+.S 3
+0100: C3 00 50 00 AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE JP 5000h
+5000: 21 00 80 7E AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE LD HL, 8000h
+5003: 7E 23 B7 20 AF=005A BC=0000 DE=0000 HL=8000 SP=FFFE LD A, (HL)
+.U 5003 4
+5003: 7E            LD A, (HL)
+5004: 23            INC HL
+5005: B7            OR A
+5006: 20 FB         JR NZ, 5003h
+```
+
+`PHY` lets you look at — and patch — any byte of the 128 MB of SDRAM by its
+true physical address, regardless of how the MMU currently maps the Z80's four
+windows: handy for checking that a RomWBW bank swap put the bytes where you
+meant.
+
+### 12.5 Monitor firmware and housekeeping
+
+- The monitor is a 128 KB ROM image built into the core, and a `.MRZ` file
+  replaces it: pick `mrz80-ssp.mrz` (or a newer one) with **SSP Monitor ROM**.
+  The monitor restarts on the new ROM and the Z80 keeps running throughout.
+  The choice is sticky; reloading the core restores the built-in ROM.
+- **A hung monitor?** The OSD's **Reset SSP** restarts the monitor processor
+  and leaves the Z80 and its memory untouched. A hardware watchdog also caps
+  the monitor's *transient* holds of the Z80 at ~4 ms, but a Z80 parked at a
+  hung prompt is only released by **Reset SSP**.
+- The monitor *is* Forth: the ODT command layer is a skin over a live,
+  extensible RISC-V Forth dictionary — you can define new commands on the
+  console itself at the `F` prompt.
+
+## 13. Clock, calendar and timers
+
+- **Real-time clock (DS12887, ports `$70`/`$71`, AT-style index/data).** The
+  MiSTer seeds the host's local time when the core loads and once a minute
+  thereafter, so the clock is always valid with no setup; once software writes
+  the time/calendar registers the periodic refresh stops overriding them. The
+  time is re-read from the host on each core reset. The chip's 112 bytes of
+  general-purpose RAM are volatile (not battery-backed, and not preserved
+  across FPGA reconfiguration). Deviations from the real part: no square-wave
+  output, DST stored but inert, and **no RTC interrupt** — the Z80 `INT` line
+  belongs to the interval timer and the two ACIAs; software polls the RTC's
+  register C. RomWBW's stock DS12RTC driver handles all of this.
+- **Benchmark timers (ports `$C0`–`$CF`).** Four 32-bit snapshot channels over
+  two free-running counters: channels 0/1 tick at 1 ms (wrap ~49.7 days),
+  channels 2/3 at 1 µs (wrap ~71.6 min). They start at zero when the FPGA is
+  configured and are **never reset** — not by CPU reset, OSD reset or software
+  — so they are monotonic from the moment of power-up: real timing
+  measurements, not a software tick. A write to any port of a channel latches
+  it; reads are side-effect-free and little-endian; elapsed time is
+  `end − start` mod 2³². Four independent channels let your program and a
+  monitor time things simultaneously. CamelFORTH exposes channels 0 and 2 as
+  `MS@` / `US@`.
+- **Interval timer (ports `$D0`–`$D7`).** A programmable millisecond timer
+  (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80
+  `INT` pin (with the two ACIAs; use interrupt mode 1). `$D4` latches and
+  reads a 32-bit count of elapsed ticks; `$D5`–`$D7` are reserved. RomWBW
+  uses it as its 50 Hz system tick. While the SSP single-step sequencer is
+  armed, `INT` is masked at the CPU (the timer keeps counting), so a tick
+  cannot hijack your trace.
+- Bit-level register maps and programming examples for all three:
+  [`HARDWARE.md`](HARDWARE.md).
+
+## 14. Dazzler colour graphics
+
+The core emulates the **Cromemco TV Dazzler** (1976, the first commercial
+S-100 colour graphics card) at ports `$0E`/`$0F`: up to 128×128 colour
+picture elements in up to 16 colours, drawn **over** the text screen. Three
+differences from the original board, all in your favour:
+
+- **No DMA, no wait states** — the peripheral snoops the CPU's writes into a
+  picture window, so drawing costs the CPU nothing (the original cost ~15 %).
+- **Digital colour on the core's VGA timing**, not NTSC composite.
+- **A page, not a mode switch** — the picture replaces the terminal display
+  while enabled (port `$0E` bit 7) and gives it straight back when disabled.
+  The terminal keeps running underneath and keeps the keyboard: you can type
+  "blind" behind a picture and it appears when the page switches back. The
+  SSP monitor outranks the Dazzler, so **Enter SSP Monitor** is always an
+  escape hatch from a hung graphics program.
+
+The picture lives in a 512-byte or 2 KB window of logical memory whose base
+you program into `$0E`; element coding follows the original manual (each cell
+a 4-bit intensity/colour nybble, or 1 bit per cell in ×4 resolution; 2 KB
+pictures are four quadrants). One deliberate limitation of the snoop
+architecture: **bytes already in memory before the Dazzler was enabled never
+reach the screen** — a program must write the window once (which all classic
+Dazzler software does).
+
+Try `diags/dazzldemo.bin` as a boot image. Full port/element detail:
+[`doc/DAZZLER.md`](doc/DAZZLER.md).
+
+## 15. Custom Z-80 instructions (for programmers)
+
+The T80 core implements a few extra instructions in previously-undefined
+`ED`-prefixed slots — on a stock Z-80 (and any other software) they are
+harmless 2-byte NOPs. None of them affect the flags. They exist to speed up
+threaded Forth, and the disassemblers in this project (§9.3, §12) print them
+by name:
+
+| Mnemonic | Encoding | Operation | T-states | Stock-Z80 equivalent |
+|----------|----------|-----------|---------:|----------------------|
+| `F_NEXT` | `ED 92` | `PC ← (DE)`; `DE ← DE+2` | 14 | the Forth `NEXT` primitive: 7 instructions, 38 T |
+| `PUSHIX rr` | `ED C5/D5/E5` | store BC/DE/HL at `IX−1,IX−2`; `IX ← IX−2` | 14 | 4 instructions, 58 T |
+| `POPIX rr` | `ED C1/D1/E1` | load BC/DE/HL from `(IX)`; `IX ← IX+2` | 14 | 4 instructions, 58 T |
+
+`PUSHIX`/`POPIX` treat `IX` as a downward-growing stack pointer (CamelFORTH's
+return-stack layout); the register pair comes from the currently selected
+(`EXX`) bank. No *assembler* knows these mnemonics — emit them as
+`DB 0EDh,092h`, exactly as you would have coded undocumented opcodes in 1979.
+CamelFORTH wraps them in macros (`CUSTNEXT`, `CUSTRSP`) so one source builds
+for a stock Z-80 or for this core, and the custom kernels verify at startup
+that the CPU really implements them. Measured on the board, a CamelFORTH loop
+ran ~30 % faster on the custom kernel. Details and cycle-level comparison:
+`HARDWARE.md`, "Custom CPU instructions", and
+`doc/custom-forth-instructions.md`.
+
+## 16. Troubleshooting
+
+**The machine looks dead — no video activity, no serial output.**
+Normal on a cold start: there is no boot ROM, so the Z-80 is held in reset
+until a Boot Rom Image is loaded (the OSD says *CPU Held in Reset until ROM
+image loaded*). Pick one (§4).
+
+**It boots into a bad image / hangs at power-up.**
+The sticky selection auto-loads before anything else. Open **Boot Rom Image**
+and press **Backspace** in the file picker to clear it, then choose a working
+image. (A hard reset also discards the loaded image, but the sticky name
+survives until cleared and is loaded again the next time the core starts.)
+
+**Nothing on a VGA monitor.**
+The shipped build has no analog video (§8.2); connect an HDMI display.
+
+**No response when typing on the serial console.**
+Check the OSD **Baud Rate** matches your terminal (default 115200 8N1), that
+**Serial Port** matches the cable you actually connected (Console Port vs User
+IO), and try toggling **Flow Control**. For the USER port, recheck the pinout
+(§6.3) — and remember the signals are 3.3 V.
+
+**The video terminal shows nothing but the OSD works.**
+The console software drives may be on the serial port (RomWBW's boot console
+is unit 0 by default); connect there, or press a key on the keyboard at the
+boot-loader prompt to take the video console (RomWBW's `AUTOCON`).
+
+**CP/M cannot access storage.**
+For the mounted image: is one mounted (**SD card image**)? Try **Reset after
+Mount = Yes**, or re-mount. For the physical socket: is a card inserted and
+seen? Run `diags/sdcardtest.bin` for the controller diagnostics, and check
+`HARDWARE.md`'s board-configuration table for your I/O board. A mounted image
+can be swapped at any time; an in-flight transfer aborts.
+
+**Characters drop during a serial file transfer.**
+Known `DOWNLOAD.COM` limitation at high baud (§6.2): use 2400 or 9600, which
+have proven reliable.
+
+**`^]` does not enter the SSP monitor.**
+Check **SSP Monitor** and **SSP Serial Escape** are On. Note `^]` is *not*
+recognised while the Z80 is already parked; use the OSD **Enter SSP Monitor**
+item instead (it needs no escape). If the monitor itself seems hung, **Reset
+SSP**.
+
+**The front-panel LEDs are dark.**
+Check global brightness (port `$A0`; `MZINFO PANEL BRIGHTNESS +`), the OSD
+**Front Panel Profile** (must be Software or a profile that maps LEDs) and
+that a `.FPP` file with a valid header is loaded. The LED data line is
+`USER_IO[6]` (USER pin 9); the strip needs its own 5 V supply and a common
+ground, and some strips need a level shifter on the 3.3 V data line (§11).
+With no profile file the defaults are the identity map — dim red OFF, bright
+red ON.
+
+**No sound.**
+The chips are muted for 200 ms after every reset (DC-filter settle) — wait a
+moment. Check the OSD **PSG Stereo** setting and the software's volume/mixer
+registers (`MZINFO PSG` dumps them and can play a tone). RomWBW's `TUNE.COM`
+has its own chip probe if you suspect the driver.
+
+**The machine is unresponsive in general.**
+OSD **Reset** (restarts the loaded image, keeps SDRAM), then power-cycle the
+MiSTer if needed. Remember: a *hard* reset discards the boot image — re-select
+it afterwards.
+
+## 17. Known limitations
+
+- **No analog VGA.** The SD socket uses the pins the analog video output
+  shares with it (§8.2); use HDMI.
+- **RomWBW support is new.** It boots and runs with every MrZ80 device
+  (§9.1), but has seen less use than the stand-alone CP/M 2.2 and 3.0 boot
+  images.
+- **Serial file transfers** with `DOWNLOAD.COM` can drop characters at high
+  baud rates; 2400 and 9600 are reliable (§6.2).
+- **The physical front-panel board** (switches, levers, encoder) is not
+  available yet. The LED strip works today; the SSP monitor's `PANEL` command
+  stands in for the switches (§11).
+- **Newest monitor features.** The instruction history (`T`) and the virtual
+  front panel (`PANEL`) have so far been tested in simulation only; report
+  anything odd.
+- **User Port ESP Link** does nothing useful yet: leave it Off (§5).
+
+## 18. License and credits
+
+**Origin.** A port of Grant Searle's
+[MULTICOMP](http://searle.x10host.com/Multicomp/) pick-and-mix computer to the
+MiSTer by Louis Mamakos; earlier MiSTer ports by Cyril Venditti, Fred VanEijk,
+Mario Smit, honupata and S0urceror (who connected the MiSTer UART and made the
+core remotely usable). The full third-party component list — T80, the Sowerbutts
+MMU, the Sorgelig/Stan Hodge SDRAM controller, the Searle ACIA/terminal, the
+YM2149 system, CamelFORTH, Mecrisp-Quintus, RomWBW and more — with authors,
+sources and licences, is in [`README.md`](README.md), "Credits & origin".
+
+**License (from the README).** By downloading the software and VHDL project
+you agree to the following: the original copyright owners of the ROM contents
+are respectfully acknowledged. Use of the contents of any file within your own
+projects is permitted freely, but any publishing of material containing whole
+or part of any file distributed here, or derived from the work done here, will
+contain an acknowledgment back to Grant Searle and a link back to his page. Any
+file published or distributed that contains all or part of any file from here
+must be made available free of charge.
+
+## 19. Where to read more
+
+| Document | Contents |
+|----------|----------|
+| [`README.md`](README.md) | project overview, credits, full third-party list |
+| [`doc/OVERVIEW.md`](doc/OVERVIEW.md) | the narrative technical tour: the machine, the CP/M environment, the OSD, blinkenlights, CamelFORTH, the SSP |
+| [`HARDWARE.md`](HARDWARE.md) | authoritative memory map, bit-level I/O port maps, boot/reset semantics, SD board options, custom instructions |
+| [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md) | the whole machine in one block diagram, with the port map and file-load targets |
+| [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | front-panel datasheet: registers, profile file format, capture chain |
+| [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | the capture-chain bit map (which LED is which signal) |
+| [`Components/FRONTPANEL/tools/fpprofile.md`](Components/FRONTPANEL/tools/fpprofile.md) | authoring front-panel profiles (YAML → `.FPP`) |
+| [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | the CamelFORTH word glossary |
+| [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | the custom Z-80 instructions and what they do for Forth |
+| [`doc/BASIC.md`](doc/BASIC.md) | legacy BASIC keyword reference and example programs |
+| [`doc/DAZZLER.md`](doc/DAZZLER.md) | the Cromemco Dazzler page: ports, element coding, page model |
+| [`doc/BUILDING.md`](doc/BUILDING.md) | building the distribution from source and copying it to a MiSTer |

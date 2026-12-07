@@ -64,6 +64,16 @@ Raising `clk_ram` back to 112 MHz is known but deliberately deferred (see
 
 ## Build commands
 
+### Everything at once: the top-level Makefile
+
+`make` brings every artifact up to date (the Z-80 and SSP software, then the
+FPGA core only if its inputs' checksum changed); `make dist` assembles `dist/`,
+laid out like the MiSTer's `/media/fat`; `make deploy` rsyncs it to the host
+`mister` without overwriting `.img` disk images already there. `FPGA=no` skips
+the Quartus run. When a new artifact is meant for the MiSTer, add it to the
+`dist` recipe and to the layout in `doc/BUILDING.md`, which lists every target
+and prerequisite.
+
 ### Using the build wrapper scripts (recommended)
 
 Two wrapper scripts in `tools/` simplify remote Quartus invocation via SSH+Docker on `tycho`:
@@ -294,6 +304,21 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
 - When adding pins, add both the `set_location_assignment` and
   `set_instance_assignment` IO standard, matching the pattern of existing
   entries in the `.qsf`.
+
+## Documentation audiences
+
+`USER.md` (the user guide) and the reference documents it links to
+(`README.md`, `HARDWARE.md`, `doc/OVERVIEW.md`, `doc/ARCHITECTURE.md`,
+`doc/DAZZLER.md`, `Components/FRONTPANEL/README.md`, …) are written for people
+who use the machine. Keep project bookkeeping out of them: no round numbers
+(`R44`), decision or question IDs (`D-27`, `OQ-27`), milestone, owner or
+hand-off notes, and no build-process detail beyond a link to
+`doc/BUILDING.md`. State what the machine does now, not when or why it
+changed. That history belongs in `doc/SSP_STATUS.md`, `doc/SSP_DESIGN.md` §17,
+`HISTORY.md` and commit messages. The same goes for new code comments: explain
+the code; leave its project history to those files and to `git log`. When a
+user-visible behaviour changes, update `USER.md` along with the reference
+document.
 
 ## SSP documentation
 

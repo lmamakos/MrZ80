@@ -1,8 +1,9 @@
 # Dazzler — Cromemco colour graphics for MrZ80
 
-Status: **design for review (R48)**. Nothing here is built yet; this is the
-functional specification and implementation plan for the MrZ80 Dazzler
-peripheral. Historical facts come from the Cromemco *TV DAZZLER Instruction
+The MrZ80 Dazzler peripheral: Part I is the user's guide, Part II the
+architecture and implementation notes. It is built and runs on hardware;
+`diags/dazzldemo.bin` in the distribution (`testing/dazzldemo.bin` in the
+source tree) demonstrates it. Historical facts come from the Cromemco *TV DAZZLER Instruction
 Manual, Rev. C* (1976), in-repo at `doc/cromemco_dazzler_manual_text.pdf`,
 cross-checked against independent secondary sources (§6).
 
@@ -29,7 +30,7 @@ three deliberate architecture changes from the original board:
    built-in video terminal — instead of encoding a 3.58 MHz composite signal.
 3. **A "page" on the same screen.** The Dazzler picture *replaces* the video
    terminal display while it is enabled, and gives it back when disabled,
-   exactly like the SSP monitor's video page (R44). The terminal keeps
+   exactly like the SSP monitor's video page. The terminal keeps
    running underneath and keeps the keyboard.
 
 ## 2. The page model
@@ -44,7 +45,7 @@ three deliberate architecture changes from the original board:
   (port `$0E`, bit 7). Clearing it gives the screen straight back.
 * Switching pages never disturbs sync: all three candidates run identical
   free-running timing off the same 50 MHz clock, so only the colour signals
-  swap (the R44 mechanism).
+  swap.
 * **Keyboard is not affected.** Keys keep going where they go today — to the
   video terminal, or to the SSP monitor when it has the screen. You can type
   "blind" behind a Dazzler picture and it appears when the page switches back.
@@ -53,8 +54,8 @@ three deliberate architecture changes from the original board:
   and `RESET SYSTEM` (OSD Reset item, panel-style) clears the Dazzler
   entirely.
 * A front-panel **Dazzler clear** (the original board's "clear" switch) is
-  reserved in the front-panel function contract, like the reset functions
-  reserved in R47; the panel itself is not implemented yet.
+  reserved in the front-panel function contract; the panel board itself
+  does not exist yet.
 
 ## 3. I/O ports
 
@@ -131,7 +132,7 @@ memory. Consequences worth knowing:
   `.BIN` static image dropped from the OSD menu, or memory pre-loaded by
   any other means, will show as black until a program writes it once.
   This is an accepted, deliberate limitation of the snoop architecture
-  (decision R48; see §12).
+  (see §12).
 * Because writes are captured live, there is no "15 % slow-down" and no
   contention with the CPU or the SDRAM controller at all.
 * Changing base, size or resolution via the ports while enabled takes
@@ -253,7 +254,7 @@ The core renders 8 bits per gun (§11), so:
 The Dazzler page reuses the terminal's raster: 800×526 pixels, ~59.41 Hz
 (the terminal's vertical counter wraps at `> VERT_SCANLINES-1` = line 525,
 so a frame is 526 lines, not 525; the Dazzler must mirror the exact wrap —
-a 525-line page crept upward ~1 line/s against the syncs in hardware R48),
+a 525-line page crept upward ~1 line/s against the syncs in hardware testing),
 4:3 through the framework scaler. The picture box is a fixed **384×384
 pixels centred** in the terminal's 640×400 text-active area (pixels
 x 288…671, y 83…466), so all four modes share one square frame and cells
@@ -270,7 +271,7 @@ are **square** on-screen:
 | # | Original hardware | MrZ80 implementation |
 |---|---|---|
 | 1 | DMA with HOLD/HLDA, ~15 % CPU slow-down, 1 MB/s | Pure write-snoop; zero CPU cost, zero contention |
-| 2 | Display source = live RAM contents | Display source = write-captured buffer; **content existing before enable is not shown** (no priming — R48 decision). Reads always serve RAM, never the Dazzler |
+| 2 | Display source = live RAM contents | Display source = write-captured buffer; **content existing before enable is not shown** (no priming). Reads always serve RAM, never the Dazzler |
 | 3 | NTSC composite video with 3.58 MHz subcarrier, imperfect interlace, ~68 %×77 % of active scan | Digital RGB, progressive, 384×384 box centred (≈60 %×96 % of the terminal's active box) |
 | 4 | "Clear" front-panel switch disables the Dazzler | Front-panel function reserved; OSD **Enter SSP Monitor** and `RESET SYSTEM` are the escape hatches |
 | 5 | Two boards, genlock between them | N/A — single internal render |

@@ -114,8 +114,8 @@ welcoming: any `.BIN` file is a bootable ROM. Assemble your code to load at
 `$0000`, copy it to the SD card on the MiSTer, pick it as the **Boot Rom
 Image**, and the machine *is* your program from the first instruction — no
 EPROM burner required. (The repo itself builds its Z-80 software with the
-MACRO-80-compatible `um80`/`ul80` toolchain; see `AGENTS.md` if you want to
-reproduce those builds exactly.)
+MACRO-80-compatible `um80`/`ul80` toolchain; see `doc/BUILDING.md` if you want
+to reproduce those builds exactly.)
 
 ---
 
@@ -690,7 +690,7 @@ and then a check on the bench. Newest of all, the two reset commands —
 `RESET CPU` (the Z80 on its own) and `RESET SYSTEM` (the whole core, monitor
 included) — together with the rule that every command answers to any unique prefix
 of its name, are built, went through a full simulation campaign,
-and were **confirmed on the bench (owner, 2026-11-06)**. Since then the monitor
+and were **confirmed on the bench (2026-11-06)**. Since then the monitor
 has grown breakpoints (`B`/`BC`), the virtual front panel (`PANEL`) and the
 instruction history (`T`). Each has been through a simulation campaign, the history
 against the real T80 as well, and each is **waiting for its first run on
@@ -706,7 +706,7 @@ hardware**. It's a live development, and §7 says how to follow it.
 |------|-------|
 | Z80 + MMU + SDRAM/BRAM memory system | Shipping and exercised on hardware |
 | Memory speed — SDRAM within 0.7% of block RAM | Working on hardware |
-| VGA ANSI terminal, serial console, RTC, timers, SD + image block devices | Working |
+| ANSI video terminal (HDMI), serial console, RTC, timers, SD + image block devices | Working |
 | Front panel: 256-LED panel, profiles, OSD override | Shipping |
 | Front panel: duty-cycle sampling with Snapshot / LED / Incandescent lamp models | Shipping (verified on hardware 2026-12-04) |
 | Front panel: hardware panel engine, switch interface and sense ports `$F8`–`$FF` | Built, simulation-green; idle until a board is present (`FP_LIVE` = 0). The 500 kHz scan clock on the USER header is verified on hardware (2026-11-13) |
@@ -715,22 +715,22 @@ hardware**. It's a live development, and §7 says how to follow it.
 | CamelFORTH standalone & CP/M, custom instructions, RAM-disk blocks | Working |
 | CP/M 2.2/3.0 boot images | Working |
 | RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver is built but awaiting a hardware check, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
-| AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning (`REQUIREMENTS.md` item 6) | Working on hardware (owner, 2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
-| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7` (`REQUIREMENTS.md` item 7); `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (owner, 2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9); tick counter simulation only |
+| AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning | Working on hardware (2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
+| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7`; `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9); tick counter simulation only |
 | Cromemco Dazzler colour graphics page: ports `$0E`/`$0F`, write-snooped picture window, `doc/DAZZLER.md` | RTL done; synthesis clean; simulation lane `make -C sim dazzler` passes; demo `testing/dazzldemo.bin`; **hardware-verified 2026-11-06** (orientation V-1/V-2 closed; page scroll fixed by mirroring the terminal's 526-line frame) |
 | SSP monitor: escape/park/E/D/G/R | Proven on hardware |
 | SSP: `I`/`O`, `MAP`, `S` (single-step), `PHY`/`LOG` (physical SDRAM examine/deposit) | Working — verified in simulation and on hardware |
-| SSP: `U` (unassemble, shared with CamelFORTH's `DISASM`); `S` shows the next instruction | Working on hardware (owner, 2026-11-01 and 2026-11-02) |
-| SSP: `RESET CPU` / `RESET SYSTEM`, and unique-prefix command matching | Working on hardware (owner, 2026-11-06); simulation-green 189-check smoke + mutation campaign behind it |
+| SSP: `U` (unassemble, shared with CamelFORTH's `DISASM`); `S` shows the next instruction | Working on hardware (2026-11-01 and 2026-11-02) |
+| SSP: `RESET CPU` / `RESET SYSTEM`, and unique-prefix command matching | Working on hardware (2026-11-06); simulation-green 189-check smoke + mutation campaign behind it |
 | SSP: instruction history `T` (every executed instruction's address, registers for the newest 1024) | Simulation-green, including against the real T80; not yet on hardware |
-| SSP: breakpoints `B`/`BC` (execute, read and write; physical-address compare) | Simulation-green; not yet on hardware |
+| SSP: breakpoints `B`/`BC` (execute, read and write; physical-address compare) and breakpoint hooks | Working on hardware (2026-12-02) |
 | SSP: BRAM-page physical access, lamp pages for the monitor, panel BP-ARM and FREEZE | Roadmap |
 | MuxLink: four extra ACIA ports and GPIO to an ESP32-S3 over two USER-port pins (`doc/MUXLINK_DESIGN.md`) | Design; phase-1 loopback link test only |
 | SSP: T-state/machine-cycle stepping | Shelved: no schedule |
-| SSP: monitor ROM (128 KB) loaded from the OSD, no FPGA rebuild; words compiled into it survive Reset SSP | Working on hardware (owner, 2026-11-01). Forth source packs from the OSD: not planned for now |
-| SSP on its own screen + keyboard; OSD "Enter SSP Monitor" | Working on hardware (owner, 2026-11-02) |
+| SSP: monitor ROM (128 KB) loaded from the OSD, no FPGA rebuild; words compiled into it survive Reset SSP | Working on hardware (2026-11-01). Forth source packs from the OSD: not planned for now |
+| SSP on its own screen + keyboard; OSD "Enter SSP Monitor" | Working on hardware (2026-11-02) |
 | SSP monitor colours: your input bright green, the monitor's output bright blue | Working in simulation; hardware check pending |
-| RomWBW with two consoles (serial + screen/keyboard) via the stock ACIA driver | Working on hardware (owner, 2026-11-02) |
+| RomWBW with two consoles (serial + screen/keyboard) via the stock ACIA driver | Working on hardware (2026-11-02) |
 | Legacy Grant Searle BASIC/monitor (`basmon`) | Still available as a bootable `.BIN` |
 
 ## 8. Room to grow
@@ -1011,17 +1011,18 @@ to a combined disk image.
 
 | Item | State |
 |------|-------|
-| HBIOS platform: MMU, two ACIA consoles, ROM/RAM disks, HPS and SPI-SD disks, DS12887 clock, front-panel LEDs | Working on hardware (the two-console boot, owner, 2026-11-02) |
+| HBIOS platform: MMU, two ACIA consoles, ROM/RAM disks, HPS and SPI-SD disks, DS12887 clock, front-panel LEDs | Working on hardware (the two-console boot, 2026-11-02) |
 | Interval-timer tick (`itim.asm`) | Builds and assembles correctly; **not yet run on hardware**. Things to check: the `ITIM: … INTERVAL=20MS` line at boot, SYSGET TIMER advancing at 50 Hz, console input still working, and the first HPS/SD transfers with interrupts enabled |
 | ACIA interrupt outputs wired to `INT`, `ACIAINTS=TRUE` | Done: HDL in MrZ80 `6dc802c`, RomWBW `9f384430`; the ROM builds with `ACIA: … INTERRUPTS ENABLED` on both consoles |
-| Sound device driver (stock `ay.asm`, `AYMODE_COLECO`) | **Verified on hardware** (owner, 2026-11-04): the `AY: MODE=COLECO IO=0x50` line at boot, and `TUNE.COM` playing PT3 tunes with `-coleco` and with `--hbios`. `TUNE.COM` has its own chip probe as well, reading back at the RIN column of its config table; the MrZ80 row uses `$51` (the core does not decode the `$52` the RC Sound Module rows use), and the no-switch path is confirmed working on hardware: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer mode` and plays (`HARDWARE.md`, "PSG sound"). Vibetune single- and dual-chip play still to check |
+| Sound device driver (stock `ay.asm`, `AYMODE_COLECO`) | **Verified on hardware** (2026-11-04): the `AY: MODE=COLECO IO=0x50` line at boot, and `TUNE.COM` playing PT3 tunes with `-coleco` and with `--hbios`. `TUNE.COM` has its own chip probe as well, reading back at the RIN column of its config table; the MrZ80 row uses `$51` (the core does not decode the `$52` the RC Sound Module rows use), and the no-switch path is confirmed working on hardware: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer mode` and plays (`HARDWARE.md`, "PSG sound"). Vibetune single- and dual-chip play still to check |
 
 ## 10. Where to read more
 
 | Document | Contents |
 |----------|----------|
 | [`doc/ARCHITECTURE.md`](ARCHITECTURE.md) | A one-page block diagram of the machine — the functional blocks, their I/O ports and memory ranges — with the port map and the on-screen file-load targets in text |
-| [`README.md`](../README.md) | Project overview, console wiring, OSD, build |
+| [`USER.md`](../USER.md) | The user guide: installing, every OSD item, consoles, storage, software, troubleshooting |
+| [`README.md`](../README.md) | Project overview, credits, console wiring, build |
 | [`HARDWARE.md`](../HARDWARE.md) | Authoritative memory map, full I/O port maps, boot/reset semantics, custom instructions |
 | [`Components/FRONTPANEL/README.md`](../Components/FRONTPANEL/README.md) | Front-panel datasheet, profile file format, capture chain |
 | [`forth/README.md`](../forth/README.md) + [`doc/FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | CamelFORTH port notes and tooling, and the kernel word glossary |
@@ -1031,7 +1032,7 @@ to a combined disk image.
 | [`doc/SSP_PANEL_UX.md`](SSP_PANEL_UX.md) | The classic switch-panel user-experience spec |
 | [`doc/DAZZLER.md`](DAZZLER.md) / [`doc/MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | The Cromemco Dazzler page, and the proposed ESP32 serial-expansion link |
 | [`HISTORY.md`](../HISTORY.md) / [`REQUIREMENTS.md`](../REQUIREMENTS.md) | Design rationale, development log, requirements and roadmap |
-| [`AGENTS.md`](../AGENTS.md) | Contributor guide: repository layout, build commands, toolchain |
+| [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
 | `~/RomWBW/AGENTS.md`, `~/RomWBW/Source/HBIOS/itim.asm`, `mrz80sd.asm`, `cfg_MRZ80.asm` | The RomWBW side of §9: port status, drivers, configuration |
 
 *Stop-hazards are for 1978. On MrZ80 the machine glows, the Forth answers,

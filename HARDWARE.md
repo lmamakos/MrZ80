@@ -209,13 +209,13 @@ the MMU geometry, `NUM_LEDS`, and so on).
 | ``` `define SDRAM_CLK_100 ``` | `MrZ80.sv` (source-level, not the `.qsf`) | the SDRAM controller runs on the PLL's 100 MHz tap instead of 112 MHz |
 
 Not a macro, but a build switch of the same kind: **`localparam FP_LIVE`** in
-`MrZ80.sv` (R50), **0** in this build.  0 = no front-panel board: `USER_IO[5]`
+`MrZ80.sv`, **0** in this build.  0 = no front-panel board: `USER_IO[5]`
 carries the free-running 500 kHz clock and the data pin is ignored (no board:
 every panel input -- toggles, levers, encoder, escape toggle -- reads inactive, so
 the sense ports `0xF8`-`0xFF` read 0 and the panel engine sits idle).  1 =
 `fp_capture` drives `USER_IO[5]` with framed shift-clock bursts and reads the
 board's 74HC165 chain on `USER_IO[4]`.  In either build the SSP can plug in a
-**virtual board** (R51: bridge registers `FP_VCTRL` / `FP_VFRAME0-2`, the monitor's
+**virtual board** (bridge registers `FP_VCTRL` / `FP_VFRAME0-2`, the monitor's
 `PANEL` command): `fp_capture` scans those registers on the same schedule and
 through the same checks, debounce and encoder logic, so the panel engine and the
 sense ports behave exactly as they will with the board.
@@ -279,8 +279,8 @@ Entries should be kept in sync with the `n_*CS` decodes in the
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
-| `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (R50, `n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
-| `0xFF`        | 1     | Front-panel data latch, **write**: drives the 8-bit transparent capture chain.  Its read-back was replaced by the sense port above in R50 (no Z80 program read it). |
+| `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
+| `0xFF`        | 1     | Front-panel data latch, **write**: drives the 8-bit transparent capture chain.  Its read-back was replaced by the sense port above (no Z80 program read it). |
 
 ### Storage: SPI SD card (`0x88`) and HPS image block device (`0x90`)
 
@@ -552,7 +552,7 @@ next control write.
 
 ##### Keyboard Input
 
-Keys are kept in a 16-entry buffer; when it is full, further keys are dropped
+Keys are kept in a 16-entry ring buffer that holds up to 15 keys; when it is full, further keys are dropped
 (older keys are never overwritten).  Besides the ASCII keys (Ctrl and Caps Lock
 apply; Caps Lock starts on):
 
@@ -566,7 +566,7 @@ apply; Caps Lock starts on):
 | F1–F4 | `ESC O P` … `ESC O S` |
 | F5–F12 | `ESC [ 15 ~`, `17`, `18`, `19`, `20`, `21`, `23`, `24 ~` |
 
-(Before R44 the Esc key sent `03` and the arrow block sent keypad digits.) The
+The
 keypad keys always send digits (there is no Num Lock handling).  While the SSP
 monitor has its own screen up (see the SSP section), this terminal keeps no
 keys.
@@ -1067,13 +1067,13 @@ instruction boundary) and, for physical memory, by borrowing the SDRAM client
 wiring while the Z80 is parked.  With the OSD **SSP Monitor** item off it is
 electrically transparent.  (An earlier plan to reserve `0xD0`-`0xD3` for an
 SSP mailbox is withdrawn: that window belongs to the interval timer.)  The
-panel's sense ports `0xFB`-`0xFF` (R50) are served by the switch interface,
+panel's sense ports `0xFB`-`0xFF` are served by the switch interface,
 not by the SSP firmware.
 
-* **Breakpoints (R50):** monitor `B` / `BC`; four slots compared by hardware
+* **Breakpoints:** monitor `B` / `BC`; four slots compared by hardware
   (`ssp/rtl/ssp_bp.vhd`) with the MMU's physical address of every Z80 memory
   cycle -- execute slots stop before the instruction, data read/write slots stop
-  after it.  See `doc/SSP_DESIGN.md` §8 and §17 R50.  A slot can be a **hook**:
+  after it.  See `doc/SSP_DESIGN.md` §8.  A slot can be a **hook**:
   `B n aaaa [t] WORD` runs the Forth word `WORD` on each hit and lets the Z80 go
   again, without taking its console.  The bridge register `BP_HOOK` (`0x184`, one
   bit per slot) marks the hook slots: a hit of only hook slots parks the Z80 but
@@ -1085,10 +1085,10 @@ not by the SSP firmware.
   `: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;`
   (simulation, p1a lane); a longer word adds its own run time.  See `doc/OVERVIEW.md`
   §6 "Breakpoint hooks".
-* **Front-panel levers (R50):** the macro sequencer (`ssp/rtl/fp_engine.v`)
+* **Front-panel levers:** the macro sequencer (`ssp/rtl/fp_engine.v`)
   runs EXAMINE, DEPOSIT, PORT, LOAD, RESET CPU / SYSTEM, RUN / STOP, STEP and the
   MMU switch in hardware, without the firmware.  Until the panel board exists
-  (`FP_LIVE`) its switches come from the monitor's **virtual panel** (R51):
+  (`FP_LIVE`) its switches come from the monitor's **virtual panel**:
   `PANEL ON`, `PANEL SW xxxxxxxx`, `PANEL F1+` ... `PANEL F9-`, `PANEL ENC`,
   `PANEL PUSH`, `PANEL ESC` -- see the `PANEL` notes in `ssp/fw/apps/monitor.fs`.
 

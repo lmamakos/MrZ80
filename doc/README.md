@@ -1,5 +1,8 @@
 Just some handy reference information.  Good stuff at <http://www.z80.info/>.
 
+The user guide is [`../USER.md`](../USER.md); building and deploying the
+distribution is [`BUILDING.md`](BUILDING.md).
+
 "The Undocumented Z80 Documented" from http://www.z80.info/zip/z80-documented.pdf
 
 `t80_reg_debug_vector.md` -- map of the T80 `REG` debug vector (where every

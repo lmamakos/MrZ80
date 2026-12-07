@@ -44,3 +44,6 @@ bakeoff/output_ssp_top/
 # to are committed; PNGs are a convenience copy, regenerate with
 #   make -C doc/architecture
 doc/architecture/*.png
+
+# Distribution tree assembled by `make dist` (mirrors the MiSTer's /media/fat)
+/dist/
