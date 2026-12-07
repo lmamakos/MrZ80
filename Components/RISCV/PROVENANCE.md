@@ -60,3 +60,61 @@ finding). The `NRV_*` defines are consumed by learn-fpga's firmware Makefiles
 only, not by the RTL; at P0 we build FW with our own
 `-march=rv32imc_zicsr_zifencei -mabi=ilp32` and ignore `NRV_ARCH`. Verify no
 `AMO*` instruction is decoded (grep at P0 harness commit) to close this.
+
+## femtorv32_petitbateau — FemtoRV32 "PetitBateau" (RV32IMFC, candidate FPU core)
+
+| | |
+|---|---|
+| Files | `femtorv32_petitbateau.v` (CPU; `` `include``s `petitbateau.v`, the FPU) — verbatim upstream, commit `3a882bc` |
+| Upstream | https://github.com/BrunoLevy/learn-fpga — `FemtoRV/RTL/PROCESSOR/` (revision not pinned at import) |
+| License | BSD-3-Clause, same `LICENSE.learn-fpga` |
+| Intent | Possible future SSP core if floating point is needed. **Not in `MrZ80.qsf`**; Gracilis remains the SSP core |
+| FP accuracy | **Not IEEE 754 compliant; will not be fixed** (owner, 2026-12-07). Measured behaviour and errors: [`PETITBATEAU-FP.md`](PETITBATEAU-FP.md) |
+
+SHA-256:
+
+```
+ebff1bccffa4a97106a082b9db212d9a0e5366430eb2b3e30829981ad0e9254d  femtorv32_petitbateau.v
+8ea9b19ee3c5caa960b259a37a64f658c30ad0cddc8cb5d63345ab602f14b4fe  petitbateau.v
+```
+
+### `femtorv32_petitbateau_mrz80.v` — local derivative (NOT verbatim)
+
+The one deliberately modified file in this directory; the vendored originals
+above stay untouched so the delta is always reviewable with
+`diff femtorv32_petitbateau.v femtorv32_petitbateau_mrz80.v`. It still
+`` `include``s the unmodified `petitbateau.v`. Three changes, ISA behaviour
+unchanged (FP results bit-identical to upstream, integer and `MUL*` results
+identical to Gracilis, in the p1a lane):
+
+1. **Register file in block RAM.** Upstream reads (two address sources) and
+   the write share one if/else chain, which Quartus 17 does not recognise as a
+   RAM: the 64x32 three-read-port file became ~2,000 flip-flops plus muxes.
+   Rewritten as one enabled read per port and a separate write block. The
+   rs3 port (FMA only) reads a 32x32 shadow of the FP half, `fpRegShadow`:
+   reading `registerFile` with a constant address MSB made Quartus split the
+   array and leave f0..f31 in flip-flops.
+2. **No `DECOMPRESS_GETREGS` state.** Registers are read in `WAIT_INSTR` from
+   the decompressed instruction (as Gracilis does), so a compressed
+   instruction no longer costs an extra clock.
+3. **Single-cycle `MUL*`.** The product is combinational and written back in
+   `EXECUTE` (as Gracilis does); upstream registered it and waited a state.
+   `DIV`/`REM` unchanged.
+
+Measured 2026-12-07, full Quartus 17.0 builds of the whole design (only the
+SSP core swapped) and the p1a Verilator lane running Mecrisp:
+
+| SSP core | Design ALMs | CPU ALMs (of which FPU) | CPU M10K | CPU path slack | `clk_sys` slack | Mecrisp cycles vs Gracilis |
+|---|---|---|---|---|---|---|
+| Gracilis (production) | 17,375 | 978 | 2 | 4.5 ns | 2.14 ns | 1.00 |
+| PetitBateau, upstream | 20,346 | 4,051 (1,281) | 0 | 4.4 ns | 2.26 ns | 1.12 – 1.28 |
+| PetitBateau, `_mrz80` | 18,598 | 2,292 (1,258) | 3 | 4.3 ns | 2.23 ns | 1.00 |
+
+Slack is the worst slow corner; `clk_sys` is 50 MHz (20 ns). With `_mrz80` the
+worst `clk_sys` path is in `ssp_vdu`, not the CPU. The tightest clock in the
+design stays the HDMI scaler (`sys/ascal`), whose slack wandered between
+0.29 and 0.73 ns across these builds with placement alone. Integration notes:
+add it as a `SYSTEMVERILOG_FILE` (the FPU uses `` `` `` token pasting) with
+`SEARCH_PATH Components/RISCV`; it defines `FemtoRV32` and `decompressor`,
+so it replaces Gracilis rather than coexisting with it; the Verilator lanes
+need `-IComponents/RISCV -Wno-fatal` (two `GENUNNAMED` warnings in the FPU).
