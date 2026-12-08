@@ -1,0 +1,368 @@
+# profile.yaml -- front-panel profile configuration for fpprofile.py
+#
+#   python3 fpprofile.py profile.yaml -o profile.fpp
+#   python3 fpprofile.py --dump profile.fpp            (inspect a file)
+#
+# Copy profile.fpp to the MiSTer SD card and select it with the OSD item
+# "Front Panel Profiles".  Profiles that are not listed emit as the default
+# profile: identity map, ON = #FF0001, OFF = #000009 (the hardware's own
+# no-file defaults).  Unknown keys and bad values are errors.  The full
+# semantics of every key live in fpprofile.md.
+#
+# This example describes the development panel: a 256-LED flexible matrix,
+# 8 rows x 32 columns upright, wired from the top-left corner straight down
+# column 0, serpentine into each next column (layout below).
+#
+# Capture chain (MicrocomputerZ80CPM.vhd, MSB first, CHAIN_BITS=384):
+#   0..7     fpLatch (port $FF style output latch), bit 7 first
+#   8..23    address bus A15..A0
+#   24..31   data bus D7..D0
+#   32..39   A          40..47  F          48..55  A'        56..63  F'
+#   64..71   B          72..79  C          80..87  B'        88..95  C'
+#   96..103  D         104..111 E         112..119 D'       120..127 E'
+#   128..135 H         136..143 L         144..151 H'       152..159 L'
+#   160..175 IX       176..191 IY        192..207 PC       208..223 SP
+#   224..251 mmu_phys_addr[27:0]
+#   252..259 WR RD INT NMI BUSRQ M1 HALT BUSAK (active-high)
+#   260..267 tied 0
+#   268      IFF1
+#   269      IFF2
+#   270..271 IM (Interrupt Mode)
+#   272      MREQ
+#   273      IORQ
+#   274..275 tied 0
+#   276..279 INT_TMR INT_IO1 INT_IO2 INT_CPU: timer request, ACIA INT outputs
+#            (video terminal, serial; all three ANDed into the CPU INT),
+#            INT at the T80 (all stretched)
+#   280..283 WR RD MREQ IORQ strobes (stretched)
+#   284..291 fpLatch again (bit 7 first)
+#   292      INT_TMR (edge strobe)
+#   293      INT_IO1 (edge strobe)
+#   294      INT_IO2 (edge strobe)
+#   295      INT_CPU (edge strobe)
+#   296      WR (edge strobe)
+#   297      RD (edge strobe)
+#   298      MREQ (edge strobe)
+#   299      IORQ (edge strobe)
+#   300..383 headroom, reads 0 (no segment wired)
+
+chain_bits: 384          # matches the FPGA CHAIN_BITS build (384)
+leds: 256                # matches the default FPGA NUM_LEDS
+# dir: right             # run directions default to "right"; a profile-level
+                         # `dir:` (see profile.2) or a per-run `dir:` wins
+
+colors:                  # names usable anywhere a colour is accepted;
+  heartbeat: "#FF2800"   # extend/override the built-in CSS/HTML names
+  amber: "#FFBF00"       # (amber is not a CSS keyword -- define it once)
+
+signals:                 # named chain groups; a definition may reference
+  LATCH:  ["0..7"]       # only EARLIER symbols; repeats are allowed
+  ADDR:   ["8..23"]      # A15..A0, chain order left to right
+  DATA:   ["24..31"]     # D7..D0
+  AF:     ["32..47"]
+  BC:     ["64..79"]
+  DE:     ["96..111"]
+  HL:     ["128..143"]
+  altAF:  ["48..63"]
+  altBC:  ["80..95"]
+  altDE:  ["112..127"]
+  altHL:  ["144..159"]
+  IX:     ["160..175"]
+  IY:     ["176..191"]
+  PC:     ["192..207"]
+  SP:     ["208..223"]
+  A:      ["AF[7..0]"]        # positional subset: A's 8 bits, MSB first
+  FLAGS:  ["AF[15..8]"]
+
+  # 252 - 259 are unstretched signals
+  WR:     [252]
+  RD:     [253]
+  INTREQ: [254]
+  NMI:    [255]
+  BUSREQ: [256]
+  M1:     [257]
+  HALT:   [258]
+  BUSAK:  [259]
+  MREQ:   [272]
+  IORQ:   [273]
+
+  IFF1:   [268]
+
+  # 260 - 291 are stretched signals
+  sWR:     [280]
+  sRD:     [281]
+  sMREQ:   [282]
+  sIORQ:   [283]
+  sINT_TMR: [276]      # IntervalTimer request (stretched ~50 ms)
+  sINT_IO1: [277]      # video-terminal ACIA INT output (ANDed into CPU INT)
+  sINT_IO2: [278]      # serial ACIA INT output (ANDed into CPU INT)
+  sINT_CPU: [279]      # INT at the T80, after the SSP single-step mask
+  INTS:   ["276..279"]   # all four, left to right
+
+  # 292-299 edge-latched signals
+  eINT_TMR: [292]      # IntervalTimer request (edge strobe, held >= 20 ms)
+  eINT_IO1: [293]      # video-terminal ACIA INT output (ANDed into CPU INT)
+  eINT_IO2: [294]      # serial ACIA INT output (ANDed into CPU INT)
+  eINT_CPU: [295]      # INT at the T80, after the SSP single-step mask
+  eWR:     [296]
+  eRD:     [297]
+  eMREQ:   [298]
+  eIORQ:   [299]
+
+
+  PHYSADDR: ["224..251"]
+
+layout:                  # one global wiring description, all profiles
+  rows: 8
+  cols: 32
+  origin: top-left       # the data feed corner
+  major: column          # the string runs down columns...
+  serpentine: true       # ...zig-zagging into each next column
+
+defaults:
+  on:  "#FF0001"         # same as the hardware's built-in colours
+  off: "#000000"
+
+signal_colors:
+  IORQ: { on: yellow }
+  MREQ: { on: green  }
+  RD:   { on: darkseagreen }
+  WR:   { on: magenta }
+  M1:   { on: darkblue }
+
+
+profile.0:               # "everything in one frame" overview
+  off: "#000003"
+  on:  "#ff0400"
+  runs:
+    - start: [0, 0]
+      signals: [LATCH]   # (dir omitted: defaults to right)
+    - start: [0, 16]
+      signals: [A]
+    - start: [0,24]
+      signals: ["AF[8..15]"]
+
+    - start: [1,0]
+      signals: [altBC]
+    - start: [1,16]
+      signals: [BC]
+
+    - start: [2,0]
+      signals: [altDE]
+    - start: [2,16]
+      signals: [DE]
+
+    - start: [3,0]
+      signals: [altHL]
+    - start: [3,16]
+      signals: [HL]
+
+    - start: [4,0]
+      signals: [IX]
+      on: blue
+    - start: [4,16]
+      signals: [SP]
+
+    - start: [5,0]
+      signals: [IY]
+      on: amber
+    - start: [5,16]
+      signals: [PC]
+
+    - start: [6,0]
+      signals: [eIORQ, eMREQ, eRD, eWR]
+
+    - start: [6,11]
+      signals: [IFF1]    # interrupts enabled
+      on: yellow
+
+    - start: [6,12]
+      signals: [INTS]    # timer, ACIA 1, ACIA 2, CPU INT (stretched)
+      on: orange
+
+    - start: [6,16]
+      signals: [IORQ]
+    - start: [6,17]
+      signals: [MREQ]
+    - start: [6,18]
+      signals: [RD]
+    - start: [6,19]
+      signals: [WR]
+    - start: [6,20]
+      signals: [HALT]
+    - start: [6,21]
+      signals: [M1]
+    - start: [6,22]
+      signals: [BUSAK]
+      on: orange
+      off: '#005000'
+    - start: [6,23]
+      signals: [INTREQ]
+
+    - start: [6,24]
+      signals: [DATA]
+      on: green
+    - start: [7, 4]
+      signals: [PHYSADDR]
+      on: violet
+
+# imasi mode - all red lamps
+profile.1:               # "everything in one frame" overview
+  runs:
+    - start: [0, 0]
+      signals: [LATCH]   # (dir omitted: defaults to right)
+    - start: [0, 16]
+      signals: [A]
+    - start: [0,24]
+      signals: ["AF[8..15]"]
+
+    - start: [1,0]
+      signals: [altBC]
+    - start: [1,16]
+      signals: [BC]
+
+    - start: [2,0]
+      signals: [altDE]
+    - start: [2,16]
+      signals: [DE]
+
+    - start: [3,0]
+      signals: [altHL]
+    - start: [3,16]
+      signals: [HL]
+
+    - start: [4,0]
+      signals: [IX]
+    - start: [4,16]
+      signals: [SP]
+
+    - start: [5,0]
+      signals: [IY]
+    - start: [5,16]
+      signals: [PC]
+
+    - start: [6,12]
+      signals: [INTS]
+      on: red
+    - start: [6,16]
+      signals: [IORQ]
+      on: red
+    - start: [6,17]
+      signals: [MREQ]
+      on: red
+    - start: [6,18]
+      signals: [RD]
+      on: red
+    - start: [6,19]
+      signals: [WR]
+      on: red
+    - start: [6,20]
+      signals: [HALT]
+      on: red
+    - start: [6,21]
+      signals: [M1]
+      on: red
+    - start: [6,22]
+      signals: [BUSAK]
+      on: orange
+      off: '#007000'
+    - start: [6,23]
+      signals: [INTREQ]
+      on: red
+    - start: [6,24]
+      signals: [DATA]
+
+    - start: [7, 4]
+      signals: [PHYSADDR]
+
+
+
+profile.2:
+  on:  "#F00000"
+  off: "#000000"
+  runs:
+    - start: [0, 0]
+      signals: [LATCH]   # (dir omitted: defaults to right)
+
+    - start: [6,12]
+      signals: [INTS]
+    - start: [6,16]
+      signals: [IORQ]
+    - start: [6,17]
+      signals: [MREQ]
+    - start: [6,18]
+      signals: [RD]
+    - start: [6,19]
+      signals: [WR]
+    - start: [6,20]
+      signals: [HALT]
+    - start: [6,21]
+      signals: [M1]
+    - start: [6,22]
+      signals: [BUSAK]
+    - start: [6,23]
+      signals: [INTREQ]
+    - start: [6,24]
+      signals: [DATA]
+
+    - start: [7, 4]
+      signals: [PHYSADDR]
+
+
+profile.3:
+  on:  "#F00000"
+  off: "#000000"
+  runs:
+    - start: [0, 0]
+      signals: [LATCH]   # (dir omitted: defaults to right)
+
+    - start: [6,12]
+      signals: [INTS]
+      on: red
+    - start: [6,16]
+      signals: [IORQ]
+      on: red
+    - start: [6,17]
+      signals: [MREQ]
+      on: red
+    - start: [6,18]
+      signals: [RD]
+      on: red
+    - start: [6,19]
+      signals: [WR]
+      on: red
+    - start: [6,20]
+      signals: [HALT]
+      on: red
+    - start: [6,21]
+      signals: [M1]
+      on: red
+    - start: [6,22]
+      signals: [BUSAK]
+      on: red
+    - start: [6,23]
+      signals: [INTREQ]
+      on: red
+
+    - start: [6,24]
+      signals: [DATA]
+      on: red
+    - start: [7, 4]
+      signals: [PHYSADDR]
+      on: red
+
+profile.4:               # one vertical column, then a mixed row
+  dir: right             # this profile's default direction...
+  runs:
+    - start: [7, 0]      # ...except the feed-corner column, upward
+      dir: up
+      on: red
+      signals: ["ADDR[7..0]"]
+    - start: [5, 2]      # dark "-" cells make readable gaps
+      on: teal
+      signals:
+        - LATCH
+        - {sig: "-", off: "#101010"}
+        - LATCH
+        - "-"
+        - {sig: A, on: gold}

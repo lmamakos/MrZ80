@@ -116,8 +116,8 @@ layout:                  # one global wiring description, all profiles
   rows: 8
   cols: 32
   origin: top-left       # the data feed corner
-  major: column          # the string runs down columns...
-  serpentine: true       # ...zig-zagging into each next column
+  major: row             # the string runs down columns...
+  serpentine: false      # ...zig-zagging into each next column
 
 defaults:
   on:  "#FF0001"         # same as the hardware's built-in colours
