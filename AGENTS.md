@@ -237,9 +237,10 @@ text, ok = f.send('1 2 + .')      # ok=False: no prompt (hung/crashed)
 f.poke(0x9000, b'\xf3\xc3'); f.peek(0x9000, 2)    # 64 KB flat RAM
 ```
 
-Limits: a **stock** Z-80 only. Kernels built with `CUSTNEXT`/`CUSTRSP` use
-the custom `ED` opcodes and will not run; use `sim/run_forth.sh` (real T80
-under GHDL, slow) for those. No SSP, MMU frame remapping or SD card. It
+Kernels built with `CUSTNEXT`/`CUSTRSP` (`camelf.bin`) need `--custom`
+(library: `custom=True`), which carries out the core's custom `ED` opcodes at
+14 T-states each; `sim/run_forth.sh` (real T80 under GHDL, slow) remains the
+reference for them. Limits: No SSP, MMU frame remapping or SD card. It
 reproduced real crashes (e.g. the RST 38 on a block that spans a `THRU`), so
 trust it for logic bugs; it cannot show hardware timing.
 

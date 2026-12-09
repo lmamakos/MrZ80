@@ -3,9 +3,11 @@
 `z80` Python emulator, with the MrZ80 console and RAM-disk ports modelled.
 
 Needs the emulator package:   pip install --user z80
-(It is a *stock* Z-80: kernels built with CUSTNEXT/CUSTRSP use the custom
-ED opcodes and will NOT run here -- build the plain bootable kernel.  Use
-sim/run_forth.sh (GHDL, real T80) when the custom instructions matter.)
+The emulator is a stock Z-80.  With --custom (library: custom=True) the
+MrZ80 core's FORTH instructions (HARDWARE.md, "Custom CPU instructions") are
+carried out in Python at 14 T-states each, so kernels built with
+CUSTNEXT/CUSTRSP run with the core's timing.  sim/run_forth.sh (GHDL, real
+T80) is the reference for them.
 
 Modelled hardware (see forth/io-multi.azm, HARDWARE.md):
   port 82h  console status: bit0 = RX byte ready, bit1 = TX ready (always)
@@ -66,6 +68,7 @@ class TickTracker:
         self.m = machine
         self.abs_ticks = 0         # ticks before the current slice
         self.slice_ft0 = 0         # frame_tick at the start of the slice
+        self.custom = None         # CustomOps, or None for a stock Z-80
         self._orig_run = machine.run
         machine.run = self.run
 
@@ -81,6 +84,13 @@ class TickTracker:
             d = (self.m.frame_tick - self.slice_ft0) % TICKS_PER_FRAME
             self.abs_ticks += d
             done += d
+            if self.custom and r & self.m._BREAKPOINT_HIT:
+                t = self.custom.execute()
+                if t:              # emulated: carry on running
+                    self.abs_ticks += t
+                    done += t
+                    self.slice_ft0 = self.m.frame_tick
+                    continue
             events |= r
             if target == 0 or not (r & _EV_TICKS_LIMIT):
                 break              # unbounded, or stopped by another event
@@ -90,6 +100,56 @@ class TickTracker:
         """Absolute T-states right now (safe mid-slice)."""
         e = (self.m.frame_tick - self.slice_ft0) % TICKS_PER_FRAME
         return self.abs_ticks + e
+
+
+class CustomOps:
+    """The MrZ80 core's custom FORTH instructions, 14 T-states each:
+    F_NEXT (ED 92) and PUSHIX/POPIX (ED C5/D5/E5, ED C1/D1/E1).
+
+    A breakpoint is set on every such byte pair in the loaded image (code
+    written later at run time is not seen).  A breakpoint on a pair that is
+    data or part of another instruction never fires.
+    """
+
+    T = 14
+    PUSH = {0xC5: 'bc', 0xD5: 'de', 0xE5: 'hl'}
+    POP = {0xC1: 'bc', 0xD1: 'de', 0xE1: 'hl'}
+
+    def __init__(self, machine, image, base=0):
+        self.m = machine
+        self.at = {base + i for i in range(len(image) - 1)
+                   if image[i] == 0xED and (image[i + 1] == 0x92
+                                            or image[i + 1] in self.PUSH
+                                            or image[i + 1] in self.POP)}
+        for a in self.at:
+            machine.set_breakpoint(a)
+
+    def execute(self):
+        """Execute the custom instructions at PC (there may be several in
+        a row); returns their T-states, 0 if PC is not on one."""
+        m, mem, t = self.m, self.m.memory, 0
+        while m.pc in self.at:
+            pc = m.pc
+            op = mem[pc + 1]
+            if op == 0x92:
+                de = m.de
+                m.pc = mem[de] | mem[(de + 1) & 0xFFFF] << 8
+                m.de = (de + 2) & 0xFFFF
+            else:
+                ix = m.ix
+                if op in self.PUSH:
+                    v = getattr(m, self.PUSH[op])
+                    ix = (ix - 2) & 0xFFFF
+                    mem[ix] = v & 255
+                    mem[(ix + 1) & 0xFFFF] = v >> 8
+                else:
+                    setattr(m, self.POP[op],
+                            mem[ix] | mem[(ix + 1) & 0xFFFF] << 8)
+                    ix = (ix + 2) & 0xFFFF
+                m.ix = ix
+                m.pc = (pc + 2) & 0xFFFF
+            t += self.T
+        return t
 
 
 class Peripherals:
@@ -195,7 +255,8 @@ class Peripherals:
 
 
 class Z80Forth:
-    def __init__(self, binfile, blk=None, rd_base=RD_BASE, ram=None):
+    def __init__(self, binfile, blk=None, rd_base=RD_BASE, ram=None,
+                 custom=False):
         try:
             import z80
         except ImportError:
@@ -210,6 +271,8 @@ class Z80Forth:
         self.out = bytearray()
         self.idle = 0
         self.tracker = TickTracker(self.m)
+        if custom:
+            self.tracker.custom = CustomOps(self.m, img)
         self.periph = Peripherals(self.m, self.tracker)
         self.m.set_input_callback(self._in)
         self.m.set_output_callback(self._out)
@@ -297,14 +360,19 @@ class Z80Forth:
         self.m.set_memory_block(addr, bytes(data))
 
 
-def build_kernel():
+def build_kernel(custom=False):
+    """Assemble the bootable kernel; custom=True uses the core's custom
+    instructions (the camelf.bin build)."""
     d = tempfile.mkdtemp(prefix='z80sim-')
     for f in os.listdir(os.path.join(ROOT, 'forth')):
         if f.endswith('.azm'):
             with open(os.path.join(ROOT, 'forth', f), 'rb') as s, open(os.path.join(d, f), 'wb') as t:
                 t.write(s.read())
     t = os.path.join(ROOT, 'tools')
-    subprocess.run([f'{t}/um80.sh', 'camel80.azm', '-D', 'BOOTABLE=1', '-g', '-o', 'k.rel',
+    defs = ['-D', 'BOOTABLE=1']
+    if custom:
+        defs += ['-D', 'CUSTNEXT=1', '-D', 'CUSTRSP=1']
+    subprocess.run([f'{t}/um80.sh', 'camel80.azm', *defs, '-g', '-o', 'k.rel',
                     '-l', 'k.prn'], cwd=d, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([f'{t}/ul80.sh', '-p', '0', '-x', '-o', 'k.hex', 'k.rel'], cwd=d,
                    check=True, stdout=subprocess.DEVNULL)
@@ -321,6 +389,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--bin', help='bootable kernel binary (ORG 0)')
     ap.add_argument('--build', action='store_true', help='assemble forth/camel80.azm first')
+    ap.add_argument('--custom', action='store_true',
+                    help='emulate the custom FORTH instructions (with --build: build for them)')
     ap.add_argument('--blk', help='FORTH block file (the RAM disk), e.g. forth/blocks/forth.blk')
     ap.add_argument('--rd-base', type=lambda s: int(s, 0), default=RD_BASE)
     ap.add_argument('-e', dest='todo', action=Seq, default=[], metavar='LINE')
@@ -329,8 +399,8 @@ def main():
     a = ap.parse_args()
     if not a.bin and not a.build:
         ap.error('give --bin FILE or --build')
-    binfile = build_kernel() if a.build else a.bin
-    f = Z80Forth(binfile, a.blk, a.rd_base)
+    binfile = build_kernel(a.custom) if a.build else a.bin
+    f = Z80Forth(binfile, a.blk, a.rd_base, custom=a.custom)
     if a.echo:
         sys.stdout.write(bytes(f.out).decode('latin1').replace('\r', ''))
     todo = []

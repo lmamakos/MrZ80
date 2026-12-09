@@ -54,13 +54,13 @@ done
 # --- compare transcripts, skipping the boot banner lines ---
 status=0
 for v in next nextrsp; do
-    if diff <(grep -v "Hello world\|IX(RSP)" "$WORKDIR/stock.log") \
-            <(grep -v "Hello world\|IX(RSP)" "$WORKDIR/$v.log") >/dev/null; then
+    if diff <(grep -av "Hello world\|IX(RSP)" "$WORKDIR/stock.log") \
+            <(grep -av "Hello world\|IX(RSP)" "$WORKDIR/$v.log") >/dev/null; then
         echo "transcript $v == stock: OK"
     else
         echo "transcript $v != stock: MISMATCH"
-        diff <(grep -v "Hello world\|IX(RSP)" "$WORKDIR/stock.log") \
-             <(grep -v "Hello world\|IX(RSP)" "$WORKDIR/$v.log") || true
+        diff <(grep -av "Hello world\|IX(RSP)" "$WORKDIR/stock.log") \
+             <(grep -av "Hello world\|IX(RSP)" "$WORKDIR/$v.log") || true
         status=1
     fi
 done
@@ -68,9 +68,9 @@ done
 # --- per-line clock comparison table ---
 echo
 printf "%-6s %12s %12s %12s %9s %9s\n" line stock next nextrsp "next%" "nextrsp%"
-paste <(grep -o '^line [0-9]*: [0-9]*' "$WORKDIR/stock.out") \
-      <(grep -o '^line [0-9]*: [0-9]*' "$WORKDIR/next.out") \
-      <(grep -o '^line [0-9]*: [0-9]*' "$WORKDIR/nextrsp.out") |
+paste <(grep -ao '^line [0-9]*: [0-9]*' "$WORKDIR/stock.out") \
+      <(grep -ao '^line [0-9]*: [0-9]*' "$WORKDIR/next.out") \
+      <(grep -ao '^line [0-9]*: [0-9]*' "$WORKDIR/nextrsp.out") |
     awk '{ s=$3; n=$6; r=$9; sub(":","",$2);
            printf "%-6s %12d %12d %12d %8.1f%% %8.1f%%\n", $2, s, n, r,
                   100*(s-n)/s, 100*(s-r)/s }'
