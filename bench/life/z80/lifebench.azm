@@ -1,0 +1,2016 @@
+; ============================================================================
+; lifebench.azm  -  Conway's Game of Life benchmark, Z-80 (standalone + CP/M)
+; ----------------------------------------------------------------------------
+; Part of the Life bench series (bench/life/README.md).  Same benchmark as
+; the CamelFORTH blocks 56-63, running the same algorithm as the LIFE! game
+; (blocks 50-55) hand-written, so the timing gap to FORTH measures
+; interpreter overhead rather than a different algorithm:
+;
+;   - Dazzler 64x64 torus, monochrome (format 28h), bit-plane engine:
+;     word i is row i/4, cells 16*(i mod 4) + bit (bit 0 = leftmost cell).
+;     One generation computes all 16 cells of a word from the six neighbour
+;     columns and the two centre words of the rows above/below (LCR/NEWW of
+;     blocks 51-52): per row s = r^c^l with majority carries; a cell is
+;     alive next time when the 8-neighbour sum is 3, or 2 and it is alive
+;     now (the weight-1/weight-2 combination of block 52).
+;   - Front panel 32x8 torus, byte-per-cell engine + LED framebuffer,
+;     mirroring FPSTEP of block 60 (only changed cells touch the fb).
+;   - Patterns 1-7 (pair lists terminated by 99, pulsar sign-extended),
+;     planted at the board centre (32,32) / (16,4).
+;   - Random soup: the seedable 16-bit xorshift of block 54 (SEED 1234);
+;     the same seed produces the same soup as the FORTH target.
+;   - Timing: BenchTimer ch2 (ports 0C8h-0CBh, 1 us/tick) latched around the
+;     generation loop; reports "us total, ms total, us/gen".
+;
+; CONSOLES (standalone): output goes to BOTH the video terminal (80h/81h) and
+; the serial console (82h/83h); input is read from the serial console.  Both
+; ACIAs get the 6850 master reset (out 3, then 15h = 8N1 /16) at startup.
+; Under CP/M (-D CPM) the console is CP/M's: output via BDOS fn 2, input via
+; BDOS fn 6, no ACIA reset, and "Q" returns to CCP.
+;
+; Interactive: an empty line (just CR) runs the default suite - patterns
+; 1-7 plus 1200-cell soup on the Dazzler board, G timed generations each
+; (G defaults to 100; set it with "Gn"); "F" runs the front-panel suite.
+; Other commands are listed on the help screen ("H").  "V" prints board
+; checksums (verify mode).
+;
+; BUILD (um80/ul80 toolchain - see AGENTS.md):
+;   standalone .bin (ORG 0, reset vector at 0000h):
+;     tools/z80tool.sh um80 lifebench.azm -g -o lifebench.rel -l lifebench.prn
+;     tools/z80tool.sh ul80 -p 0 -x -o lifebench.hex lifebench.rel
+;     objcopy -I ihex -O binary lifebench.hex lifebench.bin
+;   CP/M .com (-D CPM): same source, code at ORG 100h.  Link -p 0 (the org
+;   directives are absolute and -p would relocate them), flatten, then drop
+;   the 256-byte 0000h pad so the image starts at 0100h:
+;     tools/z80tool.sh um80 lifebench.azm -D CPM -g -o lifebenchc.rel -l lifebenchc.prn
+;     tools/z80tool.sh ul80 -p 0 -x -o lifebenchc.hex lifebenchc.rel
+;     objcopy -I ihex -O binary lifebenchc.hex lifebenchc.img
+;     tail -c +257 lifebenchc.img > lifebench.com
+; RUN:    tools/z80sim.py --bin lifebench.bin   (standalone; .com needs CP/M)
+; CHECK:  python3 bench/life/z80/lifebench_check.py
+;
+; Memory map (flat 64K).  Standalone is ORG 0 with a reset vector; the CP/M
+; .com carries no page-zero code (CP/M loads it at 0100h), so 0000-00FF is
+; left to CP/M and the image starts at 0100h.
+;   0000   reset vector (jp start)   [standalone only]
+;   0100   code
+;   3F00   stack top (grows down)
+;   4000   BOARD0  64x64 board A (512 B)      4C00  FPB   panel board (256 B)
+;   4200   BOARD1  64x64 board B (512 B)      4D00  FPB2  panel board 2
+;   4400   WIN     Dazzler picture window (2048 B, 512-aligned)
+;   5000   variables / scratch                5800  RCOL/LCOL column boards
+; ============================================================================
+
+        .z80
+IFNDEF CPM
+                org     0000h
+                jp      start
+ENDIF
+
+; ---- I/O ports -------------------------------------------------------------
+CONSTAT         equ     080h            ; video terminal status (TX ready)
+CONDATA         equ     081h            ; video terminal data (sink)
+SERSTAT         equ     082h            ; serial ACIA status: bit0 RX, bit1 TX
+SERDATA         equ     083h            ; serial ACIA data
+TDRE            equ     002h            ; status bit: transmit register empty
+
+DZCTRL          equ     00Eh            ; Dazzler: bit7 enable, bits6:0 base/512
+DZMODE          equ     00Fh            ; Dazzler format register
+DZ_MONO         equ     028h            ; monochrome, intensity on, 2 KB buffer
+
+FPBRT           equ     0A0h            ; front panel brightness
+FPTR            equ     0A2h            ; front panel pointer (write: set)
+FPCOL           equ     0A3h            ; front panel colour stream (6 B/LED)
+FPMODE          equ     0A4h            ; front panel mode (bit0 = fb mode)
+FPFB            equ     0A6h            ; front panel LED fb bit (auto-inc)
+
+TUS0            equ     0C8h            ; BenchTimer ch2 (us) first port
+IFDEF CPM
+BDOS            equ     0005h           ; CP/M BDOS entry (CALL 5): console fn 2/6
+ENDIF
+
+; ---- memory map ------------------------------------------------------------
+BOARD0          equ     4000h
+BOARD1          equ     4200h
+WIN             equ     4400h
+FPB             equ     4C00h
+FPB2            equ     4D00h
+RCOL            equ     5800h           ; right-neighbour columns (512 B)
+LCOL            equ     5A00h           ; left-neighbour columns (512 B)
+VARS            equ     5000h
+LINEBUFEQ       equ     5200h
+DADRTAB         equ     5400h           ; 256 window offsets (built at start)
+STACK           equ     3F00h
+DZBASE          equ     0A2h                ; (WIN>>9)|80h: enable + WIN base (4400h>>9=22h)
+
+; ---- variables -------------------------------------------------------------
+                org     VARS
+RND             ds      2               ; xorshift state (block 54)
+LBN             ds      2               ; generations per timed run (default 100)
+CURFLAG         ds      1               ; 0 = BOARD0 current, 1 = BOARD1
+FPCUR           ds      1               ; 0 = FPB current, 1 = FPB2
+IW              ds      1               ; word index in the generation loop
+GCNT            ds      2               ; generation countdown
+; bit-plane engine scratch (one 16-bit word each)
+SA              ds      2               ; s1 = up-row sum column
+SB              ds      2               ; s2 = self-row sum column
+SC              ds      2               ; s3 = down-row sum column
+KA              ds      2               ; k1 = up-row carry
+KB              ds      2               ; k2 = self-row carry
+KC              ds      2               ; k3 = down-row carry
+SW              ds      2               ; S = s1^s2^s3
+KW              ds      2               ; K = maj(s1,s2,s3)
+SKV             ds      2               ; sk = k1^k2^k3
+KK              ds      2               ; kc = maj(k1,k2,k3)
+CURW            ds      2               ; current word (self centre)
+NXW             ds      2               ; next word
+NXTB            ds      2               ; other 64x64 board base (generation target)
+CSRC            ds      1               ; draww: current source byte
+JBASE           ds      1               ; j & 0FCh (row part of an index)
+JL              ds      1               ; left-neighbour word index
+JR              ds      1               ; right-neighbour word index
+BASEV           ds      2               ; current 64x64 board base (for ROWS)
+ISAVE           ds      1               ; NEWW: saved word index i
+UIDX            ds      1               ; NEWW: up-row index (i-4)&255
+DIDX            ds      1               ; NEWW: down-row index (i+4)&255
+M1              ds      2               ; MAJ16 temp: a&b
+M2              ds      2               ; MAJ16 temp: a|b
+; panel engine scratch
+YC              ds      1               ; panel row
+XC              ds      1               ; panel column
+OM1             ds      1               ; (x-1) & 31
+OP1             ds      1               ; (x+1) & 31
+O0              ds      1               ; x
+PSC             ds      2               ; scratch word
+; timing / number formatting
+NUM             ds      4               ; putdec32 scratch
+T0              ds      4               ; timer snapshot before
+T1              ds      4               ; timer snapshot after
+RES             ds      4               ; sub32/add32 result
+QUO             ds      4               ; division quotient
+W               ds      4               ; division working copy (dividend)
+REM             ds      4               ; division remainder
+REMSAV          ds      4               ; division: saved remainder
+DIFF            ds      4               ; division: REM - DVR
+DBIT            ds      1               ; division: current dividend bit
+DCNT            ds      1               ; division: iteration counter
+DVD             ds      4               ; division: dividend
+DVR             ds      2               ; division: divisor
+; line editor
+LINPOS          ds      1               ; write index into LINEBUF
+LOCNT           ds      1               ; suite loop counters
+; pattern planting / soup
+PCX             ds      1               ; pattern origin x
+PCY             ds      1               ; pattern origin y
+MASK            ds      2               ; planting: 1<<(x&15)
+WIDX            ds      1               ; planting: word index
+NTOT            ds      2               ; soup: target cell count
+NG              ds      2               ; soup: planted count
+PX              ds      1               ; soup: candidate x
+PY              ds      1               ; soup: candidate y
+; panel (32x8) engine
+CB              ds      2               ; current panel board base
+NB              ds      2               ; new panel board base
+PMID            ds      2               ; row pointers (current board)
+PUP             ds      2
+PDN             ds      2
+PNBR            ds      2               ; new-board row pointer
+PFBIDX          ds      1               ; panel cell index (y*32+x)
+PNUM            ds      1               ; suite: current pattern number
+VSUM            ds      4               ; verify: 32-bit board checksum
+VCNT            ds      2               ; verify: byte counter
+; misc
+TMP1            ds      2
+TMP2            ds      2
+BDPTR           ds      2               ; BUILDDADDR: DADRTAB write pointer
+OLDSP           ds      2               ; CP/M: entry SP, saved for the Q exit
+
+; ============================================================================
+                org     0100h
+; ---- startup ---------------------------------------------------------------
+start:
+IFDEF CPM
+                ld      (OLDSP),sp         ; CP/M: save CCP's SP; Q restores it
+ELSE
+                di                         ; standalone: own the machine
+ENDIF
+                ld      sp,STACK
+IFNDEF CPM
+                ; ACIA master reset on both consoles, then 8N1 /16
+                ld      a,003h
+                out     (CONSTAT),a
+                out     (SERSTAT),a
+                ld      a,015h
+                out     (CONSTAT),a
+                out     (SERSTAT),a
+ENDIF
+
+                ld      hl,100
+                ld      (LBN),hl                ; default: 100 generations/run
+                call    seedinit                ; RNG seed 1234 (block 54)
+                call    builddaddr              ; Dazzler window-offset table
+                call    banner
+main_loop:
+                call    crlf
+                ld      hl,msg_prompt
+                call    puts
+                call    getline                 ; HL = LINEBUF
+                ld      a,(hl)
+                or      a
+                jr      nz,ml_cmd
+                call    run_suite               ; empty line: the default suite
+                jr      main_loop
+ml_cmd:
+                call    do_command
+                jr      main_loop
+
+; ---- command dispatch (upper-case letter + argument) -----------------------
+do_command:
+                cp      'G'
+                jr      z,cmd_gens
+                cp      'P'
+                jr      z,cmd_plant
+                cp      'R'
+                jr      z,cmd_run
+                cp      'S'
+                jr      z,cmd_soup
+                cp      'F'
+                jr      z,cmd_fpsuite
+                cp      'V'
+                jr      z,cmd_verify
+                cp      'H'
+                jr      z,cmd_help
+                cp      '?'
+                jr      z,cmd_help
+IFDEF CPM
+                cp      'Q'
+                jr      z,cmd_quit
+ENDIF
+                ld      hl,msg_unknown
+                jr      cmd_out
+cmd_gens:                                       ; G<n>: generations per run
+                inc     hl
+                call    parseu16
+                ld      (LBN),hl
+                ret
+cmd_plant:                                      ; P<n>: plant pattern n
+                inc     hl
+                call    parseu16
+                ld      a,h
+                or      a
+                jr      nz,cmd_badpat
+                ld      a,l                 ; the pattern number is in L
+                cp      1
+                jr      c,cmd_badpat
+                cp      8
+                jr      nc,cmd_badpat
+                ld      (PNUM),a
+                call    DZM_INIT                ; clear board + window
+                ld      a,(PNUM)
+                call    PLANT64
+                ret
+cmd_badpat:
+                ld      hl,msg_badpat
+                call    PUTS
+                ret
+cmd_run:                                        ; R: run LBN gens on Dazzler
+                jp      run64_timed
+cmd_soup:                                       ; S: clear, soup 1200, run
+                call    DZM_INIT
+                call    SEEDINIT
+                ld      hl,1200
+                ld      (NTOT),hl
+                call    SPARK64
+                jp      run64_timed
+cmd_fpsuite:                                    ; F: panel suite
+                jp      fp_suite
+cmd_verify:                                     ; V: board checksums
+                call    verify
+                ret
+cmd_help:
+                ld      hl,msg_help
+cmd_out:
+                jp      puts
+IFDEF CPM
+cmd_quit:                                   ; Q: return to CP/M
+                ld      sp,(OLDSP)           ; restore CCP's stack pointer
+                ret                          ; and return into CCP
+ENDIF
+
+; ---- parseu16: decimal digits at (HL) -> HL = value ------------------------
+; The string walks in DE and the accumulator is HL (the Z80 has ADD HL,rr but
+; no ADD DE,rr).  Digits are decimal; the value wraps at 16 bits.
+parseu16:
+                ex      de,hl                  ; DE = string, HL = old DE
+                xor     a
+                ld      h,a
+                ld      l,a                     ; HL = accumulator = 0
+pu1_lp:
+                ld      a,(de)
+                cp      '0'
+                jr      c,pu1_done
+                cp      '9'+1
+                jr      nc,pu1_done
+                sub     '0'
+                inc     de
+                ; HL = HL*10 + A:
+                add     hl,hl                   ; *2
+                push    hl
+                add     hl,hl                   ; *4
+                add     hl,hl                   ; *8
+                pop     bc                      ; *2
+                add     hl,bc                   ; *10
+                add     a,l
+                ld      l,a
+                jr      nc,pu1_lp
+                inc     h
+                jr      pu1_lp
+pu1_done:
+                ret
+
+; ============================================================================
+; Bit-plane 64x64 engine - mirrors LCR/NEWW of blocks 51-52
+; ----------------------------------------------------------------------------
+; For word i the eight neighbour bits of every cell come from six shifted
+; columns (r = cell x+1, l = cell x-1, with the horizontal wrap supplied by
+; the words left/right in the same row) plus the two centre words of the rows
+; above and below.  Per row: sum s = r^c^l, carry k = majority (FA) or
+; r&l (HA).  With S = s1^s2^s3, K = maj(s1,s2,s3), sk = k1^k2^k3 and
+; kc = maj(k1,k2,k3) the neighbour count is S + 2*(K + sk + 2*kc); it equals
+; 3 when kc=0 and K^sk, and 2 when kc=0 and K^sk is cleared but ... (block
+; 52): next = (count==3) | ((count==2) & self) = T1 & (S | self) with
+; T1 = (K^sk) & ~kc.
+; ============================================================================
+
+; ---- ROWS: neighbour columns of one row -----------------------------------
+; ROWS ( j -- r l )   E = word index j (0..255), board base from BASEV
+;   r (HL) = bit b of r is the cell at x+1 of bit b   (right column)
+;   l (DE) = bit b of l is the cell at x-1 of bit b   (left column)
+;   (TMP1) = the centre word itself
+; Horizontal wrap: the left word of j is (j&0FCh)|((j-1)&3), the right word
+; (j&0FCh)|((j+1)&3) - the same-row words PK/NK of block 51.
+; Clobbers AF, BC, DE, HL.
+ROWS:
+                ld      bc,(BASEV)         ; board base
+                ld      a,e
+                and     0FCh
+                ld      (JBASE),a
+                ld      a,(JBASE)          ; there is no OR (abs) - the Z80
+                ld      d,a                ; has no such operand, so keep the
+                ld      a,e                ; row part in D instead
+                dec     a                  ; j-1 (j=0 wraps to 255, &3 = 3)
+                and     3
+                or      d
+                ld      (JL),a
+                ld      a,e
+                inc     a                  ; j+1 (j=255 -> 0, &3 = 0)
+                and     3
+                or      d
+                ld      (JR),a
+                ; centre word w = word[j] -> TMP1
+                ld      l,e
+                ld      h,0
+                add     hl,hl
+                add     hl,bc
+                ld      a,(hl)
+                ld      (TMP1),a
+                inc     hl
+                ld      a,(hl)
+                ld      (TMP1+1),a
+                ; l = (w << 1) | (wL bit 15)
+                ld      a,(JL)
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                inc     hl                 ; high byte of word[JL]
+                add     hl,bc
+                ld      a,(hl)             ; high byte of wL
+                ld      de,(TMP1)
+                ex      de,hl              ; w << 1 via HL (no ADD DE,DE)
+                add     hl,hl
+                ex      de,hl
+                rlca                       ; wL bit 15 -> A bit 0
+                and     1
+                add     a,e
+                ld      e,a                ; l (bit 0 = wL bit 15)
+                ; r = (w >> 1) | ((wR bit 0) << 15)
+                ld      a,(JR)
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                add     hl,bc
+                ld      a,(hl)             ; low byte of wR
+                and     1
+                rr      a                  ; C = wR bit 0
+                ld      hl,(TMP1)
+                rr      h                  ; bit 15 <- wR bit 0
+                rr      l                  ; bit 7  <- w bit 8
+                ret                        ; HL = r, DE = l, (TMP1) = c
+
+; ---- MAJ16: HL = majority(HL, BC, DE), bitwise ------------------------------
+; c = (a&b) | ((a|b)&c) per bit.  BC and DE preserved; clobbers AF.
+MAJ16:
+                ld      a,h
+                and     b
+                ld      (M1),a
+                ld      a,l
+                and     c
+                ld      (M1+1),a           ; M1 = a & b
+                ld      a,h
+                or      b
+                ld      (M2),a
+                ld      a,l
+                or      c
+                ld      (M2+1),a           ; M2 = a | b
+                ld      a,(M2)
+                and     d
+                ld      h,a
+                ld      a,(M2+1)
+                and     e
+                ld      l,a                ; HL = (a|b) & c
+                ld      a,(M1)
+                or      h
+                push    af
+                ld      a,(M1+1)
+                or      l
+                ld      l,a
+                pop     af
+                ld      h,a
+                ret
+
+; ---- NEWW: the next value of word i ----------------------------------------
+; NEWW ( i -- w )   E = i (0..255), board base from BASEV; HL = next word,
+; (CURW) = the current word.  Clobbers AF, BC, DE, HL.
+NEWW:
+                ld      a,e
+                ld      (ISAVE),a
+                add     a,252
+                ld      (UIDX),a           ; up row = (i-4) & 255
+                ld      a,(ISAVE)
+                add     a,4
+                ld      (DIDX),a           ; down row = (i+4) & 255
+                ; --- up row: FA(ru, wu, lu) -> SA, KA ---
+                ld      a,(UIDX)
+                ld      e,a
+                call    ROWS               ; HL=ru, DE=lu, (TMP1)=wu
+                ld      bc,(TMP1)
+                push    hl                 ; ru
+                call    MAJ16              ; HL = k1
+                ld      (KA),hl
+                pop     hl                 ; ru
+                ld      a,h                ; s1 = ru ^ wu ^ lu
+                xor     b
+                ld      h,a
+                ld      a,l
+                xor     c
+                ld      l,a
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      (SA),hl
+                ; --- self row: HA(rs, ls) -> SB, KB; CURW = w ---
+                ld      a,(ISAVE)
+                ld      e,a
+                call    ROWS               ; HL=rs, DE=ls, (TMP1)=ws
+                ld      a,(TMP1)
+                ld      (CURW),a
+                ld      a,(TMP1+1)
+                ld      (CURW+1),a
+                push    hl                 ; rs: k2 must be taken before s2
+                ld      a,h                ; k2 = rs & ls
+                and     d
+                ld      h,a
+                ld      a,l
+                and     e
+                ld      l,a
+                ld      (KB),hl
+                pop     hl                 ; rs
+                ld      a,h                ; s2 = rs ^ ls
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      (SB),hl
+                ; --- down row: FA(rd, wd, ld) -> SC, KC ---
+                ld      a,(DIDX)
+                ld      e,a
+                call    ROWS               ; HL=rd, DE=ld, (TMP1)=wd
+                ld      bc,(TMP1)
+                push    hl                 ; rd
+                call    MAJ16              ; HL = k3
+                ld      (KC),hl
+                pop     hl                 ; rd
+                ld      a,h                ; s3 = rd ^ wd ^ ld
+                xor     b
+                ld      h,a
+                ld      a,l
+                xor     c
+                ld      l,a
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      (SC),hl
+                jp      COMBINE
+
+; ---- COMBINE: the rule from the six row partial sums ------------------------
+; S = s1^s2^s3, K = maj(s1,s2,s3), sk = k1^k2^k3, kc = maj(k1,k2,k3);
+; T1 = (K^sk) & ~kc;  next = T1 & (S | self).  Result in HL.
+COMBINE:
+                ld      hl,(SA)
+                ld      bc,(SB)
+                ld      de,(SC)
+                ld      a,h                ; S
+                xor     b
+                ld      h,a
+                ld      a,l
+                xor     c
+                ld      l,a
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      (SW),hl
+                ld      hl,(SA)            ; K
+                ld      bc,(SB)
+                ld      de,(SC)
+                call    MAJ16
+                ld      (KW),hl
+                ld      hl,(KA)
+                ld      bc,(KB)
+                ld      de,(KC)
+                ld      a,h                ; sk
+                xor     b
+                ld      h,a
+                ld      a,l
+                xor     c
+                ld      l,a
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      (SKV),hl
+                ld      hl,(KA)            ; kc
+                ld      bc,(KB)
+                ld      de,(KC)
+                call    MAJ16
+                ld      (KK),hl
+                ld      hl,(KW)
+                ld      de,(SKV)
+                ld      a,h                ; K ^ sk
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a
+                ld      de,(KK)
+                ld      a,d                ; ~kc
+                cpl
+                ld      d,a
+                ld      a,e
+                cpl
+                ld      e,a
+                ld      a,h                ; T1
+                and     d
+                ld      h,a
+                ld      a,l
+                and     e
+                ld      l,a
+                ld      de,(SW)            ; S | self
+                ld      bc,(CURW)
+                ld      a,d
+                or      b
+                ld      d,a
+                ld      a,e
+                or      c
+                ld      e,a
+                ld      a,h                ; next = T1 & (S | self)
+                and     d
+                ld      h,a
+                ld      a,l
+                and     e
+                ld      l,a
+                ret
+
+; ---- GEN64: one full generation --------------------------------------------
+; Computes every word of the current board into the other board, redraws the
+; Dazzler window bytes of the words that changed, then flips CURFLAG.
+GEN64:
+                ld      a,(CURFLAG)
+                or      a                   ; LD does not set flags!
+                ld      hl,BOARD0
+                jr      z,g64a
+                ld      hl,BOARD1
+g64a:          ld      (BASEV),hl
+                ld      hl,(BASEV)         ; the other board: base ^ 0200h
+                ld      a,h
+                xor     02h
+                ld      h,a
+                ld      (NXTB),hl
+                xor     a
+                ld      (IW),a
+g64lp:
+                ld      a,(IW)
+                ld      e,a
+                ld      d,0
+                call    NEWW               ; HL = next, (CURW) = w
+                ld      (NXW),hl
+                ld      a,(IW)             ; NXT[i] = next (always)
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,(NXTB)
+                add     hl,de
+                ld      a,(NXW)
+                ld      (hl),a
+                inc     hl
+                ld      a,(NXW+1)
+                ld      (hl),a
+                ld      hl,(NXW)           ; changed?  draw if so
+                ld      de,(CURW)
+                ld      a,h
+                xor     d
+                jr      nz,g64dr
+                ld      a,l
+                xor     e
+                jr      z,g64sk
+g64dr:
+                call    DRAWW
+g64sk:
+                ld      a,(IW)
+                inc     a
+                ld      (IW),a
+                or      a
+                jr      nz,g64lp
+                ld      a,(CURFLAG)
+                xor     1
+                ld      (CURFLAG),a
+                ret
+
+; ---- DRAWW: one changed word to the window ---------------------------------
+; Writes the 8 window bytes of word (NXW) at index (IW): each byte holds the
+; nybble pair of two cells (even x low), PAIRM[pair] with PAIRM = 0,15,240,255
+; (white).  Window offset from DADRTAB[IW].  Clobbers AF, BC, DE, HL.
+DRAWW:
+                ld      a,(IW)
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,DADRTAB
+                add     hl,de
+                ld      e,(hl)
+                inc     hl
+                ld      d,(hl)             ; DE = window offset
+                ld      hl,WIN
+                add     hl,de
+                ld      a,(NXW)
+                ld      (CSRC),a
+                ld      b,4
+dw_lo:
+                ld      a,(CSRC)
+                and     3                  ; cell pair index
+                push    hl
+                ld      l,a
+                ld      h,0
+                ld      de,PAIRM
+                add     hl,de
+                ld      a,(hl)
+                pop     hl
+                ld      (hl),a
+                inc     hl
+                ld      a,(CSRC)
+                rrca
+                rrca
+                ld      (CSRC),a
+                djnz    dw_lo
+                ld      a,(NXW+1)
+                ld      (CSRC),a
+                ld      b,4
+dw_hi:
+                ld      a,(CSRC)
+                and     3
+                push    hl
+                ld      l,a
+                ld      h,0
+                ld      de,PAIRM
+                add     hl,de
+                ld      a,(hl)
+                pop     hl
+                ld      (hl),a
+                inc     hl
+                ld      a,(CSRC)
+                rrca
+                rrca
+                ld      (CSRC),a
+                djnz    dw_hi
+                ret
+
+; ---- DZM-INIT: monochrome Dazzler + clear boards and window ----------------
+; Same register sequence as blocks 50/56: format 30h, enable with the window
+; base, then format 28h (monochrome, intensity, 2 KB).
+DZM_INIT:
+                ld      a,30h
+                out     (DZMODE),a
+                ld      a,DZBASE
+                out     (DZCTRL),a
+                ld      a,DZ_MONO
+                out     (DZMODE),a
+                ld      hl,WIN             ; clear the 2 KB window
+                ld      de,WIN+1
+                ld      bc,2047
+                xor     a
+                ld      (hl),a
+                ldir
+                ld      hl,BOARD0          ; clear both 64x64 boards
+                ld      de,BOARD0+1
+                ld      bc,1023
+                ld      (hl),a
+                ldir
+                xor     a
+                ld      (CURFLAG),a
+                ret
+
+; ---- CALCOFF / BUILDDADDR: window offset table ------------------------------
+; CALCOFF: E = word index -> HL = window offset; E preserved.
+;   off = ((i&80h)<<3) | ((i&2)<<8) | ((i&7Ch)<<2) | ((i&1)<<3)
+; which is the DADDR of block 53 = the hardware quadrant formula
+; q*512 + yq*16 + xq/2 (doc/DAZZLER.md).
+CALCOFF:
+                xor     a
+                ld      h,a
+                ld      l,a
+                ld      a,e
+                and     01h
+                add     a
+                add     a
+                add     a
+                ld      l,a                ; (i&1)<<3
+                ld      a,e
+                and     02h
+                jr      z,cf1
+                set     1,h                ; (i&2)<<8
+cf1:
+                ld      a,e
+                and     80h
+                jr      z,cf2
+                set     2,h                ; (i&80h)<<3
+cf2:
+                ld      a,e
+                and     7Ch
+                ld      c,a
+                ld      b,0
+                sla     c
+                rl      b
+                sla     c
+                rl      b                  ; BC = (i&7Ch)<<2
+                add     hl,bc
+                ret
+
+; BUILDDADDR: fill DADRTAB with the 256 window offsets.
+BUILDDADDR:
+                xor     a
+                ld      e,a
+                ld      hl,DADRTAB
+                ld      (BDPTR),hl      ; CALCOFF returns its result in HL,
+bda_lp:                                 ; clobbering a pointer held there,
+                call    CALCOFF         ; so keep the table pointer in BDPTR
+                ld      (TMP1),hl       ; and the offset in TMP1 (startup only;
+                ld      hl,(BDPTR)      ; the engine's own TMP1 use is later)
+                ld      a,(TMP1)
+                ld      (hl),a
+                inc     hl
+                ld      a,(TMP1+1)
+                ld      (hl),a
+                inc     hl
+                ld      (BDPTR),hl
+                inc     e
+                jr      nz,bda_lp
+                ret
+
+; ============================================================================
+; Patterns and random soup (blocks 54, 56-58, 62)
+; ============================================================================
+
+; ---- PLANT64AT: set one cell on the 64x64 board -----------------------------
+; B = x (0..63), C = y (0..63): BOARD0[word] |= 1<<(x&15), word = (y<<2)|(x>>4).
+; Clobbers AF, BC, DE, HL.
+PLANT64AT:
+                ld      a,b
+                and     0Fh
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,BITMSK
+                add     hl,de
+                ld      e,(hl)
+                inc     hl
+                ld      d,(hl)             ; DE = 1 << (x&15)
+                ld      (MASK),de
+                ld      a,b
+                and     0F0h
+                rrca
+                rrca
+                rrca
+                rrca                       ; A = x>>4
+                ld      b,a
+                ld      a,c
+                add     a,a
+                add     a,a
+                or      b                  ; word index = (y<<2)|(x>>4)
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,BOARD0
+                add     hl,de
+                ld      de,(MASK)
+                ld      a,(hl)
+                or      e
+                ld      (hl),a
+                inc     hl
+                ld      a,(hl)
+                or      d
+                ld      (hl),a
+                ret
+
+; ---- LIVE64: is a cell alive? ------------------------------------------------
+; B = x, C = y -> Z set when the cell is DEAD (board value & mask = 0).
+; Clobbers AF, BC, DE, HL.
+LIVE64:
+                ld      a,b
+                and     0Fh
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,BITMSK
+                add     hl,de
+                ld      a,(hl)
+                ld      (MASK),a
+                inc     hl
+                ld      a,(hl)
+                ld      (MASK+1),a
+                ld      a,b
+                and     0F0h
+                rrca
+                rrca
+                rrca
+                rrca
+                ld      b,a
+                ld      a,c
+                add     a,a
+                add     a,a
+                or      b                  ; word index
+                ld      l,a
+                ld      h,0
+                add     hl,hl
+                ld      de,BOARD0
+                add     hl,de
+                ld      de,(MASK)
+                ld      a,(hl)
+                and     e
+                ld      b,a
+                inc     hl
+                ld      a,(hl)
+                and     d
+                or      b                  ; Z set iff the cell is dead
+                ret
+
+; ---- PLANTL64: walk a (dx,dy)...99 pair list --------------------------------
+; HL = pair list; plants (PCX+dx, PCY+dy) for each pair until the 99 marker.
+; Offsets are signed; a plain byte add gives the right cell because the
+; pattern fits the board (the FORTH blocks sign-extend only because C@ is
+; unsigned there).  Clobbers AF, BC, DE, HL.
+PLANTL64:
+                ld      a,(hl)
+                cp      99
+                ret     z
+                ld      e,(hl)
+                inc     hl
+                ld      d,(hl)
+                ld      a,(PCX)
+                add     a,e
+                ld      b,a
+                inc     hl
+                ld      a,(PCY)
+                add     a,d
+                ld      c,a
+                push    hl              ; PLANT64AT clobbers HL: keep the
+                call    PLANT64AT       ; pair-list pointer across the call
+                pop     hl
+                jp      PLANTL64
+
+; ---- PLANT64: plant pattern n (1-7) at (PCX,PCY) ----------------------------
+; A = n.  No-op for n outside 1..7.  Tail-jumps into PLANTL64.
+PLANT64:
+                dec     a
+                cp      7
+                ret     nc                 ; bad pattern number
+                add     a,a
+                ld      l,a
+                ld      h,0
+                ld      de,PTAB
+                add     hl,de
+                ld      a,(hl)
+                ld      c,a               ; low byte (C is scratch here)
+                inc     hl
+                ld      a,(hl)
+                ld      h,a
+                ld      l,c               ; HL = the pattern's pair list
+                jp      PLANTL64
+
+; ---- PLANT_PATTERN: clear + plant pattern n at the Dazzler centre -----------
+; A = n.  DZM-INIT (board + window cleared), origin (32,32), plant.
+PLANT_PATTERN:
+                push    af
+                call    DZM_INIT
+                pop     af
+                ld      a,32
+                ld      (PCX),a
+                ld      (PCY),a
+                jp      PLANT64
+
+; ---- RNDX: the seedable xorshift of block 54 --------------------------------
+; RND = RND^(RND<<7); RND ^= RND>>9; RND ^= RND<<8; 0 -> 1.
+; HL = the new state.  Same sequence as FORTH for a given seed.
+RNDX:
+                ld      hl,(RND)
+                push    hl
+                add     hl,hl
+                add     hl,hl
+                add     hl,hl
+                add     hl,hl
+                add     hl,hl
+                add     hl,hl
+                add     hl,hl               ; HL = x<<7
+                pop     de
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a                 ; HL = x ^ (x<<7)
+                push    hl
+                ld      l,h                 ; >>8: low <- high ...
+                ld      h,0
+                call    SR16                ; ... then >>1  =>  a>>9
+                pop     de
+                ld      a,h
+                xor     d
+                ld      h,a
+                ld      a,l
+                xor     e
+                ld      l,a                 ; HL ^= (HL>>9)
+                ld      a,h                 ; ^ (HL<<8): high ^= low
+                xor     l
+                ld      h,a
+                ld      a,h
+                or      l
+                jr      nz,rndx_st
+                ld      hl,1                ; the 0 -> 1 guard
+rndx_st:
+                ld      (RND),hl
+                ret
+
+; SR16: HL = HL >> 1, logical (zero fills the top).  Clobbers AF.
+SR16:
+                scf
+                ccf                         ; C = 0 deterministically
+                rr      h
+                rr      l
+                ret
+
+; ---- SPARK64: random soup on the 64x64 board --------------------------------
+; Plant (NTOT) cells at uniform random free cells (rejection sampling as in
+; block 54): x = RNDX&63 first, then y = RNDX&63.  Clobbers AF, BC, DE, HL.
+SPARK64:
+                xor     a
+                ld      (NG),a
+                ld      (NG+1),a
+sp_loop:
+                ld      hl,(NG)
+                ld      de,(NTOT)
+                scf
+                ccf                         ; C = 0
+                sbc     hl,de               ; C = 1 while NG < NTOT
+                jr      c,sp_inner
+                ret                         ; soup complete
+sp_inner:
+                call    RNDX
+                ld      a,l                 ; RNDX returns the state in HL
+                and     3Fh
+                ld      (PX),a              ; x
+                call    RNDX
+                ld      a,l
+                and     3Fh
+                ld      (PY),a              ; y
+                ld      a,(PX)
+                ld      b,a
+                ld      a,(PY)
+                ld      c,a
+                call    LIVE64              ; Z set when the cell is dead
+                jr      z,sp_plant
+                jr      sp_inner            ; occupied: draw again
+sp_plant:
+                ld      a,(PX)
+                ld      b,a
+                ld      a,(PY)
+                ld      c,a
+                call    PLANT64AT
+                ld      hl,(NG)
+                inc     hl
+                ld      (NG),hl
+                jr      sp_loop
+
+; ============================================================================
+; Front-panel 32x8 engine (blocks 59-60, 62) - byte per cell, index y*32+x
+; ============================================================================
+
+; Y32: A = y (0..7) -> A = y*32.  Clobbers AF.
+Y32:
+                add     a,a
+                add     a,a
+                add     a,a
+                add     a,a
+                add     a,a
+                ret
+
+; ---- FP-INIT: panel subsystem + clear ---------------------------------------
+; Mirrors block 59: mode 07h (fb writes on), brightness 0FFh, pointer 0, the
+; 256-LED colour stream (on = white, off = dark blue), then FPCLEAR.
+FP_INIT:
+                ld      a,7
+                out     (FPMODE),a
+                ld      a,0FFh
+                out     (FPBRT),a
+                xor     a
+                out     (FPTR),a
+                ld      b,256
+fpi_col:
+                ld      a,0FFh
+                out     (FPCOL),a
+                out     (FPCOL),a
+                out     (FPCOL),a
+                xor     a
+                out     (FPCOL),a
+                out     (FPCOL),a
+                ld      a,9
+                out     (FPCOL),a
+                djnz    fpi_col
+                jp      FPCLEAR
+
+; ---- FPCLEAR: clear both panel boards and all LED fb bits --------------------
+FPCLEAR:
+                xor     a
+                ld      (FPCUR),a
+                ld      hl,FPB
+                ld      de,FPB+1
+                ld      bc,511            ; FPB and FPB2 are contiguous
+                ld      (hl),a
+                ldir
+                xor     a
+                out     (FPTR),a          ; pointer 0 ...
+                ld      b,256
+fpc_lp:
+                out     (FPFB),a          ; fb[ptr] = 0 (auto-inc)
+                djnz    fpc_lp
+                ret
+
+; ---- FPPLANT: plant one cell on the panel board ------------------------------
+; B = x, C = y: current board[idx] |= 1 and LED fb[idx] = 1.
+FPPLANT:
+                ld      a,c
+                call    Y32
+                ld      e,a
+                ld      a,b
+                add     a,e
+                ld      (PFBIDX),a        ; idx = y*32 + x
+                ld      a,(FPCUR)
+                or      a
+                ld      de,FPB
+                jr      z,fpb_a
+                ld      de,FPB2
+fpb_a:
+                ld      a,(PFBIDX)
+                ld      l,a
+                ld      h,0
+                add     hl,de
+                ld      a,(hl)
+                or      1
+                ld      (hl),a
+                ld      a,(PFBIDX)
+                out     (FPTR),a
+                ld      a,1
+                out     (FPFB),a
+                ret
+
+; ---- FPSTEP: one generation on the 32x8 torus --------------------------------
+; Current board (FPCUR) -> new board (the other), torus wrap, rule
+; B3/S23.  Only cells whose state changed touch the LED framebuffer, exactly
+; as FPSTEP of block 60.  Clobbers AF, BC, DE, HL.
+FPSTEP:
+                ld      a,(FPCUR)
+                or      a
+                ld      hl,FPB
+                jr      z,fs_c1
+                ld      hl,FPB2
+fs_c1:         ld      (CB),hl
+                ld      a,(FPCUR)
+                or      a
+                ld      hl,FPB2
+                jr      z,fs_c2
+                ld      hl,FPB
+fs_c2:         ld      (NB),hl
+                xor     a
+                ld      (YC),a
+fs_ylp:
+                ; mid / up / down / new-board row pointers for this y
+                ld      a,(YC)
+                call    Y32
+                ld      l,a
+                ld      h,0
+                ld      de,(CB)
+                add     hl,de
+                ld      (PMID),hl
+                ld      a,(YC)
+                add     a,7
+                and     7
+                call    Y32
+                ld      l,a
+                ld      h,0
+                ld      de,(CB)
+                add     hl,de
+                ld      (PUP),hl
+                ld      a,(YC)
+                inc     a
+                and     7
+                call    Y32
+                ld      l,a
+                ld      h,0
+                ld      de,(CB)
+                add     hl,de
+                ld      (PDN),hl
+                ld      a,(YC)
+                call    Y32
+                ld      l,a
+                ld      h,0
+                ld      de,(NB)
+                add     hl,de
+                ld      (PNBR),hl
+                xor     a
+                ld      (XC),a
+fs_xlp:
+                ld      a,(XC)
+                ld      (O0),a
+                dec     a
+                and     31
+                ld      (OM1),a
+                ld      a,(XC)
+                inc     a
+                and     31
+                ld      (OP1),a
+                xor     a
+                ld      b,a               ; B = neighbour sum
+                ld      hl,(PUP)          ; up row: x-1, x, x+1
+                ld      a,(OM1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PUP)
+                ld      a,(O0)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PUP)
+                ld      a,(OP1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PMID)         ; mid row: x-1, x+1
+                ld      a,(OM1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PMID)
+                ld      a,(OP1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PDN)          ; down row: x-1, x, x+1
+                ld      a,(OM1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PDN)
+                ld      a,(O0)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PDN)
+                ld      a,(OP1)
+                add     a,l
+                ld      l,a
+                ld      a,(hl)
+                add     a,b
+                ld      b,a
+                ld      hl,(PMID)         ; self
+                ld      a,(O0)
+                add     a,l
+                ld      l,a
+                ld      c,(hl)            ; C = self
+                ld      a,b
+                cp      3
+                jr      z,fs_alive
+                cp      2
+                jr      nz,fs_dead
+                ld      a,c               ; sum == 2: survives if alive
+                jr      fs_have
+fs_alive:
+                ld      a,1
+                jr      fs_have
+fs_dead:
+                xor     a
+fs_have:
+                ld      d,a               ; D = new state
+                ld      hl,(PNBR)
+                ld      a,(O0)
+                add     a,l
+                ld      l,a
+                ld      (hl),d            ; new board cell
+                ld      a,d
+                cp      c
+                jr      z,fs_nofb
+                ld      a,(YC)            ; changed: light the LED
+                call    Y32
+                ld      e,a
+                ld      a,(O0)
+                add     a,e
+                out     (FPTR),a
+                ld      a,d
+                out     (FPFB),a
+fs_nofb:
+                ld      a,(XC)
+                inc     a
+                ld      (XC),a
+                cp      32
+                jr      c,fs_xlp
+                ld      a,(YC)
+                inc     a
+                ld      (YC),a
+                cp      8
+                jr      c,fs_ylp
+                ld      a,(FPCUR)         ; swap boards
+                xor     1
+                ld      (FPCUR),a
+                ret
+
+; ---- FP-PATTERN: clear + plant pattern n at the panel centre -----------------
+; A = n (1-7; 6 = pulsar does not fit 32x8 and is refused, as in block 62).
+; Origin (16,4).
+FP_PATTERN:
+                push    af
+                call    FPCLEAR
+                pop     af
+                ld      b,a                 ; B = n
+                ld      a,16
+                ld      (PCX),a
+                ld      a,4
+                ld      (PCY),a
+                ld      a,b                 ; A = n
+                jp      FPPLANT64
+
+; ---- FPPLANTL: panel pair-list walk ------------------------------------------
+; HL = pair list; plants (PCX+dx, PCY+dy) until 99.  Clobbers AF, BC, DE.
+FPPLANTL:
+                ld      a,(hl)
+                cp      99
+                ret     z
+                ld      e,(hl)
+                inc     hl
+                ld      d,(hl)
+                ld      a,(PCX)
+                add     a,e
+                ld      b,a
+                inc     hl
+                ld      a,(PCY)
+                add     a,d
+                ld      c,a
+                push    hl              ; FPPLANT clobbers HL: keep the
+                call    FPPLANT         ; pair-list pointer across the call
+                pop     hl
+                jp      FPPLANTL
+
+; ---- FPPLANT64: pattern n on the panel (HL = pair list via FPTAB) ------------
+; A = n.  Panel pattern table FPTAB: 0 = "does not fit" for the pulsar.
+FPPLANT64:
+                dec     a
+                cp      7
+                ret     nc
+                add     a,a
+                ld      l,a
+                ld      h,0
+                ld      de,FPTAB
+                add     hl,de
+                ld      a,(hl)
+                ld      c,a               ; low byte (C is scratch here)
+                inc     hl
+                ld      a,(hl)
+                ld      h,a
+                ld      l,c
+                ld      a,l
+                or      h
+                ret     z                 ; 0: pattern does not fit
+                jp      FPPLANTL
+
+; ---- FPSOUP: random soup on the panel board ----------------------------------
+; (NTOT) cells at random free cells: x = RNDX&31, y = RNDX&7 (block 62).
+; Assumes FPCLEAR was called.  Clobbers AF, BC, DE, HL.
+FPSOUP:
+                xor     a
+                ld      (NG),a
+                ld      (NG+1),a
+fps_loop:
+                ld      hl,(NG)
+                ld      de,(NTOT)
+                scf
+                ccf
+                sbc     hl,de
+                jr      c,fps_inner
+                ret
+fps_inner:
+                call    RNDX
+                ld      a,l                 ; RNDX returns the state in HL
+                and     31
+                ld      (PX),a
+                call    RNDX
+                ld      a,l
+                and     7
+                ld      (PY),a
+                ld      a,(PX)
+                ld      b,a
+                ld      a,(PY)
+                ld      c,a
+                ; live?  current board[y*32+x]
+                ld      a,c
+                call    Y32
+                ld      e,a
+                ld      a,b
+                add     a,e
+                ld      (PFBIDX),a
+                ld      a,(FPCUR)
+                or      a
+                ld      de,FPB
+                jr      z,fps_a
+                ld      de,FPB2
+fps_a:
+                ld      a,(PFBIDX)
+                ld      l,a
+                ld      h,0
+                add     hl,de
+                ld      a,(hl)
+                or      a
+                jr      z,fps_plant       ; dead -> plant
+                jr      fps_inner         ; alive: draw again
+fps_plant:
+                ld      a,(PX)
+                ld      b,a
+                ld      a,(PY)
+                ld      c,a
+                call    FPPLANT
+                ld      hl,(NG)
+                inc     hl
+                ld      (NG),hl
+                jr      fps_loop
+
+; ============================================================================
+; BenchTimer snapshot, 32-bit maths and decimal output (timertest.asm idioms)
+; ============================================================================
+
+; ---- SNAP32: latch BenchTimer channel C, read 4 bytes into (HL) -------------
+; C = the channel's first port (0C8h for ch2/us).  Clobbers AF, BC, HL.
+SNAP32:
+                out     (c),a                ; any value latches the channel
+                ld      b,4
+sn32_lp:
+                in      a,(c)
+                ld      (hl),a
+                inc     hl
+                inc     c
+                djnz    sn32_lp
+                ret
+
+; ---- SUB32: RES = (HL) - (DE), 32-bit little-endian -------------------------
+; Clobbers AF, BC, DE, HL, IX.
+SUB32:
+                ld      ix,RES
+                ld      b,4
+                or      a                    ; C = 0
+sb32_lp:
+                ld      a,(hl)
+                ex      de,hl
+                sbc     a,(hl)
+                ex      de,hl
+                ld      (ix+0),a
+                inc     hl
+                inc     de
+                inc     ix
+                djnz    sb32_lp
+                ret
+
+; ---- DIV10: NUM = NUM / 10, A = remainder -----------------------------------
+; Clobbers AF, BC, HL.
+DIV10:
+                xor     a
+                ld      b,32
+dv10_lp:
+                ld      hl,NUM
+                sla     (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                rla
+                cp      10
+                jr      c,dv10_nx
+                sub     10
+                ld      hl,NUM
+                inc     (hl)
+dv10_nx:
+                djnz    dv10_lp
+                ret
+
+; ---- PUTDEC32: print the 32-bit value at (HL) in decimal --------------------
+PUTDEC32:
+                ld      de,NUM
+                ld      bc,4
+                ldir
+; fall through
+
+; ---- PUTDEC32N: print the 32-bit value at NUM in decimal --------------------
+PUTDEC32N:
+                ld      c,0
+pd32n_lp:
+                call    DIV10
+                add     a,'0'
+                push    af
+                inc     c
+                ld      hl,NUM
+                ld      a,(hl)
+                inc     hl
+                or      (hl)
+                inc     hl
+                or      (hl)
+                inc     hl
+                or      (hl)
+                jr      nz,pd32n_lp
+pd32n_out:
+                pop     af
+                call    PUTC
+                dec     c
+                jr      nz,pd32n_out
+                ret
+
+; ---- DIVU16: QUO = DVD / DVR (32-bit / 16-bit -> 32-bit) --------------------
+; Restoring division, 32 iterations.  Clobbers AF, DE, HL (BC preserved).
+DIVU16:
+                xor     a
+                ld      (QUO),a
+                ld      (QUO+1),a
+                ld      (QUO+2),a
+                ld      (QUO+3),a
+                ld      (REM),a
+                ld      (REM+1),a
+                ld      (REM+2),a
+                ld      (REM+3),a
+                ld      hl,(DVD)
+                ld      (W),hl
+                ld      hl,(DVD+2)
+                ld      (W+2),hl
+                ld      a,32
+                ld      (DCNT),a
+dvu_lp:
+                ld      a,(W+3)              ; Wbit = W bit 31
+                and     80h
+                ld      hl,W                 ; W <<= 1
+                sla     (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                rlca
+                and     01h
+                ld      e,a                  ; E = Wbit (0/1)
+                ld      hl,REM               ; REM <<= 1
+                sla     (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                ld      a,(REM+0)
+                add     a,e
+                ld      (REM+0),a            ; no carry: bit 0 was 0
+                ld      hl,QUO               ; QUO <<= 1
+                sla     (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                inc     hl
+                rl      (hl)
+                ; DIFF = REM - DVR (24 bits; REM < 2^17, DVR < 2^16)
+                ld      hl,DVR
+                ld      a,(REM+0)
+                or      a                    ; C = 0
+                sbc     a,(hl)
+                ld      (DIFF+0),a
+                inc     hl
+                ld      a,(REM+1)
+                sbc     a,(hl)
+                ld      (DIFF+1),a
+                inc     hl
+                ld      a,(REM+2)
+                sbc     a,0
+                ld      (DIFF+2),a           ; C = 1 <=> REM < DVR
+                jr      c,dvu_nosub          ; REM < DVR: keep it
+                ld      a,(DIFF+0)           ; REM = DIFF
+                ld      (REM+0),a
+                ld      a,(DIFF+1)
+                ld      (REM+1),a
+                ld      a,(DIFF+2)
+                ld      (REM+2),a
+                ld      a,(QUO+0)            ; QUO |= 1
+                or      1
+                ld      (QUO+0),a
+dvu_nosub:
+                ld      a,(DCNT)
+                dec     a
+                ld      (DCNT),a
+                jr      nz,dvu_lp
+                ret
+
+; ---- PUTCNT: print A as a decimal digit (0-255 -> up to 3 digits) -----------
+; Clobbers AF, BC, HL (via PUTDEC32).
+PUTCNT:
+                ld      l,a
+                ld      h,0
+                jp      PUTDEC32
+
+; ============================================================================
+; Timed runs, the default suite and verify mode
+; ============================================================================
+
+; ---- REPORT_TIMED: print RES as "us total, ms total, us/gen" ----------------
+; Clobbers AF, BC, DE, HL (uses NUM, DVD, DVR, QUO).
+REPORT_TIMED:
+                ld      hl,RES
+                call    PUTDEC32            ; us total
+                ld      hl,msg_ustot
+                call    PUTS
+                ld      hl,RES              ; ms total = RES / 1000
+                ld      de,NUM
+                ld      bc,4
+                ldir
+                call    DIV10
+                call    DIV10
+                call    DIV10
+                call    PUTDEC32N
+                ld      hl,msg_mstot
+                call    PUTS
+                ld      hl,RES              ; us/gen = RES / LBN
+                ld      de,DVD
+                ld      bc,4
+                ldir
+                ld      hl,(LBN)
+                ld      (DVR),hl
+                call    DIVU16
+                ld      hl,QUO
+                call    PUTDEC32
+                ld      hl,msg_usgen
+                jp      PUTS
+
+; ---- RUN64_TIMED: LBN timed generations on the Dazzler board ----------------
+RUN64_TIMED:
+IFDEF CPM
+                di                           ; clean timing: no ISR inside the window
+ENDIF
+                ld      hl,T0
+                ld      c,TUS0
+                call    SNAP32
+                ld      hl,(LBN)
+                ld      (GCNT),hl
+rt64_lp:
+                call    GEN64
+                ld      hl,(GCNT)
+                dec     hl
+                ld      (GCNT),hl
+                ld      a,h
+                or      l
+                jr      nz,rt64_lp
+                ld      hl,T1
+                ld      c,TUS0
+                call    SNAP32
+IFDEF CPM
+                ei                           ; CP/M .coms run with interrupts on
+ENDIF
+                ld      hl,T1
+                ld      de,T0
+                call    SUB32
+                jp      REPORT_TIMED
+
+; ---- RUNFP_TIMED: LBN timed generations on the panel board ------------------
+RUNFP_TIMED:
+IFDEF CPM
+                di                           ; clean timing: no ISR inside the window
+ENDIF
+                ld      hl,T0
+                ld      c,TUS0
+                call    SNAP32
+                ld      hl,(LBN)
+                ld      (GCNT),hl
+rfp_lp:
+                call    FPSTEP
+                ld      hl,(GCNT)
+                dec     hl
+                ld      (GCNT),hl
+                ld      a,h
+                or      l
+                jr      nz,rfp_lp
+                ld      hl,T1
+                ld      c,TUS0
+                call    SNAP32
+IFDEF CPM
+                ei                           ; CP/M .coms run with interrupts on
+ENDIF
+                ld      hl,T1
+                ld      de,T0
+                call    SUB32
+                jp      REPORT_TIMED
+
+; ---- RUN_SUITE: the default suite (Enter): Dazzler patterns 1-7 + soup ------
+RUN_SUITE:
+                ld      hl,msg_lbhdr
+                call    PUTS
+                call    CRLF
+                ld      a,1
+                ld      (PNUM),a
+rs_lp:
+                ld      a,(PNUM)
+                push    af
+                call    PLANT_PATTERN
+                pop     af
+                push    af
+                ld      hl,msg_pat
+                call    PUTS
+                pop     af
+                call    PUTCNT              ; "pattern N"
+                ld      a,' '
+                call    PUTC
+                call    RUN64_TIMED
+                ld      a,(PNUM)
+                inc     a
+                ld      (PNUM),a
+                cp      8
+                jr      c,rs_lp
+                call    DZM_INIT            ; soup: seed 1234, 1200 cells
+                call    SEEDINIT
+                ld      hl,1200
+                ld      (NTOT),hl
+                call    SPARK64
+                ld      hl,msg_soup
+                call    PUTS
+                call    RUN64_TIMED
+                ret
+
+; ---- FP_SUITE: the panel suite: patterns 1-7 (no pulsar) + soup -------------
+FP_SUITE:
+                ld      hl,msg_fphdr
+                call    PUTS
+                call    CRLF
+                call    FP_INIT
+                ld      a,1
+                ld      (PNUM),a
+fps_lp:
+                ld      a,(PNUM)
+                push    af
+                call    FP_PATTERN
+                pop     af
+                push    af
+                ld      hl,msg_pat
+                call    PUTS
+                pop     af
+                call    PUTCNT
+                ld      a,' '
+                call    PUTC
+                call    RUNFP_TIMED
+                ld      a,(PNUM)
+                inc     a
+                ld      (PNUM),a
+                cp      8
+                jr      c,fps_lp
+                call    FPCLEAR             ; soup: seed 1234, 64 cells
+                call    SEEDINIT
+                ld      hl,64
+                ld      (NTOT),hl
+                call    FPSOUP
+                ld      hl,msg_soupp
+                call    PUTS
+                call    RUNFP_TIMED
+                ret
+
+; ---- SUMB: VSUM += the (VCNT) bytes at HL (32-bit) --------------------------
+; Clobbers AF, BC, HL, IX.
+SUMB:
+                xor     a
+                ld      (VSUM),a
+                ld      (VSUM+1),a
+                ld      (VSUM+2),a
+                ld      (VSUM+3),a
+                ld      ix,VSUM
+sb_lp:
+                ld      a,(VCNT+1)
+                ld      b,a
+                ld      a,(VCNT)
+                or      b
+                jr      z,sb_done              ; VCNT == 0
+                ld      a,(hl)
+                inc     hl
+                add     a,(ix+0)               ; VSUM += A, carry walks up
+                ld      (ix+0),a
+                jr      nc,sb_nx
+                ld      a,0
+                adc     a,(ix+1)
+                ld      (ix+1),a
+                jr      nc,sb_nx
+                ld      a,0
+                adc     a,(ix+2)
+                ld      (ix+2),a
+                jr      nc,sb_nx
+                ld      a,0
+                adc     a,(ix+3)
+                ld      (ix+3),a
+sb_nx:
+                ld      a,(VCNT)               ; VCNT -= 1
+                sub     1
+                ld      (VCNT),a
+                ld      a,(VCNT+1)
+                sbc     a,0
+                ld      (VCNT+1),a
+                jr      sb_lp
+sb_done:
+                ret
+
+; ---- VERIFY: print board checksums ------------------------------------------
+VERIFY:
+                ld      a,(CURFLAG)         ; current 64x64 board
+                or      a
+                ld      hl,BOARD0
+                jr      z,vfy64
+                ld      hl,BOARD1
+vfy64:
+                ld      a,0
+                ld      (VCNT),a
+                ld      a,2
+                ld      (VCNT+1),a          ; 512 bytes
+                call    SUMB
+                ld      hl,msg_v64
+                call    PUTS
+                ld      hl,VSUM
+                call    PUTDEC32
+                call    CRLF
+                ld      a,(FPCUR)           ; current panel board
+                or      a
+                ld      hl,FPB
+                jr      z,vfyfp
+                ld      hl,FPB2
+vfyfp:
+                ld      a,0
+                ld      (VCNT),a
+                ld      a,1
+                ld      (VCNT+1),a          ; 256 bytes
+                call    SUMB
+                ld      hl,msg_vfp
+                call    PUTS
+                ld      hl,VSUM
+                call    PUTDEC32
+                call    CRLF
+                ret
+
+; ============================================================================
+; Console (output to BOTH the video terminal and serial; input from serial)
+; and the line editor
+; ============================================================================
+
+; ---- PUTC: A -> console; preserves AF, BC, DE, HL ----------------------------
+IFNDEF CPM
+; standalone: BOTH consoles (video + serial), TDRE-polled
+PUTC:
+                push    af
+pc_w1:
+                in      a,(CONSTAT)
+                and     TDRE
+                jr      z,pc_w1
+                pop     af
+                out     (CONDATA),a
+                push    af
+pc_w2:
+                in      a,(SERSTAT)
+                and     TDRE
+                jr      z,pc_w2
+                pop     af
+                out     (SERDATA),a
+                ret
+ELSE
+; CP/M: BDOS console output (function 2, char in E)
+PUTC:
+                push    af
+                push    bc
+                push    de
+                push    hl
+                ld      e,a
+                ld      c,2
+                call    BDOS
+                pop     hl
+                pop     de
+                pop     bc
+                pop     af
+                ret
+ENDIF
+
+; ---- PUTS: HL -> NUL-terminated string --------------------------------------
+PUTS:
+                ld      a,(hl)
+                or      a
+                ret     z
+                call    PUTC
+                inc     hl
+                jr      PUTS
+
+; ---- CRLF --------------------------------------------------------------------
+CRLF:
+                ld      a,0Dh
+                call    PUTC
+                ld      a,0Ah
+                jp      PUTC
+
+; ---- GETC: blocking console input, one char in A (no echo) -------------------
+IFNDEF CPM
+; standalone: serial ACIA, RX-polled
+GETC:
+                in      a,(SERSTAT)
+                and     1                      ; bit0 = RX ready
+                jr      z,GETC
+                in      a,(SERDATA)
+                ret
+ELSE
+; CP/M: BDOS direct console input (function 6, E=FF reads without echo);
+; it is non-blocking, so spin until a character arrives
+GETC:
+                ld      e,0FFh
+                ld      c,6
+                call    BDOS
+                or      a                      ; Z when A=0 (no character yet)
+                jr      z,GETC
+                ret
+ENDIF
+
+; ---- GETLINE: read a CR-terminated line, echo, NUL-terminate into LINEBUF ----
+; HL = LINEBUF on return.  (No backspace editing - the checker sends clean
+; lines.)  Shared by both builds; the console hardware lives in GETC/PUTC.
+GETLINE:
+                xor     a
+                ld      (LINPOS),a
+gl_lp:
+                call    GETC                   ; A = character (blocking)
+                cp      0Dh
+                jr      z,gl_done
+                call    PUTC                   ; echo (preserves A)
+                push    af
+                ld      a,(LINPOS)
+                cp      62
+                jr      nc,gl_nost
+                ld      l,a
+                ld      h,0
+                ld      de,LINEBUFEQ
+                add     hl,de
+                pop     af
+                ld      (hl),a
+                ld      a,(LINPOS)
+                inc     a
+                ld      (LINPOS),a
+                jr      gl_lp
+gl_nost:
+                pop     af
+                jr      gl_lp
+gl_done:
+                ld      a,(LINPOS)
+                ld      l,a
+                ld      h,0
+                ld      de,LINEBUFEQ
+                add     hl,de
+                xor     a
+                ld      (hl),a                 ; NUL-terminate
+                ld      a,0Dh
+                call    PUTC
+                ld      a,0Ah
+                call    PUTC
+                ld      hl,LINEBUFEQ
+                ret
+
+; ---- SEEDINIT: the block-54 default soup seed -------------------------------
+SEEDINIT:
+                ld      hl,1234
+                ld      (RND),hl
+                ret
+
+; ---- BANNER ------------------------------------------------------------------
+BANNER:
+                ld      hl,msg_banner
+                jp      PUTS
+
+; ============================================================================
+; Data
+; ============================================================================
+
+; ---- pattern pair lists (dx,dy from the origin, terminated by 99) -----------
+; Same data as blocks 56-57; the pulsar offsets are negative (two's
+; complement) and PLANTL64 adds them to the origin as plain bytes.
+PBLNK:          db      0,0, 1,0, 2,0, 99
+PTOAD:          db      1,0, 2,0, 3,0, 0,1, 1,1, 2,1, 99
+PBEAC:          db      0,0, 1,0, 0,1, 1,1, 2,2, 3,2, 2,3, 3,3, 99
+PGLID:          db      1,0, 2,1, 0,2, 1,2, 2,2, 99
+PLWSS:          db      1,0, 2,0, 3,0, 4,0, 0,1, 4,1, 4,2, 0,3, 3,3, 99
+PRPEN:          db      1,0, 2,0, 0,1, 1,1, 1,2, 99
+PPULS:          db      0FCh,0FAh,0FDh,0FAh,0FEh,0FAh,2,0FAh,3,0FAh,4,0FAh,0FAh,0FCh,0FFh,0FCh,1,0FCh,6,0FCh,0FAh,0FDh,0FFh,0FDh,
+                db      1,0FDh,6,0FDh,0FAh,0FEh,0FFh,0FEh,1,0FEh,6,0FEh,0FCh,0FFh,0FDh,0FFh,0FEh,0FFh,2,0FFh,3,0FFh,4,0FFh,
+                db      0FCh,1,0FDh,1,0FEh,1,2,1,3,1,4,1,0FAh,2,0FFh,2,1,2,6,2,0FAh,3,0FFh,3,
+                db      1,3,6,3,0FAh,4,0FFh,4,1,4,6,4,0FCh,6,0FDh,6,0FEh,6,2,6,3,6,4,6, 99
+
+; pattern tables: index n-1 -> pair list.  FPTAB entry 5 (pulsar) is 0:
+; the 13x13 pulsar does not fit the 32x8 panel (block 62 refuses it too).
+PTAB:           dw      PBLNK,PTOAD,PBEAC,PGLID,PLWSS,PPULS,PRPEN
+FPTAB:          dw      PBLNK,PTOAD,PBEAC,PGLID,PLWSS,0,PRPEN
+
+; ---- tables ------------------------------------------------------------------
+BITMSK:         dw      1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768
+PAIRM:          db      0,15,240,255           ; white nybble pairs (block 56)
+
+; ---- messages ----------------------------------------------------------------
+msg_banner:     db      'LIFE BENCH - Conway Game of Life, MrZ80',0Dh,0Ah
+                db      'Dazzler 64x64 + front panel 32x8, BenchTimer us timing',0Dh,0Ah
+                db      'H or ? for help.  An empty line runs the default suite.',0
+msg_prompt:     db      '> ',0
+msg_help:       db      0Dh,0Ah,'Commands:',0Dh,0Ah
+                db      '  (empty)  run the default suite (patterns 1-7 + soup)',0Dh,0Ah
+                db      '  G<n>     generations per timed run (default 100)',0Dh,0Ah
+                db      '  P<n>     plant pattern n (1-7) on the Dazzler board',0Dh,0Ah
+                db      '  R        run G timed generations on the Dazzler board',0Dh,0Ah
+                db      '  S        1200-cell soup (seed 1234) + timed run',0Dh,0Ah
+                db      '  F        front-panel suite (32x8)',0Dh,0Ah
+                db      '  V        print board checksums',0Dh,0Ah
+                db      '  H or ?   this help',0Dh,0Ah
+IFDEF CPM
+                db      '  Q        return to CP/M',0Dh,0Ah
+ENDIF
+                db      0
+msg_unknown:    db      0Dh,0Ah,'unknown command (H for help)',0Dh,0Ah,0
+msg_badpat:     db      0Dh,0Ah,'bad pattern',0Dh,0Ah,0
+msg_lbhdr:      db      0Dh,0Ah,'=== LIFE BENCH: DAZZLER 64x64, MONOCHROME ===',0Dh,0Ah,0
+msg_fphdr:      db      0Dh,0Ah,'=== LIFE BENCH: FRONT PANEL 32x8 ===',0Dh,0Ah,0
+msg_pat:        db      'pattern ',0
+msg_soup:       db      'soup 1200 ',0
+msg_soupp:      db      'soup 64 ',0
+msg_ustot:      db      ' us total, ',0
+msg_mstot:      db      ' ms total, ',0
+msg_usgen:      db      ' us/gen',0
+msg_v64:        db      'chk64 ',0
+msg_vfp:        db      'chkfp ',0
+
+                end
