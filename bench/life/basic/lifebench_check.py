@@ -314,6 +314,7 @@ def run_checks(binpath, pats):
     t, ok = b.send('A', LIM_RUN)
     check('A suite reached prompt', ok, True)
     pers = [int(x) for x in MSGEN.findall(t)]
+    print('measured Dazzler 64x64 ms/gen (A suite, pat 1-7 + soup): %s' % pers)
     check('A suite: 8 ms/gen lines', len(pers), 8)
     check('A suite: all ms/gen plausible',
           all(DZ_LO <= p <= DZ_HI for p in pers), True)
@@ -324,6 +325,7 @@ def run_checks(binpath, pats):
     t, ok = b.send('F', LIM_FP)
     check('F suite reached prompt', ok, True)
     pers = [int(x) for x in MSGEN.findall(t)]
+    print('measured panel 32x8 ms/gen (F suite, pat 1-7 + soup): %s' % pers)
     check('F suite: 8 ms/gen lines', len(pers), 8)
     check('F suite: all ms/gen plausible',
           all(FP_LO <= p <= FP_HI for p in pers), True)
