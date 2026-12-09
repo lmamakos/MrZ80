@@ -1,90 +1,74 @@
 # Conway's Game of Life — benchmark series
 
-One Life benchmark, four implementations (Z80 assembly, BASMON BASIC,
-CamelFORTH, SSP FORTH), so the same algorithm runs from the bare metal
-to the interpreter and the numbers are comparable.  Every target drives
-the same two displays and reports per-generation timing the same way.
+Four implementations of one task.  They share the starting boards, the
+rule and what must appear on the display; each computes it in the way
+that suits its language.
 
 ## Results
 
-Wall-clock time for a single B3/S23 generation, as each target reports it.
-The three Z80 targets are 10 MHz, T-state-exact simulation (= real time);
-the SSP is native RV32 Mecrisp on the cycle-accurate p1a Verilator lane --
-a different, native CPU, shown for contrast.
+Milliseconds per generation, including the display update, averaged over
+10 generations.  The Z-80 figures are 10 MHz T-state-exact emulation; the
+SSP figures are from the cycle-accurate Verilator model.  `camelf` is the
+CamelFORTH kernel that uses the core's custom `NEXT` and return-stack
+instructions; `camel80` is the stock Z-80 kernel.  None has been
+measured on the FPGA board.
 
-| Target                      | Dazzler 64×64   | Front panel 32×8 |
-|-----------------------------|----------------:|-----------------:|
-| Z80 assembly                |      93 ms/gen  |      19 ms/gen   |
-| CamelFORTH (interpreted)    |     740 ms/gen  |     320 ms/gen   |
-| BASMON BASIC (interpreted)  | ~440,000 ms/gen | ~27,600 ms/gen   |
-| SSP Mecrisp (native RV32)   |    12.6 ms/gen  |     5.6 ms/gen   |
+| Implementation        | Dazzler soup | Dazzler R-pent | Panel soup | Panel R-pent |
+|-----------------------|-------------:|---------------:|-----------:|-------------:|
+| Z-80 assembly         |         33.8 |           30.3 |        2.9 |          1.9 |
+| CamelFORTH `camelf`   |          337 |            259 |         50 |           33 |
+| CamelFORTH `camel80`  |          544 |            425 |         78 |           54 |
+| BASCOM (compiled)     |        1 236 |            849 |         32 |           16 |
+| MBASIC (interpreted)  |       18 889 |         17 023 |      1 866 |        1 032 |
+| SSP Mecrisp (RISC-V)  |          7.8 |            3.8 |        1.2 |         0.49 |
 
-BASIC's interpreted byte-per-cell engine is the slow end of the range
-(~7 min for a Dazzler generation); the native-code SSP is the quickest of
-the four on both boards.  The Dazzler engine is bit-plane for assembly,
-CamelFORTH and SSP but byte-per-cell for BASIC, while the panel is
-byte-per-cell in every target.  The dense 1200-cell Dazzler soup
-(drawing-dominated) runs ~124 ms/gen in assembly, ~1.08 s in CamelFORTH,
-~481 s in BASIC and ~23 ms in the SSP.
+## The task
 
-## Boards and displays
+| Case | Board | Start |
+|------|-------|-------|
+| DZ SOUP | 64×64 torus on the Dazzler | 1200 random cells, seed 1234 |
+| DZ RPENT | 64×64 torus on the Dazzler | R-pentomino at the centre |
+| FP SOUP | 32×8 torus on the panel LEDs | 64 random cells, seed 1234 |
+| FP RPENT | 32×8 torus on the panel LEDs | R-pentomino at the centre |
 
-- **Dazzler, 64×64 torus** — monochrome mode (format byte `$28`: 2 KB
-  picture buffer, black & white, intensity on); a live cell is the white
-  nybble `$F`.  The assembly, FORTH and SSP targets use the bit-plane
-  engine (16 cells per 16-bit word — the same algorithm as the LIFE!
-  game in `forth/blocks` 50-55); the BASIC target uses byte-per-cell.
-- **Front panel, 32×8 torus** — the 32×8 LED framebuffer mode
-  (`$A0`-`$A7`); byte-per-cell engine in *every* target so the panel
-  numbers compare 1:1.  The pulsar does not fit 32×8 and is skipped
-  there.
+- Rule B3/S23, both boards wrap at the edges, 10 generations per case.
+- **Dazzler:** ×4 resolution with the 512-byte buffer (`$0F` = `$4F`):
+  64×64, white on black, 4×2 cells per byte.  When a patch of 8×2 cells
+  changes, its two window bytes are written.
+- **Panel:** 32×8 LED framebuffer mode (`$A0`-`$A7`); only LEDs that
+  changed are written.
+- The soup is a 16-bit xorshift (`x ^= x<<7; x ^= x>>9; x ^= x<<8`),
+  drawing x then y and rejecting occupied cells.
 
-Both boards wrap (torus): a cell at the edge has neighbours on the
-opposite side.
+`lifecommon.py` is the reference for all of this: every checker compares
+the display (or board) after the run against it.
 
-## Pattern set
+## Method
 
-Planted at the board centre — (32,32) on the Dazzler, (16,4) on the
-panel.  Coordinates are (dx,dy) from the pattern origin:
+All four work on many cells at once with bit-wise logic.  For each row
+the 2-bit sum `(s,k)` of every cell with its left and right neighbours is
+computed once; three of those give the 3×3 sum, and
 
-| # | Pattern | Cells |
-|---|---------|-------|
-| 1 | blinker | (0,0) (1,0) (2,0) |
-| 2 | toad | (1,0) (2,0) (3,0) (0,1) (1,1) (2,1) |
-| 3 | beacon | (0,0) (1,0) (0,1) (1,1) (2,2) (3,2) (2,3) (3,3) |
-| 4 | glider | (1,0) (2,1) (0,2) (1,2) (2,2) |
-| 5 | LWSS | (1,0) (2,0) (3,0) (4,0) (0,1) (4,1) (4,2) (0,3) (3,3) |
-| 6 | pulsar | 48 cells, 13×13, period 3 |
-| 7 | R-pentomino | (1,0) (2,0) (0,1) (1,1) (1,2) |
+    s1,c2 = full add of the three s      p,q = full add of the three k
+    x     = c2 XOR p
+    next  = (s1 & x & ~q) | (self & ~(s1|x) & (c2 ^ q))
 
-Adding a pattern: append its (dx,dy) pair list (terminated by 99 in the
-FORTH/asm targets) and extend the pattern table; the check scripts carry
-the same list as a Python reference.
-
-## Random soup
-
-Seedable 16-bit xorshift — the SEED/RNDX/SPARK algorithm of block 54 —
-shared by the assembly, FORTH and SSP targets, so the same seed produces
-the identical soup everywhere.  Default soup seed: 1234.  The BASIC
-target uses RND (basmon offers no way to set the seed) — a documented
-difference.
+| Implementation | Cells per operation | 64×64 board | 32×8 board |
+|---|---|---|---|
+| Z-80 assembly | 8 | a 256-byte page per byte column | one byte per column; `RLCA`/`RRCA` wrap |
+| CamelFORTH | 16 | four columns of 16-bit words | one byte per column |
+| BASIC (both) | 8 | `DEFINT` array of bytes | one integer per column |
+| SSP Mecrisp | 32 | two words per row | one word per row |
 
 ## Timing
 
-The assembly and CamelFORTH targets latch the BenchTimer microsecond
-channel (ch2, ports `$C8`-`$CB`, 1 µs/tick; see HARDWARE.md) around the
-N-generation loop and report `us total, ms total, us/gen`.  The BASIC
-target's generations run for seconds to minutes -- the microsecond counter
-overflows too rapidly for those -- so it latches the millisecond channel
-(ch0, ports `$C0`-`$C3`, 1 ms/tick) and reports `ms total, ms/gen`.  The
-SSP target uses its 1 MHz `TICK_US` register instead.  `LBN` (FORTH) and
-`G<n>` (BASIC) set the generations per timed run; the Results table above
-lists the per-generation figures in milliseconds.
+The Z-80 programs read the BenchTimer: assembly and CamelFORTH the 1 µs
+channel (`$C8`-`$CB`), BASIC the 1 ms channel (`$C0`-`$C3`, 24 bits are
+read, so a run must stay under 4.6 hours).  The SSP reads its 1 MHz
+`TICK_US` register.  Setting up and first drawing the board is not timed.
 
 ## Regression checks
 
-Each target directory has a check script that runs the target under an
-emulator (z80sim for the Z80-side targets, QEMU for the SSP) and
-compares the boards against a Python reference Life, the timing reports
-for sanity, and the data stack for hygiene.  Run them after
-`make -C forth/blocks` (and the target's own build, where applicable).
+Each directory has a `lifebench_check.py` that runs the implementation
+under emulation and checks all four cases against `lifecommon.py`.
+`cpmsim.py` is the small CP/M machine the assembly and MBASIC checks use.

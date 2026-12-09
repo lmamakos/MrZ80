@@ -7,20 +7,27 @@ implementations.
 
 ## Conway's Game of Life — `life/`
 
-The Life series runs the same benchmark — a generation loop over a
-cellular-automaton board — in four implementations, so one algorithm can
-be compared across the whole stack:
+The same task in four languages: step a board and update its display,
+timing each generation.
 
-| Directory | Language | Engine |
-|-----------|----------|--------|
-| `life/z80/` | Z80 assembly | bit-plane 64×64 + byte-per-cell 32×8 |
-| `life/basic/` | BASMON BASIC | byte-per-cell |
-| `life/forth/` | CamelFORTH blocks 56-63 | bit-plane 64×64 + byte-per-cell 32×8 |
-| `life/ssp/` | SSP FORTH (RISC-V) | bit-plane 64×64 + byte-per-cell 32×8 |
+| Directory | Language |
+|-----------|----------|
+| `life/z80/` | Z-80 assembly (standalone `.bin` and CP/M `.com`) |
+| `life/basic/` | Microsoft BASIC under CP/M: MBASIC and BASCOM |
+| `life/forth/` | CamelFORTH, blocks 56-63 |
+| `life/ssp/` | Mecrisp FORTH on the RISC-V SSP |
 
-The shared design — pattern set, boards, displays, timing method, RNG —
-is documented in [`life/README.md`](life/README.md).  Each target
-directory carries its own usage notes and a regression check script that
-runs the target under an emulator and compares against a Python
-reference Life.  The Z80 target builds two images from one source: a
-standalone bootable `.bin` and a CP/M `.COM` (selected with `-D CPM`).
+Milliseconds per generation, including the display update (emulation and
+simulation; not measured on the board):
+
+| Implementation | Dazzler 64×64 soup | Panel 32×8 soup |
+|---|---:|---:|
+| SSP Mecrisp (RISC-V) | 7.8 | 1.2 |
+| Z-80 assembly | 33.8 | 2.9 |
+| CamelFORTH, custom instructions | 337 | 50 |
+| CamelFORTH, stock Z-80 | 544 | 78 |
+| BASCOM | 1 236 | 32 |
+| MBASIC | 18 889 | 1 866 |
+
+The shared definition, the R-pentomino cases and the method are in
+[`life/README.md`](life/README.md).

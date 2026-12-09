@@ -1,15 +1,13 @@
-( 60 LB - FPSTEP: one 32 x 8 generation on the torus, writing  )
-( only the cells that changed to the LED framebuffer.          )
-: FPSTEP ( -- )
-  8 0 DO I 7 + 7 AND 5 LSHIFT FBC @ + RU !
-    I 5 LSHIFT FBC @ + RM ! I 1+ 7 AND 5 LSHIFT FBC @ + RD !
-    32 0 DO 0 FS !
-      I 31 + 31 AND RU @ FPC I RU @ FPC I 1+ 31 AND RU @ FPC
-      I 31 + 31 AND RM @ FPC I 1+ 31 AND RM @ FPC
-      I 31 + 31 AND RD @ FPC I RD @ FPC I 1+ 31 AND RD @ FPC
-      FS @ 3 = IF 1 ELSE FS @ 2 = I RM @ + C@ AND THEN FN !
-      FN @ J 5 LSHIFT I + FNB @ + C!
-      J 5 LSHIFT I + FBC @ + C@ FN @ = 0= IF
-        J 5 LSHIFT I + FPTR PC! FN @ FPBIT PC! THEN
-    LOOP LOOP
-  FBC @ >R FNB @ FBC ! R> FNB ! ;
+( 60 LB - panel 32x8: one byte per column, bit 0 = top row )
+162 CONSTANT FPTR  163 CONSTANT FPRGB  166 CONSTANT FPBIT
+CREATE PB 32 ALLOT   CREATE PS 68 ALLOT  ( sums: low, high )
+: PSUM ( x -- )  DUP PB + C@
+  DUP 2* OVER 7 RSHIFT OR 255 AND SWAP       ( x up c )
+  DUP 1 RSHIFT OVER 1 AND 7 LSHIFT OR FA     ( x s k )
+  >R >R PS + 1+ R> OVER C!  34 + R> SWAP C! ;
+: PGHOST ( a -- ) DUP 32 + C@ OVER C!  DUP 1+ C@ SWAP 33 + C! ;
+: FP-INIT ( -- )  7 164 PC! 255 160 PC! 0 FPTR PC!
+  256 0 DO 255 FPRGB PC! 255 FPRGB PC! 255 FPRGB PC!
+    0 FPRGB PC! 0 FPRGB PC! 9 FPRGB PC! LOOP ;
+: FPDRAW ( -- ) 0 FPTR PC!
+  8 0 DO 32 0 DO PB I + C@ J RSHIFT 1 AND FPBIT PC! LOOP LOOP ;

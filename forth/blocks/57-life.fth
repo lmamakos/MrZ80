@@ -1,16 +1,14 @@
-( 57 LB - pattern data: LWSS, R-pentomino, pulsar: pairs    )
-( dx dy from the centre, terminated by 99.                   )
-CREATE PLWSS  1 C, 0 C,  2 C, 0 C,  3 C, 0 C,  4 C, 0 C,
-  0 C, 1 C,  4 C, 1 C,  4 C, 2 C,  0 C, 3 C,  3 C, 3 C,  99 C,
-CREATE PRPEN  1 C, 0 C,  2 C, 0 C,  0 C, 1 C,  1 C, 1 C,
-  1 C, 2 C,  99 C,
-CREATE PPULS
-  -4 C, -6 C, -3 C, -6 C, -2 C, -6 C, 2 C, -6 C, 3 C, -6 C, 4 C,
-  -6 C, -6 C, -4 C, -1 C, -4 C, 1 C, -4 C, 6 C, -4 C, -6 C,
-  -3 C, -1 C, -3 C, 1 C, -3 C, 6 C, -3 C, -6 C, -2 C, -1 C,
-  -2 C, 1 C, -2 C, 6 C, -2 C, -4 C, -1 C, -3 C, -1 C, -2 C,
-  -1 C, 2 C, -1 C, 3 C, -1 C, 4 C, -1 C, -4 C, 1 C, -3 C, 1 C,
-  -2 C, 1 C, 2 C, 1 C, 3 C, 1 C, 4 C, 1 C, -6 C, 2 C, -1 C, 2 C,
-  1 C, 2 C, 6 C, 2 C, -6 C, 3 C, -1 C, 3 C, 1 C, 3 C, 6 C, 3 C,
-  -6 C, 4 C, -1 C, 4 C, 1 C, 4 C, 6 C, 4 C, -4 C, 6 C, -3 C,
-  6 C, -2 C, 6 C, 2 C, 6 C, 3 C, 6 C, 4 C, 6 C, 99 C,
+( 57 LB - row sums: each cell plus its left and right )
+: RSUM ( y*2 -- )
+  DUP CB @ + @ >R
+  DUP LB @ + @ 0< NEGATE R@ 2* OR            ( off left )
+  OVER RB @ + @ 1 AND NEGATE 32768 AND
+  R@ 1 RSHIFT OR                             ( off left right )
+  R> SWAP FA                                 ( off s k )
+  >R >R SB @ + R> OVER !  528 + R> SWAP ! ;
+: GHOST ( a -- )  DUP 126 + @ OVER 2 - !  DUP @ SWAP 128 + ! ;
+: ALLSUMS ( -- ) 4 0 DO
+    I COL CB !  I 3 + COL LB !  I 1+ COL RB !  I SCOL SB !
+    128 0 DO I RSUM 2 +LOOP
+    SB @ GHOST  SB @ 528 + GHOST
+  LOOP ;

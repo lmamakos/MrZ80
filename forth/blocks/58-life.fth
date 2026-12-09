@@ -1,15 +1,13 @@
-( 58 LB - pattern planting: PLANTL walks a pair list, planting )
-( PCX+dx, PCY+dy cells; PATTERN n clears the 64x64 board and   )
-( plants pattern n 1-7.  PTAB maps n to its pair list.         )
-VARIABLE PX  VARIABLE PY  VARIABLE PCX  VARIABLE PCY
-: PLANTL ( a -- )
-  BEGIN DUP C@ 99 = 0= WHILE
-    DUP C@ 128 XOR 128 - PCX @ + PX ! 1+ DUP C@ 128 XOR 128 -
-    PCY @ + PY ! 1+ PX @ PY @ PLANTAT REPEAT DROP ;
-CREATE PTAB 14 ALLOT
-: PTAB! ( a n -- ) 2* PTAB + ! ;
-PBLNK 0 PTAB!  PTOAD 1 PTAB!  PBEAC 2 PTAB!  PGLID 3 PTAB!
-PLWSS 4 PTAB!  PPULS 5 PTAB!  PRPEN 6 PTAB!
-: PATTERN ( n -- ) DZM-INIT 32 PCX ! 32 PCY !
-  DUP 1- 6 U> IF DROP ." bad pattern" EXIT THEN
-  1- 2 * PTAB + @ PLANTL ;
+( 58 LB - the rule: 3x3 sum = 3, or 4 and alive now )
+VARIABLE S1  VARIABLE C2  VARIABLE QQ  VARIABLE VX
+: 3@ ( a -- x y z ) DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ ;
+: SUMS ( a -- )  DUP 3@ FA C2 ! S1 !
+  528 + 3@ FA QQ !  C2 @ XOR VX ! ;
+: RULE ( self -- next )
+  S1 @ VX @ OR INVERT AND  C2 @ QQ @ XOR AND
+  S1 @ VX @ AND  QQ @ INVERT AND  OR ;
+( PATCH: the 2 window bytes of 8 cells x 2 rows )
+: PATCH ( top bot a -- )  >R
+  2DUP 15 AND BT + C@ SWAP 15 AND TT + C@ OR R@ C!
+  4 RSHIFT 15 AND BT + C@ SWAP 4 RSHIFT 15 AND TT + C@ OR
+  R> 1+ C! ;

@@ -444,6 +444,24 @@ These results are very encouraging, and validated the premise as well
 as justification of the implementation effort.  The low-hanging fruit
 has been harvested!
 
+## Conway's Game of Life benchmark
+
+The Life benchmark in `bench/life/forth/` runs the same high-level Forth on
+both kernels, `camel80` (stock) and `camelf` (custom `NEXT` and
+`PUSHIX`/`POPIX`).  Milliseconds per generation at 10 MHz, from emulation:
+
+| Case | `camel80` | `camelf` | Time saved |
+|---|---:|---:|---:|
+| 64×64 Dazzler, random soup | 544 | 337 | 38 % |
+| 64×64 Dazzler, R-pentomino | 425 | 259 | 39 % |
+| 32×8 panel, random soup | 78 | 50 | 36 % |
+| 32×8 panel, R-pentomino | 54 | 33 | 38 % |
+
+The emulator (`tools/z80sim.py --custom`) carries out the custom
+instructions itself.  Its clock counts were checked against the T80 under
+GHDL (`sim/run_forth.sh`): within 1 clock on each of 12 test lines, for all
+three kernel builds.
+
 ## Conclusion
 
 The broader lesson is one that is easy to forget when working with a
