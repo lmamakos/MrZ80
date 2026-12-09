@@ -1,6 +1,13 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-02** (the **instruction history** and the monitor's `T` command:
+Updated: **2026-12-09** (Conway's Game of Life benchmark, SSP leg -- `bench/life/ssp/`:
+a port of the CamelFORTH bit-plane + front-panel engine (blocks 50-63), same
+SEED/RNDX/SPARK so seed 1234 gives the same board on every target; verified
+end-to-end on the p1a lane by `lifebench_check.py` (36 checks green: Dazzler 64x64
+and panel 32x8 engines, guards, suites, timing calibrated to ~12.6 ms/gen Dazzler
+and ~5.6 ms panel -- native RV32 is ~25x faster than interpreted Z80 CamelFORTH on the
+same engine). monitor.fs now includes the bench and `forth_rom.mif` is regenerated
+-- §7) · **2026-12-02** (the **instruction history** and the monitor's `T` command:
 a hardware ring of the logical and physical address of every executed instruction,
 with a repeat count, plus `A F BC DE HL SP IX IY` for the newest 1024 -- D-45;
 simulation-green, not on hardware, not committed — §4.6) · **2026-11-23** (every `PANEL` lever also answers to its function's name
@@ -117,7 +124,8 @@ with post-fit runs).
   since R50, `PANEL` since R51, `T` instruction history since D-45).
   monitor.fs may
   contain `\ @include <repo-relative file>` lines, expanded by
-  `sim/ssp/dictbuild.sh` (used for the shared disassembler core).
+  `sim/ssp/dictbuild.sh` (the shared disassembler core and, since 2026-12-09,
+  the Life bench `bench/life/ssp/lifebench.fs`).
 - Verification: Verilator lanes in `sim/ssp/`, GHDL lanes in `sim/`
   (commands in §7).
 
@@ -799,6 +807,11 @@ make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)
 make -C sim bp                    # R50 breakpoints vs the real T80 + MMU + latency sweep (GHDL, ~1 min)
 make -C sim panel                 # R50 fp_capture (production params, + R51 virtual board) + every lever, RV in reset (Verilator, ~1 min)
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms
+# Conway's Game of Life bench (SSP leg, bench/life/ssp/): rebuilds the monitor
+# dictionary if stale, then escape -> F -> the bench session on the p1a lane;
+# 36 checks (Dazzler 64x64 + panel 32x8 engines, guards, suites, calibrated
+# timing), ~5 min.  SKIP_SUITES=1 skips the two slow suite lines.
+python3 bench/life/ssp/lifebench_check.py
 
 # P1a interactive run (escape = ^] = 0x1d)
 printf '\x1d1 2 + . cr\r' | ./sim/ssp/obj_p1a/ssp_p1a \

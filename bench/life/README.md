@@ -52,7 +52,9 @@ difference.
 Each target latches the BenchTimer microsecond channel (ports `$C8`-`$CB`,
 1 µs/tick; see HARDWARE.md) around the N-generation loop and reports
 `us total, ms total, us/gen`.  The SSP target uses its 1 MHz `TICK_US`
-register instead.  `LBN` (FORTH) sets the generations per timed run.
+register instead.  `LBN` (FORTH) sets the generations per timed run.  The
+per-generation figure reads most naturally in milliseconds: the native-code
+SSP target runs ~12.6 ms/gen on the Dazzler board and ~5.6 ms/gen on the panel.
 
 ## Regression checks
 
