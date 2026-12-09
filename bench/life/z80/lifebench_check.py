@@ -277,6 +277,16 @@ def check_standalone():
         check('standalone P%d x%d == reference' % (pat, gens),
               diff_words(read_board(peek), ref), 0)
 
+    # pulsar: the only pattern with signed offsets; at the fresh-boot origin
+    # (0,0) it wraps across the corner.  Period 3 on the torus, so the board
+    # must be stable after 3 generations -- this also pins the mod-64 wrap.
+    f.send('P6')
+    p6 = read_board(peek)
+    f.send('G3')
+    f.send('R')
+    check('standalone P6 pulsar period 3 (stable after 3 gens)',
+          diff_words(read_board(peek), p6), 0)
+
     f.send('G3')
     f.send('S')
     ng = peek(NG_ADDR) | (peek(NG_ADDR + 1) << 8)

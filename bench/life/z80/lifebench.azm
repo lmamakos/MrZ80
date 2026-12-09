@@ -806,6 +806,12 @@ bda_lp:                                 ; clobbering a pointer held there,
 ; Clobbers AF, BC, DE, HL.
 PLANT64AT:
                 ld      a,b
+                and     63                 ; torus wrap: x mod 64, so a signed
+                ld      b,a                ; offset near an edge wraps instead
+                ld      a,c                ; of garbling the word index
+                and     63
+                ld      c,a
+                ld      a,b
                 and     0Fh
                 ld      l,a
                 ld      h,0
@@ -847,6 +853,12 @@ PLANT64AT:
 ; Clobbers AF, BC, DE, HL.
 LIVE64:
                 ld      a,b
+                and     63                 ; torus wrap, as PLANT64AT
+                ld      b,a
+                ld      a,c
+                and     63
+                ld      c,a
+                ld      a,b
                 and     0Fh
                 ld      l,a
                 ld      h,0
@@ -886,9 +898,10 @@ LIVE64:
 
 ; ---- PLANTL64: walk a (dx,dy)...99 pair list --------------------------------
 ; HL = pair list; plants (PCX+dx, PCY+dy) for each pair until the 99 marker.
-; Offsets are signed; a plain byte add gives the right cell because the
-; pattern fits the board (the FORTH blocks sign-extend only because C@ is
-; unsigned there).  Clobbers AF, BC, DE, HL.
+; Offsets are signed and added as plain bytes; PLANT64AT masks the sum mod 64,
+; so a pattern plants correctly on the torus even where an offset carries the
+; origin past an edge (the pulsar's -6..+6 at a corner origin).  Clobbers
+; AF, BC, DE, HL.
 PLANTL64:
                 ld      a,(hl)
                 cp      99
