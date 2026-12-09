@@ -1,6 +1,13 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-09** (Conway's Game of Life benchmark, SSP leg -- `bench/life/ssp/`:
+Updated: **2026-12-09** (Life benchmark, SSP leg rewritten: 32 board cells per
+word, Dazzler x4 mode, four fixed cases; 7.8 / 3.8 ms per generation on the
+Dazzler (soup / R-pentomino) and 1.2 / 0.49 ms on the panel on the p1a lane,
+`lifebench_check.py` green; `forth_rom.mif` rebuilt; not on hardware.  All
+targets are tabulated in `bench/life/README.md`: Z-80 assembly 33.8 ms,
+CamelFORTH `camelf` 337 / `camel80` 544 ms, BASCOM 1236 ms, MBASIC 18.9 s
+(Dazzler soup, emulation).  It stays part of the monitor until the SSP Forth can load text --
+owner) · **2026-12-09** (Conway's Game of Life benchmark, SSP leg -- `bench/life/ssp/`:
 a port of the CamelFORTH bit-plane + front-panel engine (blocks 50-63), same
 SEED/RNDX/SPARK so seed 1234 gives the same board on every target; verified
 end-to-end on the p1a lane by `lifebench_check.py` (36 checks green: Dazzler 64x64
@@ -808,9 +815,8 @@ make -C sim bp                    # R50 breakpoints vs the real T80 + MMU + late
 make -C sim panel                 # R50 fp_capture (production params, + R51 virtual board) + every lever, RV in reset (Verilator, ~1 min)
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms
 # Conway's Game of Life bench (SSP leg, bench/life/ssp/): rebuilds the monitor
-# dictionary if stale, then escape -> F -> the bench session on the p1a lane;
-# 36 checks (Dazzler 64x64 + panel 32x8 engines, guards, suites, calibrated
-# timing), ~5 min.  SKIP_SUITES=1 skips the two slow suite lines.
+# dictionary if stale (~12 min), then escape -> F -> the four cases on the p1a
+# lane, checked against bench/life/lifecommon.py.
 python3 bench/life/ssp/lifebench_check.py
 
 # P1a interactive run (escape = ^] = 0x1d)
