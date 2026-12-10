@@ -27,6 +27,10 @@
 //            +NOGUEST     hold the guest in reset (SSP-alone debug)
 //            +NOSYSRST    R47: ignore sys_rst_req (the RESET SYSTEM failure path)
 //            +PHDELAY=n   M3: stretch every physical-client op by n clocks
+//            +FILE=file   OSD "SSP Source File": one hex BYTE per line, sent
+//                         through the real ssp_filedl into the SDRAM twin
+//            +FILE_LEN=n  bytes to send;  +FILE_AT=n cycle it starts
+//            +AUTOLOAD    OSD "SSP Autoload" on
 //
 // Console pins are electrical: snac_rxd is serialized at the real O9B
 // 115200 rate (increment 2416 @ 50 MHz); snac_txd is deserialized at bit
@@ -237,6 +241,63 @@ module ssp_p1a_top (
     assign dbg_ph_addr  = ph_last_addr;
     assign dbg_ph_data  = ph_last_data;
 
+    // ---- OSD "SSP Source File": hps_io byte stream into the real ssp_filedl ----
+    // The core's grant is the BFM's BusAck with the engine off the bus.
+    reg  [7:0]  file_img [0:65535];
+    string      filefile;
+    int         file_n, file_at, file_i, file_st;
+    reg         file_active, file_wr, file_ready;
+    reg  [26:0] file_off;
+    reg  [7:0]  file_byte;
+    wire        file_busrq, file_wait, file_sel, file_we;
+    wire [26:0] file_addr;
+    wire [7:0]  file_din;
+    wire [27:0] file_base;
+    wire [23:0] file_len;
+    wire [31:0] file_stat;
+    initial begin
+        file_active = 1'b0;  file_wr = 1'b0;  file_off = 27'd0;  file_byte = 8'd0;
+        file_ready = 1'b0;  file_i = 0;  file_st = 0;
+        if (!$value$plusargs("FILE=%s", filefile))   filefile = "";
+        if (!$value$plusargs("FILE_LEN=%d", file_n)) file_n = 0;
+        if (!$value$plusargs("FILE_AT=%d", file_at)) file_at = 1_000_000;
+        if (filefile != "") $readmemh(filefile, file_img);
+    end
+    always @(posedge clk) begin
+        file_wr <= 1'b0;
+        case (file_st)
+        0: if (rst_n && filefile != "" && tb_cycle == file_at) begin
+               file_active <= 1'b1;  file_st <= 1;
+               $display("[p1a-file @%0d] start", tb_cycle);
+           end
+        1: if (!file_wait && !file_wr) begin
+               if (file_i < file_n) begin
+                   file_off <= 27'(file_i);  file_byte <= file_img[file_i];
+                   file_wr <= 1'b1;  file_i <= file_i + 1;  file_st <= 2;
+               end else begin
+                   file_active <= 1'b0;  file_st <= 3;
+                   $display("[p1a-file @%0d] end len=%0d", tb_cycle, file_len);
+               end
+           end
+        2: file_st <= 1;                       // let ioctl_wait rise
+        default: ;
+        endcase
+        // SDRAM twin, write side: ready one clock after the request level
+        file_ready <= file_we && !file_ready;
+        if (file_we && !file_ready) phmem[int'(file_addr)] = file_din;
+    end
+
+    ssp_filedl u_filedl (
+        .clk (clk), .clr (1'b0), .autoload ($test$plusargs("AUTOLOAD") != 0),
+        .active (file_active), .wr (file_wr), .addr (file_off), .data (file_byte),
+        .cpu_reset (~guest_rst_n),
+        .core_grant (file_busrq && !z_busack_n && !eng_own),
+        .mem_ready (file_ready),
+        .busrq (file_busrq), .ioctl_wait (file_wait), .sel (file_sel),
+        .we (file_we), .mem_addr (file_addr), .mem_din (file_din),
+        .file_base (file_base), .file_len (file_len), .file_stat (file_stat)
+    );
+
     // ---- R43: OSD ROM mount model (hps_io ioctl byte stream) -----------------
     // Download start raises mnt_active; after a short lead the bytes go out one
     // per +MNT_GAP clocks, never while mnt_busy (the MROM clear sweep -- in
@@ -406,6 +467,8 @@ module ssp_p1a_top (
 
     ssp_top #(.STEP_TIMEOUT_T(25'd1_000_000), .VESC_T(27'd400_000)) u_dut (
         .clk (clk), .rst_n (core_rst_n),
+        .z_hold (file_busrq), .file_base (file_base), .file_len (file_len),
+        .file_stat (file_stat),
         .osd_ok (osd_ok), .osd_esc_en (om),
         .osd_enter (osd_enter), .osd_vid (osd_vid),
         .fp_present (fp_present), .fp_esc (fp_esc), .fp_sw (fp_sw), .fp_fn (fp_fn),
@@ -453,7 +516,7 @@ module ssp_p1a_top (
         .clk (clk), .rst_n (guest_rst_n),
         .cen_gate_n (z_cen_gate),
         .cpu_cen (cpu_cen),
-        .freeze_req_n (z_busrq_n),
+        .freeze_req_n (z_busrq_n & ~file_busrq),
         .z_reset_n (z_reset_n),
         .tramp_arm (tramp_arm), .tramp_target (tramp_target),
         .tramp_done (tramp_done),

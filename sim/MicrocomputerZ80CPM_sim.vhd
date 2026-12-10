@@ -154,6 +154,10 @@ entity MicrocomputerZ80CPM is
 		-- input defaults to its idle value so a core without the SSP (and
 		-- the GHDL benches) behaves exactly as before.
 		ssp_busrq_n		: in  std_logic := '1';	-- park request to the T80
+		-- SSP file download (ssp_filedl): it needs the Z80 off the bus;
+		-- grant = parked and the SDRAM port idle
+		ext_busrq		: in  std_logic := '0';
+		ext_grant		: out std_logic;
 		ssp_z_reset_n	: in  std_logic := '1';	-- low = vent the Z80 CPU
 		ssp_tramp_arm	: in  std_logic := '0';	-- G aaaa: arm reset-vector JP
 		ssp_tramp_target	: in  std_logic_vector(15 downto 0) := (others => '0');
@@ -715,7 +719,7 @@ n_INT   <= n_int_itimer and n_int1 and n_int2;
 -- (it would INT-acknowledge instead of executing the stepped instruction).
 n_INT_ssp <= '1' when ssp_int_hold = '1' else n_INT;   -- held INACTIVE (active-low)
 n_NMI   <= '1';
-n_BUSRQ <= ssp_busrq_n;
+n_BUSRQ <= ssp_busrq_n and not ext_busrq;
 
 -- ____________________________________________________________________________________
 -- MMU GOES HERE
@@ -1558,7 +1562,9 @@ sdram_din  <= ph_c_din  when ph_borrow = '1' else sdram_din_r;
 sdram_we   <= ph_c_we   when ph_borrow = '1' else sdram_we_reg;
 sdram_rd   <= ph_c_rd   when ph_borrow = '1' else sdram_rd_reg;
 
-ph_prim_idle <= '1' when sdram_state = S_IDLE else '0';
+ph_prim_idle <= '1' when sdram_state = S_IDLE and ext_busrq = '0' else '0';
+ext_grant <= '1' when ext_busrq = '1' and n_BUSAK = '0' and sdram_state = S_IDLE and
+                      ph_borrow = '0' and ssp_eng_own = '0' else '0';
 -- parked: BusAck given, the request still asserted, and the cycle engine not
 -- holding the bus (the bridge serialises physical ops against engine cycles)
 ph_parked    <= '1' when n_BUSAK = '0' and ssp_busrq_n = '0' and ssp_eng_own = '0' else '0';

@@ -95,6 +95,7 @@ module ssp_bridge #(
     input  wire [7:0]  cpu_din,          // cpuDataIn (peripheral/RAM mux)
     input  wire        cpu_wait_n,
     input  wire        z_busack_n,
+    input  wire        z_hold,           // SDRAM port taken: start no engine cycle
     input  wire        z_halt_n,
     input  wire        z_m1_n,
     input  wire [2:0]  z_mc,             // MCycle   (D-08 export)
@@ -198,6 +199,9 @@ module ssp_bridge #(
     input  wire [111:0] hist_regs,        // registers then: {A F B C D E H L SP IX IY}
 
     // ---------------- front panel (R50; fp_capture at the integrator) -------
+    input  wire [27:0] file_base,        // OSD file window (ssp_filedl)
+    input  wire [23:0] file_len,
+    input  wire [31:0] file_stat,
     input  wire        fp_present,
     input  wire [31:0] fp_sw,
     input  wire [17:0] fp_fn,
@@ -272,6 +276,7 @@ module ssp_bridge #(
         `SSP_RIDX_HIST_ENT0, `SSP_RIDX_HIST_ENT1, `SSP_RIDX_HIST_ENT2,
         `SSP_RIDX_HIST_ENT3, `SSP_RIDX_HIST_ENT4, `SSP_RIDX_HIST_ENT5,
         `SSP_RIDX_BP_HOOK,
+        `SSP_RIDX_FILE_BASE, `SSP_RIDX_FILE_LEN, `SSP_RIDX_FILE_STAT,
         `SSP_RIDX_TICK_US, `SSP_RIDX_UART_TXDATA, `SSP_RIDX_UART_RXDATA,
         `SSP_RIDX_UART_STAT, `SSP_RIDX_UART_CTRL, `SSP_RIDX_DEC_ERR_COUNT:
             offset_known = 1'b1;
@@ -682,7 +687,7 @@ module ssp_bridge #(
 
             // engine FSM: one Z80 T-state per cpu_cen pulse (D-26)
             case (st)
-            2'd0: if (q_valid && park_act) begin
+            2'd0: if (q_valid && park_act && !z_hold) begin
                       eng_own    <= 1'b1;
                       eng_addr   <= q_addr;
                       eng_dout   <= q_wdata;
@@ -1337,6 +1342,9 @@ module ssp_bridge #(
         `SSP_RIDX_HIST_ENT4:     q_reg = hist_regs_q[47:16];
         `SSP_RIDX_HIST_ENT5:     q_reg = {16'd0, hist_regs_q[15:0]};
         `SSP_RIDX_BP_HOOK:       q_reg = {28'd0, bp_hook};
+        `SSP_RIDX_FILE_BASE:     q_reg = {4'd0, file_base};
+        `SSP_RIDX_FILE_LEN:      q_reg = {8'd0, file_len};
+        `SSP_RIDX_FILE_STAT:     q_reg = file_stat;
         `SSP_RIDX_ESC_CHAR:      q_reg = {24'd0, esc_char};
         `SSP_RIDX_TICK_US:       q_reg = tick_us;
         `SSP_RIDX_UART_RXDATA:   q_reg = {24'd0, uart_rx_avail ? uart_rx_rnext

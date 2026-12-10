@@ -47,6 +47,7 @@ When bit 26 is one, the first 64KB is the on-FPGA Block RAM memory.
 | Memory Address  | 16K Page #  |  High MMU   |   Low MMU   | Pnysical   |
 |-----------------|-------------|-------------|-------------|------------|
 | SDRAM Start     |     0       |     0 /  0  |    0 / 0    | 0x000 0000 |
+| SSP source file |    7168     |  0x1C / 28  | 0x00 / 0    | 0x700 0000 |
 | SDRAM Disk Img  |    7680     |  0x1E / 30  | 0x00 / 0    | 0x780 0000 |
 | SDRAM Disk End  |    8191     |  0x1F / 31  | 0xFF / 255  | 0x7FF FFFF |
 | SDRAM End       |    8191     |  0x1F / 31  | 0xFF / 255  | 0x7FF FFFF |
@@ -85,7 +86,14 @@ block RAM), 2 = `.DSK` RAM disk, 3 and 4 = reserved for larger RAM-disk
 images (SDRAM, same slot/base scheme as index 2), 5 = front-panel profile
 file (`FC5`; goes to `FrontPanel_Subsystem`, never to SDRAM), 6 = SSP monitor
 ROM (`FC6`, `.MRZ`; goes to the SSP's 128 KB ROM, never to SDRAM, and does not
-reset the Z-80), 7 = reserved for the SSP.
+reset the Z-80), 7 = SSP source file (`FC7`, any name; SDRAM at
+`0x7000000`, 8 MB; resets nothing, the Z-80 is held off the bus while it is
+written).
+
+The source-file window, pages 7168-7679 (`0x1C00`-`0x1DFF`), is ordinary SDRAM
+to the Z-80: software that maps those pages through the MMU and writes them
+overwrites the loaded file. It is also where the second RAM-disk slot would
+fall.
 
 ## Boot, reset and image loading
 

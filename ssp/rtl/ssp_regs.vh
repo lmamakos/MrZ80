@@ -913,6 +913,40 @@
 `define SSP_HI_BP_HOOK_SLOTS      3          // field high index
 `define SSP_LO_BP_HOOK_SLOTS      0          // field low index
 
+`define SSP_FILE_BASE        32'h20000188  // R reset 32'h07000000 | physical SDRAM address of the OSD file window (8 MB); read the file with MD=1
+`define SSP_RIDX_FILE_BASE    10'h062      // word index (offset/4)
+`define SSP_FILE_BASE_RESET 32'h07000000          // reset value
+`define SSP_FILE_BASE_RESET_28 28'h7000000     // reset, 28-bit sized
+`define SSP_FILE_BASE_ADDR           32'h0FFFFFFF  // 27:0
+`define SSP_HI_FILE_BASE_ADDR       27          // field high index
+`define SSP_LO_FILE_BASE_ADDR       0          // field low index
+
+`define SSP_FILE_LEN         32'h2000018C  // R reset 32'h00000000 | bytes of the last file loaded with OSD SSP Source File; survives every reset but a hard one
+`define SSP_RIDX_FILE_LEN     10'h063      // word index (offset/4)
+`define SSP_FILE_LEN_RESET 32'h00000000          // reset value
+`define SSP_FILE_LEN_RESET_24 24'h0     // reset, 24-bit sized
+`define SSP_FILE_LEN_LEN            32'h00FFFFFF  // 23:0
+`define SSP_HI_FILE_LEN_LEN        23          // field high index
+`define SSP_LO_FILE_LEN_LEN        0          // field low index
+
+`define SSP_FILE_STAT        32'h20000190  // R reset 32'h00000000 | OSD file state: BUSY = download in progress; VALID = a file is present; TRUNC = it was longer than the window; ERR = the Z80 never released the bus and the file was discarded; GEN counts completed downloads; AUTO = the OSD SSP Autoload switch
+`define SSP_RIDX_FILE_STAT    10'h064      // word index (offset/4)
+`define SSP_FILE_STAT_RESET 32'h00000000          // reset value
+`define SSP_FILE_STAT_RESET_16 16'h0     // reset, 16-bit sized
+`define SSP_FILE_STAT_BUSY           32'h00000001  // 0:0
+`define SSP_BIT_FILE_STAT_BUSY       0         // bit index
+`define SSP_FILE_STAT_VALID          32'h00000002  // 1:1
+`define SSP_BIT_FILE_STAT_VALID      1         // bit index
+`define SSP_FILE_STAT_TRUNC          32'h00000004  // 2:2
+`define SSP_BIT_FILE_STAT_TRUNC      2         // bit index
+`define SSP_FILE_STAT_ERR            32'h00000008  // 3:3
+`define SSP_BIT_FILE_STAT_ERR        3         // bit index
+`define SSP_FILE_STAT_AUTO           32'h00000010  // 4:4
+`define SSP_BIT_FILE_STAT_AUTO       4         // bit index
+`define SSP_FILE_STAT_GEN            32'h0000FF00  // 15:8
+`define SSP_HI_FILE_STAT_GEN        15          // field high index
+`define SSP_LO_FILE_STAT_GEN        8          // field low index
+
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)
 `define SSP_DEC_ERR_COUNT_RESET 32'h00000000          // reset value

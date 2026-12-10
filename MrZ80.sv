@@ -410,6 +410,8 @@ parameter CONF_STR = {
 	"OO,SSP Console,Serial,Video;",                  // status[24]: where "Enter SSP Monitor" puts the monitor console (R44)
 	"RL,Enter SSP Monitor;",                         // status[21]: trigger (closes the OSD): park the Z80 and enter the monitor, OM not needed (R44)
 	"FC6,MRZ,SSP Monitor ROM;",                       // index 6: SSP monitor ROM image -> ssp_top MROM (128 KiB; never SDRAM, never resets the Z-80)
+	"FC7,*,SSP Source File;",                         // index 7: any file -> SDRAM window for SSP Forth (resets nothing)
+	"OU,SSP Autoload,Off,On;",                       // status[30]: the SSP monitor loads block 0 of each new source file
 	"TN,Reset SSP;",                                 // status[23]: pulse -> ~1 ms RV core reset (host hatch)
 	"-,CPU Held in Reset until ROM image loaded;",
 	"R0,Reset;",                                     // status[0]: OSD Reset (CPU reset only; keeps loaded image)
@@ -628,9 +630,10 @@ always @(posedge clk_sys) begin
 
     // On the falling edge of ANY download, hold the CPU in reset for a
     // short stretch so it restarts cleanly into the new memory image.
-    // An SSP ROM mount (index 6) is excluded: it must not touch the Z-80
-    // (D-16); ssp_top runs its own monitor-only reset for it.
-    if (ioctl_download_d & ~ioctl_download & ~dl_is_mrom) begin
+    // The SSP's downloads are excluded: an SSP ROM mount (index 6) must not
+    // touch the Z-80 (D-16; ssp_top runs its own monitor-only reset for it),
+    // and an SSP source file (index 7) resets nothing at all.
+    if (ioctl_download_d & ~ioctl_download & ~dl_is_mrom & ~dl_is_file) begin
         dl_reset_stretch <= 1'b1;
         dl_reset_counter <= 16'd0;
     end else if (dl_reset_stretch) begin
@@ -641,13 +644,13 @@ always @(posedge clk_sys) begin
     end
 end
 
-// CPU is held in reset during a download (other than an SSP ROM mount), for
+// CPU is held in reset during a download (other than the SSP's two), for
 // the post-download stretch, and for as long as no boot image has been loaded
 // (no built-in boot ROM). ~bin_loaded is deliberately NOT part of
 // sdram_init_reset below, nor of reset_sys: the SSP (which has its own ROM)
 // runs whether or not a Z-80 boot image has been loaded.
 // (buttons[1], the user button, resets the CPU only, like OSD Reset.)
-wire dl_guest  = ioctl_download & ~dl_is_mrom;   // downloads that own the Z-80 side
+wire dl_guest  = ioctl_download & ~dl_is_mrom & ~dl_is_file;   // downloads that own the Z-80 side
 wire reset_sys = RESET_sync | status[0] | buttons[1] | reset_from_mount
                | dl_guest | dl_reset_stretch;
 wire reset     = reset_sys | ~bin_loaded;
@@ -980,11 +983,14 @@ localparam [26:0] DSK_IMAGE_SIZE = 27'h0800000;          //   8 MB
 //           written to SDRAM (the SDRAM download FSM below ignores it)
 //   6       SSP monitor ROM image (.MRZ)  -> ssp_top MROM; NEVER SDRAM, and
 //           the Z-80 keeps running (no CPU reset, SDRAM stays the Z-80's)
-//   7       reserved (SSP)
+//   7       SSP source file (any name) -> SDRAM window below the first DSK
+//           slot (the place of DSK slot 1); the Z-80 is paused, not reset
+//           (ssp/rtl/ssp_filedl.v)
 wire        dl_is_bin  = (ioctl_index[5:0] == 6'd1);
 wire        dl_is_dsk  = (ioctl_index[5:0] >= 6'd2) && (ioctl_index[5:0] <= 6'd4);
 wire        dl_is_fpp  = (ioctl_index[5:0] == 6'd5);
 wire        dl_is_mrom = (ioctl_index[5:0] == 6'd6);
+wire        dl_is_file = (ioctl_index[5:0] == 6'd7);
 // Downloads that are written to SDRAM (BIN + DSK-style); everything else
 // (e.g. the profile file) must leave the SDRAM download FSM idle.
 wire        dl_to_sdram = ioctl_download & (dl_is_bin | dl_is_dsk);
@@ -1126,16 +1132,49 @@ end
 // Hold HPS off until the byte is committed. SDRAM path uses the busy
 // window; block-RAM path completes immediately (single-cycle write); the
 // SSP ROM mount only while ssp_top clears the MROM.
-assign ioctl_wait = dl_busy | ssp_mnt_busy;
+assign ioctl_wait = dl_busy | ssp_mnt_busy | file_wait;
+
+// SSP source file (index 7): ssp_filedl pauses the Z-80 and writes the file
+// to the 8 MB below the first DSK slot.  Its length and status registers
+// are cleared by a hard reset only, as the bytes are.
+wire        file_busrq, file_grant, file_wait, file_sel, file_we;
+wire [26:0] file_addr;
+wire  [7:0] file_din;
+wire [27:0] file_base;
+wire [23:0] file_len;
+wire [31:0] file_stat;
+ssp_filedl #(.BASE(SDRAM_TOP - (DSK_IMAGE_SIZE << 1)), .WIN_BITS(23),
+             .COOL(DL_WR_COOLDOWN)) ssp_filedl
+(
+	.clk        (clk_sys),
+	.clr        (hard_reset_req & ~hard_reset_d),
+	.autoload   (status[30]),
+	.active     (ioctl_download & dl_is_file),
+	.wr         (ioctl_download & dl_is_file & dl_wr_edge),
+	.addr       (ioctl_addr),
+	.data       (ioctl_dout),
+	.cpu_reset  (reset),
+	.core_grant (file_grant),
+	.mem_ready  (sdram_ready_mux),
+	.busrq      (file_busrq),
+	.ioctl_wait (file_wait),
+	.sel        (file_sel),
+	.we         (file_we),
+	.mem_addr   (file_addr),
+	.mem_din    (file_din),
+	.file_base  (file_base),
+	.file_len   (file_len),
+	.file_stat  (file_stat)
+);
 
 // SDRAM client mux. During an OSD download the download path overrides
 // the Z-80 client (CPU is in reset). Address/data pass through
 // unconditionally; with we=rd=0 the controller stays idle. NOT during an SSP
 // ROM mount: the Z-80 keeps running then and keeps its SDRAM (dl_guest).
-assign sdram_addr_mux  = dl_guest ? dl_addr_r : z80_sdram_addr;
-assign sdram_din_mux   = dl_guest ? dl_din_r  : z80_sdram_din;
-assign sdram_we_mux    = dl_guest ? dl_we     : z80_sdram_we;
-assign sdram_rd_mux    = dl_guest ? 1'b0      : z80_sdram_rd;
+assign sdram_addr_mux  = dl_guest ? dl_addr_r : file_sel ? file_addr : z80_sdram_addr;
+assign sdram_din_mux   = dl_guest ? dl_din_r  : file_sel ? file_din  : z80_sdram_din;
+assign sdram_we_mux    = dl_guest ? dl_we     : file_sel ? file_we   : z80_sdram_we;
+assign sdram_rd_mux    = dl_guest ? 1'b0      : file_sel ? 1'b0      : z80_sdram_rd;
 
 
 // Front-panel profile file (index 5). The bytes go straight into
@@ -1268,6 +1307,8 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
 
     // SSP seam (z80_bus_mux + ssp_tramp live in the core)
     .ssp_busrq_n        (ssp_busrq_n),
+    .ext_busrq          (file_busrq),
+    .ext_grant          (file_grant),
     .ssp_z_reset_n      (ssp_z_reset_n),
     .ssp_tramp_arm      (ssp_tramp_arm),
     .ssp_tramp_target   (ssp_tramp_target),
@@ -1389,6 +1430,10 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .osd_esc_en     (status[22]),
     .osd_enter      (ssp_osd_enter),        // R44: OSD "Enter SSP Monitor"
     .osd_vid        (status[24]),           // R44: OSD "SSP Console" = Video
+    .z_hold         (file_busrq),           // OSD file download owns SDRAM
+    .file_base      (file_base),
+    .file_len       (file_len),
+    .file_stat      (file_stat),
     .fp_present     (fp_present),           // R50 front panel (fp_capture)
     .fp_esc         (fp_esc),               //     frame bit 32: monitor disable
     .fp_sw          (fp_sw),

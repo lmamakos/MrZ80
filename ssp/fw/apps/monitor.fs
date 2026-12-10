@@ -534,6 +534,67 @@ SSP_CTRL_ESC_BREAK_EN
 \ single-task).  `pause` is called by the kernel's key and emit waits.
 \ @include ssp/fw/mecrisp/multitask.fs
 
+\ ---- Forth source loader (ssp/fw/apps/loader.fs): its port ---------------------
+\ The file picked with OSD "SSP Source File" sits in SDRAM.  It is read through
+\ the physical-memory client, which needs the Z-80 parked: each copy parks it
+\ only if no park is already requested, and puts CTRL and MD back afterwards, so
+\ loaded text always runs with the park state its caller had.
+0 variable m-fctl
+0 variable m-fmd
+: ld-size ( -- u )  SSP_FILE_LEN @ ;
+: ld-gen ( -- u )  SSP_FILE_STAT @ 8 rshift $FF and ;
+: ld-flags ( -- u )  SSP_FILE_STAT @ $F and ;
+: m-fcopy ( src addr u -- f )                \ src is physical
+  0 ?do
+    over i + gc@ 0= if drop 2drop false unloop exit then
+    over i + c!
+  loop
+  2drop true ;
+: m-funpark ( -- )                          \ drop a park m-fpark asked for
+  m-fctl @ SSP_CTRL_Z_BUSRQ_N and if exit then
+  SSP_CTRL @ dup SSP_CTRL_CONSOLE_OWN and    \ an escape meanwhile keeps the park
+  if drop else SSP_CTRL_Z_BUSRQ_N invert and SSP_CTRL ! then ;
+: ld-read ( off addr u -- f )
+  SSP_CTRL @ m-fctl !  SSP_MD @ m-fmd !
+  m-fctl @ SSP_CTRL_Z_BUSRQ_N and 0= if m-fctl @ SSP_CTRL_Z_BUSRQ_N or SSP_CTRL ! then
+  m-parked? if
+    SSP_MD_PHYS SSP_MD !  0 SSP_WDG_PARK_KICK !
+    rot SSP_FILE_BASE @ + -rot m-fcopy
+  else
+    2drop drop false
+  then
+  m-funpark
+  m-fmd @ SSP_MD ! ;
+\ @include ssp/fw/apps/loader.fs
+
+\ ---- autoload (OSD "SSP Autoload") --------------------------------------------
+\ Each new file (and, after an SSP reset, the file still in SDRAM) is loaded
+\ from block 0 while the monitor waits.  An error ends in `quit`; the monitor
+\ is re-entered rather than left at the Forth prompt, and says so on its banner.
+-1 variable m-agen                          \ generation last autoloaded
+0 variable m-afail
+0 variable m-aq                             \ hook-quit outside the autoload
+0 variable m-again                          \ xt of `mon`
+: m-fgen ( -- u )  SSP_FILE_STAT @ SSP_FILE_STAT_GEN and 8 rshift ;
+: m-auto? ( -- f )
+  SSP_FILE_STAT @ SSP_FILE_STAT_AUTO SSP_FILE_STAT_VALID or SSP_FILE_STAT_BUSY or and
+  SSP_FILE_STAT_AUTO SSP_FILE_STAT_VALID or =
+  m-fgen m-agen @ <> and ;
+: m-auto-fail ( -- )  m-aq @ hook-quit !  -1 m-afail !  m-again @ execute ;
+: m-autoload ( -- )
+  m-fgen m-agen !
+  ld-size 0= if exit then
+  hook-quit @ m-aq !  ['] m-auto-fail hook-quit !
+  base @ >r decimal  ld-auto  r> base !
+  m-aq @ hook-quit ! ;
+: m-prompt-wait ( -- )                      \ autoload while no command is being typed
+  begin
+    SSP_FILE_STAT @ SSP_FILE_STAT_AUTO and 0= if exit then
+    key? if exit then                       \ else the key wait in `accept` takes over
+    m-auto? if cr m-autoload ." ." then
+    0 SSP_WDG_PARK_KICK !  pause            \ what the kernel's key wait does
+  again ;
+
 \ ---- U : unassemble -----------------------------------------------------------
 \ The listing words; the disassembler port and core are defined above (before S).
 : m-ubytes ( a len -- )                       \ first 4 bytes, padded to 4 columns
@@ -1232,13 +1293,15 @@ $10 constant m-tdef                           \ entries shown by a bare T
   begin
     begin m-console? 0= while                 \ the operator's escape (or a breakpoint) ends it;
       m-bpirq? if m-hrun then                 \ a hook-only hit is served here, Z80 undisturbed
+      m-auto? if m-autoload then
     repeat
     m-banner
     m-herr @ if 0 m-herr ! ." HOOK STEP ERR" cr then
+    m-afail @ if 0 m-afail ! ." AUTOLOAD FAILED (0 LOADT SHOWS WHY)" cr then
     m-hpend @ if m-hpend @ 0 m-hpend ! m-bpreport  \ BP-STOP from a hook word
     else m-bphit? drop then                   \ R50: why we are here
     0 m-state !
-    begin ." ." m-line-in
+    begin ." ." m-prompt-wait m-line-in
           cr m-cmd
           m-state @ until
     m-state @ 2 = if col-reset ." FORTH  (TYPE MON TO RETURN TO THE MONITOR)" cr exit then
@@ -1252,4 +1315,5 @@ $10 constant m-tdef                           \ entries shown by a bare T
   4 0 do -1 i m-bpl! loop                     \ R50: listing shadow (RAM)
   0 SSP_BP_HOOK !  4 0 do 0 i cells m-bph + ! loop   \ the hook table is RAM: after a
   0 m-hstop !  0 m-hpend !  0 m-herr !        \ Reset SSP every slot is interactive again
+  ['] mon m-again !
   mon ;

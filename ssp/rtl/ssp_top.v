@@ -91,6 +91,10 @@ module ssp_top #(
     input  wire        osd_vid,       // R44: OSD "SSP Console" = Video
     // ---- front panel (R50): fp_capture at the integrator; all zero while
     //      no board is present (fp_engine inside the bridge runs the levers)
+    input  wire        z_hold,        // OSD file download owns SDRAM
+    input  wire [27:0] file_base,
+    input  wire [23:0] file_len,
+    input  wire [31:0] file_stat,
     input  wire        fp_present,
     input  wire        fp_esc,        // frame bit 32: escape / monitor-disable toggle
     input  wire [31:0] fp_sw,         // S31..S0
@@ -350,6 +354,8 @@ module ssp_top #(
         .cpu_clk_en (cpu_clk_en_raw), .cpu_din (cpu_din),
         .cpu_wait_n (cpu_wait_n),
         .z_busack_n (z_busack_n), .z_halt_n (z_halt_n), .z_m1_n (z_m1_n),
+        .z_hold (z_hold), .file_base (file_base), .file_len (file_len),
+        .file_stat (file_stat),
         .z_mc (z_mc), .z_ts (z_ts), .z_alt (z_alt),
         .z_would_boundary (z_would_boundary), .t80_reg (t80_reg),
         .ssp_active (ssp_active), .osd_esc_en (osd_esc_en),

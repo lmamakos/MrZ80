@@ -90,6 +90,7 @@ module tb_panel;
     ssp_top #(.STEP_TIMEOUT_T(25'd200_000)) u_dut (
         .clk (clk), .rst_n (rst_n),
         .osd_ok (1'b1), .osd_esc_en (1'b0), .osd_enter (1'b0), .osd_vid (1'b0),
+        .z_hold (1'b0), .file_base (28'd0), .file_len (24'd0), .file_stat (32'd0),
         .fp_present (fp_present), .fp_esc (fp_esc), .fp_sw (fp_sw), .fp_fn (fp_fn),
         .fp_enc_cnt (fp_cnt), .fp_enc_commit (fp_commit), .fp_enc_dbl (fp_dbl),
         .fp_ven (), .fp_vframe (), .fp_frame (72'd0), .fp_frame_tick (1'b0),

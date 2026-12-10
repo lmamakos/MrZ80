@@ -3365,3 +3365,22 @@ green. Quartus 17.0 full compile: 17,441 ALMs (42 %; core 1,043, was 978), 385/5
 M10K, `clk_sys` setup slack 2.25 ns, worst CPU path 4.42 ns, every slack positive
 (the HDMI scaler's 0.29 ns is its usual placement wander); build_id 261207. Not on
 hardware.
+
+### R53 (2026-12-10) — Forth source from an OSD file (D-47)
+
+*Need (owner).* Extend the SSP's Forth without rebuilding the ROM: load a host
+file into SDRAM from the OSD and compile it, as 1 KB blocks (64-column rows) or
+as delimited lines up to an end character; autoload on request. A file system
+(TAR) later.
+
+*Decisions.* Index 7, formerly reserved for MPKG. The download must not reset
+(a reset loses the RAM dictionary), so the Z-80 is parked by BUSRQ for its
+duration instead of being reset, and the SSP bus engine is held. No change to
+the SDRAM controller: the SSP reads through the parked physical client. Block
+`n` is always offset `n`*1024 of an extent; formats differ only in how a unit
+is cut, so a later container only has to supply extents. Autoload reads block 0
+as lines, or as a classic block when it holds neither LF nor NUL; an error
+re-enters the monitor rather than stranding it at the Forth prompt.
+
+*Built.* `ssp_filedl.v`; `FILE_BASE/LEN/STAT`; `loader.fs`; monitor port and
+autoload; `tools/mkforthlib.py`. Not on hardware.

@@ -200,6 +200,8 @@ OSD button). This is the complete menu of the current build:
 | **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
 | **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
 | **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; reloading the core restores the built-in ROM. |
+| **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
+| **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
 | **Reset SSP** | (action) | Restarts the monitor processor only (~1 ms pulse); the Z80 and its memory are untouched. The way out of a hung monitor. |
 | **Reset** | (action) | Restarts the loaded boot image (SDRAM contents survive); the peripherals and the SSP monitor are reset with it (§7). |
 
@@ -330,7 +332,7 @@ image, the CamelFORTH kernel, the BASIC/monitor, or your own program.
 | **OSD Reset** | OSD item **Reset** | **kept** — the loaded image restarts from `$0000` | resets the Z80, its peripherals and the SSP monitor; SDRAM is not re-initialised |
 | **User button** | the MiSTer's user button | kept (restarted) | same depth as OSD Reset |
 | **Reset after Mount** | mounting a `.IMG` with that option = Yes | kept (restarted) | same depth as OSD Reset |
-| **File download** | picking any file in the OSD | the machine is held in reset during the download and for a short stretch after, then restarts | same depth as OSD Reset; a `.MRZ` download is the exception: the Z80 keeps running |
+| **File download** | picking any file in the OSD | the machine is held in reset during the download and for a short stretch after, then restarts | same depth as OSD Reset; the monitor's two files are the exception: with a `.MRZ` the Z80 keeps running, and an **SSP Source File** only pauses it and resets nothing |
 
 Only two things ride through every reset: SDRAM contents (except after a hard
 reset) and the free-running benchmark counters (§13). The SSP monitor's own
@@ -868,7 +870,66 @@ true physical address, regardless of how the MMU currently maps the Z80's four
 windows: handy for checking that a RomWBW bank swap put the bytes where you
 meant.
 
-### 12.5 Monitor firmware and housekeeping
+### 12.5 Loading Forth source from a file
+
+The monitor's Forth can compile source from a file on the MiSTer, so tools can
+be kept on the PC and loaded when needed.
+
+1. OSD → **SSP Source File** → pick the file. Nothing is reset; words you have
+   already defined stay.
+2. Enter the monitor, type `F`, and load it:
+
+   ```
+   F
+   file-info          \ SIZE 1152 BLOCKS 2 GEN 1
+   0 loadt            \ compile the text from block 0
+   ```
+
+The file may be up to 8 MB. **Block `n` is the 1 KB at offset `n`×1024**, and
+there are two ways to lay text out from there:
+
+- **Lines** ending in LF or CR LF, of any number up to an end character. This is
+  an ordinary text file; a line may be up to 255 characters.
+- **Classic blocks**: 16 rows of 64 characters with no line ends.
+
+| Word | Function |
+|------|----------|
+| `n LOADT` | Compile lines from block `n` up to a NUL byte or the end of the file. |
+| `n c LOAD-UNTIL` | The same, ending at character `c` (`26` for a CP/M `^Z`). |
+| `n LISTT`, `n c LIST-UNTIL` | Show those lines, numbered, without compiling. Any key stops. |
+| `n LOAD`, `first last THRU` | Compile classic blocks. |
+| `n LIST` | Show a classic block. |
+| `n BLOCK ( -- addr )` | The block's 1 KB in memory, read only. |
+| `FILE-INFO` | Size, block count and load count of the current file. |
+
+Loaded text may itself use these words (four levels deep). An error stops the
+load and says where: `STOPPED IN BLOCK 2 LINE 14`. A comment `( … )` or a
+string cannot cross a line, and a block number is read in the current number
+base like any other number.
+
+**Several tools in one file.** `tools/mkforthlib.py` packs source files into a
+library: each starts on a block boundary, and block 0 is an index in comments.
+
+```sh
+tools/mkforthlib.py -o tools.fth --load util.fs  util.fs probes.fs
+```
+
+`0 LISTT` shows the index, `n LOADT` loads the file starting at block `n`, and
+`--load` makes block 0 load the named files itself.
+
+**Autoload.** With OSD **SSP Autoload: On**, the monitor compiles block 0 of
+each new file on its own, and again after a monitor reset or an OSD **Reset**.
+Block 0 is read as lines; it is taken as a classic block only if it holds
+neither a line feed nor a NUL. Autoload happens while the monitor is waiting:
+with the Z80 running, or at the `.` prompt before you start typing. It does not
+happen at the Forth `F` prompt (type `mon`, or load by hand). Output printed
+while the Z80 owns the console is not seen; if the load fails, the next
+monitor banner says `AUTOLOAD FAILED`, and `0 LOADT` shows why.
+
+Loading needs a Z80 boot image to have been loaded, and pauses the Z80 briefly
+for each line read.
+
+### 12.6 Monitor firmware and housekeeping
 
 - The monitor is a 128 KB ROM image built into the core, and a `.MRZ` file
   replaces it: pick `mrz80-ssp.mrz` (or a newer one) with **SSP Monitor ROM**.

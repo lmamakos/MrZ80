@@ -375,6 +375,20 @@ $0000FFFF constant SSP_HIST_ENT5_IY ( field 15:0 )
 $20000184 constant SSP_BP_HOOK ( RW | breakpoint hook mask: a set bit makes breakpoint slot n a HOOK slot. A hit of only hook slots parks the Z80 as usual (BP_HIT, BP_HIT_ADDR/PC and IRQ_PENDING.BPn latch) but does NOT hand the console to the monitor (CTRL.CONSOLE_OWN stays 0), so the Z80's serial/video console is undisturbed while firmware runs the slot's Forth word and releases the Z80 again. A hit that includes any non-hook slot hands over as before )
 $0000000F constant SSP_BP_HOOK_SLOTS ( field 3:0 )
 
+$20000188 constant SSP_FILE_BASE ( R | physical SDRAM address of the OSD file window (8 MB); read the file with MD=1 )
+$0FFFFFFF constant SSP_FILE_BASE_ADDR ( field 27:0 )
+
+$2000018C constant SSP_FILE_LEN ( R | bytes of the last file loaded with OSD SSP Source File; survives every reset but a hard one )
+$00FFFFFF constant SSP_FILE_LEN_LEN ( field 23:0 )
+
+$20000190 constant SSP_FILE_STAT ( R | OSD file state: BUSY = download in progress; VALID = a file is present; TRUNC = it was longer than the window; ERR = the Z80 never released the bus and the file was discarded; GEN counts completed downloads; AUTO = the OSD SSP Autoload switch )
+$00000001 constant SSP_FILE_STAT_BUSY ( field 0:0 )
+$00000002 constant SSP_FILE_STAT_VALID ( field 1:1 )
+$00000004 constant SSP_FILE_STAT_TRUNC ( field 2:2 )
+$00000008 constant SSP_FILE_STAT_ERR ( field 3:3 )
+$00000010 constant SSP_FILE_STAT_AUTO ( field 4:4 )
+$0000FF00 constant SSP_FILE_STAT_GEN ( field 15:8 )
+
 $20000FF0 constant SSP_DEC_ERR_COUNT ( R | unimplemented-offset counter (saturating) )
 $000000FF constant SSP_DEC_ERR_COUNT_COUNT ( field 7:0 )
 

@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist
+.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -66,6 +66,7 @@ p1a:
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
+	  ssp/rtl/ssp_filedl.v \
 	  -Mdir sim/ssp/obj_p1a
 
 # trace-instrumented twin for problem triage (+VCD -> sim/ssp/p1a.vcd)
@@ -77,6 +78,7 @@ p1a-vcd:
 	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
 	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
+	  ssp/rtl/ssp_filedl.v \
 	  -Mdir sim/ssp/obj_p1adbg
 
 # "G aaaa" (D-02/D-39): reset vent + reset-vector JP injector.
@@ -121,6 +123,14 @@ interval-timer:
 # are proven on the real T80 by `make -C sim bp` (Verilator, seconds)
 hist:
 	$(ROOT)/sim/ssp/run_hist.sh
+
+# SSP source files: the OSD download into SDRAM (Verilator --binary) and the
+# Forth loader that reads it (qemu)
+filedl:
+	$(ROOT)/sim/ssp/run_filedl.sh
+
+loader:
+	python3 -B $(ROOT)/sim/ssp/loader_test.py
 
 # MuxLink physical layer (doc/MUXLINK_DESIGN.md): UART at 1 and 2 Mbaud
 # against a peer 2% fast and slow (Icarus Verilog, seconds)

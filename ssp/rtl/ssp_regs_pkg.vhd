@@ -382,6 +382,20 @@ package ssp_regs_pkg is
     constant C_SSP_BP_HOOK        : natural := 536871300;  -- 0x20000184 RW | breakpoint hook mask: a set bit makes breakpoint slot n a HOOK slot. A hit of only hook slots parks the Z80 as usual (BP_HIT, BP_HIT_ADDR/PC and IRQ_PENDING.BPn latch) but does NOT hand the console to the monitor (CTRL.CONSOLE_OWN stays 0), so the Z80's serial/video console is undisturbed while firmware runs the slot's Forth word and releases the Z80 again. A hit that includes any non-hook slot hands over as before
     constant C_SSP_BP_HOOK_SLOTS        : natural range 0 to 31 := 3;  -- field 3:0
 
+    constant C_SSP_FILE_BASE      : natural := 536871304;  -- 0x20000188 R | physical SDRAM address of the OSD file window (8 MB); read the file with MD=1
+    constant C_SSP_FILE_BASE_ADDR         : natural range 0 to 31 := 27;  -- field 27:0
+
+    constant C_SSP_FILE_LEN       : natural := 536871308;  -- 0x2000018C R | bytes of the last file loaded with OSD SSP Source File; survives every reset but a hard one
+    constant C_SSP_FILE_LEN_LEN          : natural range 0 to 31 := 23;  -- field 23:0
+
+    constant C_SSP_FILE_STAT      : natural := 536871312;  -- 0x20000190 R | OSD file state: BUSY = download in progress; VALID = a file is present; TRUNC = it was longer than the window; ERR = the Z80 never released the bus and the file was discarded; GEN counts completed downloads; AUTO = the OSD SSP Autoload switch
+    constant C_SSP_FILE_STAT_BUSY         : natural range 0 to 31 := 0;  -- field 0:0
+    constant C_SSP_FILE_STAT_VALID        : natural range 0 to 31 := 1;  -- field 1:1
+    constant C_SSP_FILE_STAT_TRUNC        : natural range 0 to 31 := 2;  -- field 2:2
+    constant C_SSP_FILE_STAT_ERR          : natural range 0 to 31 := 3;  -- field 3:3
+    constant C_SSP_FILE_STAT_AUTO         : natural range 0 to 31 := 4;  -- field 4:4
+    constant C_SSP_FILE_STAT_GEN          : natural range 0 to 31 := 15;  -- field 15:8
+
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0
 

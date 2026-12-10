@@ -1,6 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-09** (Life benchmark, SSP leg rewritten: 32 board cells per
+Updated: **2026-12-10** (**Forth source loader** (R53): OSD "SSP Source File" / "SSP
+Autoload", `ssp_filedl.v`, `ssp/fw/apps/loader.fs`, `tools/mkforthlib.py`;
+simulation only, not on hardware — §4.7) · **2026-12-09** (Life benchmark, SSP leg rewritten: 32 board cells per
 word, Dazzler x4 mode, four fixed cases; 7.8 / 3.8 ms per generation on the
 Dazzler (soup / R-pentomino) and 1.2 / 0.49 ms on the panel on the p1a lane,
 `lifebench_check.py` green; `forth_rom.mif` rebuilt; not on hardware.  All
@@ -77,6 +79,7 @@ Planning documents are not kept outside `doc/`.
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
+| R53 Forth source loader (D-47) | **Built; simulation only; not on hardware.** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
 | R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
 
 ### 1.2 What is on hardware
@@ -363,7 +366,7 @@ The timer interacts with the SSP: `n_INT_ssp` (`ssp_int_hold`) masks `INT` durin
 | Item | Decision | Revisit when |
 |---|---|---|
 | **Watchdog completion** (`WDG_PARK` release/demote, D-13/R-24) | **Deferred, and the solution changes shape:** a Forth multitasker with a dedicated watchdog task that judges liveness (§4.2), instead of kicking from the key-wait loop. Until then `WDG_PARK` only latches; recovery is OSD **Reset SSP**. Background and the old options A/B/C: `SSP_DESIGN.md` §17 R45 | after the multitasker has been exercised (§4.2) |
-| **`MPKG`** (OSD index 7 source packs, R-29 "MPKG auto-eval", P2 "MPKG auto-eval polish") | **Deferred pending need:** no driver for it today; image mounts and on-board `compiletoflash` cover current use. Index 7 stays reserved; the R-29 MPKG item and the P2 polish item are off the exit criteria | someone needs to extend the monitor without the toolchain |
+| **`MPKG`** (OSD index 7 source packs, R-29 "MPKG auto-eval", P2 "MPKG auto-eval polish") | **Superseded by R53:** index 7 is now the source-file loader (§4.7), which covers the need without a pack format | — |
 | **T-state / machine-cycle stepping** and T80 MC/TS/ALT export completion | **Shelved**, unscheduled | no trigger; `S` stays instruction-granular |
 
 ### 4.2 Forth multitasker (R46): integrated; watchdog task is next
@@ -661,6 +664,25 @@ show: that the registers are settled at the sample point at the board's real clo
 bench proves it on the T80 at the production 1-in-5 enable), and that no `T` line reads
 `(NOT MAPPED NOW)` or `RD ERR` for code in SDRAM.
 
+
+### 4.7 Forth source loader (R53, D-47): built, simulation only
+
+OSD index 7 → `ssp/rtl/ssp_filedl.v` → SDRAM `0x7000000` (8 MB). The download
+asserts BUSRQ (core `ext_busrq`/`ext_grant`), holds the SSP bus engine
+(`z_hold`) and resets nothing. `FILE_BASE/LEN/STAT` (0x188-0x190).
+`ssp/fw/apps/loader.fs` is the portable core; its port (`ld-read` over the
+physical client) and autoload are in `monitor.fs`.
+
+Hardware check, with CP/M running: load a file and see CP/M carry on and
+earlier SSP words survive; reload a changed file; core restart with the file
+and **SSP Autoload** remembered; `*` file filter in the OSD; a large file.
+
+Limits: needs a boot image loaded (`ssp_mem_client` is in reset without one);
+no autoload at the `F` prompt; read only. Next, if wanted: a TAR member as an
+extent (`ld-extent`), and the same words for CamelFORTH.
+
+The Life bench is to move out of the monitor into a loadable file once this has
+been tested on hardware (owner).
 
 ## 5. Owner questions outstanding
 

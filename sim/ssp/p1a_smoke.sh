@@ -28,7 +28,7 @@ APP=ssp/fw/build/mecrisp-ssp-app.hex
 WORK=/tmp/opencode/p1a-smoke; mkdir -p "$WORK"
 
 [ -x "$MODEL" ] || { echo "FAIL: model missing -- run: make -C sim p1a"; exit 1; }
-if [ ! -f "$APP" ] || [ ssp/fw/apps/monitor.fs -nt "$APP" ] || [ forth/disasm/z80dis.fth -nt "$APP" ] || [ ssp/fw/terminal.s -nt "$APP" ]; then
+if [ ! -f "$APP" ] || [ ssp/fw/apps/monitor.fs -nt "$APP" ] || [ forth/disasm/z80dis.fth -nt "$APP" ] || [ ssp/fw/apps/loader.fs -nt "$APP" ] || [ ssp/fw/terminal.s -nt "$APP" ]; then
   echo "(building the monitor dictionary: sim/ssp/dictbuild.sh)"
   sim/ssp/dictbuild.sh > "$WORK/dictbuild.log" 2>&1 \
     || { echo "FAIL: dictionary build"; tail -15 "$WORK/dictbuild.log"; exit 1; }
@@ -36,7 +36,7 @@ fi
 
 fail=0
 # PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJKLMN}" == *$1* ]]; }
+want() { [[ "${PARTS:-ABCDEFGHIJKLMNOPQ}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -1059,7 +1059,7 @@ TAG=M
   printf '0 $20000168 ! $20000174 @ hex. cr\r'      # newest entry: ENT2 = A F B C
   printf '$20000160 @ hex. cr\r'                    # HIST_CTL: EN (recording back on after T)
   printf '$20000164 @ $1F0000 and hex. cr\r'        # HIST_STAT.LOG2DEPTH = 12
-} | runmodel M +OM=1 +LINEWAIT=2 +QUIET=150000
+} | runmodel M +OM=1 +LINEWAIT=2 +QUIET=600000
 echo "--- Part M console ---"; cat "$WORK/M.norm.log"
 check "help lists T"                                  '^T \[N\] \[R\]  '
 check "help lists T CLEAR|ON|OFF"                     '^T CLEAR[|]ON[|]OFF '
@@ -1204,6 +1204,64 @@ n_x0=$(grep -aEc 'p1a-bp .*slots=0001 type=001 addr=eefc100' "$WORK/N.events.log
   || { echo "  FAIL: expected 20 execute hits, got $n_x0"; fail=1; }
 absent "no unknown words"                             'not found'
 if grep -aq 'p1a-ERR' "$WORK/N.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part N)"; fail=1; fi
+fi
+
+# ---- Part O: OSD source file -> SDRAM (ssp_filedl) -> Forth loader -------------
+# The file arrives while the guest runs (it is paused, not reset); block 0 is
+# NUL-terminated lines, block 1 classic 64-column rows.
+if want O; then
+echo "--- Part O: source file load"
+python3 - "$WORK" <<'PYEOF'
+import sys
+text = b': sq dup * ;\r\n\\ comment\r\n7 sq .\r\n'
+rows = [': cube dup sq * ;', '3 cube .']
+data = text.ljust(1024, b'\0') + b''.join(r.ljust(64).encode() for r in rows)
+open(sys.argv[1] + '/file.hex', 'w').write(''.join('%02x\n' % b for b in data))
+open(sys.argv[1] + '/file.len', 'w').write(str(len(data)))
+PYEOF
+TAG=O
+{ printf '\x01\x1d\x01F\rfile-info\r0 loadt\r1 load\rmon\rE 0 3\r'; } \
+  | runmodel O +OM=1 +LINEWAIT=1 +FILE="$WORK/file.hex" +FILE_LEN="$(cat "$WORK/file.len")" +FILE_AT=200000
+ev    "file arrived whole"              '^\[p1a-file @[0-9]+\] end len=1152'
+check "file-info"                       'SIZE 1152 +BLOCKS 2 +GEN 1'
+check "delimited text compiled and ran" '49  ?ok\.'
+check "classic block compiled and ran"  '27  ?ok\.'
+check "monitor still works afterwards"  '^0000: C3 00 01'
+absent "no loader errors"               'FAILED|STOPPED|not found|NOT PARKED'
+fi
+
+# ---- Part P: autoload.  The file arrives while the guest owns the console; the
+# monitor loads block 0 by itself, and the words are there after the escape.
+if want P; then
+echo "--- Part P: autoload"
+python3 - "$WORK" <<'PYEOF'
+import sys
+data = b'\\ index\r\n: auto-t 6 7 * ;\r\n'
+open(sys.argv[1] + '/auto.hex', 'w').write(''.join('%02x\n' % b for b in data))
+open(sys.argv[1] + '/auto.len', 'w').write(str(len(data)))
+PYEOF
+TAG=P
+{ printf '\x01\x01\x01\x01\x01\x1d\x01F\rauto-t .\r'; } \
+  | runmodel P +OM=1 +LINEWAIT=1 +AUTOLOAD +FILE="$WORK/auto.hex" \
+      +FILE_LEN="$(cat "$WORK/auto.len")" +FILE_AT=2000000
+check "autoloaded word is there"    '42  ?ok\.'
+absent "no failure reported"        'AUTOLOAD FAILED|not found'
+fi
+
+# ---- Part Q: autoload while the monitor sits idle at its prompt ----------------
+# The file arrives after the escape; waiting there must not starve WDG_PARK.
+if want Q; then
+echo "--- Part Q: autoload at the prompt"
+TAG=Q
+{ printf '\x1d'; printf '\x01%.0s' $(seq 60); printf 'F\rauto-t .\r'; } \
+  | runmodel Q +OM=1 +LINEWAIT=1 +AUTOLOAD +FILE="$WORK/auto.hex" \
+      +FILE_LEN="$(cat "$WORK/auto.len")" +FILE_AT=8000000
+check "loaded at the prompt, word is there" '42  ?ok\.'
+absent "no failure reported"        'AUTOLOAD FAILED|not found|NOT PARKED'
+ev    "file arrived after the banner" '^\[p1a-file @8000000\] start'
+if grep -aq 'WDG_PARK expired' "$WORK/Q.events.log"; then
+  echo "  FAIL: WDG_PARK expired while autoload waited at the prompt"; fail=1
+else echo "  ok: WDG_PARK never expired"; fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"
