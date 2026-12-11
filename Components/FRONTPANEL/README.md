@@ -41,8 +41,8 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 * Colours are handled as **plain RGB everywhere software can see**. The
   GRB byte reordering the WS2812 wire requires happens internally
   immediately before the PHY and never appears on a port.
-* Profile RAM (colours, maps, framebuffer) **re-initializes on every
-  reset** (~2050 clk for 256 LEDs × 8 profiles) from the loaded profile
+* Profile RAM, the framebuffer and its colours **re-initialize on every
+  reset** (~2050 clk for 256 LEDs × 8 profiles): profiles from the loaded
   file or the built-in defaults; the first refresh waits for it. This
   means Z-80 modifications to profiles deliberately do not survive a
   reset, and simulation (GHDL) matches hardware — no hidden
@@ -78,13 +78,27 @@ downto 0)`, so the decoder sets the base).
 | `+0` | R/W | Global brightness (scale8 factor; `0xFF` ≈ full, `0x00` off). |
 | `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset; the combined value saturates at the map-entry width, never wraps). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Meaningless only for chains up to 255 bits; see *Long capture chains*. |
 | `+2` | R/W | Global pointer (LED index used by `+3`, `+5`, `+6`). |
-| `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. |
+| `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. Writes the framebuffer colour map when `+4` bit 0 is 1, else the active profile — see *Framebuffer mode*. |
 | `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. Bits 3:2 = lamp model: `00` snapshot, `01` LED (default), `10` incandescent, `11` reserved (acts as LED): see *Duty-cycle display and lamp models*. Bits 7:4 read 0. Reset value `0x06`. |
 | `+5` | R/W | Mapping-table entry of the profile at the pointer (low byte). Reads and writes auto-advance the pointer. |
 | `+6` | R/W | Framebuffer bit at the pointer. Reads and writes auto-advance. |
 | `+7` | R/W | Active profile number (low 3 bits, reads 0..7, 0 after reset). |
 
 Pointer auto-advance on `+3`/`+5`/`+6` wraps at `NUM_LEDS` back to 0.
+
+### Framebuffer mode
+
+With `+4` bit 0 set, each LED shows its own framebuffer bit (`+6`) instead
+of a capture-chain signal, in colours from a separate **framebuffer colour
+map**: one ON and OFF colour per LED, shared by no profile. It is yellow ON
+(`#FFFF00`) and black OFF after every reset.
+
+`+3` writes whichever colours are on show, so **enable framebuffer mode
+before setting its colours**. Colours written while bit 0 is 0 go into the
+active profile. The framebuffer colours are kept across mode switches until
+the next reset, so a program that depends on particular colours should set
+them. The profiles are left as they were, and clearing bit 0 brings the
+signal display back unchanged.
 
 ### Refresh hold-off (`+4` bit 1, default on)
 
@@ -158,8 +172,8 @@ physical LEDs:
   position 0 is the first bit shifted out of the chain), and
 - the **ON** and **OFF** RGB colours.
 
-Brightness (`+0`), the mode (`+4`) and the framebuffer (`+6`) are
-global, not per profile.
+Brightness (`+0`), the mode (`+4`), the framebuffer (`+6`) and the
+framebuffer colour map are global, not per profile.
 
 * **Selecting (software):** write the profile number to `+7`. The choice
   is latched at the start of each refresh frame, so a switch never shows
@@ -168,14 +182,17 @@ global, not per profile.
   (`Software`, `0`..`7`) overrides which profile the LEDs show, on the
   fly, without resetting or stalling the CPU — and invisibly to
   software: `+7` still reads back what the Z-80 wrote, and `+3`/`+5`
-  writes still go to the Z-80's own selected profile. `Software`
+  writes still go to the Z-80's own selected profile. Picking a number
+  also switches the panel from framebuffer mode back to mirroring (`+4`
+  bit 0 reads back 0), which recovers the signal display after a program
+  leaves a bitmap up; a program may switch it on again. `Software`
   (default) means no override. The value is sampled once per frame and
   is saved in the MiSTer settings.
 * **Defaults:** with no profile file loaded, all 8 profiles are the
   identity map (LED *n* shows chain bit *n*) with ON = `#FF0001`,
   OFF = `#000009`.
-* **Z-80 modifications** (`+3`, `+5`) apply to the Z-80-selected
-  profile and persist across profile switches — but **any reset**
+* **Z-80 modifications** (`+3` outside framebuffer mode, `+5`) apply to
+  the Z-80-selected profile and persist across profile switches — but **any reset**
   (including OSD Reset) re-initialises all profiles from the loaded
   file, or from the defaults.
 * **Profile file:** the OSD item **Front Panel Profiles** (config-string
@@ -189,7 +206,8 @@ global, not per profile.
 * **Storage:** `FP_RAM_Store` holds the working RAM (`color_ram`,
   `map_ram`: 2048 entries addressed `{profile, led}`) plus a pristine
   copy of the loaded file (`pri_ram`) used to restore the working copy
-  on every reset.
+  on every reset. The framebuffer's colours are in a separate 256-entry
+  RAM (`fb_color_ram`).
 
 ### Signal colours (authoring-time)
 

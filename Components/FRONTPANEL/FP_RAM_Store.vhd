@@ -5,7 +5,9 @@
 -- (8) *profiles*; each profile is, per physical LED:
 --   * color_ram : 48 bits = ON colour (R,G,B) & OFF colour (R,G,B)
 --   * map_ram   : MAP_W bits = capture-chain bit index feeding that LED
--- plus one GLOBAL (not per-profile) framebuffer bit per LED (fb_ram).
+-- plus, GLOBAL (not per-profile) and used by framebuffer mode only, one
+-- framebuffer bit per LED (fb_ram) and one ON & OFF colour pair per LED
+-- (fb_color_ram), so a bitmap program's colours never touch a profile.
 -- The map is MAP_W bits wide -- ceil(log2(CHAIN_BITS+1)): 8 bits up to a
 -- 255-bit chain, 11 for 1024 (see FrontPanel_Subsystem.map_width). The
 -- width deliberately leaves headroom so a beyond-chain map value (>= the
@@ -13,7 +15,8 @@
 -- everything else is unchanged.
 --
 -- color_ram/map_ram are addressed by {profile(3), led(8)} (2048
--- entries); fb_ram by led(8) only.
+-- entries); fb_ram and fb_color_ram by led(8) only. fb_sel routes a
+-- Port A colour write to fb_color_ram instead of color_ram.
 --
 -- Profile ROM image ("pristine" store)
 -- ------------------------------------
@@ -23,7 +26,8 @@
 -- Every time reset is asserted, an init sequencer copies ALL 2048
 -- entries from pri_ram into color_ram/map_ram when profile_loaded = '1',
 -- or writes the built-in defaults (identity map, DEFAULT_COLOR) when it
--- is '0'. The Z-80 may then modify the working RAMs freely; those
+-- is '0'. Either way the framebuffer is cleared and its colours return to
+-- DEFAULT_FB_COLOR. The Z-80 may then modify the working RAMs freely; those
 -- modifications persist across profile switches but are discarded by
 -- the next reset (which re-copies from pri_ram / the defaults).
 --
@@ -76,6 +80,7 @@ entity FP_RAM_Store is
         we_color      : in  std_logic;
         we_map        : in  std_logic;
         we_fb         : in  std_logic;
+        fb_sel        : in  std_logic;   -- colour writes go to the framebuffer's
         din_color     : in  std_logic_vector(47 downto 0);
         din_map       : in  unsigned(MAP_W-1 downto 0);
         din_fb        : in  std_logic;
@@ -86,6 +91,7 @@ entity FP_RAM_Store is
         profile_b     : in  unsigned(2 downto 0);
         addr_b        : in  unsigned(7 downto 0);
         dout_color_b  : out std_logic_vector(47 downto 0);
+        dout_fb_color_b : out std_logic_vector(47 downto 0);
         dout_map_b    : out unsigned(MAP_W-1 downto 0);
         dout_fb_b     : out std_logic
     );
@@ -99,11 +105,18 @@ architecture rtl of FP_RAM_Store is
     -- off = dim blue (R=0x00,G=0x00,B=0x09), identity mapping.
     constant DEFAULT_COLOR : std_logic_vector(47 downto 0) := x"FF0001000009";
 
+    -- Framebuffer mode colours: on = yellow, off = black.
+    constant DEFAULT_FB_COLOR : std_logic_vector(47 downto 0) := x"FFFF00000000";
+
     constant NUM_ENTRIES : integer := 2048;   -- 8 profiles x 256 LEDs
 
     type color_mem_t is array (0 to NUM_ENTRIES-1) of std_logic_vector(47 downto 0);
     signal color_ram : color_mem_t;
     attribute ramstyle of color_ram : signal is "M10K";
+
+    type fb_color_mem_t is array (0 to 255) of std_logic_vector(47 downto 0);
+    signal fb_color_ram : fb_color_mem_t;
+    attribute ramstyle of fb_color_ram : signal is "M10K";
 
     type map_mem_t is array (0 to NUM_ENTRIES-1) of unsigned(MAP_W-1 downto 0);
     signal map_ram : map_mem_t;
@@ -205,8 +218,10 @@ begin
                     map_ram(to_integer(init_wr_addr))   <= resize(init_wr_addr(7 downto 0), MAP_W);
                 end if;
                 fb_ram(to_integer(init_wr_addr(7 downto 0))) <= '0';
+                fb_color_ram(to_integer(init_wr_addr(7 downto 0))) <= DEFAULT_FB_COLOR;
             elsif init_active = '0' then
-                if we_color = '1' then color_ram(to_integer(idx_a)) <= din_color; end if;
+                if we_color = '1' and fb_sel = '0' then color_ram(to_integer(idx_a)) <= din_color; end if;
+                if we_color = '1' and fb_sel = '1' then fb_color_ram(to_integer(addr_a)) <= din_color; end if;
                 if we_map = '1'   then map_ram(to_integer(idx_a))   <= din_map;   end if;
                 if we_fb = '1'    then fb_ram(to_integer(addr_a))   <= din_fb;    end if;
             end if;
@@ -221,6 +236,7 @@ begin
     begin
         if rising_edge(clk) then
             dout_color_b <= color_ram(to_integer(idx_b));
+            dout_fb_color_b <= fb_color_ram(to_integer(addr_b));
             dout_map_b   <= map_ram(to_integer(idx_b));
             dout_fb_b    <= fb_ram(to_integer(addr_b));
         end if;

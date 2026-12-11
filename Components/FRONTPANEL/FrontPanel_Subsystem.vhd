@@ -28,7 +28,8 @@
 --                    (K_DN); L = 256 * (T)^2, so a lamp at low power
 --                    barely glows.
 --   11              reserved, behaves as LED.
--- Framebuffer mode feeds duty 0 or 100% through the same model.
+-- Framebuffer mode feeds duty 0 or 100% through the same model, and takes
+-- each LED's ON/OFF colours from its own colour map instead of a profile's.
 --
 -- Clocking: a single clk (frequency = SYS_CLK Hz) clocks everything.
 -- The PHY bit-time constants are derived from SYS_CLK so the WS2812
@@ -43,9 +44,10 @@
 -- Profiles: there are 8 profiles (selected through port +7). Each
 -- holds, for every physical LED, an ON colour, an OFF colour and the
 -- capture-chain bit index that drives it (the "map"). Brightness (+0),
--- mode (+4) and the framebuffer (+6) are global, not per-profile. The
--- Z-80 can modify the active profile's colours/map through +3/+5; the
--- changes stay in that profile when another one is selected, and are
+-- mode (+4), the framebuffer (+6) and the framebuffer's colour map are
+-- global, not per-profile. While mode bit 0 is 1, +3 writes that colour
+-- map; otherwise the Z-80 modifies the active profile's colours through
+-- +3 (and its map, in either mode, through +5). Profile changes stay in that profile when another one is selected, and are
 -- discarded by the next reset (see below).
 --
 -- Capture chain length: CHAIN_BITS (1..1024, default 256) is the total
@@ -66,7 +68,10 @@
 --
 -- OSD override: the osd_profile input can force the displayed profile
 -- independently of the Z-80 (see its port comment); the Z-80's own
--- selection (+7) and its colour/map edits are unaffected.
+-- selection (+7) and its colour/map edits are unaffected.  Picking a
+-- profile there also switches framebuffer mode off (+4 bit 0), so the
+-- operator can get the signal display back from a program that left the
+-- panel in bitmap mode.
 --
 -- Profile file: a file chosen from the MiSTer OSD (see the fp_dl_*
 -- ports) holds the initial content of all 8 profiles; its format is
@@ -80,7 +85,7 @@
 --
 -- Reset behaviour: FP_RAM_Store re-initializes color_ram/map_ram/
 -- fb_ram (all 8 profiles, from the profile file or the defaults;
--- framebuffer all off) every time reset is asserted, not just
+-- framebuffer all off, its colour map yellow ON / black OFF) every time reset is asserted, not just
 -- once at FPGA power-up, so the front panel comes up in a reproducible
 -- state after every Z-80 reset, with profile 0 selected. This takes
 -- ~2050 clk cycles; the Master Controller (see IDLE state below) waits
@@ -100,7 +105,9 @@
 --              the pointer). Replaces the old, inert fade-rate register.
 --   +2   R/W  global pointer (LED index for +3, +5, +6)
 --   +3   W    colour stream: 6 bytes per LED (on-R, on-G, on-B,
---                    off-R, off-G, off-B); auto-advances pointer.
+--                    off-R, off-G, off-B); auto-advances pointer. Goes to
+--                    the framebuffer colour map if +4 bit 0 is 1, else
+--                    to the active profile.
 --   +4   R/W  mode register (bit 0: 0 = mirror chain, 1 = framebuffer;
 --              bit 1: refresh hold-off, resets to 1 -- while rfsh_n is
 --              low the external capture chain's capture registers are
@@ -202,7 +209,9 @@ entity FrontPanel_Subsystem is
 
         -- OSD profile override. Values 0..7 force that profile onto the
         -- LEDs; any value with bit 3 set ("1xxx", default) means "no
-        -- override": the Z-80's port +7 selection is displayed. Sampled
+        -- override": the Z-80's port +7 selection is displayed. A change to
+        -- a forced value clears mode bit 0 once (+4 reads it back; software
+        -- may set it again). Sampled
         -- once per refresh frame, so changing it on the fly never stalls
         -- or resets anything (at worst one frame is shown with the old
         -- profile). It does not alter port +7 or where Z-80 colour/map
@@ -290,7 +299,12 @@ architecture rtl of FrontPanel_Subsystem is
     -- Profile selected by the Z-80 (port +7) and the profile latched
     -- for the refresh frame currently being sent to the LEDs.
     signal profile_sel   : unsigned(2 downto 0) := (others => '0');
+    signal osd_profile_d : std_logic_vector(3 downto 0) := "1111";
     signal ctrl_profile  : unsigned(2 downto 0) := (others => '0');
+    -- Mode bit 0 latched for the frame, and the colour pair it selects.
+    signal ctrl_fb       : std_logic := '0';
+    signal r_fbcol_b     : std_logic_vector(47 downto 0);
+    signal led_col       : std_logic_vector(47 downto 0);
     signal color_buf     : std_logic_vector(47 downto 0);
 
     -- Edge detection for the Z-80 bus strobes. `clk` runs far faster
@@ -416,12 +430,14 @@ begin
             pri_we => pri_we, pri_addr => pri_addr, pri_data => pri_data,
             profile_a => profile_sel,
             addr_a => global_ptr,
+            fb_sel => mode_reg(0),
             we_color => we_col, we_map => we_map, we_fb => we_fb,
             din_color => color_buf, din_map => map_sat(map_wr10), din_fb => din(0),
             dout_map => dout_map, dout_fb => dout_fb,
             profile_b => ctrl_profile,
             addr_b => ctrl_idx,
-            dout_color_b => r_col_b, dout_map_b => r_map_b, dout_fb_b => r_fb_b
+            dout_color_b => r_col_b, dout_fb_color_b => r_fbcol_b,
+            dout_map_b => r_map_b, dout_fb_b => r_fb_b
         );
 
     -- 1b. Continuous duty-cycle sampler: owns the chain handshake.
@@ -491,6 +507,8 @@ begin
     -- combinational off two registers; the segments gate synchronously.
     capture_freeze <= mode_reg(1) and not rfsh_n;
 
+    led_col <= r_fbcol_b when ctrl_fb = '1' else r_col_b;
+
     -- 2. Z80 I/O Streaming Port Decoder
     --
     -- NOTE: clk runs far faster than the (divided-down) Z-80 clock, so
@@ -510,6 +528,7 @@ begin
             map_hi_wr <= (others => '0');
             mode_reg <= "0110";
             profile_sel <= (others => '0');
+            osd_profile_d <= "1111";
             color_buf <= (others => '0');
             we_col <= '0';
             we_map <= '0';
@@ -568,6 +587,12 @@ begin
                     when "110" => we_fb  <= '1'; pending_incr <= '1';
                     when others => profile_sel <= unsigned(din(2 downto 0)); -- +7
                 end case;
+            end if;
+
+            -- A profile picked in the OSD asks for the signal display.
+            osd_profile_d <= osd_profile;
+            if osd_profile /= osd_profile_d and osd_profile(3) = '0' then
+                mode_reg(0) <= '0';
             end if;
 
             -- Read data path: level-sensitive and unchanged for as
@@ -702,6 +727,7 @@ begin
             ctrl_idx     <= (others => '0');
             ctrl_profile <= (others => '0');
             ctrl_model   <= "01";
+            ctrl_fb      <= '0';
             final_rgb    <= (others => '0');
             phy_start    <= '0';
             lamp_we      <= '0';
@@ -719,8 +745,9 @@ begin
                     -- sees fully-initialized RAM content. A window that
                     -- closes while a frame is still being sent is skipped.
                     if frame_go = '1' and ram_init_done = '1' then
-                        -- Freeze the profile and lamp model for this whole
-                        -- frame so a switch can't mix two of them.
+                        -- Freeze the profile, mode and lamp model for this
+                        -- whole frame so a switch can't mix two of them.
+                        ctrl_fb <= mode_reg(0);
                         if osd_profile(3) = '0' then
                             ctrl_profile <= unsigned(osd_profile(2 downto 0));
                         else
@@ -767,7 +794,7 @@ begin
                     state <= WAIT_MEM2;
 
                 when WAIT_MEM2 =>
-                    -- r_col_b/r_map_b/r_fb_b and lamp_q are valid. Point
+                    -- led_col/r_map_b/r_fb_b and lamp_q are valid. Point
                     -- the sampler's read port at the mapped chain position.
                     if to_integer(r_map_b) < CHAIN_BITS then
                         acc_idx <= resize(r_map_b, 10);
@@ -789,7 +816,7 @@ begin
 
                 when DUTY =>
                     -- Target level L (0..256) for this LED.
-                    if mode_reg(0) = '1' then
+                    if ctrl_fb = '1' then
                         want_on := r_fb_b;                  -- framebuffer
                         if want_on = '1' then tgt_l <= to_unsigned(256, 9);
                         else tgt_l <= (others => '0'); end if;
@@ -842,11 +869,11 @@ begin
                     -- Blend the stored OFF and ON colours (R,G,B order, see
                     -- FP_RAM_Store.vhd) by lvl/256: exact ON at 256, OFF at 0.
                     inv_l := to_unsigned(256, 9) - lvl;
-                    on_c  := unsigned(r_col_b(47 downto 40)); off_c := unsigned(r_col_b(23 downto 16));
+                    on_c  := unsigned(led_col(47 downto 40)); off_c := unsigned(led_col(23 downto 16));
                     mix_r <= resize(on_c * lvl + off_c * inv_l, 16);
-                    on_c  := unsigned(r_col_b(39 downto 32)); off_c := unsigned(r_col_b(15 downto 8));
+                    on_c  := unsigned(led_col(39 downto 32)); off_c := unsigned(led_col(15 downto 8));
                     mix_g <= resize(on_c * lvl + off_c * inv_l, 16);
-                    on_c  := unsigned(r_col_b(31 downto 24)); off_c := unsigned(r_col_b(7 downto 0));
+                    on_c  := unsigned(led_col(31 downto 24)); off_c := unsigned(led_col(7 downto 0));
                     mix_b <= resize(on_c * lvl + off_c * inv_l, 16);
                     state <= SCALE_BRIGHT;
 

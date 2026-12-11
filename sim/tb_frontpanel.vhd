@@ -18,6 +18,8 @@
 --     content after reset; soft reset reloads the file (discarding Z-80
 --     modifications); profile_clear (hard reset) reverts to defaults
 --   * invalid files (bad magic, truncated, too long) are ignored
+--   * framebuffer mode: its own colour map (yellow/black after reset),
+--     +3 writes to it without touching any profile, reset restores it
 --   * mode port +4: resets to 06 (refresh hold-off on, LED lamp model)
 --     and round-trips; with a static pattern the snapshot, LED and
 --     incandescent (settled) lamp models all show exact ON/OFF colours.
@@ -175,6 +177,9 @@ begin
         variable f_map  : int_arr_t;          -- model: profile file content
         variable f_col  : rgb_arr_t;
         variable loaded : boolean := false;
+        constant FB_DEFAULT : std_logic_vector(47 downto 0) := x"FFFF00000000";
+        type fb_col_t is array (0 to NL-1) of std_logic_vector(47 downto 0);
+        variable m_fbcol : fb_col_t := (others => FB_DEFAULT);
         variable bytes  : file_t;
         variable nbytes : integer;
         variable errors : integer := 0;
@@ -376,6 +381,31 @@ begin
         end procedure;
 
         variable d : integer;
+
+        procedure set_fb_color(led, onr, ong, onb, offr, offg, offb : integer) is
+        begin
+            io_wr(2, led);
+            io_wr(3, onr); io_wr(3, ong); io_wr(3, onb);
+            io_wr(3, offr); io_wr(3, offg); io_wr(3, offb);
+            m_fbcol(led) := rgb(onr, ong, onb) & rgb(offr, offg, offb);
+        end procedure;
+
+        -- Framebuffer frame: every third LED on.
+        procedure compare_fb(tag : string) is
+            variable c, e : std_logic_vector(23 downto 0);
+        begin
+            for i in 0 to NL-1 loop
+                if i mod 3 = 0 then c := m_fbcol(i)(47 downto 24);
+                else c := m_fbcol(i)(23 downto 0); end if;
+                e := std_logic_vector(to_unsigned(sc(to_integer(unsigned(c(23 downto 16)))), 8))
+                   & std_logic_vector(to_unsigned(sc(to_integer(unsigned(c(15 downto 8)))), 8))
+                   & std_logic_vector(to_unsigned(sc(to_integer(unsigned(c(7 downto 0)))), 8));
+                if last_frame(i) /= e then
+                    fail("LED " & integer'image(i) & " got " & to_hstring(last_frame(i))
+                         & " want " & to_hstring(e) & " in " & tag);
+                end if;
+            end loop;
+        end procedure;
     begin
         build_file;
 
@@ -569,6 +599,70 @@ begin
         wait_frames(2);
         compare_frame(2, "T7 Z-80 edits of p2 retained");
         report "ok: T7";
+
+        ---------------------------------------------------------------
+        report "T8: picking an OSD profile leaves framebuffer mode";
+        io_rd(4, d);
+        io_wr(4, d - (d mod 2) + 1);             -- framebuffer on, all dark
+        wait_frames(2);
+        osd_profile <= "0101";
+        wait_frames(2);
+        compare_frame(5, "T8 forced p5 shows signals");
+        io_rd(4, d);
+        if d mod 2 /= 0 then fail("T8: +4 bit 0 still set"); end if;
+        -- software may take the panel back while the profile stays forced
+        io_wr(4, d + 1);
+        wait_frames(2);
+        io_rd(4, d);
+        if d mod 2 /= 1 then fail("T8: framebuffer not re-enabled"); end if;
+        -- going back to Software changes nothing in the mode
+        osd_profile <= "1111";
+        wait_frames(2);
+        io_rd(4, d);
+        if d mod 2 /= 1 then fail("T8: Software cleared the mode"); end if;
+        -- a retarget between forced profiles clears it again
+        osd_profile <= "0011";
+        wait_frames(2);
+        compare_frame(3, "T8 forced p3 shows signals");
+        report "ok: T8";
+
+        ---------------------------------------------------------------
+        report "T9: framebuffer mode has its own colour map";
+        osd_profile <= "1111";                    -- T8 left an override on
+        do_reset;                                 -- file still loaded
+        select_profile(2);
+        io_wr(4, 7);
+        io_wr(2, 0);
+        for i in 0 to NL-1 loop                   -- every third LED on
+            if i mod 3 = 0 then io_wr(6, 1); else io_wr(6, 0); end if;
+        end loop;
+        wait_frames(2);
+        compare_fb("T9 default colours");
+        set_fb_color(9, 10, 20, 30, 40, 50, 60);  -- LED 9 is on
+        set_fb_color(10, 70, 80, 90, 100, 110, 120);  -- LED 10 is off
+        wait_frames(2);
+        compare_fb("T9 recoloured");
+        io_wr(4, 6);                              -- back to the signals
+        wait_frames(2);
+        compare_frame(2, "T9 profile 2 untouched");
+        io_wr(4, 7);
+        wait_frames(2);
+        compare_fb("T9 colours kept across a mode switch");
+        osd_profile <= "0010";                    -- operator recovers panel
+        wait_frames(2);
+        compare_frame(2, "T9 OSD recovery shows untouched profile");
+        osd_profile <= "1111";
+        do_reset;
+        select_profile(2);
+        io_wr(4, 7);
+        io_wr(2, 0);
+        for i in 0 to NL-1 loop
+            if i mod 3 = 0 then io_wr(6, 1); else io_wr(6, 0); end if;
+        end loop;
+        m_fbcol := (others => FB_DEFAULT);
+        wait_frames(2);
+        compare_fb("T9 reset restores default colours");
+        report "ok: T9";
 
         report "PASS";
         done <= true;

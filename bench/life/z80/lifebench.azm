@@ -44,7 +44,6 @@ TDRE    equ     002h
 DZCTRL  equ     00Eh            ; bit7 enable, bits6:0 window base / 512
 DZMODE  equ     00Fh
 DZ_X4   equ     04Fh            ; x4, 512 bytes, black & white, full white
-FPBRT   equ     0A0h
 FPTR    equ     0A2h            ; front panel pointer
 FPCOL   equ     0A3h            ; colour stream, 6 bytes per LED
 FPMODE  equ     0A4h
@@ -763,8 +762,6 @@ comb32:
 fp_init:
         ld      a,7
         out     (FPMODE),a
-        ld      a,0FFh
-        out     (FPBRT),a
         xor     a
         out     (FPTR),a
         ld      b,a             ; 256 LEDs: on = white, off = dark blue

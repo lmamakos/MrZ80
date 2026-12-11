@@ -260,7 +260,8 @@ Programmatic control lives at `$A0`–`$A7`: global brightness (classic `scale8`
 dimming — these LEDs can be *blinding*), a streaming port that programs each
 LED's ON and OFF color (OFF is usually a dim glow, not dark, so a zeroed
 register still breathes faintly), a 256-entry mapping table per profile, and a
-framebuffer mode for software that just wants to paint. There are **8
+framebuffer mode for software that just wants to paint, with its own colors so
+that painting leaves the profiles alone. There are **8
 profiles** — one can paint the registers, another the buses, another your
 telemetry — switched instantly from software, or **live from the OSD** in a way
 that is completely invisible to the running program (port `$A7` reads back what

@@ -185,7 +185,7 @@ OSD button). This is the complete menu of the current build:
 | **Boot Rom Image** | file picker (`.BIN`/`.ROM`) | The machine's "ROM": streamed into memory and run from address 0. Remembered ("sticky") and auto-loaded at core start. **Backspace** in the picker clears the saved choice. |
 | **8MB Disk Image** | file picker (`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
 | **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
-| **Front Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live, invisibly to the running software. |
+| **Front Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Front Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 | **SD card image** | mount (`.IMG`) | Mounts a disk-image file as the HPS block device at ports `$90`–`$97` (§8). Independent of the physical SD socket; both can be in use at once. Hot-swappable: mounting a new image aborts any transfer in progress. |
@@ -712,6 +712,9 @@ profile can paint the registers, another the buses, another your telemetry.
   invisibly: software still reads back its own selection.
 - **Defaults:** with no profile file loaded, all 8 profiles are the identity
   map (LED *n* shows capture-chain bit *n*) with red-on/dim-red-off colours.
+- **Bitmap mode:** software can paint the LEDs itself (framebuffer mode, port
+  `$A4` bit 0). That mode has its own colours, yellow on black unless the
+  program changes them, so it leaves the profiles as they were.
 - **Brightness:** global, port `$A0` (0–255, `scale8` dimming — these LEDs can
   be *blinding*), or via `MZINFO PANEL BRIGHTNESS`.
 - The exact capture-chain bit layout (which LED number is which signal) is in
