@@ -83,33 +83,53 @@ the left. Same signal names as `esp32/include/muxlink_pins.h`.
   pull-down on its input holds the string quiet while the ESP32 is unpowered
   or booting. The LED string takes its current straight from the supply, not
   through this board.
-
-## 5 V feed and the reverse-blocking diode
-
-`+5V_SUPPLY` (the 5 V that also feeds the LED string) reaches `5VIN` through
-a diode, so that a computer plugged into either USB-C cannot drive current
-back into the MrZ80's supply.
-
-- **The diode protects one direction only.** The other direction, the
-  supply feeding a computer's USB port, depends on the board having its own
-  diode on each USB-C VBUS. Check with the board unpowered and a meter on
-  diode test: from each USB-C's VBUS (red) to `5VIN` (black) should read about
-  0.2 to 0.5 V, and the reverse should read open. If either connector reads
-  near 0 V both ways, `5VIN` is wired straight to that VBUS: then do not plug
-  that connector into a computer while `+5V_SUPPLY` is on, or add a diode
-  there too.
-- **Voltage budget.** The board's regulator looks, from the photo, like an
-  AMS1117-3.3, which needs about 1.1 V of headroom at the ESP32's Wi-Fi
-  transmit peaks (around 0.35 A). A Schottky drops 0.3 to 0.5 V at that
-  current: 5.0 - 0.45 - 1.1 = 3.45 V, enough, but the margin is gone if the
-  5 V sags to 4.75 V under the LED load. So: use a low-Vf Schottky rated well
-  above the current (for example a 3 A part, which drops about 0.35 V at
-  0.35 A), or an ideal-diode IC such as TI's LM66100 (about 80 mohm, so a few
-  tens of millivolts); and run the ESP32's feed from the supply terminals,
-  separately from the LED string's heavy wiring.
-- Put the 470 µF bulk capacitor on `+5V_ESP`, after the diode, close to
-  `5VIN`: the diode stops it from being drained by the LED load.
 - **Pool:** 10 pins (G1, G2, G15, G16, G21, G39-G42, G47), what the board leaves after everything else. Strapping pins are left alone.
+
+## Power: one 5 V supply, and USB VBUS
+
+One 5 V, 10 A supply feeds the MiSTer, the front panel logic, the level
+shifters and this board (`+5V_SUPPLY`, wired to `5VIN` from the supply
+terminals, not along the LED string's heavy wiring). Everything comes up
+together. Inside the enclosure a USB hub serves both of this board's USB-C
+ports and the DE10's USB port; the hub's upstream port is the only connection
+to an outside computer.
+
+That makes the USB **VBUS** wire the only way a second 5 V source can meet
+the supply: through a USB cable, the ESP32 board's (or DE10's) 5 V rail is
+tied to the hub's VBUS, which, depending on the hub, is the outside
+computer's 5 V. Current can then flow from the 10 A supply into the
+computer's port, or the other way.
+
+- **Break VBUS between the hub and the self-powered devices** (both of this
+  board's USB-C ports and the DE10's): short internal cables with VBUS cut, or
+  VBUS-blocking adapters. These devices take their power from the supply and
+  need none from USB, and a self-powered USB device must never drive VBUS
+  anyway. Data and ground stay connected, so the hub and the devices still
+  share the same ground. With VBUS broken, the hub's own power arrangement no
+  longer matters.
+  The ESP32-S3's USB device is expected to enumerate without VBUS present (it
+  then cannot detect a host unplugging, which is irrelevant behind a fixed
+  hub); confirm it on the bench with a VBUS-blocking adapter before cutting
+  cables.
+- **The reverse-blocking diode then becomes optional.** Lay out a footprint for
+  it between `+5V_SUPPLY` and `+5V_ESP` with a solder jumper across it; close
+  the jumper and leave the diode off. If it is ever fitted (for example, the
+  board is used on its own with a computer plugged into it), use a low-Vf
+  Schottky or an ideal-diode IC such as TI's LM66100: the board's regulator
+  looks, from the photo, like an AMS1117-3.3, which needs about 1.1 V of
+  headroom at Wi-Fi transmit peaks (around 0.35 A), so a 0.45 V drop leaves
+  little margin if the 5 V sags.
+- **Board diodes (useful to know).** With the board unpowered and a meter on
+  diode test, from each USB-C's VBUS (red) to `5VIN` (black): about 0.2 to
+  0.5 V one way and open the other means the board has its own diode on that
+  connector; near 0 V both ways means `5VIN` is wired straight to it.
+- Put the 470 µF bulk capacitor on `+5V_ESP`, close to `5VIN`.
+- **Link power sequencing.** With one supply, `VBUS_SENSE` always reads high
+  and `PULLUP_EN` simply turns on at boot. Keep both: they cost four parts and
+  keep the board safe if it is ever powered on its own. What still matters is
+  that the MiSTer loads its menu core and other cores, which may pull
+  `USER_IO[2]`/`[3]` low while the ESP32 drives `LINK_TX`: R2 (330 ohm) caps that
+  at 10 mA, and the link simply stays down until the MrZ80 core runs.
 
 ## USB and UARTs
 

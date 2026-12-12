@@ -18,7 +18,7 @@ connection or a browser terminal.
 | R4 | Hardware flow control (RTS/CTS) is available on the two ESP32 hardware UARTs, driven end-to-end from the ACIA and the link's own flow control. |
 | R5 | General-purpose I/O: as many ESP32 pins as the board leaves free (10 at present), which the Z-80 can configure, drive and read. |
 | R6 | The link is reliable: errors are detected and frames retransmitted (in V1). No byte is lost or duplicated while the link stays up. |
-| R7 | The ESP32 is powered from its own 5 V supply (shared with the 256-LED string), not from the user port. Either side may be powered without the other, without damage or back-powering. |
+| R7 | The ESP32 is not powered from the user port. In the MrZ80 enclosure one 5 V supply feeds the MiSTer, the front panel and the ESP32, but the circuit still allows either side to be powered without the other, without damage or back-powering. |
 | R8 | The ESP32 is managed over Wi-Fi through a web interface: live status, configuration and firmware upgrade (OTA). No management depends on the Z-80. |
 | R9 | The web interface includes a serial terminal for the MrZ80 (the web console of R3), usable from an ordinary browser. |
 | R10 | The Z-80 machine boots and runs normally when the ESP32 is absent, unpowered or mid-upgrade; software writing to a dead port must not hang. |
@@ -52,10 +52,10 @@ connection or a browser terminal.
   - a 330 Ω series resistor in `LINK_RX` limits current during the transitions.
 - The LED string shares the ESP32's 5 V supply; give the ESP32 board its own
   bulk and high-frequency decoupling.
-- The ESP32 board takes that 5 V through a reverse-blocking diode (low-Vf
-  Schottky or ideal-diode IC), so a computer plugged into its USB cannot
-  back-feed the supply. Details and the voltage budget:
-  `Hardware/esp32_pinout.md`.
+- In the enclosure the ESP32's USB ports go to an internal hub; VBUS is
+  broken in those cables so the supply never meets a computer's 5 V. The
+  supply-side diode is then optional (footprint with a bypass jumper).
+  Details: `Hardware/esp32_pinout.md`.
 
 OSD: a new option, **User Port ESP Link**, alongside the existing *Flow
 Control*. When it is on, the link owns `USER_IO[2]`/`[3]` and the user-port

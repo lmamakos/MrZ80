@@ -50,7 +50,7 @@ TOP = [
     ("G21", 21, "pool", "POOL4", "to Z-80 GPIO connector"),
     ("G14", 14, "led", "LED_DATA", "to 74AHCT125 input (10k pull-down); 330R series at the string"),
     ("G13", 13, "uartb", "UB_CTS", "parked: to a 4-pin header, nothing else"),
-    ("5VIN", None, "pwr", "+5V_ESP", "from +5V_SUPPLY through the reverse-blocking diode"),
+    ("5VIN", None, "pwr", "+5V_ESP", "from +5V_SUPPLY; optional diode footprint, bridged by a jumper"),
 ]
 BOTTOM = [
     ("GND", None, "gnd", "GND", "join to MiSTer user-port pin 4 ground"),
@@ -167,10 +167,10 @@ def svg():
              "LINK_TX: 330R to user-port pin 7.   LINK_RX: user-port pin 8; 470R from PULLUP_EN pulls it up.",
              "PULLUP_EN: feeds the 470R; 100k to GND so it is off during reset.",
              "VBUS_SENSE: 10k from user-port +5 V, 15k to GND, 100n to GND.",
-             "LED_DATA: 74AHCT125 on +5V_SUPPLY (before the diode), 10k pull-down on its input, 330R in series at the string.",
+             "LED_DATA: 74AHCT125 on +5V_SUPPLY, 10k pull-down on its input, 330R in series at the string.",
              "UA_*: 3.3 V logic header.  UB_*: 4-pin header, no firmware yet.  POOL0-9: Z-80 GPIO connector.",
-             "Power: +5V_SUPPLY -> reverse-blocking diode (low-Vf Schottky or ideal diode) -> +5V_ESP. Feed it from the",
-             "  supply terminals, not the LED string wiring.  Do not drive the board's 3V3 pins.  Join GND to user-port pin 4."]
+             "Power: +5V_SUPPLY -> optional diode footprint, bridged by a solder jumper -> +5V_ESP, wired from the supply terminals.",
+             "  Break VBUS in the USB cables from the internal hub.  Do not drive the 3V3 pins.  Join GND to user-port pin 4."]
     for k, t in enumerate(notes):
         o.append(f'<text x="20" y="{ly-95+k*15}" font-size="11" fill="{"#000" if k else "#000"}" '
                  f'font-weight="{"bold" if k==0 else "normal"}">{t}</text>')
