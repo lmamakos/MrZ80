@@ -26,8 +26,7 @@ zone over it in the PCB.
 
 ## Check before ordering boards
 
-- **Row spacing** is 25.4 mm, the usual figure for this board family, not
-  measured on yours. Measure centre to centre across the two header rows.
+- **Row spacing** is 25.4 mm, checked on the board.
 - The board outline and antenna box were traced from a photo.
 - The files were written to the KiCad 8 library format and checked for
   structure only (balanced, 42 pins and 42 pads, numbering); they have not

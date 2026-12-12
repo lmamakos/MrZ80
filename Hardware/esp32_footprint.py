@@ -14,7 +14,7 @@ import csv, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PITCH = 2.54
-ROW_SPACING = 25.4          # nominal for this board family; MEASURE before layout
+ROW_SPACING = 25.4          # centre to centre across the two rows; checked on the board
 
 # group -> (colour, meaning)
 G = {
@@ -48,9 +48,9 @@ TOP = [
     ("G48", 48, "nc", "", "free; may be the on-board RGB LED"),
     ("G47", 47, "pool", "POOL9", "to Z-80 GPIO connector"),
     ("G21", 21, "pool", "POOL4", "to Z-80 GPIO connector"),
-    ("G14", 14, "led", "LED_DATA", "to 74AHCT125 input; 330R series at the string"),
+    ("G14", 14, "led", "LED_DATA", "to 74AHCT125 input (10k pull-down); 330R series at the string"),
     ("G13", 13, "uartb", "UB_CTS", "parked: to a 4-pin header, nothing else"),
-    ("5VIN", None, "pwr", "+5V_ESP", "supply from the 5 V that feeds the LED string"),
+    ("5VIN", None, "pwr", "+5V_ESP", "from +5V_SUPPLY through the reverse-blocking diode"),
 ]
 BOTTOM = [
     ("GND", None, "gnd", "GND", "join to MiSTer user-port pin 4 ground"),
@@ -102,14 +102,14 @@ def svg():
     px = lambda mm: mm * S
     left, top = 150, 270
     W = left + px(20 * PITCH) + 330
-    H = top + px(ROW_SPACING) + 270 + 215
+    H = top + px(ROW_SPACING) + 270 + 230
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" '
          f'font-family="Helvetica,Arial,sans-serif">',
          f'<rect width="100%" height="100%" fill="white"/>',
          f'<text x="20" y="30" font-size="20" font-weight="bold">ESP32-S3 board footprint: pin functions</text>',
          f'<text x="20" y="52" font-size="12" fill="#444">Top view (component side), '
          f'USB-C ends to the right, pin 1 at the left of each row. 2 x 21 pins at 2.54 mm; '
-         f'row spacing {ROW_SPACING} mm nominal, MEASURE the real board.</text>']
+         f'row spacing {ROW_SPACING} mm (checked on the board).</text>']
     # approximate board outline (from the photo): antenna overhang left, USB right
     x0, x1 = left - px(9.4), left + px(20 * PITCH + 5.8)
     y0, y1 = top - px(2.0), top + px(ROW_SPACING + 0.7)
@@ -162,14 +162,15 @@ def svg():
     row(BOTTOM, top + px(ROW_SPACING), False, "B")
 
     # legend
-    ly = H - 215
+    ly = H - 215 + 15
     notes = ["External parts (values from Hardware/muxlink_adapter.md):",
              "LINK_TX: 330R to user-port pin 7.   LINK_RX: user-port pin 8; 470R from PULLUP_EN pulls it up.",
              "PULLUP_EN: feeds the 470R; 100k to GND so it is off during reset.",
              "VBUS_SENSE: 10k from user-port +5 V, 15k to GND, 100n to GND.",
-             "LED_DATA: 74AHCT125 on +5V_ESP, 330R in series at the string; give the string its own 5 V feed.",
+             "LED_DATA: 74AHCT125 on +5V_SUPPLY (before the diode), 10k pull-down on its input, 330R in series at the string.",
              "UA_*: 3.3 V logic header.  UB_*: 4-pin header, no firmware yet.  POOL0-9: Z-80 GPIO connector.",
-             "Power: +5V_ESP is the supply; do not back-feed the board's 3V3 pin.  Join GND to user-port pin 4."]
+             "Power: +5V_SUPPLY -> reverse-blocking diode (low-Vf Schottky or ideal diode) -> +5V_ESP. Feed it from the",
+             "  supply terminals, not the LED string wiring.  Do not drive the board's 3V3 pins.  Join GND to user-port pin 4."]
     for k, t in enumerate(notes):
         o.append(f'<text x="20" y="{ly-95+k*15}" font-size="11" fill="{"#000" if k else "#000"}" '
                  f'font-weight="{"bold" if k==0 else "normal"}">{t}</text>')
@@ -294,7 +295,7 @@ def kicad_mod():
     a(f'(footprint "{FP}"\n  (version 20240108)\n  (generator "esp32_footprint.py")\n'
       f'  (generator_version "1.0")\n  (layer "F.Cu")\n'
       f'  (descr "ESP32-S3-N16R8 dev board with 2 x 21 pins at 2.54 mm, plugged into female headers. '
-      f'Row spacing {ROW_SPACING} mm nominal: MEASURE the board before ordering PCBs.")\n'
+      f'Row spacing {ROW_SPACING} mm, checked on the board; outline traced from a photo.")\n'
       f'  (tags "ESP32-S3 devkit header 2x21")\n')
     font = '(effects (font (size 1 1) (thickness 0.15)))'
     a(f'  (property "Reference" "REF**" (at 25.4 -4 0) (layer "F.SilkS") {font})\n')

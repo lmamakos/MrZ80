@@ -52,6 +52,10 @@ connection or a browser terminal.
   - a 330 Ω series resistor in `LINK_RX` limits current during the transitions.
 - The LED string shares the ESP32's 5 V supply; give the ESP32 board its own
   bulk and high-frequency decoupling.
+- The ESP32 board takes that 5 V through a reverse-blocking diode (low-Vf
+  Schottky or ideal-diode IC), so a computer plugged into its USB cannot
+  back-feed the supply. Details and the voltage budget:
+  `Hardware/esp32_pinout.md`.
 
 OSD: a new option, **User Port ESP Link**, alongside the existing *Flow
 Control*. When it is on, the link owns `USER_IO[2]`/`[3]` and the user-port
@@ -90,7 +94,7 @@ look-ahead, so the FPGA frames and deframes in a streaming pipeline.
 | `8` | ACK | no | none; exists only to carry `NR` |
 | `9` | REJ | no | none; `NR` is the frame the receiver wants next |
 | `A` | CREDIT | no | 16-bit absolute receive limit for `CHAN` |
-| `B` | STATUS | no | keepalive: credit limits for all serial channels |
+| `B` | STATUS | no | keepalive: 16-bit channel mask, then the 16-bit receive limit of each channel in the mask, lowest first |
 | `C` | HELLO | no | protocol version, session id, MTU, window, channel count, baud capabilities |
 | `D` | HELLO_ACK | no | the same fields, as accepted |
 
@@ -104,7 +108,7 @@ frame is harmless.
 | 0 | link control (HELLO, STATUS, ACK, REJ) |
 | 1–4 | serial ports 1–4 |
 | 8 | GPIO |
-| 12 | reserved: SSP monitor console |
+| 12 | SSP monitor console (the ESP32's second USB CDC port) |
 | 13–15 | reserved: FujiNet |
 
 ### 3.4 Retransmission (R6)
@@ -125,35 +129,60 @@ channels.
   transmitter is free), or immediately once 4 frames are unacknowledged.
 - **Retransmit timer:** 10 ms. **Retry limit:** 8, then the link is declared
   down.
-- **Keepalive:** a STATUS frame every 20 ms when idle. No valid frame for
+- **Keepalive:** a STATUS frame every 20 ms, whether or not other traffic
+  flows: it is the only repeat of the credit limits, so a lost CREDIT is
+  recovered within 20 ms even when neither side is idle. No valid frame for
   100 ms also declares the link down.
 
 ### 3.5 Link establishment
 
-Either side sends HELLO with a fresh session id at power-up, on link-down and
-when it sees a HELLO. On HELLO/HELLO_ACK both sides zero their sequence
-numbers, empty their retransmit buffers and resend their current MODEM, LINE,
-GPIO and CREDIT state. Bytes that were in unacknowledged frames at that moment
-are lost and counted; this is the only way the link loses data.
+A side that is down sends HELLO with a fresh session id every 10 ms, starting
+at power-up or the moment it declares the link down; while down it ignores
+everything but HELLO and HELLO_ACK.
+
+- Receiving a HELLO, a side answers HELLO_ACK carrying the HELLO's session id,
+  resets and is up, even if it was already up (the peer has restarted).
+- Receiving a HELLO_ACK that carries its own current session id, a side that
+  is down resets and is up. Any other HELLO_ACK is ignored.
+- A HELLO with the same session id as the one that last brought the link up
+  means the HELLO_ACK was lost: it is answered again without a reset.
+  Frames sent in the meantime are recovered by retransmission.
+
+Resetting zeroes the sequence numbers and the per-channel byte counts and
+empties the retransmit buffer; the application then resends its MODEM, LINE
+and GPIO state, and the codec its CREDIT state. Bytes that were in
+unacknowledged frames at that moment are lost and counted; this is the only
+way the link loses data.
+
+Session ids must not repeat from one power-up to the next, or a restarted side
+is mistaken for a lost HELLO_ACK and recovery waits for the retry limit (about
+90 ms). The ESP32 uses its hardware random number generator. The FPGA comes
+out of configuration in the same state every time, so it samples a
+free-running counter at the first byte received from the ESP32, which arrives
+asynchronously.
 
 ### 3.6 Flow control
 
 Per-channel credit, needed because there are no handshake wires and because a
 slow consumer on one channel must not stall the shared retransmission window.
 
-- Each side counts the bytes it has sent on a channel (16-bit, wrapping).
-- The receiver advertises `limit = bytes consumed + FIFO capacity`.
-- The sender may send while its count is below the limit.
+- Each side counts the bytes it has sent and received on a channel (16-bit,
+  wrapping). Both counts restart at zero whenever the link is (re)established.
+- The receiver advertises `limit = bytes received + free FIFO space`. After a
+  reset this is just the free space, so bytes still in the FIFO from before
+  the reset are never counted twice.
+- The sender may send while its count is below the limit; the limit is
+  compared with signed 16-bit arithmetic, so it never moves backwards.
 - A CREDIT frame goes out when the limit has advanced by half the FIFO; every
-  STATUS frame repeats all limits.
+  STATUS frame repeats the limits of all channels that use credit.
 
 Because the receiver never advertises more than it can hold, an accepted DATA
 frame always fits, and the link itself never blocks.
 
 ### 3.7 Performance
 
-A single keystroke is an 8-byte frame, 80 µs on the wire. With 64-byte frames
-the link carries about 90 kB/s of payload, shared by all channels; that is
+A single keystroke is a 7-byte frame, 70 µs on the wire. With 64-byte frames
+the link carries about 85 kB/s of payload (measured in the codec's host test), shared by all channels; that is
 several times what a 10 MHz Z-80 can move through polled ACIAs.
 
 ## 4. FPGA design

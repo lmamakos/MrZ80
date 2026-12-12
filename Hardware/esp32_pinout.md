@@ -37,7 +37,7 @@ the left. Same signal names as `esp32/include/muxlink_pins.h`.
 | 18 | G21 | pool |
 | 19 | G14 | `LED_DATA` |
 | 20 | G13 | `UB_CTS` |
-| 21 | 5VIN | 5 V for the LED level shifter and the board |
+| 21 | 5VIN | `+5V_ESP`: board supply, through the reverse-blocking diode |
 
 ## Bottom header (left to right, 21 pins)
 
@@ -77,8 +77,38 @@ the left. Same signal names as `esp32/include/muxlink_pins.h`.
   link's only other signal) a few pins on, so the adapter circuit (pull-up,
   330 ohm, divider) sits at one spot. `PULLUP_EN` needs a 100 kohm pull-down:
   a GPIO floats during reset and would otherwise feed the FPGA's pin.
-- **LED:** G14 is next to `5VIN`, where the 74AHCT125 level shifter takes its
-  supply. The LED string needs its own 5 V feed, not through the board.
+- **LED:** G14 is next to `5VIN`, so the 74AHCT125 level shifter sits beside
+  the power entry. Power the shifter from `+5V_SUPPLY`, before the diode: after
+  it the rail can fall below the 74AHCT125's 4.5 V minimum. A 10 kohm
+  pull-down on its input holds the string quiet while the ESP32 is unpowered
+  or booting. The LED string takes its current straight from the supply, not
+  through this board.
+
+## 5 V feed and the reverse-blocking diode
+
+`+5V_SUPPLY` (the 5 V that also feeds the LED string) reaches `5VIN` through
+a diode, so that a computer plugged into either USB-C cannot drive current
+back into the MrZ80's supply.
+
+- **The diode protects one direction only.** The other direction, the
+  supply feeding a computer's USB port, depends on the board having its own
+  diode on each USB-C VBUS. Check with the board unpowered and a meter on
+  diode test: from each USB-C's VBUS (red) to `5VIN` (black) should read about
+  0.2 to 0.5 V, and the reverse should read open. If either connector reads
+  near 0 V both ways, `5VIN` is wired straight to that VBUS: then do not plug
+  that connector into a computer while `+5V_SUPPLY` is on, or add a diode
+  there too.
+- **Voltage budget.** The board's regulator looks, from the photo, like an
+  AMS1117-3.3, which needs about 1.1 V of headroom at the ESP32's Wi-Fi
+  transmit peaks (around 0.35 A). A Schottky drops 0.3 to 0.5 V at that
+  current: 5.0 - 0.45 - 1.1 = 3.45 V, enough, but the margin is gone if the
+  5 V sags to 4.75 V under the LED load. So: use a low-Vf Schottky rated well
+  above the current (for example a 3 A part, which drops about 0.35 V at
+  0.35 A), or an ideal-diode IC such as TI's LM66100 (about 80 mohm, so a few
+  tens of millivolts); and run the ESP32's feed from the supply terminals,
+  separately from the LED string's heavy wiring.
+- Put the 470 µF bulk capacitor on `+5V_ESP`, after the diode, close to
+  `5VIN`: the diode stops it from being drained by the LED load.
 - **Pool:** 10 pins (G1, G2, G15, G16, G21, G39-G42, G47), what the board leaves after everything else. Strapping pins are left alone.
 
 ## USB and UARTs

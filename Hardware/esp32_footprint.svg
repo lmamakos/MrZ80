@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1090" height="1060" font-family="Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1090" height="1075" font-family="Helvetica,Arial,sans-serif">
 <rect width="100%" height="100%" fill="white"/>
 <text x="20" y="30" font-size="20" font-weight="bold">ESP32-S3 board footprint: pin functions</text>
-<text x="20" y="52" font-size="12" fill="#444">Top view (component side), USB-C ends to the right, pin 1 at the left of each row. 2 x 21 pins at 2.54 mm; row spacing 25.4 mm nominal, MEASURE the real board.</text>
+<text x="20" y="52" font-size="12" fill="#444">Top view (component side), USB-C ends to the right, pin 1 at the left of each row. 2 x 21 pins at 2.54 mm; row spacing 25.4 mm (checked on the board).</text>
 <rect x="37" y="246" width="792" height="337" rx="6" fill="#f4f4f4" stroke="#777" stroke-dasharray="6 4"/>
 <text x="45" y="415" font-size="12" fill="#a00"><tspan x="45">ANTENNA END</tspan><tspan x="45" dy="15">no copper or</tspan><tspan x="45" dy="15">ground pour</tspan></text>
 <rect x="241" y="318" width="171" height="204" fill="#d8d8d8" stroke="#999"/><text x="327" y="422" font-size="13" text-anchor="middle" fill="#555">ESP32-S3-N16R8 module</text>
@@ -138,21 +138,22 @@
 <circle cx="759.6" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
 <text x="759.6" y="563" font-size="9" text-anchor="middle" fill="#666">B21</text>
 <g transform="translate(763.6,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">3V3</text></g>
-<text x="20" y="749.8" font-size="11" fill="#000" font-weight="bold">External parts (values from Hardware/muxlink_adapter.md):</text>
-<text x="20" y="764.8" font-size="11" fill="#000" font-weight="normal">LINK_TX: 330R to user-port pin 7.   LINK_RX: user-port pin 8; 470R from PULLUP_EN pulls it up.</text>
-<text x="20" y="779.8" font-size="11" fill="#000" font-weight="normal">PULLUP_EN: feeds the 470R; 100k to GND so it is off during reset.</text>
-<text x="20" y="794.8" font-size="11" fill="#000" font-weight="normal">VBUS_SENSE: 10k from user-port +5 V, 15k to GND, 100n to GND.</text>
-<text x="20" y="809.8" font-size="11" fill="#000" font-weight="normal">LED_DATA: 74AHCT125 on +5V_ESP, 330R in series at the string; give the string its own 5 V feed.</text>
-<text x="20" y="824.8" font-size="11" fill="#000" font-weight="normal">UA_*: 3.3 V logic header.  UB_*: 4-pin header, no firmware yet.  POOL0-9: Z-80 GPIO connector.</text>
-<text x="20" y="839.8" font-size="11" fill="#000" font-weight="normal">Power: +5V_ESP is the supply; do not back-feed the board's 3V3 pin.  Join GND to user-port pin 4.</text>
-<text x="20" y="904.8" font-size="13" font-weight="bold">Legend</text>
-<circle cx="27" cy="922.8" r="7" fill="#1f6fd1" stroke="black"/><text x="40" y="926.8" font-size="12">MuxLink to FPGA</text>
-<circle cx="257" cy="922.8" r="7" fill="#2a9d3f" stroke="black"/><text x="270" y="926.8" font-size="12">hardware serial A</text>
-<circle cx="487" cy="922.8" r="7" fill="#9bd3a5" stroke="black"/><text x="500" y="926.8" font-size="12">serial B, parked (wired, no firmware)</text>
-<circle cx="717" cy="922.8" r="7" fill="#e08a00" stroke="black"/><text x="730" y="926.8" font-size="12">LED string</text>
-<circle cx="27" cy="944.8" r="7" fill="#17a2b8" stroke="black"/><text x="40" y="948.8" font-size="12">GPIO pool</text>
-<circle cx="257" cy="944.8" r="7" fill="#d62828" stroke="black"/><text x="270" y="948.8" font-size="12">power</text>
-<circle cx="487" cy="944.8" r="7" fill="#222222" stroke="black"/><text x="500" y="948.8" font-size="12">ground</text>
-<circle cx="717" cy="944.8" r="7" fill="#b0b0b0" stroke="black"/><text x="730" y="948.8" font-size="12">leave unconnected</text>
-<text x="20" y="982.8" font-size="11" fill="#555">Square pad = pin 1 of each row. Outline is approximate, traced from a photo. Pin names after the net are the board silkscreen.</text>
+<text x="20" y="779.8" font-size="11" fill="#000" font-weight="bold">External parts (values from Hardware/muxlink_adapter.md):</text>
+<text x="20" y="794.8" font-size="11" fill="#000" font-weight="normal">LINK_TX: 330R to user-port pin 7.   LINK_RX: user-port pin 8; 470R from PULLUP_EN pulls it up.</text>
+<text x="20" y="809.8" font-size="11" fill="#000" font-weight="normal">PULLUP_EN: feeds the 470R; 100k to GND so it is off during reset.</text>
+<text x="20" y="824.8" font-size="11" fill="#000" font-weight="normal">VBUS_SENSE: 10k from user-port +5 V, 15k to GND, 100n to GND.</text>
+<text x="20" y="839.8" font-size="11" fill="#000" font-weight="normal">LED_DATA: 74AHCT125 on +5V_SUPPLY (before the diode), 10k pull-down on its input, 330R in series at the string.</text>
+<text x="20" y="854.8" font-size="11" fill="#000" font-weight="normal">UA_*: 3.3 V logic header.  UB_*: 4-pin header, no firmware yet.  POOL0-9: Z-80 GPIO connector.</text>
+<text x="20" y="869.8" font-size="11" fill="#000" font-weight="normal">Power: +5V_SUPPLY -> reverse-blocking diode (low-Vf Schottky or ideal diode) -> +5V_ESP. Feed it from the</text>
+<text x="20" y="884.8" font-size="11" fill="#000" font-weight="normal">  supply terminals, not the LED string wiring.  Do not drive the board's 3V3 pins.  Join GND to user-port pin 4.</text>
+<text x="20" y="934.8" font-size="13" font-weight="bold">Legend</text>
+<circle cx="27" cy="952.8" r="7" fill="#1f6fd1" stroke="black"/><text x="40" y="956.8" font-size="12">MuxLink to FPGA</text>
+<circle cx="257" cy="952.8" r="7" fill="#2a9d3f" stroke="black"/><text x="270" y="956.8" font-size="12">hardware serial A</text>
+<circle cx="487" cy="952.8" r="7" fill="#9bd3a5" stroke="black"/><text x="500" y="956.8" font-size="12">serial B, parked (wired, no firmware)</text>
+<circle cx="717" cy="952.8" r="7" fill="#e08a00" stroke="black"/><text x="730" y="956.8" font-size="12">LED string</text>
+<circle cx="27" cy="974.8" r="7" fill="#17a2b8" stroke="black"/><text x="40" y="978.8" font-size="12">GPIO pool</text>
+<circle cx="257" cy="974.8" r="7" fill="#d62828" stroke="black"/><text x="270" y="978.8" font-size="12">power</text>
+<circle cx="487" cy="974.8" r="7" fill="#222222" stroke="black"/><text x="500" y="978.8" font-size="12">ground</text>
+<circle cx="717" cy="974.8" r="7" fill="#b0b0b0" stroke="black"/><text x="730" y="978.8" font-size="12">leave unconnected</text>
+<text x="20" y="1012.8" font-size="11" fill="#555">Square pad = pin 1 of each row. Outline is approximate, traced from a photo. Pin names after the net are the board silkscreen.</text>
 </svg>

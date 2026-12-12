@@ -17,9 +17,9 @@ top,15,G45,45,NC,nc,strapping
 top,16,G48,48,NC,nc,free; may be the on-board RGB LED
 top,17,G47,47,POOL9,pool,to Z-80 GPIO connector
 top,18,G21,21,POOL4,pool,to Z-80 GPIO connector
-top,19,G14,14,LED_DATA,led,to 74AHCT125 input; 330R series at the string
+top,19,G14,14,LED_DATA,led,to 74AHCT125 input (10k pull-down); 330R series at the string
 top,20,G13,13,UB_CTS,uartb,"parked: to a 4-pin header, nothing else"
-top,21,5VIN,,+5V_ESP,pwr,supply from the 5 V that feeds the LED string
+top,21,5VIN,,+5V_ESP,pwr,from +5V_SUPPLY through the reverse-blocking diode
 bottom,1,GND,,GND,gnd,join to MiSTer user-port pin 4 ground
 bottom,2,3V3,,NC,nc,board regulator output; not used
 bottom,3,EN,,NC,nc,reset; optional test point or button

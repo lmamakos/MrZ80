@@ -44,7 +44,7 @@ static bool length_ok(uint8_t type, uint8_t len)
     case MXL_ACK:
     case MXL_REJ:       return len == 0;
     case MXL_CREDIT:    return len == 2;
-    case MXL_STATUS:    return len == 2 * MXL_STATUS_CHANS;
+    case MXL_STATUS:    return len >= 2 && len <= 2 + 2 * MXL_NCHAN && !(len & 1);
     case MXL_HELLO:
     case MXL_HELLO_ACK: return len == HELLO_LEN;
     default:            return false;
@@ -52,6 +52,13 @@ static bool length_ok(uint8_t type, uint8_t len)
 }
 
 static bool sequenced(uint8_t type) { return type <= MXL_GPIO; }
+
+static int popcount16(uint16_t v)
+{
+    int n = 0;
+    for (; v; v &= v - 1) n++;
+    return n;
+}
 
 /* ---- encoder --------------------------------------------------------- */
 
@@ -149,13 +156,14 @@ static void reset_state(mxl_link_t *l, uint32_t now)
     l->q_base = l->q_count = l->q_sent = l->retries = 0;
     l->rx_expect = l->rx_unacked = 0;
     l->rej_sent = l->rej_pending = l->ack_pending = false;
+    /* byte counts restart; bytes still in a receive FIFO from before the
+     * reset are already excluded from rx_room, so limit = room is right */
     memset(l->tx_count, 0, sizeof l->tx_count);
     memset(l->tx_limit, 0, sizeof l->tx_limit);
+    memset(l->rx_count, 0, sizeof l->rx_count);
     memset(l->rx_advertised, 0, sizeof l->rx_advertised);
-    l->credit_pending = 0;
-    for (int c = 0; c < MXL_NCHAN; c++)
-        if (l->rx_limit[c]) l->credit_pending |= 1u << c;
-    l->t_last_rx = l->t_last_tx = now;
+    l->credit_pending = l->rx_active;
+    l->t_last_rx = l->t_last_tx = l->t_status = now;
 }
 
 static void go_down(mxl_link_t *l)
@@ -164,6 +172,7 @@ static void go_down(mxl_link_t *l)
     l->state = MXL_DOWN;
     l->stats.lost_on_reset += l->q_count;
     l->q_count = l->q_sent = 0;
+    l->peer_session = 0;
     l->session = next_session(l);
     l->hello_now = true;                /* send HELLO at once */
     if (was_up && l->ops.link_down) l->ops.link_down(l->ctx);
@@ -223,14 +232,22 @@ size_t mxl_link_send_data(mxl_link_t *l, uint8_t chan, const uint8_t *p, size_t 
     return n;
 }
 
-void mxl_link_set_rx_limit(mxl_link_t *l, uint8_t chan, uint16_t limit)
+static inline uint16_t rx_limit(const mxl_link_t *l, int c)
+{
+    return (uint16_t)(l->rx_count[c] + l->rx_room[c]);
+}
+
+void mxl_link_set_rx_room(mxl_link_t *l, uint8_t chan, uint16_t room)
 {
     chan &= 15;
-    l->rx_limit[chan] = limit;
-    if ((uint16_t)(limit - l->rx_advertised[chan]) >= l->credit_step)
+    l->rx_room[chan] = room;
+    l->rx_active |= 1u << chan;
+    if ((int16_t)(rx_limit(l, chan) - l->rx_advertised[chan]) >= (int32_t)l->credit_step)
         l->credit_pending |= 1u << chan;
 }
 
+/* nr acknowledges everything before it.  An ACK for frames sent before a
+ * go-back is ignored; they are simply sent again. */
 static void pop_acked(mxl_link_t *l, uint32_t now, uint8_t nr)
 {
     unsigned n = (nr - l->q_base) & (MXL_SEQ_MOD - 1);
@@ -256,9 +273,13 @@ static void handle_hello(mxl_link_t *l, uint32_t now, const mxl_frame_t *f)
     if (f->payload[0] != MXL_PROTO_VERSION) return;
     uint32_t sess = f->payload[1] | f->payload[2] << 8 | f->payload[3] << 16
                     | (uint32_t)f->payload[4] << 24;
-    l->peer_session = sess;
     l->hello_ack_pending = true;
     l->hello_ack_session = sess;
+    /* The same session again means our HELLO_ACK was lost: answer it, but
+     * keep what has been sent since.  Anything the peer dropped while it
+     * waited is recovered by retransmission. */
+    if (l->state == MXL_UP && sess == l->peer_session) return;
+    l->peer_session = sess;
     go_up(l, now);
 }
 
@@ -292,18 +313,27 @@ void mxl_link_rx(mxl_link_t *l, uint32_t now, const mxl_frame_t *f)
         if ((int16_t)(lim - l->tx_limit[f->chan]) > 0) l->tx_limit[f->chan] = lim;
         break;
     }
-    case MXL_STATUS:
-        for (int c = 0; c < MXL_STATUS_CHANS; c++) {
-            uint16_t lim = f->payload[2 * c] | f->payload[2 * c + 1] << 8;
-            if ((int16_t)(lim - l->tx_limit[c + 1]) > 0) l->tx_limit[c + 1] = lim;
+    case MXL_STATUS: {              /* channel mask, then a limit per set bit */
+        uint16_t mask = f->payload[0] | f->payload[1] << 8;
+        if (f->len != 2 + 2 * popcount16(mask)) break;
+        const uint8_t *p = f->payload + 2;
+        for (int c = 0; c < MXL_NCHAN; c++) {
+            if (!(mask & (1u << c))) continue;
+            uint16_t lim = p[0] | p[1] << 8;
+            p += 2;
+            if ((int16_t)(lim - l->tx_limit[c]) > 0) l->tx_limit[c] = lim;
         }
         break;
+    }
     default:                        /* sequenced */
         if (f->ns == l->rx_expect) {
             l->rx_expect = seq_add(l->rx_expect, 1);
             l->rej_sent = false;
             note_ack_needed(l, now);
-            if (f->type == MXL_DATA) { /* nothing to count: credit is the app's */ }
+            if (f->type == MXL_DATA) {  /* keeps the limit unchanged until the app reports room */
+                l->rx_count[f->chan] += f->len;
+                l->rx_room[f->chan] = l->rx_room[f->chan] > f->len ? l->rx_room[f->chan] - f->len : 0;
+            }
             if (l->ops.deliver) l->ops.deliver(l->ctx, f);
         } else if (((l->rx_expect - f->ns) & (MXL_SEQ_MOD - 1)) <= MXL_WINDOW + 1) {
             /* duplicate of something already accepted: our ACK was lost */
@@ -331,7 +361,7 @@ static void put_hello(mxl_frame_t *o, uint32_t session)
     o->payload[4] = (uint8_t)(session >> 24);
     o->payload[5] = MXL_MAX_PAYLOAD;
     o->payload[6] = MXL_WINDOW;
-    o->payload[7] = MXL_STATUS_CHANS;
+    o->payload[7] = MXL_SERIAL_CHANS;
     o->payload[8] = 0x01;           /* baud capabilities: 1 Mbaud */
 }
 
@@ -377,16 +407,38 @@ bool mxl_link_next_tx(mxl_link_t *l, uint32_t now, mxl_frame_t *o)
         for (int c = 0; c < MXL_NCHAN; c++) {
             if (!(l->credit_pending & (1u << c))) continue;
             l->credit_pending &= ~(1u << c);
-            l->rx_advertised[c] = l->rx_limit[c];
+            uint16_t lim = rx_limit(l, c);
+            l->rx_advertised[c] = lim;
             fill(o, MXL_CREDIT, (uint8_t)c, 0, l->rx_expect);
             o->len = 2;
-            o->payload[0] = (uint8_t)l->rx_limit[c];
-            o->payload[1] = (uint8_t)(l->rx_limit[c] >> 8);
+            o->payload[0] = (uint8_t)lim;
+            o->payload[1] = (uint8_t)(lim >> 8);
             l->ack_pending = false;
             l->rx_unacked = 0;
             sent = true;
             goto done;
         }
+    }
+    /* STATUS every KEEPALIVE_US even under traffic: it is the only repeat of
+     * the credit limits, so a lost CREDIT must not wait for an idle moment */
+    if (elapsed(now, l->t_status, KEEPALIVE_US)) {
+        l->t_status = now;
+        fill(o, MXL_STATUS, 0, 0, l->rx_expect);
+        o->payload[0] = (uint8_t)l->rx_active;
+        o->payload[1] = (uint8_t)(l->rx_active >> 8);
+        o->len = 2;
+        for (int c = 0; c < MXL_NCHAN; c++) {
+            if (!(l->rx_active & (1u << c))) continue;
+            uint16_t lim = rx_limit(l, c);
+            l->rx_advertised[c] = lim;
+            l->credit_pending &= ~(1u << c);
+            o->payload[o->len++] = (uint8_t)lim;
+            o->payload[o->len++] = (uint8_t)(lim >> 8);
+        }
+        l->ack_pending = false;
+        l->rx_unacked = 0;
+        sent = true;
+        goto done;
     }
     if (l->q_sent < l->q_count) {
         *o = l->q[seq_add(l->q_base, l->q_sent) % (MXL_WINDOW + 1)];
@@ -404,18 +456,6 @@ bool mxl_link_next_tx(mxl_link_t *l, uint32_t now, mxl_frame_t *o)
         l->rx_unacked = 0;
         sent = true;
         goto done;
-    }
-    if (elapsed(now, l->t_last_tx, KEEPALIVE_US)) {
-        fill(o, MXL_STATUS, 0, 0, l->rx_expect);
-        o->len = 2 * MXL_STATUS_CHANS;
-        for (int c = 0; c < MXL_STATUS_CHANS; c++) {
-            o->payload[2 * c] = (uint8_t)l->rx_limit[c + 1];
-            o->payload[2 * c + 1] = (uint8_t)(l->rx_limit[c + 1] >> 8);
-            l->rx_advertised[c + 1] = l->rx_limit[c + 1];
-        }
-        l->ack_pending = false;
-        l->rx_unacked = 0;
-        sent = true;
     }
 done:
     if (sent) { l->t_last_tx = now; l->stats.frames_tx++; }

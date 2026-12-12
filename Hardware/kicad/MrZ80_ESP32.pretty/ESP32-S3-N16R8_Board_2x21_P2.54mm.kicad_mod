@@ -3,7 +3,7 @@
   (generator "esp32_footprint.py")
   (generator_version "1.0")
   (layer "F.Cu")
-  (descr "ESP32-S3-N16R8 dev board with 2 x 21 pins at 2.54 mm, plugged into female headers. Row spacing 25.4 mm nominal: MEASURE the board before ordering PCBs.")
+  (descr "ESP32-S3-N16R8 dev board with 2 x 21 pins at 2.54 mm, plugged into female headers. Row spacing 25.4 mm, checked on the board; outline traced from a photo.")
   (tags "ESP32-S3 devkit header 2x21")
   (property "Reference" "REF**" (at 25.4 -4 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
   (property "Value" "ESP32-S3-N16R8_Board_2x21_P2.54mm" (at 25.4 29.4 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
