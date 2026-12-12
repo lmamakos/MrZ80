@@ -68,8 +68,8 @@ each with a meter against the FPGA pin function before connecting.
 - MiSTer I/O board DIP switch SW[1] must be off; on, it puts HDMI audio on
   `USER_IO[2]`.
 - The ESP32 pin numbers match `esp32/linktest/main/linktest.c` and can be
-  changed there. Board header view: `Hardware/esp32_pinout.md`. Avoid GPIO 0, 3, 45 and 46 (boot straps), 19 and 20 (USB)
-  and 26–37 (flash and PSRAM).
+  changed there. Board header view: `Hardware/esp32_pinout.md`. Avoid GPIO 0, 3, 45 and 46 (boot straps), 19 and 20 (native USB),
+  43 and 44 (console) and 26–37 (flash and PSRAM).
 - Give the ESP32 board its own bulk capacitor (470 µF or more) close to its
   5 V input, since it shares a supply with the LED string.
 
@@ -77,7 +77,7 @@ each with a meter against the FPGA pin function before connecting.
 
 1. Build the core and set OSD **User Port ESP Link** to **Loopback Test**.
    No boot ROM needs to be loaded. The FPGA now echoes every byte.
-2. Flash `esp32/linktest` and open its USB console. It prints totals once a
+2. Flash `esp32/linktest` and open its console (the board's upper USB-C connector, the one with the USB-UART bridge). It prints totals once a
    second.
 3. With a scope on GPIO18 at the ESP32, check:
    - rise time (10–90 %) under 150 ns;

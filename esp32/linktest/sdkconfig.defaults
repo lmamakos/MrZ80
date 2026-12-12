@@ -1,5 +1,5 @@
-# Console and flashing on the chip's built-in USB-Serial-JTAG, so all three
-# UARTs stay free for the link and the external serial ports.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Console and flashing on UART0 (the board's USB-UART bridge): the native USB
+# port is reserved for the TinyUSB CDC ports, so UART1 carries the link.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 # 1 ms tick: the test's read timeouts are a few milliseconds.
 CONFIG_FREERTOS_HZ=1000

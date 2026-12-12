@@ -16,13 +16,14 @@ connection or a browser terminal.
 | R2 | Four logical serial ports, each a 6850 ACIA to the Z-80 with the same register layout and master-reset behaviour as `$82/$83`, so RomWBW's multi-instance ACIA driver adopts them. |
 | R3 | Default bindings: port 1 and 2 to the two ESP32 hardware UARTs, port 3 to a TCP connection, port 4 to the web console. Any port can be rebound to any endpoint in configuration. |
 | R4 | Hardware flow control (RTS/CTS) is available on the two ESP32 hardware UARTs, driven end-to-end from the ACIA and the link's own flow control. |
-| R5 | General-purpose I/O: at least 12, up to 16, ESP32 pins the Z-80 can configure, drive and read. |
+| R5 | General-purpose I/O: as many ESP32 pins as the board leaves free (10 at present), which the Z-80 can configure, drive and read. |
 | R6 | The link is reliable: errors are detected and frames retransmitted (in V1). No byte is lost or duplicated while the link stays up. |
 | R7 | The ESP32 is powered from its own 5 V supply (shared with the 256-LED string), not from the user port. Either side may be powered without the other, without damage or back-powering. |
 | R8 | The ESP32 is managed over Wi-Fi through a web interface: live status, configuration and firmware upgrade (OTA). No management depends on the Z-80. |
 | R9 | The web interface includes a serial terminal for the MrZ80 (the web console of R3), usable from an ordinary browser. |
 | R10 | The Z-80 machine boots and runs normally when the ESP32 is absent, unpowered or mid-upgrade; software writing to a dead port must not hang. |
-| R11 | Reserve room in the protocol for a later FujiNet device and for an SSP monitor console channel. |
+| R11 | Reserve room in the protocol for a later FujiNet device and for an SSP monitor console channel (channel 12). |
+| R13 | The ESP32's native USB port presents two CDC serial devices: one bindable to any ACIA port like any other endpoint, one carrying the SSP monitor console (channel 12) as an alternative to the OSD-selected serial or video console. |
 | R12 | `sys/` is not modified. All new logic runs on `clk_sys` (50 MHz). |
 
 ## 2. Physical layer
@@ -256,8 +257,16 @@ return the shadow immediately. Input changes reach the Z-80 in about 1–2 ms.
 
 ## 5. ESP32-S3 firmware
 
-ESP-IDF, in a new top-level directory `esp32/`. Console and first flashing
-use the chip's built-in USB-Serial-JTAG, leaving all three UARTs free.
+ESP-IDF, in a new top-level directory `esp32/`. The native USB port (GPIO 19/20)
+runs the USB OTG peripheral with TinyUSB as a composite device of two CDC
+serial ports (R13). That excludes the chip's USB-Serial-JTAG block, which
+shares those pins, so the boot log and first flashing use UART0 through the
+board's USB-UART bridge (top USB-C connector). Later updates go by OTA.
+
+UART budget: the S3 has three. UART0 is the console, UART1 the link, UART2
+hardware UART A. Hardware UART B (pins 10-13) is therefore unavailable until
+the console is given up (log to the web console or off), at which point UART0
+moves to those pins. Its pins stay allocated and wired on the PCB.
 
 ### 5.1 Components
 
@@ -266,7 +275,8 @@ use the chip's built-in USB-Serial-JTAG, leaving all three UARTs free.
 | `muxlink_codec` | framing, CRC, retransmission and credit logic in portable C with no IDF calls. Also compiled into the simulation lanes |
 | `link_drv` | one UART at 1 Mbaud on the link pins; RX task (highest priority), TX task, timers; `VBUS_SENSE` and `PULLUP_EN` handling |
 | `chan_router` | channel table; binds each channel to one endpoint |
-| `ep_uart` | hardware UART A and B with optional RTS/CTS pins |
+| `ep_uart` | hardware UART A and B with optional RTS/CTS pins (B only once UART0 is free, see above) |
+| `ep_usb` | the two USB CDC ports: a data port as a general endpoint, and the SSP console |
 | `ep_tcp` | TCP listener (raw or telnet) and TCP client |
 | `ep_web` | web console endpoint (WebSocket) |
 | `gpio_svc` | applies OUT/DIR/PULL; reports IN on change, at most once per ms |
@@ -283,6 +293,8 @@ how many bytes it can accept.
 | Endpoint | Data | DCD | Flow control |
 |----------|------|-----|--------------|
 | UART A/B | pins, at the baud from LINE or config | pin, or always on | ESP32 RTS pin dropped when the channel has no credit; CTS pin honoured by the UART and reported in MODEM |
+| USB CDC data port | bytes both ways | host DTR/RTS reported in MODEM; the Z-80's modem outputs go back as CDC serial-state (DCD, DSR). Host-set baud is accepted and ignored: the pipe is USB full speed | no credit: NAKs the OUT endpoint, so the host stalls |
+| USB CDC SSP port | channel 12, fixed binding | host attached (DTR) | as above |
 | TCP listener | one client per port; later connections refused | client connected | no credit: stop reading the socket, TCP's own window does the rest |
 | TCP client | Hayes-style dialer (`ATDT host:port`, `+++`, `ATH`) so CP/M terminal programs work unchanged | connected | as listener |
 | Web console | WebSocket, binary | at least one browser attached | output is never blocked: with no browser it goes to the scrollback only |
@@ -323,10 +335,12 @@ constants are in `esp32/include/muxlink_pins.h`.
 | UART A: TX, RX, RTS, CTS | 4, 5, 6, 7 |
 | UART B: TX, RX, RTS, CTS | 10, 11, 12, 13 |
 | LED string data | 14 |
-| GPIO pool (12 pins) | 1, 2, 15, 16, 21, 38-42, 47, 48 |
+| GPIO pool (10 pins) | 1, 2, 15, 16, 21, 39-42, 47 |
+| native USB: CDC data + CDC SSP | 19 (D-), 20 (D+) |
+| console and flashing (bridge, UART0) | 43 / 44 |
 
-Never used: 0, 3, 45, 46 (strapping), 19, 20 (native USB), 26-37 (flash and
-octal PSRAM), 43, 44 (boot ROM console).
+Never used: 0, 3, 45, 46 (strapping), 26-37 (flash and octal PSRAM). 38 and
+48 are left free because one of them drives the board's RGB LED.
 
 ## 6. Verification
 

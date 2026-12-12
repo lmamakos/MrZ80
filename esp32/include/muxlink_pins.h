@@ -10,7 +10,8 @@
 #define PIN_PULLUP_EN    8      /* external 100k pull-down keeps it off in reset */
 #define PIN_VBUS_SENSE   9
 
-/* hardware UARTs bound to serial ports 1 and 2 */
+/* hardware UARTs.  UART0 is the console on the board's USB-UART bridge
+ * (GPIO 43/44), UART1 the link, UART2 serial A.  B needs UART0 free. */
 #define PIN_UA_TX        4
 #define PIN_UA_RX        5
 #define PIN_UA_RTS       6
@@ -23,8 +24,12 @@
 /* 256-LED string data, through a 3.3 V to 5 V level shifter */
 #define PIN_LED_DATA     14
 
+/* on-board RGB LED: GPIO 48 or 38 by board revision; unused */
+
+/* native USB, two CDC ports (TinyUSB): GPIO 19 (D-) and 20 (D+) */
+
 /* GPIO pool the Z-80 configures; pool bit n is PIN_POOL[n] */
-#define MXL_POOL_PINS { 1, 2, 15, 16, 21, 38, 39, 40, 41, 42, 47, 48 }
-#define MXL_POOL_COUNT 12
+#define MXL_POOL_PINS { 1, 2, 15, 16, 21, 39, 40, 41, 42, 47 }
+#define MXL_POOL_COUNT 10
 
 #endif
