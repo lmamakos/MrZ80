@@ -186,6 +186,161 @@ def svg():
     return "\n".join(o)
 
 
+# ---- KiCad library output ------------------------------------------------
+LIB = "MrZ80_ESP32"
+PART = "ESP32-S3-N16R8_Board"
+FP = "ESP32-S3-N16R8_Board_2x21_P2.54mm"
+
+
+def all_pins():
+    """(pad number, header, label, gpio, group, net, note) for all 42 pads.
+    Top row is pads 1-21, bottom row 22-42, both left to right."""
+    out = []
+    for i, p in enumerate(TOP):
+        out.append((i + 1, "top", *p))
+    for i, p in enumerate(BOTTOM):
+        out.append((i + 22, "bottom", *p))
+    return out
+
+
+def sym_pin_name(label, gpio, net):
+    if net:
+        return f"{net} (G{gpio})" if gpio is not None and net not in ("GND", "+5V_ESP") else net
+    if gpio is not None:
+        return f"NC (G{gpio})"
+    return label
+
+
+def kicad_sym():
+    """Symbol: link, serial A and power on the left; LED, serial B and the pool
+    on the right; unconnected pins along the bottom."""
+    left_order = ["GND", "+5V_ESP", None, "LINK_TX", "LINK_RX", "PULLUP_EN", "VBUS_SENSE",
+                  None, "UA_TX", "UA_RX", "UA_RTS", "UA_CTS"]
+    right_order = ["LED_DATA", None, "UB_TX", "UB_RX", "UB_RTS", "UB_CTS", None] + \
+                  [f"POOL{i}" for i in range(10)]
+    pins = all_pins()
+    by_net = {}
+    for pad, hdr, lab, gpio, grp, net, note in pins:
+        by_net.setdefault(net, []).append((pad, hdr, lab, gpio, grp, net, note))
+    rows = max(len(left_order), len(right_order))
+    half_h = (rows + 1) * 2.54 / 2
+    half_h = round(half_h / 2.54) * 2.54
+    bottom = [p for p in pins if p[5] in ("nc",) or p[4] == "nc"]
+    bottom = [p for p in pins if p[6] == "nc" or (p[6] == "" and p[5] is None) or p[5] in ("3V3", "EN")]
+    bottom = [p for p in pins if p[6] == "nc"]
+    half_w = 22.86
+
+    def pin(kind, x, y, ang, name, num):
+        return (f'      (pin {kind} line (at {x:.2f} {y:.2f} {ang}) (length 2.54)\n'
+                f'        (name "{name}" (effects (font (size 1.27 1.27))))\n'
+                f'        (number "{num}" (effects (font (size 1.27 1.27)))))\n')
+
+    def kind(grp, net, gpio):
+        if net in ("GND", "+5V_ESP"):
+            return "power_in"
+        if grp == "nc" and net == "":
+            return "no_connect" if gpio is not None else "passive"
+        if net == "PULLUP_EN":
+            return "output"
+        return "bidirectional"
+
+    body = ""
+    used = set()
+    y = half_h - 2.54
+    for net in left_order:
+        if net is None:
+            y -= 2.54
+            continue
+        for pad, hdr, lab, gpio, grp, n, note in by_net[net]:
+            body += pin(kind(grp, n, gpio), -(half_w + 2.54), y, 0, sym_pin_name(lab, gpio, n), pad)
+            used.add(pad)
+            y -= 2.54
+    y = half_h - 2.54
+    for net in right_order:
+        if net is None:
+            y -= 2.54
+            continue
+        for pad, hdr, lab, gpio, grp, n, note in by_net[net]:
+            body += pin(kind(grp, n, gpio), half_w + 2.54, y, 180, sym_pin_name(lab, gpio, n), pad)
+            used.add(pad)
+            y -= 2.54
+    rest = [p for p in pins if p[0] not in used]       # NC, 3V3, EN
+    x0 = -(len(rest) - 1) * 2.54 / 2
+    for k, (pad, hdr, lab, gpio, grp, n, note) in enumerate(rest):
+        nm = sym_pin_name(lab, gpio, n)
+        body += pin(kind(grp, n, gpio), x0 + k * 2.54, -(half_h + 2.54), 90, nm, pad)
+    props = [("Reference", "U", 0, half_h + 3.0), ("Value", PART, 0, half_h + 5.5),
+             ("Footprint", f"{LIB}:{FP}", 0, 0), ("Datasheet", "", 0, 0),
+             ("Description", "ESP32-S3-N16R8 dev board (two USB-C) on two 1x21 headers; "
+              "pin names are the MuxLink nets, see Hardware/esp32_pinout.md", 0, 0)]
+    out = ['(kicad_symbol_lib\n  (version 20231120)\n  (generator "esp32_footprint.py")\n'
+           '  (generator_version "1.0")\n',
+           f'  (symbol "{PART}"\n    (exclude_from_sim no)\n    (in_bom yes)\n    (on_board yes)\n']
+    for name, val, x, yy in props:
+        hide = "" if name in ("Reference", "Value") else " hide"
+        out.append(f'    (property "{name}" "{val}" (at {x} {yy:.2f} 0)\n'
+                   f'      (effects (font (size 1.27 1.27)){hide}))\n')
+    out.append(f'    (symbol "{PART}_0_1"\n      (rectangle (start {-half_w} {half_h}) (end {half_w} {-half_h})\n'
+               f'        (stroke (width 0.254) (type default)) (fill (type background))))\n')
+    out.append(f'    (symbol "{PART}_1_1"\n{body}    )\n  )\n)\n')
+    return "".join(out)
+
+
+def kicad_mod():
+    """Footprint: two rows of 21 through-hole pads, origin at pad 1.  The dev
+    board plugs into two 1x21 female headers soldered here."""
+    L = []
+    a = L.append
+    a(f'(footprint "{FP}"\n  (version 20240108)\n  (generator "esp32_footprint.py")\n'
+      f'  (generator_version "1.0")\n  (layer "F.Cu")\n'
+      f'  (descr "ESP32-S3-N16R8 dev board with 2 x 21 pins at 2.54 mm, plugged into female headers. '
+      f'Row spacing {ROW_SPACING} mm nominal: MEASURE the board before ordering PCBs.")\n'
+      f'  (tags "ESP32-S3 devkit header 2x21")\n')
+    font = '(effects (font (size 1 1) (thickness 0.15)))'
+    a(f'  (property "Reference" "REF**" (at 25.4 -4 0) (layer "F.SilkS") {font})\n')
+    a(f'  (property "Value" "{FP}" (at 25.4 {ROW_SPACING + 4:.1f} 0) (layer "F.Fab") {font})\n')
+    a('  (attr through_hole)\n')
+
+    def line(x1, y1, x2, y2, layer, w=0.12, typ="solid"):
+        a(f'  (fp_line (start {x1:.3f} {y1:.3f}) (end {x2:.3f} {y2:.3f}) '
+          f'(stroke (width {w}) (type {typ})) (layer "{layer}"))\n')
+
+    def rect(x1, y1, x2, y2, layer, w=0.12, typ="solid"):
+        a(f'  (fp_rect (start {x1:.3f} {y1:.3f}) (end {x2:.3f} {y2:.3f}) '
+          f'(stroke (width {w}) (type {typ})) (fill none) (layer "{layer}"))\n')
+
+    xr = 20 * PITCH
+    # silkscreen: the two header strips, with a pin 1 notch
+    for y in (0, ROW_SPACING):
+        rect(-1.27, y - 1.27, xr + 1.27, y + 1.27, "F.SilkS")
+    a(f'  (fp_text user "1" (at -2.6 0 0) (layer "F.SilkS") {font})\n')
+    a(f'  (fp_text user "USB-C ends" (at {xr + 8:.1f} {ROW_SPACING / 2:.1f} 90) (layer "F.SilkS") {font})\n')
+    a(f'  (fp_text user "ANTENNA" (at -5.7 {ROW_SPACING / 2:.1f} 90) (layer "F.SilkS") {font})\n')
+    # board outline (approximate, from a photo): fab and courtyard
+    x0, x1, y0, y1 = -9.4, xr + 5.8, -2.0, ROW_SPACING + 0.7
+    rect(x0, y0, x1, y1, "F.Fab", 0.1, "dash")
+    rect(x0 - 0.25, y0 - 0.25, x1 + 0.25, y1 + 0.25, "F.CrtYd", 0.05)
+    # antenna: keep copper and ground pour out of this region
+    rect(x0, 3.0, -2.0, 21.5, "Dwgs.User", 0.1, "dash")
+    a(f'  (fp_text user "ANTENNA KEEP-OUT: no copper, no pour" (at -5.7 12.2 90) (layer "Dwgs.User") {font})\n')
+    for pad, hdr, lab, gpio, grp, net, note in all_pins():
+        i = (pad - 1) % 21
+        y = 0 if hdr == "top" else ROW_SPACING
+        shape = "rect" if i == 0 else "circle"
+        a(f'  (pad "{pad}" thru_hole {shape} (at {i * PITCH:.2f} {y:.2f}) (size 1.7 1.7) '
+          f'(drill 1.0) (layers "*.Cu" "*.Mask"))\n')
+    a(')\n')
+    return "".join(L)
+
+
+def write_kicad():
+    d = os.path.join(HERE, "kicad")
+    pretty = os.path.join(d, f"{LIB}.pretty")
+    os.makedirs(pretty, exist_ok=True)
+    open(os.path.join(d, f"{LIB}.kicad_sym"), "w").write(kicad_sym())
+    open(os.path.join(pretty, f"{FP}.kicad_mod"), "w").write(kicad_mod())
+
+
 def main():
     bad = check_header()
     if bad:
@@ -194,6 +349,7 @@ def main():
             sys.exit(1)
     elif "--check" in sys.argv:
         print("pins agree with esp32/include/muxlink_pins.h")
+    write_kicad()
     open(os.path.join(HERE, "esp32_footprint.svg"), "w").write(svg() + "\n")
     with open(os.path.join(HERE, "esp32_pins.csv"), "w", newline="\n") as f:
         w = csv.writer(f, lineterminator="\n")
