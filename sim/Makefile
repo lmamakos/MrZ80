@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader
+.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy muxlink-codec hist filedl loader
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -136,6 +136,11 @@ loader:
 # against a peer 2% fast and slow (Icarus Verilog, seconds)
 muxlink-phy:
 	$(ROOT)/sim/run_muxlink_phy.sh
+
+# MuxLink codec in portable C (framing, CRC, retransmission, credit) over a
+# lossy channel model, with ASan/UBSan (host cc, seconds)
+muxlink-codec:
+	$(MAKE) -C $(ROOT)/esp32/components/muxlink_codec/test
 
 itimer-z80:
 	$(ROOT)/sim/run_itimer_z80.sh

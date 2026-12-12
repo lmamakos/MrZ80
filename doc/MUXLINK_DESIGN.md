@@ -340,6 +340,11 @@ pins (26–37).
    muxlink-phy`), test firmware (`esp32/linktest`) and adapter design
    written 2026-11-16; board not yet built, nothing run on hardware.*
 2. Codec, retransmission and the Verilator lane, on both sides.
+   *`muxlink_codec` (`esp32/components/muxlink_codec/`) written and passing
+   its host tests (`make -C sim muxlink-codec`): framing, CRC, go-back-N,
+   HELLO, credit, recovery from link loss, and a channel that corrupts, drops
+   and inserts bytes. The FPGA side (`mux_deframer`, `mux_framer`, `mux_arq`)
+   and the Verilator lane are not started.*
 3. One ACIA port to hardware UART A; RomWBW sees the unit.
 4. All four ports; UART B, TCP listener and client; modem signals and flow
    control.
