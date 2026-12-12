@@ -68,7 +68,7 @@ each with a meter against the FPGA pin function before connecting.
 - MiSTer I/O board DIP switch SW[1] must be off; on, it puts HDMI audio on
   `USER_IO[2]`.
 - The ESP32 pin numbers match `esp32/linktest/main/linktest.c` and can be
-  changed there. Avoid GPIO 0, 3, 45 and 46 (boot straps), 19 and 20 (USB)
+  changed there. Board header view: `Hardware/esp32_pinout.md`. Avoid GPIO 0, 3, 45 and 46 (boot straps), 19 and 20 (USB)
   and 26–37 (flash and PSRAM).
 - Give the ESP32 board its own bulk capacitor (470 µF or more) close to its
   5 V input, since it shares a supply with the LED string.

@@ -310,18 +310,23 @@ how many bytes it can accept.
 - **First-time setup:** with no stored Wi-Fi credentials the ESP32 starts an
   access point serving `/config`.
 
-### 5.4 Proposed pins (ESP32-S3-DevKitC-1)
+### 5.4 Pins
 
-Avoiding the strapping pins (0, 3, 45, 46), USB (19, 20) and the flash/PSRAM
-pins (26–37).
+Board: an ESP32-S3-N16R8 dev board with two USB-C connectors. The full header
+view, reserved pins and reasoning are in `Hardware/esp32_pinout.md`; the
+constants are in `esp32/include/muxlink_pins.h`.
 
 | Function | GPIO |
 |----------|------|
 | link TX to FPGA `LINK_RX` / link RX from FPGA `LINK_TX` | 17 / 18 |
 | `PULLUP_EN` / `VBUS_SENSE` | 8 / 9 |
 | UART A: TX, RX, RTS, CTS | 4, 5, 6, 7 |
-| UART B: TX, RX, RTS, CTS | 15, 16, 1, 2 |
-| GPIO pool (12 pins) | 10–14, 21, 38–42, 47 |
+| UART B: TX, RX, RTS, CTS | 10, 11, 12, 13 |
+| LED string data | 14 |
+| GPIO pool (12 pins) | 1, 2, 15, 16, 21, 38-42, 47, 48 |
+
+Never used: 0, 3, 45, 46 (strapping), 19, 20 (native USB), 26-37 (flash and
+octal PSRAM), 43, 44 (boot ROM console).
 
 ## 6. Verification
 
