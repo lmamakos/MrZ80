@@ -11,7 +11,8 @@
 #define PIN_VBUS_SENSE   9
 
 /* hardware UARTs.  UART0 is the console on the board's USB-UART bridge
- * (GPIO 43/44), UART1 the link, UART2 serial A.  B needs UART0 free. */
+ * (GPIO 43/44), UART1 the link, UART2 serial A.  The B pins are wired to a
+ * header on the PCB but unused. */
 #define PIN_UA_TX        4
 #define PIN_UA_RX        5
 #define PIN_UA_RTS       6

@@ -14,7 +14,7 @@ connection or a browser terminal.
 |---|-------------|
 | R1 | Use only user-port pins `USER_IO[2]` (was RTS) and `USER_IO[3]` (was CTS). The primary console keeps TX/RX on `USER_IO[1]`/`[0]` and works with no ESP32 attached. Hardware flow control on that console is given up. |
 | R2 | Four logical serial ports, each a 6850 ACIA to the Z-80 with the same register layout and master-reset behaviour as `$82/$83`, so RomWBW's multi-instance ACIA driver adopts them. |
-| R3 | Default bindings: port 1 and 2 to the two ESP32 hardware UARTs, port 3 to a TCP connection, port 4 to the web console. Any port can be rebound to any endpoint in configuration. |
+| R3 | Default bindings: port 1 to the ESP32 hardware UART, port 2 to the USB CDC data port, port 3 to a TCP connection, port 4 to the web console. Any port can be rebound to any endpoint in configuration. |
 | R4 | Hardware flow control (RTS/CTS) is available on the two ESP32 hardware UARTs, driven end-to-end from the ACIA and the link's own flow control. |
 | R5 | General-purpose I/O: as many ESP32 pins as the board leaves free (10 at present), which the Z-80 can configure, drive and read. |
 | R6 | The link is reliable: errors are detected and frames retransmitted (in V1). No byte is lost or duplicated while the link stays up. |
@@ -264,9 +264,10 @@ shares those pins, so the boot log and first flashing use UART0 through the
 board's USB-UART bridge (top USB-C connector). Later updates go by OTA.
 
 UART budget: the S3 has three. UART0 is the console, UART1 the link, UART2
-hardware UART A. Hardware UART B (pins 10-13) is therefore unavailable until
-the console is given up (log to the web console or off), at which point UART0
-moves to those pins. Its pins stay allocated and wired on the PCB.
+hardware UART A. A second hardware UART is given up: the Z-80 already has its
+own console port, and USB CDC and TCP supply more serial endpoints than there
+are ports to bind. Pins 10-13 stay wired to a header on the PCB for future
+use, which would need the console moved off UART0.
 
 ### 5.1 Components
 
@@ -275,7 +276,7 @@ moves to those pins. Its pins stay allocated and wired on the PCB.
 | `muxlink_codec` | framing, CRC, retransmission and credit logic in portable C with no IDF calls. Also compiled into the simulation lanes |
 | `link_drv` | one UART at 1 Mbaud on the link pins; RX task (highest priority), TX task, timers; `VBUS_SENSE` and `PULLUP_EN` handling |
 | `chan_router` | channel table; binds each channel to one endpoint |
-| `ep_uart` | hardware UART A and B with optional RTS/CTS pins (B only once UART0 is free, see above) |
+| `ep_uart` | hardware UART A with optional RTS/CTS pins |
 | `ep_usb` | the two USB CDC ports: a data port as a general endpoint, and the SSP console |
 | `ep_tcp` | TCP listener (raw or telnet) and TCP client |
 | `ep_web` | web console endpoint (WebSocket) |

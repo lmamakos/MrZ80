@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1090" height="1060" font-family="Helvetica,Arial,sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="30" font-size="20" font-weight="bold">ESP32-S3 board footprint: pin functions</text>
+<text x="20" y="52" font-size="12" fill="#444">Top view (component side), USB-C ends to the right, pin 1 at the left of each row. 2 x 21 pins at 2.54 mm; row spacing 25.4 mm nominal, MEASURE the real board.</text>
+<rect x="37" y="246" width="792" height="337" rx="6" fill="#f4f4f4" stroke="#777" stroke-dasharray="6 4"/>
+<text x="45" y="415" font-size="12" fill="#a00"><tspan x="45">ANTENNA END</tspan><tspan x="45" dy="15">no copper or</tspan><tspan x="45" dy="15">ground pour</tspan></text>
+<rect x="241" y="318" width="171" height="204" fill="#d8d8d8" stroke="#999"/><text x="327" y="422" font-size="13" text-anchor="middle" fill="#555">ESP32-S3-N16R8 module</text>
+<rect x="739" y="312" width="108" height="96" fill="#cfd8e3" stroke="#789"/>
+<text x="733" y="358" font-size="11" text-anchor="end" fill="#345">USB-C</text><text x="733" y="371" font-size="11" text-anchor="end" fill="#345">UART0 bridge (console, flash)</text>
+<rect x="739" y="456" width="108" height="96" fill="#cfd8e3" stroke="#789"/>
+<text x="733" y="502" font-size="11" text-anchor="end" fill="#345">USB-C</text><text x="733" y="515" font-size="11" text-anchor="end" fill="#345">native USB (G19/G20)</text>
+<text x="437" y="422" font-size="11" fill="#777">(RGB LED, BOOT and reset</text><text x="437" y="436" font-size="11" fill="#777">buttons are on the board)</text>
+<circle cx="150.0" cy="270.0" r="7" fill="#222222" stroke="black"/>
+<rect x="141.0" y="261.0" width="18" height="18" fill="none" stroke="black" stroke-width="2"/>
+<text x="150.0" y="290" font-size="9" text-anchor="middle" fill="#666">T1</text>
+<g transform="translate(154.0,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#222222">GND</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">GND</text></g>
+<circle cx="180.5" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="180.5" y="290" font-size="9" text-anchor="middle" fill="#666">T2</text>
+<g transform="translate(184.5,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL0</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G1</text></g>
+<circle cx="211.0" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="211.0" y="290" font-size="9" text-anchor="middle" fill="#666">T3</text>
+<g transform="translate(215.0,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL1</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G2</text></g>
+<circle cx="241.4" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="241.4" y="290" font-size="9" text-anchor="middle" fill="#666">T4</text>
+<g transform="translate(245.4,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">TX0</text></g>
+<circle cx="271.9" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="271.9" y="290" font-size="9" text-anchor="middle" fill="#666">T5</text>
+<g transform="translate(275.9,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">RX0</text></g>
+<circle cx="302.4" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="302.4" y="290" font-size="9" text-anchor="middle" fill="#666">T6</text>
+<g transform="translate(306.4,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL8</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G42</text></g>
+<circle cx="332.9" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="332.9" y="290" font-size="9" text-anchor="middle" fill="#666">T7</text>
+<g transform="translate(336.9,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL7</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G41</text></g>
+<circle cx="363.4" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="363.4" y="290" font-size="9" text-anchor="middle" fill="#666">T8</text>
+<g transform="translate(367.4,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL6</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G40</text></g>
+<circle cx="393.8" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="393.8" y="290" font-size="9" text-anchor="middle" fill="#666">T9</text>
+<g transform="translate(397.8,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL5</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G39</text></g>
+<circle cx="424.3" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="424.3" y="290" font-size="9" text-anchor="middle" fill="#666">T10</text>
+<g transform="translate(428.3,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G38</text></g>
+<circle cx="454.8" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="454.8" y="290" font-size="9" text-anchor="middle" fill="#666">T11</text>
+<g transform="translate(458.8,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G37</text></g>
+<circle cx="485.3" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="485.3" y="290" font-size="9" text-anchor="middle" fill="#666">T12</text>
+<g transform="translate(489.3,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G36</text></g>
+<circle cx="515.8" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="515.8" y="290" font-size="9" text-anchor="middle" fill="#666">T13</text>
+<g transform="translate(519.8,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G35</text></g>
+<circle cx="546.2" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="546.2" y="290" font-size="9" text-anchor="middle" fill="#666">T14</text>
+<g transform="translate(550.2,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G0</text></g>
+<circle cx="576.7" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="576.7" y="290" font-size="9" text-anchor="middle" fill="#666">T15</text>
+<g transform="translate(580.7,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G45</text></g>
+<circle cx="607.2" cy="270.0" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="607.2" y="290" font-size="9" text-anchor="middle" fill="#666">T16</text>
+<g transform="translate(611.2,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G48</text></g>
+<circle cx="637.7" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="637.7" y="290" font-size="9" text-anchor="middle" fill="#666">T17</text>
+<g transform="translate(641.7,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL9</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G47</text></g>
+<circle cx="668.2" cy="270.0" r="7" fill="#17a2b8" stroke="black"/>
+<text x="668.2" y="290" font-size="9" text-anchor="middle" fill="#666">T18</text>
+<g transform="translate(672.2,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL4</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G21</text></g>
+<circle cx="698.6" cy="270.0" r="7" fill="#e08a00" stroke="black"/>
+<text x="698.6" y="290" font-size="9" text-anchor="middle" fill="#666">T19</text>
+<g transform="translate(702.6,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#e08a00">LED_DATA</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G14</text></g>
+<circle cx="729.1" cy="270.0" r="7" fill="#9bd3a5" stroke="black"/>
+<text x="729.1" y="290" font-size="9" text-anchor="middle" fill="#666">T20</text>
+<g transform="translate(733.1,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#555">UB_CTS</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G13</text></g>
+<circle cx="759.6" cy="270.0" r="7" fill="#d62828" stroke="black"/>
+<text x="759.6" y="290" font-size="9" text-anchor="middle" fill="#666">T21</text>
+<g transform="translate(763.6,254.0) rotate(-90)"><text font-size="13" font-weight="bold" fill="#d62828">+5V_ESP</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">5VIN</text></g>
+<circle cx="150.0" cy="574.8" r="7" fill="#222222" stroke="black"/>
+<rect x="141.0" y="565.8" width="18" height="18" fill="none" stroke="black" stroke-width="2"/>
+<text x="150.0" y="563" font-size="9" text-anchor="middle" fill="#666">B1</text>
+<g transform="translate(154.0,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#222222">GND</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">GND</text></g>
+<circle cx="180.5" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="180.5" y="563" font-size="9" text-anchor="middle" fill="#666">B2</text>
+<g transform="translate(184.5,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">3V3</text></g>
+<circle cx="211.0" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="211.0" y="563" font-size="9" text-anchor="middle" fill="#666">B3</text>
+<g transform="translate(215.0,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">EN</text></g>
+<circle cx="241.4" cy="574.8" r="7" fill="#2a9d3f" stroke="black"/>
+<text x="241.4" y="563" font-size="9" text-anchor="middle" fill="#666">B4</text>
+<g transform="translate(245.4,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#2a9d3f">UA_TX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G4</text></g>
+<circle cx="271.9" cy="574.8" r="7" fill="#2a9d3f" stroke="black"/>
+<text x="271.9" y="563" font-size="9" text-anchor="middle" fill="#666">B5</text>
+<g transform="translate(275.9,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#2a9d3f">UA_RX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G5</text></g>
+<circle cx="302.4" cy="574.8" r="7" fill="#2a9d3f" stroke="black"/>
+<text x="302.4" y="563" font-size="9" text-anchor="middle" fill="#666">B6</text>
+<g transform="translate(306.4,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#2a9d3f">UA_RTS</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G6</text></g>
+<circle cx="332.9" cy="574.8" r="7" fill="#2a9d3f" stroke="black"/>
+<text x="332.9" y="563" font-size="9" text-anchor="middle" fill="#666">B7</text>
+<g transform="translate(336.9,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#2a9d3f">UA_CTS</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G7</text></g>
+<circle cx="363.4" cy="574.8" r="7" fill="#17a2b8" stroke="black"/>
+<text x="363.4" y="563" font-size="9" text-anchor="middle" fill="#666">B8</text>
+<g transform="translate(367.4,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL2</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G15</text></g>
+<circle cx="393.8" cy="574.8" r="7" fill="#17a2b8" stroke="black"/>
+<text x="393.8" y="563" font-size="9" text-anchor="middle" fill="#666">B9</text>
+<g transform="translate(397.8,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#17a2b8">POOL3</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G16</text></g>
+<circle cx="424.3" cy="574.8" r="7" fill="#1f6fd1" stroke="black"/>
+<text x="424.3" y="563" font-size="9" text-anchor="middle" fill="#666">B10</text>
+<g transform="translate(428.3,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#1f6fd1">LINK_TX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G17</text></g>
+<circle cx="454.8" cy="574.8" r="7" fill="#1f6fd1" stroke="black"/>
+<text x="454.8" y="563" font-size="9" text-anchor="middle" fill="#666">B11</text>
+<g transform="translate(458.8,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#1f6fd1">LINK_RX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G18</text></g>
+<circle cx="485.3" cy="574.8" r="7" fill="#1f6fd1" stroke="black"/>
+<text x="485.3" y="563" font-size="9" text-anchor="middle" fill="#666">B12</text>
+<g transform="translate(489.3,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#1f6fd1">PULLUP_EN</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G8</text></g>
+<circle cx="515.8" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="515.8" y="563" font-size="9" text-anchor="middle" fill="#666">B13</text>
+<g transform="translate(519.8,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G19</text></g>
+<circle cx="546.2" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="546.2" y="563" font-size="9" text-anchor="middle" fill="#666">B14</text>
+<g transform="translate(550.2,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G20</text></g>
+<circle cx="576.7" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="576.7" y="563" font-size="9" text-anchor="middle" fill="#666">B15</text>
+<g transform="translate(580.7,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G3</text></g>
+<circle cx="607.2" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="607.2" y="563" font-size="9" text-anchor="middle" fill="#666">B16</text>
+<g transform="translate(611.2,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G46</text></g>
+<circle cx="637.7" cy="574.8" r="7" fill="#1f6fd1" stroke="black"/>
+<text x="637.7" y="563" font-size="9" text-anchor="middle" fill="#666">B17</text>
+<g transform="translate(641.7,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#1f6fd1">VBUS_SENSE</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G9</text></g>
+<circle cx="668.2" cy="574.8" r="7" fill="#9bd3a5" stroke="black"/>
+<text x="668.2" y="563" font-size="9" text-anchor="middle" fill="#666">B18</text>
+<g transform="translate(672.2,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">UB_TX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G10</text></g>
+<circle cx="698.6" cy="574.8" r="7" fill="#9bd3a5" stroke="black"/>
+<text x="698.6" y="563" font-size="9" text-anchor="middle" fill="#666">B19</text>
+<g transform="translate(702.6,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">UB_RX</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G11</text></g>
+<circle cx="729.1" cy="574.8" r="7" fill="#9bd3a5" stroke="black"/>
+<text x="729.1" y="563" font-size="9" text-anchor="middle" fill="#666">B20</text>
+<g transform="translate(733.1,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">UB_RTS</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">G12</text></g>
+<circle cx="759.6" cy="574.8" r="7" fill="#b0b0b0" stroke="black"/>
+<text x="759.6" y="563" font-size="9" text-anchor="middle" fill="#666">B21</text>
+<g transform="translate(763.6,590.8) rotate(90)"><text font-size="13" font-weight="bold" fill="#555">NC</text><text x="0" y="-0" font-size="10" fill="#555" transform="translate(118,0)">3V3</text></g>
+<text x="20" y="749.8" font-size="11" fill="#000" font-weight="bold">External parts (values from Hardware/muxlink_adapter.md):</text>
+<text x="20" y="764.8" font-size="11" fill="#000" font-weight="normal">LINK_TX: 330R to user-port pin 7.   LINK_RX: user-port pin 8; 470R from PULLUP_EN pulls it up.</text>
+<text x="20" y="779.8" font-size="11" fill="#000" font-weight="normal">PULLUP_EN: feeds the 470R; 100k to GND so it is off during reset.</text>
+<text x="20" y="794.8" font-size="11" fill="#000" font-weight="normal">VBUS_SENSE: 10k from user-port +5 V, 15k to GND, 100n to GND.</text>
+<text x="20" y="809.8" font-size="11" fill="#000" font-weight="normal">LED_DATA: 74AHCT125 on +5V_ESP, 330R in series at the string; give the string its own 5 V feed.</text>
+<text x="20" y="824.8" font-size="11" fill="#000" font-weight="normal">UA_*: 3.3 V logic header.  UB_*: 4-pin header, no firmware yet.  POOL0-9: Z-80 GPIO connector.</text>
+<text x="20" y="839.8" font-size="11" fill="#000" font-weight="normal">Power: +5V_ESP is the supply; do not back-feed the board's 3V3 pin.  Join GND to user-port pin 4.</text>
+<text x="20" y="904.8" font-size="13" font-weight="bold">Legend</text>
+<circle cx="27" cy="922.8" r="7" fill="#1f6fd1" stroke="black"/><text x="40" y="926.8" font-size="12">MuxLink to FPGA</text>
+<circle cx="257" cy="922.8" r="7" fill="#2a9d3f" stroke="black"/><text x="270" y="926.8" font-size="12">hardware serial A</text>
+<circle cx="487" cy="922.8" r="7" fill="#9bd3a5" stroke="black"/><text x="500" y="926.8" font-size="12">serial B, parked (wired, no firmware)</text>
+<circle cx="717" cy="922.8" r="7" fill="#e08a00" stroke="black"/><text x="730" y="926.8" font-size="12">LED string</text>
+<circle cx="27" cy="944.8" r="7" fill="#17a2b8" stroke="black"/><text x="40" y="948.8" font-size="12">GPIO pool</text>
+<circle cx="257" cy="944.8" r="7" fill="#d62828" stroke="black"/><text x="270" y="948.8" font-size="12">power</text>
+<circle cx="487" cy="944.8" r="7" fill="#222222" stroke="black"/><text x="500" y="948.8" font-size="12">ground</text>
+<circle cx="717" cy="944.8" r="7" fill="#b0b0b0" stroke="black"/><text x="730" y="948.8" font-size="12">leave unconnected</text>
+<text x="20" y="982.8" font-size="11" fill="#555">Square pad = pin 1 of each row. Outline is approximate, traced from a photo. Pin names after the net are the board silkscreen.</text>
+</svg>

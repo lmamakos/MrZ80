@@ -1,0 +1,43 @@
+header,position,silkscreen,gpio,net,group,note
+top,1,GND,,GND,gnd,
+top,2,G1,1,POOL0,pool,to Z-80 GPIO connector
+top,3,G2,2,POOL1,pool,to Z-80 GPIO connector
+top,4,TX0,43,NC,nc,UART0 console; wired to the board's USB-UART bridge
+top,5,RX0,44,NC,nc,UART0 console; wired to the board's USB-UART bridge
+top,6,G42,42,POOL8,pool,"JTAG pad, plain GPIO here"
+top,7,G41,41,POOL7,pool,"JTAG pad, plain GPIO here"
+top,8,G40,40,POOL6,pool,"JTAG pad, plain GPIO here"
+top,9,G39,39,POOL5,pool,"JTAG pad, plain GPIO here"
+top,10,G38,38,NC,nc,free; may be the on-board RGB LED
+top,11,G37,37,NC,nc,"octal PSRAM, unusable"
+top,12,G36,36,NC,nc,"octal PSRAM, unusable"
+top,13,G35,35,NC,nc,"octal PSRAM, unusable"
+top,14,G0,0,NC,nc,"BOOT button, strapping"
+top,15,G45,45,NC,nc,strapping
+top,16,G48,48,NC,nc,free; may be the on-board RGB LED
+top,17,G47,47,POOL9,pool,to Z-80 GPIO connector
+top,18,G21,21,POOL4,pool,to Z-80 GPIO connector
+top,19,G14,14,LED_DATA,led,to 74AHCT125 input; 330R series at the string
+top,20,G13,13,UB_CTS,uartb,"parked: to a 4-pin header, nothing else"
+top,21,5VIN,,+5V_ESP,pwr,supply from the 5 V that feeds the LED string
+bottom,1,GND,,GND,gnd,join to MiSTer user-port pin 4 ground
+bottom,2,3V3,,NC,nc,board regulator output; not used
+bottom,3,EN,,NC,nc,reset; optional test point or button
+bottom,4,G4,4,UA_TX,uarta,"to serial A header, 3.3 V logic"
+bottom,5,G5,5,UA_RX,uarta,"to serial A header, 3.3 V logic"
+bottom,6,G6,6,UA_RTS,uarta,"to serial A header, 3.3 V logic"
+bottom,7,G7,7,UA_CTS,uarta,"to serial A header, 3.3 V logic"
+bottom,8,G15,15,POOL2,pool,to Z-80 GPIO connector
+bottom,9,G16,16,POOL3,pool,to Z-80 GPIO connector
+bottom,10,G17,17,LINK_TX,link,ESP to FPGA: 330R (R2) to user-port pin 7
+bottom,11,G18,18,LINK_RX,link,"FPGA to ESP: user-port pin 8, 470R (R1) pull-up to PULLUP_EN"
+bottom,12,G8,8,PULLUP_EN,link,feeds R1 470R; add 100k pull-down to GND
+bottom,13,G19,19,NC,nc,native USB D-; wired to the lower USB-C
+bottom,14,G20,20,NC,nc,native USB D+; wired to the lower USB-C
+bottom,15,G3,3,NC,nc,strapping
+bottom,16,G46,46,NC,nc,strapping
+bottom,17,G9,9,VBUS_SENSE,link,"10k from user-port +5 V, 15k to GND, 100n to GND"
+bottom,18,G10,10,UB_TX,uartb,"parked: to a 4-pin header, nothing else"
+bottom,19,G11,11,UB_RX,uartb,"parked: to a 4-pin header, nothing else"
+bottom,20,G12,12,UB_RTS,uartb,"parked: to a 4-pin header, nothing else"
+bottom,21,3V3,,NC,nc,board regulator output; not used
