@@ -116,7 +116,7 @@ computer's port, or the other way.
   the jumper and leave the diode off. If it is ever fitted (for example, the
   board is used on its own with a computer plugged into it), use a low-Vf
   Schottky or an ideal-diode IC such as TI's LM66100: the board's regulator
-  looks, from the photo, like an AMS1117-3.3, which needs about 1.1 V of
+  is an AMS1117-3.3 (confirmed on the board), which needs about 1.1 V of
   headroom at Wi-Fi transmit peaks (around 0.35 A), so a 0.45 V drop leaves
   little margin if the 5 V sags.
 - **Board diodes (useful to know).** With the board unpowered and a meter on
