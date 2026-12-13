@@ -777,6 +777,65 @@ ESP32 is managed, upgraded and used as a browser terminal over Wi-Fi.
 Requirements R1–R12, protocol, FPGA and firmware design are in
 `doc/MUXLINK_DESIGN.md`. Nothing is implemented.
 
+### 9. Future: migrate `sys/` to the current MiSTer template (analysis 2026-12-13)
+
+**Status.** Not started; scoped only. `sys/` is MiSTer-devel/Template_MiSTer
+commit `539dbf1` (2024-12-09, "CMD24 ... fix"), synced in `4ef031e` (an exact
+file-hash match), plus one local edit: `6fa7088` added the `MRZ80_SD_IGNORE_CD`
+and `MRZ80_SD_FORCE` options to `sys/sys_top.v`. The template at analysis time
+was `d6324f2` (2026-11-20): 33 commits touching `sys/`, 13 files, +713/-220
+lines. Estimated effort: one or two sessions plus a hardware regression pass.
+
+Upstream changes and their impact on MrZ80:
+
+- **`emu` ports (required edit to `MrZ80.sv`).** `HPS_BUS` narrows from
+  `[48:0]` to `[45:0]` (scanline/framebuffer status moved into `sys_top`); new
+  ports `HDMI_BOB_DEINT` (output, tie to 0) and `LFB_FMT/BASE/WIDTH/HEIGHT/STRIDE`
+  (inputs, unused). The port list now lives in `sys/emu_ports.vh`; replace the
+  hand-written list in `MrZ80.sv` with `` `include "sys/emu_ports.vh" `` so
+  later syncs need no port edits.
+- **`hps_io.sv` ioctl handshake (main risk).** `ioctl_download` now rises after
+  the start command, with the address already set, and the address
+  bookkeeping is new (`7768007`, `3dcffc4`). New parameters (`F12KEYMOD`, `FFB`)
+  and joystick ports default off; the instance compiles unchanged apart from
+  the bus width. All five download paths in `MrZ80.sv` depend on the edges of
+  `ioctl_download` and on `ioctl_addr`: .BIN, .DSK, SSP ROM mount, SSP source
+  file (`ssp_filedl`), front-panel profiles. No simulation lane covers
+  `hps_io`, so these need a hardware retest.
+- **SD routing in `sys_top.v` (conflicts with the local edit).** `fa4c17a`: with
+  no MCP23009, `SW[2]`=ON now forces "card present", which also stops card
+  detect from gating `SD_MISO`. That covers most of `MRZ80_SD_IGNORE_CD`, but
+  `SD_MISO` is still gated by `VGA_EN` and the pins still follow `av_dis`,
+  which `MRZ80_SD_FORCE` overrides on the QMTech clone. Test stock upstream on
+  that board with `SW[2]`=ON. If the socket works, drop both macros (from
+  `MrZ80.qsf`, the `AGENTS.md` macro table and `HARDWARE.md`) and keep `sys/`
+  pristine; otherwise re-apply the edit on the new code.
+- **`ascal.vhd`.** Bob deinterlacing, 2304/2560-wide output modes, `o_state`
+  reset at vsync (the gray-counter rework was reverted). This module holds the
+  tightest path in the design: 0.572 ns `pll_hdmi` setup at slow -40 C as of
+  2026-12-13. Recheck it in the multi-corner summary.
+- **Transparent.** `audio_out.v` -> `.sv` with volume boost; registered analog
+  audio outputs with `FAST_OUTPUT_REGISTER` (`sys_analog.tcl`); `SDRAM_DQ[0]`/`[1]`
+  pin swap in `sys.tcl` (transparent to our own controller, but rerun
+  `sdramstress`); Y/C and composite subcarrier rework; `arcade_video` buffering
+  fix; `mcp23009` mode debounce; `osd.v` `OSD_HEADER` -> `MENU_CORE`; frame
+  counter; `HDMI_TX_INT` to HPS; one SDC false path narrowed.
+
+Work plan:
+
+1. Sync `sys/` to the latest template, keeping the local `sys_top.v` change in
+   view. `MrZ80.qsf` keeps sourcing `sys/sys.tcl`, `sys/sys_analog.tcl` and
+   `sys/sys.qip`; their names are unchanged.
+2. `MrZ80.sv`: adopt `emu_ports.vh` and tie off `HDMI_BOB_DEINT`.
+3. Resolve SD routing as above.
+4. Full build. Check the multi-corner timing summary, especially `pll_hdmi`
+   and the cold-corner hold paths noted in `HISTORY.md`.
+5. Hardware regression: every OSD load (.BIN, .DSK, SSP ROM, SSP source file,
+   front-panel profiles), `sdcardtest.asm`, `sdramstress`, HDMI at the usual
+   resolutions, analog video and audio, OSD.
+6. Record the new template base commit in `HISTORY.md`; commit `build_id.v`
+   with the change.
+
 ## Next milestone: RomWBW port
 
 Once the three items above are resolved (reliable sustained memory access,
