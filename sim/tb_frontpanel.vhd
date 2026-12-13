@@ -127,20 +127,31 @@ begin
     end process;
 
     -- WS2812 decoder: pulse width -> bit, 24 bits -> LED, >200 clk low
-    -- gap -> start of a new frame.
+    -- gap -> start of a new frame. Within a frame every bit, including
+    -- the one that crosses from one LED to the next, must last exactly
+    -- T_BIT clocks (rising edge to rising edge).
     decode : process(clk)
+        constant T_BIT : integer := 50000000 / 800000;
         variable prev : std_logic := '0';
         variable hi, lo : integer := 0;
+        variable per : integer := 0;
         variable acc : std_logic_vector(23 downto 0) := (others => '0');
         variable nb, idx : integer := 0;
         variable cur : frame_t;
     begin
         if rising_edge(clk) then
+            per := per + 1;
             if led_serial = '1' then
                 if prev = '0' then
                     if lo > 200 then
                         idx := 0; nb := 0; led_idx_prog <= 0;
+                    elsif per /= T_BIT then
+                        report "FAIL: bit period " & integer'image(per) &
+                               " clk, want " & integer'image(T_BIT) &
+                               " (LED " & integer'image(idx) & ", bit " &
+                               integer'image(nb) & ")" severity failure;
                     end if;
+                    per := 0;
                     hi := 1;
                 else
                     hi := hi + 1;

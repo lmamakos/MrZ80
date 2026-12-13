@@ -414,6 +414,15 @@ architecture rtl of FrontPanel_Subsystem is
 
     -- PHY Signals
     signal phy_start, phy_busy : std_logic := '0';
+    -- One-word holding register between the master FSM and the shift
+    -- register. phy_start copies final_rgb into phy_next and sets
+    -- phy_pend; the PHY clears phy_pend when it moves phy_next into
+    -- phy_shift. The FSM hands over a word only while phy_pend = '0',
+    -- so the next LED's word is already waiting when the current one
+    -- ends and the PHY goes straight from one LED's last bit into the
+    -- next LED's first bit, with no idle clocks between them.
+    signal phy_pend    : std_logic := '0';
+    signal phy_next    : std_logic_vector(23 downto 0) := (others => '0');
     signal phy_timer   : integer range 0 to T_BIT := 0;
     signal phy_bit_idx : integer range 0 to 23 := 23;
     signal phy_shift   : std_logic_vector(23 downto 0);
@@ -895,7 +904,9 @@ begin
                     state <= SEND_PHY;
 
                 when SEND_PHY =>
-                    if phy_busy = '0' then
+                    -- Hand over once the holding register is free (the
+                    -- PHY may still be shifting out the previous LED).
+                    if phy_pend = '0' then
                         phy_start <= '1';
                         if ctrl_idx = NUM_LEDS-1 then
                           lamp_valid <= '1';
@@ -917,15 +928,20 @@ begin
         if reset = '1' then
             led_serial  <= '0';
             phy_busy    <= '0';
+            phy_pend    <= '0';
+            phy_next    <= (others => '0');
             phy_timer   <= 0;
             phy_bit_idx <= 23;
             phy_shift   <= (others => '0');
         elsif rising_edge(clk) then
+            if phy_start = '1' then
+                phy_next <= final_rgb; phy_pend <= '1';
+            end if;
             if phy_busy = '0' then
                 led_serial <= '0';
-                if phy_start = '1' then
-                    phy_shift <= final_rgb; phy_bit_idx <= 23;
-                    phy_timer <= 0; phy_busy <= '1';
+                if phy_pend = '1' then
+                    phy_shift <= phy_next; phy_bit_idx <= 23;
+                    phy_timer <= 0; phy_busy <= '1'; phy_pend <= '0';
                 end if;
             else
                 phy_timer <= phy_timer + 1;
@@ -941,8 +957,19 @@ begin
 
                 if phy_timer >= T_BIT - 1 then
                     phy_timer <= 0;
-                    if phy_bit_idx = 0 then phy_busy <= '0';
-                    else phy_bit_idx <= phy_bit_idx - 1; end if;
+                    if phy_bit_idx = 0 then
+                        if phy_pend = '1' then
+                            -- Next LED's word is waiting: start its
+                            -- first bit on the very next clock, so every
+                            -- bit of the frame is exactly T_BIT long.
+                            phy_shift <= phy_next; phy_bit_idx <= 23;
+                            phy_pend  <= '0';
+                        else
+                            phy_busy <= '0';
+                        end if;
+                    else
+                        phy_bit_idx <= phy_bit_idx - 1;
+                    end if;
                 end if;
             end if;
         end if;
