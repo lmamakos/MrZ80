@@ -715,9 +715,9 @@ hardware**. It's a live development, and §7 says how to follow it.
 | SSP: virtual front panel, monitor `PANEL` | Simulation-green; not yet on hardware |
 | CamelFORTH standalone & CP/M, custom instructions, RAM-disk blocks | Working |
 | CP/M 2.2/3.0 boot images | Working |
-| RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver is built but awaiting a hardware check, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
+| RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver runs on hardware, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
 | AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning | Working on hardware (2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
-| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7`; `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (2026-11-02); RomWBW tick driver `itim.asm` written 2026-11-02, hardware check pending (§9); tick counter simulation only |
+| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7`; `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (2026-11-02); RomWBW 50 Hz tick driver `itim.asm` working on hardware (§9); tick counter working on hardware |
 | Cromemco Dazzler colour graphics page: ports `$0E`/`$0F`, write-snooped picture window, `doc/DAZZLER.md` | RTL done; synthesis clean; simulation lane `make -C sim dazzler` passes; demo `testing/dazzldemo.bin`; **hardware-verified 2026-11-06** (orientation V-1/V-2 closed; page scroll fixed by mirroring the terminal's 526-line frame) |
 | SSP monitor: escape/park/E/D/G/R | Proven on hardware |
 | SSP: `I`/`O`, `MAP`, `S` (single-step), `PHY`/`LOG` (physical SDRAM examine/deposit) | Working — verified in simulation and on hardware |
@@ -1013,7 +1013,7 @@ to a combined disk image.
 | Item | State |
 |------|-------|
 | HBIOS platform: MMU, two ACIA consoles, ROM/RAM disks, HPS and SPI-SD disks, DS12887 clock, front-panel LEDs | Working on hardware (the two-console boot, 2026-11-02) |
-| Interval-timer tick (`itim.asm`) | Builds and assembles correctly; **not yet run on hardware**. Things to check: the `ITIM: … INTERVAL=20MS` line at boot, SYSGET TIMER advancing at 50 Hz, console input still working, and the first HPS/SD transfers with interrupts enabled |
+| Interval-timer tick (`itim.asm`) | Working on hardware: the 50 Hz system tick drives HBIOS with interrupts enabled |
 | ACIA interrupt outputs wired to `INT`, `ACIAINTS=TRUE` | Done: HDL in MrZ80 `6dc802c`, RomWBW `9f384430`; the ROM builds with `ACIA: … INTERRUPTS ENABLED` on both consoles |
 | Sound device driver (stock `ay.asm`, `AYMODE_COLECO`) | **Verified on hardware** (2026-11-04): the `AY: MODE=COLECO IO=0x50` line at boot, and `TUNE.COM` playing PT3 tunes with `-coleco` and with `--hbios`. `TUNE.COM` has its own chip probe as well, reading back at the RIN column of its config table; the MrZ80 row uses `$51` (the core does not decode the `$52` the RC Sound Module rows use), and the no-switch path is confirmed working on hardware: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer mode` and plays (`HARDWARE.md`, "PSG sound"). Vibetune single- and dual-chip play still to check |
 

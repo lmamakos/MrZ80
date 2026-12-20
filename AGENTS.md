@@ -60,7 +60,8 @@ MiSTer build system or, for `MISTER_DUAL_SDRAM`, from `sys_dual_sdram.tcl` — a
 file `MrZ80.qsf` never sources.
 
 Raising `clk_ram` back to 112 MHz is known but deliberately deferred (see
-`REQUIREMENTS.md` item 4); do not "fix" the define as a drive-by.
+`HISTORY.md`, "Requirements items 1–7 (closed 2026-12-20)", item 4); do not
+"fix" the define as a drive-by.
 
 ## Build commands
 

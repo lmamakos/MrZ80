@@ -478,8 +478,7 @@ above:
   source controls it. The controller itself is correct at either frequency (its
   refresh constant is derived for 112 MHz and is therefore conservative at
   100 MHz). This is the timing-closure fallback, and it is the state the machine
-  runs in today; raising it back to 112 MHz is a deliberate piece of deferred
-  work — see `REQUIREMENTS.md` item 4.
+  runs in today; raising it back to 112 MHz is deliberately deferred.
 - **`MISTER_DUAL_SDRAM` is not defined** (its home, `sys_dual_sdram.tcl`, is
   never sourced). If it were, `sys/sys_top.v` would use a different SD wiring
   (`SD_SPI_*` pins only, MCP23009 card-detect required) and the two options above
