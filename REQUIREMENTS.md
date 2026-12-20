@@ -836,6 +836,214 @@ Work plan:
 6. Record the new template base commit in `HISTORY.md`; commit `build_id.v`
    with the change.
 
+### 10. Future: persistent storage for the Forth environments (design agreed 2026-12-20)
+
+**Status.** Design discussed and agreed with the owner; nothing implemented.
+Card capacity on the `$88` controller is the one open question (below).
+
+**Goal.** Give the four Forth environments storage that survives a core reload,
+and a common way to load source from it:
+
+| Environment | Storage today | Storage to add |
+|---|---|---|
+| CamelFORTH, bare metal (`io-multi.azm`) | RAM disk in SDRAM (FC2, volatile); its SD words are stubs | Forth partition on the S0 image (`$90`) or the physical card (`$88`) |
+| CamelFORTH, RomWBW ROM application (not yet written) | — | HBIOS disk units, then the Forth partition (later; not an initial requirement) |
+| CamelFORTH, CP/M (`io-cpm.azm`) | CP/M block file | CP/M files only, initially |
+| SSP Mecrisp monitor | FC7 source file in an SDRAM window (`ssp_filedl`, `loader.fs`) | new S1 image slot; physical card while the Z-80 is held in reset |
+
+The secondary SD card is shared with RomWBW. Only RomWBW `hd1k` layouts (with an
+MBR partition table) are supported; the older `hd512` layout is not.
+
+#### 10.1 Layout on disk
+
+- **Forth partition.** One MBR entry with a type byte of our own (to choose:
+  unassigned, and not RomWBW's `0x2E` or a FAT type). The same layout is used on
+  the physical card, the S0 image and the S1 image. The S1 image is a whole disk
+  (MBR + partition), not a bare partition, so one discovery routine serves every
+  device.
+- **Reserved area.** The first 1 MB of the partition holds metadata. With a
+  1 MB-aligned partition, every slice then starts on a 1 MB boundary.
+- **Slices.** After the reserved area, 8 MB slices (16384 sectors, 8192 Forth
+  blocks), the same size as RomWBW's. Slice *s* starts at
+  `partition start + 2048 + s * 16384` (sectors). Block 0 of every slice stays
+  usable, so `0 LOAD` keeps working.
+- **Metadata area** (1024 Forth blocks):
+
+  | Metadata block | Contents |
+  |---|---|
+  | 0, first sector | header: magic, version, reserved-area size, slice size, slice count, flags, CRC |
+  | 0, second sector, onward | slice table: one 32-byte entry per slice — 16-byte label, 32-bit generation number, flags, spare |
+  | after the table, to 1023 | reserved for later use (e.g. a startup source file per unit) |
+
+  All multi-byte fields are little-endian. 512 slices (a 4 GB partition) need
+  16 KB of table.
+- **Generation numbers** are reserved in the slice table now; the two-copy scheme
+  that uses them is deferred. On the host side the MiSTer main program opens
+  writable images with `O_SYNC`, so a block the core has written is on the card
+  when the write completes.
+
+#### 10.2 Forth block interface
+
+Layered so that units and slices can be added later without changing the words
+programs use. Layers 2–4 are one shared source for CamelFORTH and Mecrisp
+(uppercase; written like `forth/disasm/z80dis.fth`, with a per-environment port);
+only layer 1 differs per environment.
+
+1. **Sector drivers**, `( lba addr -- ior )` for read and write, 512 bytes: RAM
+   disk, `$88` card, `$90` image, SSP S1, SSP S2 (snapshot image, §10.6), SSP
+   physical card; later HBIOS and CP/M file.
+2. **Unit table**: unit number → driver, base LBA, size, filled by scanning the
+   MBR for the Forth partition or fixed (RAM disk, CP/M file). Unit numbers are
+   small integers per environment; they need not match across environments.
+3. **Volume**: `VOLUME ( slice unit -- )` selects the current slice; `BLOCK n`
+   counts from its start. Slice `META` (-1) is the 1 MB metadata area, so all
+   block words — the editor, dumps, the loader — work on it. Block buffers record
+   the volume as well as the block number (or are flushed when it changes).
+4. **Blocks and loading**: `BLOCK BUFFER UPDATE FLUSH LOAD THRU`, the line loader
+   (§10.3), and metadata words that read and write only through `BLOCK`:
+   `SLICES`, `LABEL@`/`LABEL!`, `GEN@`/`GEN!`, `SFLAGS@`/`SFLAGS!` (names
+   provisional).
+
+Partition management, also in Forth (the host tool, §10.7, is the main way to
+partition a card):
+
+- **`MKPART ( nslices unit -- )`** creates the Forth partition's MBR entry. It
+  checks the `55 AA` signature; refuses a GPT disk (`0xEE` entry), an existing
+  Forth partition, a full table or too little free space; places
+  1 MB + `nslices` × 8 MB in a 1 MB-aligned gap inside the device; and writes only
+  that 16-byte entry (CHS fields set to the usual "use LBA" values), leaving the
+  boot code, disk signature and other entries untouched. It never resizes
+  another partition. Writing a new MBR on a disk with no signature needs an
+  explicit force argument.
+- **`FORMAT ( nslices unit -- )`** writes the header and an empty slice table; it
+  does not clear the slices. It refuses a partition whose type byte is not ours,
+  and, unless forced, one that already holds a valid header. The slice count
+  comes from the MBR partition size; discovery reports a mismatch between header
+  and MBR rather than guessing.
+
+Portability: LBAs and generation numbers are double cells on CamelFORTH (16-bit
+cells) and single cells on Mecrisp. The shared source uses explicit field
+accessors; Camel's `2@` puts the high cell first in memory and does not match
+the little-endian field layout. Error results use standard `THROW` codes.
+
+#### 10.3 Line loader for CamelFORTH
+
+Bring `ssp/fw/apps/loader.fs` to CamelFORTH: classic 16 × 64 blocks and delimited
+text lines (CR/LF or LF) up to an end-of-file character (`^Z` in CP/M text
+files), nested loads, and an error report naming the block and line. Make it the
+shared source of §10.2 layer 4 over the port `ld-read`/`ld-size`/`ld-gen`/
+`ld-flags`, with a check target that runs it in both `tools/z80sim.py` and
+`tools/qforth.py`.
+
+- CamelFORTH has `DEFER` but no `CATCH`/`THROW`, and `QUIT` cannot be redirected
+  (`camel80h.azm`). The Mecrisp loader relies on `hook-quit` to report the error
+  position and unwind nested loads. Add `CATCH`/`THROW` to the Camel kernel.
+- Mecrisp's loader buffers 4 levels × 260 bytes (about 1 KB); check that this
+  fits the bare-metal Camel memory map.
+- Port differences to absorb: Mecrisp's `0 variable` and `buffer:` against
+  Camel's `VARIABLE` (no initial value).
+
+#### 10.4 SSP: S1 and S2 image slots and block device
+
+- Raise `VDNUM` to 3 in the `hps_io` instance (a parameter; nothing under `sys/`
+  changes). Slot 0 stays the Z-80's image (`$90`, RomWBW); slot 1 is SSP storage;
+  slot 2 is the `.mrz` snapshot image (§10.6). Add `CONF_STR` entries such as
+  `SC1,IMG,SSP Storage;` and `SC2,MRZ,SSP ROM Snapshot;` (`C` makes the main
+  program remember the file, as on the `F` entries) and S1/S2 mount lines to
+  `MrZ80.mgl`.
+- A new SSP-side block device serving slots 1 and 2 (one unit each): a register
+  block in the SSP map (in the regmap CSV) and a 512-byte buffer the RISC-V core
+  addresses directly. Unlike today's `ld-read`, it needs no Z-80 park.
+- An image may be mounted after the SSP firmware has started: the device reports
+  a mount generation per slot, like `SSP_FILE_STAT` does for FC7 autoload.
+- Simulation: a model of the `hps_io` block interface backed by a host file on the
+  Verilator lane, so source and blocks load without feeding characters through
+  the console.
+
+#### 10.5 SSP: physical card
+
+- Rule: the SSP uses the physical card only while it holds the Z-80 in reset
+  through `ssp_z_reset_n`.
+- `sd_controller` is reset by the board reset (`reset_sys | ~bin_loaded`,
+  `MrZ80.sv:656`), not by the SSP's Z-80 reset. So the controller keeps working
+  while the SSP holds the Z-80, but it is held in reset while no boot ROM is
+  loaded, and an OSD reset kills a transfer in progress. Consider releasing it
+  from the `~bin_loaded` term.
+- Investigate a second, SSP-only port on the controller: a multiplexer on its
+  register address, data in/out and read/write strobes, switched by "SSP holds
+  the Z-80 in reset" (expected to cost tens of LEs). It avoids depending on
+  bridge I/O requests while the T80 is in reset and one bridge request per byte.
+  Give it the same registers as the §10.4 device so one SSP driver serves both.
+  Check whether the controller's clock and the SSP register clock differ (if so,
+  the crossing needs synchronisers).
+
+#### 10.6 SSP: snapshot of the monitor ROM as an `.mrz` image
+
+Capture the 128 KiB MROM (kernel plus the dictionary grown with
+`compiletoflash`) as an image FC6 can load. It is taken from the monitor prompt,
+never in the middle of a definition. Code and the initial values of variables
+persist; the current values of variables do not. Because the kernel is part of
+the image, a dictionary always travels with the kernel it was built against.
+
+The firmware reads all of MROM already, so no new MROM port is needed. Two
+destinations, both written through the §10.4 block device:
+
+- **The FC6 file itself, mounted on slot 2.** The same `.mrz` file is named by
+  FC6 and mounted as a disk image on S2 (an `MrZ80.mgl` entry for each, pointing
+  at one file). An `.mrz` image is exactly 128 KiB (256 sectors), so the snapshot
+  overwrites it in place; the next FC6 load, or the next launch through the MGL
+  file, loads the new image. The firmware refuses a slot-2 image that is
+  read-only or not exactly 128 KiB.
+- **A slice the SSP can reach**, as 128 Forth blocks preceded by a one-block image
+  header (magic, length, kernel hash, CRC). The slice copy is for handling on the
+  host (extract, archive, turn into an FC6 file); it is never loaded back into
+  MROM from the slice.
+
+Mechanisms ruled out (checked against the Main_MiSTer source, `master` at
+`61378e4`):
+
+- `ioctl_upload_req`: the main program polls it only for arcade cores
+  (`menu.cpp`, `MENU_SAVE_CHECK`: `is_arcade() && spi_uio_cmd(UIO_CHK_UPLOAD)`),
+  so a computer core's request is ignored.
+- The `S` letter on an `F` entry (`F[S][C][#]`, e.g. `FSC6`): after the load it
+  creates `saves/MrZ80/<name>.sav` and mounts it on block slot 0, which would
+  replace the RomWBW image at every FC6 load. It also never writes the loaded
+  file itself.
+
+This reverses part of D-32/D-35 and answers OQ-13: record it as a decision in
+`doc/SSP_DESIGN.md` when implemented.
+
+#### 10.7 Hardware and host changes
+
+- **LBA3** in `sd_controller` and `hps_blockdev`: write-only at register offset 5
+  (the write side is free in both; reads there stay `dbg_state` and `SIZE0`),
+  cleared on reset and left at zero unless written, so existing drivers are
+  unaffected. This lifts the 8 GB (24-bit LBA) limit. `hps_blockdev`'s 24-bit size
+  report stays: host image files will not exceed 8 GB.
+- **Host tool**: create an S1 image; partition a card or image; format;
+  list/label slices; put and get blocks, text files and `.mrz` images; copy a
+  partition between an image and a card. Add it and an empty S1 image to the
+  `make dist` layout and `doc/BUILDING.md`.
+
+Open question: `sd_controller` does not report the card's capacity, so on `$88`
+`MKPART` cannot tell where the card ends. Either it places the partition after
+the last existing one and trusts the requested size, or the controller gains a
+way to read capacity from the card's CSD register.
+
+Work plan (step 1 is independent; 3 and 4 build on 2; 5 on 4):
+
+1. Line loader and `CATCH`/`THROW` for CamelFORTH.
+2. Block interface (units, slices, `META`), MBR discovery, `MKPART`, `FORMAT`;
+   RAM disk and CP/M units.
+3. LBA3, CamelFORTH on the Forth partition via `$90`/`$88`, and the host tool.
+4. S1 and S2 slots, SSP block device and its simulation model; MROM snapshot to
+   the slot-2 image and to a slice.
+5. SSP-only port on the physical card.
+
+When user-visible behaviour lands, update `USER.md` and the reference documents
+(`HARDWARE.md` for ports and registers, `doc/ARCHITECTURE.md` and
+`doc/architecture/block.dot` for the new block device).
+
 ## Next milestone: RomWBW port
 
 Once the three items above are resolved (reliable sustained memory access,
