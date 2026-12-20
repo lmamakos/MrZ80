@@ -1109,7 +1109,8 @@ not by the SSP firmware.
 * **Entry:** the escape character (`^]` by default; OSD **SSP Serial Escape**
   on) typed on the active serial port parks the Z80 and hands that serial
   console to the monitor (whatever **SSP Console** says).  `G` hands it back.
-* **Commands:** `E`/`D` examine/deposit, `R` registers, `G [aaaa]` go/continue,
+* **Commands:** `E`/`D` examine/deposit, `R [name value]` registers (show / set
+  one), `G [aaaa]` go/continue,
   `I`/`O` Z80 I/O ports, `MAP` MMU frames, `S [n]` single-step (interrupts held
   off during the sequence), `U [aaaa [n]]` unassemble, `T [n] [R]` instruction history
   (see below), `PHY`/`LOG` address mode,
@@ -1133,6 +1134,17 @@ not by the SSP firmware.
   as they were when that instruction started (12 more M10K blocks; BC/DE/HL follow
   `EXX`).  Both depths are parameters on the `ssp_top` instance in `MrZ80.sv`
   (`HIST_AW`, `HIST_RW`); the bridge registers `HIST_*` report them.
+* **Register write (`R name value`):** the T80 has a direct register load, the
+  write side of its 212-bit register export: `DIRSet` loads every register from
+  `DIR` (same layout) in one clock while the CPU is parked on an instruction
+  boundary (`doc/t80_reg_debug_vector.md` §5; derived from the `DIRSet` port of
+  Sorgelig's MiSTer T80 in the Amstrad PCW core).  The bridge stages the vector
+  in `WR_REG0..6` (`0x194`-`0x1AC`) and drives the load from `REG_CTL`
+  (`0x1B0`): `SETTLE` steps one injected `NOP` so the instruction the CPU
+  stopped after finishes its overlapped write-back, then restores PC and R;
+  `LOAD` (refused until the park is settled) loads `WR_REG`, with `UNHALT`
+  also leaving HALT.  The `NOP` fetch makes no history entry and matches no
+  breakpoint.
 * **Reference:** user tour `doc/OVERVIEW.md` §6; design `doc/SSP_DESIGN.md`;
   live state `doc/SSP_STATUS.md`; register map `doc/SSP_REGS.md`.
 

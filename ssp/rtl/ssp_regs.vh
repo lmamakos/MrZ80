@@ -947,6 +947,47 @@
 `define SSP_HI_FILE_STAT_GEN        15          // field high index
 `define SSP_LO_FILE_STAT_GEN        8          // field low index
 
+`define SSP_WR_REG0          32'h20000194  // RW reset 32'h00000000 | register write staging, word 0: the vector REG_CTL.LOAD gives the Z80, packed exactly like SNAP_REG0..6 (REG layout: A F A' F' here) (D-48)
+`define SSP_RIDX_WR_REG0      10'h065      // word index (offset/4)
+`define SSP_WR_REG0_RESET 32'h00000000          // reset value
+`define SSP_WR_REG1          32'h20000198  // RW reset 32'h00000000 | register write staging, word 1 (I R SP)
+`define SSP_RIDX_WR_REG1      10'h066      // word index (offset/4)
+`define SSP_WR_REG1_RESET 32'h00000000          // reset value
+`define SSP_WR_REG2          32'h2000019C  // RW reset 32'h00000000 | register write staging, word 2 (PC BC)
+`define SSP_RIDX_WR_REG2      10'h067      // word index (offset/4)
+`define SSP_WR_REG2_RESET 32'h00000000          // reset value
+`define SSP_WR_REG3          32'h200001A0  // RW reset 32'h00000000 | register write staging, word 3 (DE HL)
+`define SSP_RIDX_WR_REG3      10'h068      // word index (offset/4)
+`define SSP_WR_REG3_RESET 32'h00000000          // reset value
+`define SSP_WR_REG4          32'h200001A4  // RW reset 32'h00000000 | register write staging, word 4 (IX BC')
+`define SSP_RIDX_WR_REG4      10'h069      // word index (offset/4)
+`define SSP_WR_REG4_RESET 32'h00000000          // reset value
+`define SSP_WR_REG5          32'h200001A8  // RW reset 32'h00000000 | register write staging, word 5 (DE' HL')
+`define SSP_RIDX_WR_REG5      10'h06A      // word index (offset/4)
+`define SSP_WR_REG5_RESET 32'h00000000          // reset value
+`define SSP_WR_REG6          32'h200001AC  // RW reset 32'h00000000 | register write staging, word 6 (IY; IM at 17:16, IFF1 bit 18, IFF2 bit 19)
+`define SSP_RIDX_WR_REG6      10'h06B      // word index (offset/4)
+`define SSP_WR_REG6_RESET 32'h00000000          // reset value
+`define SSP_WR_REG6_RESET_20 20'h0     // reset, 20-bit sized
+`define SSP_REG_CTL          32'h200001B0  // RW reset 32'h00000000 | Z80 register write (D-48). Write 1s to act: COPY = WR_REG <- the live REG vector; SETTLE = make the park exact: the T80 finishes the previous instruction's overlapped write-back by executing one injected NOP (one-instruction step, INT held, no history entry, no breakpoint), then PC and R are put back by a register load, so nothing executed and REG and WR_REG hold the exact registers; LOAD = load every Z80 register from WR_REG in one clock (T80 DIRSet), with UNHALT set in the same write also leaving the HALT state so the new PC is fetched. Read: BUSY = a SETTLE is running; SETTLED = the current park has been settled; ERR = sticky, read-clear: a SETTLE or LOAD was refused (not parked on an instruction boundary, RV unhealthy, a step, engine cycle or trampoline busy, or LOAD before SETTLE on this park) or the settle step timed out. SETTLED clears whenever the Z80 is released. SNAP_REG and PC_LATCH refresh after every load
+`define SSP_RIDX_REG_CTL      10'h06C      // word index (offset/4)
+`define SSP_REG_CTL_RESET 32'h00000000          // reset value
+`define SSP_REG_CTL_RESET_9 9'h0     // reset, 9-bit sized
+`define SSP_REG_CTL_COPY           32'h00000001  // 0:0
+`define SSP_BIT_REG_CTL_COPY       0         // bit index
+`define SSP_REG_CTL_LOAD           32'h00000002  // 1:1
+`define SSP_BIT_REG_CTL_LOAD       1         // bit index
+`define SSP_REG_CTL_SETTLE         32'h00000004  // 2:2
+`define SSP_BIT_REG_CTL_SETTLE     2         // bit index
+`define SSP_REG_CTL_UNHALT         32'h00000008  // 3:3
+`define SSP_BIT_REG_CTL_UNHALT     3         // bit index
+`define SSP_REG_CTL_BUSY           32'h00000010  // 4:4
+`define SSP_BIT_REG_CTL_BUSY       4         // bit index
+`define SSP_REG_CTL_SETTLED        32'h00000020  // 5:5
+`define SSP_BIT_REG_CTL_SETTLED    5         // bit index
+`define SSP_REG_CTL_ERR            32'h00000100  // 8:8
+`define SSP_BIT_REG_CTL_ERR        8         // bit index
+
 `define SSP_DEC_ERR_COUNT    32'h20000FF0  // R reset 32'h00000000 | unimplemented-offset counter (saturating)
 `define SSP_RIDX_DEC_ERR_COUNT 10'h3FC      // word index (offset/4)
 `define SSP_DEC_ERR_COUNT_RESET 32'h00000000          // reset value

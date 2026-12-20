@@ -80,6 +80,7 @@ Planning documents are not kept outside `doc/`.
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
 | R53 Forth source loader (D-47) | **Built; simulation only; not on hardware.** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
+| R54 Z80 register write, monitor `R name value` (D-48) | **Built, simulation-green, Quartus-clean (18,093 ALMs, all slacks positive); not on hardware; not committed.** T80 `DIRSet`/`DIRUnhalt`/`DIR` port (after Sorgelig's MiSTer T80 in the Amstrad PCW core, with the EXX permutation, write-back drop and NOP-end state added); bridge `WR_REG0..6` + `REG_CTL` with a hardware settle (one injected NOP step, PC/R restored); `ssp_bp` `nop_inj`; monitor `R name value`, `*HALT*` in `R`. Benches: `make -C sim regwrite` (real T80, 8 cases, 6 mutants killed), smoke Part R; every other lane green. Factory ROM regenerated. §4.8 |
 | R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
 
 ### 1.2 What is on hardware
@@ -140,6 +141,11 @@ with post-fit runs).
   (commands in §7).
 
 ### 1.4 Known gaps
+
+- **R54 register write is simulation-only.**  The T80 side is proven on the real
+  core (`make -C sim regwrite`); the bridge settle sequence and the monitor run only
+  against the BFM twin (smoke Part R), and the bridge-to-T80 path through
+  `MrZ80.sv` is covered statically (`seam-check`).  Hardware check: §4.8.
 
 - **R52 core fixes are simulation-only.** The derivative changes no instruction
   Mecrisp executes in normal operation (cycle-identical on the p1a lane), so the
@@ -259,7 +265,7 @@ exercised until an INT source exists.
 | `sim/tb_integ_park.vhd` `step_once`/`step_window` | bridge-exact step sequence on the real T80; `STEP_OBSERVE=false sim/run_integ_park.sh` is the no-observe mutant |
 | `sim/tb_integ_core.vhd` INT-gate block | forces `n_INT` via external name, watches `n_INT_ssp` |
 | `make -C sim seam-check` (`sim/check_seam.py`) | `MrZ80.sv` seam wiring; run after any top-level or port change |
-| `PARTS=F sim/ssp/p1a_smoke.sh` | run selected smoke parts only (default `ABCDEFGH`) |
+| `PARTS=F sim/ssp/p1a_smoke.sh` | run selected smoke parts only (default `ABCDEFGHIJKLMNOPQR`; Part R: `R name value`) |
 | `z80_bfm.v` T80-contract model | cen-sampled request, release ends boundary, `halt_n`, `+STEPHANG=<n> +STEPHANG_CLKS=<c>` |
 | harness `0x02` eager key, `+BRKTX=<n>` | send a key mid-output |
 | `[p1a-step]` events (`p1a_sim_top.v`) | kick / regrant (fetches, pc) / int_hold edges / timeout |
@@ -684,6 +690,25 @@ extent (`ld-extent`), and the same words for CamelFORTH.
 The Life bench is to move out of the monitor into a loadable file once this has
 been tested on hardware (owner).
 
+### 4.8 Z80 register write (R54, D-48): built, simulation only
+
+`R name value` in the monitor.  The T80's direct register load (`DIRSet`, the
+write side of `REG`, `doc/t80_reg_debug_vector.md` §5) is driven by the bridge
+(`WR_REG0..6`, `REG_CTL` at 0x194-0x1B0).  The first set on a park runs
+`REG_CTL.SETTLE`: one injected-NOP step lets the instruction the Z80 stopped
+after finish its overlapped write-back, then PC and R are restored, so the
+values shown and loaded are exact.  `LOAD` is refused until then.
+
+Hardware check (bitstream + factory ROM, or a mount of `build/mrz80-ssp.mrz`):
+stop CP/M, `R` then `R BC 1234`, `R HL' BEEF`, `R AF 12FE` and see each in the next
+`R`; `R PC` to a `JP $` loop poked with `D`, `G`, escape, `R` shows that PC;
+`D` a `HALT` somewhere, `G aaaa`, escape (`*HALT*`), `R PC` elsewhere, `G` runs
+there; stop on `LD A,(nn)` with a data breakpoint, `R A 00` and `G`: the program
+continues with A = 00, not the loaded byte; `T` shows no entry for the settle.
+
+Follow-up, if wanted: `R`/`S` could settle before they display, which would end
+the "loaded one instruction late" display effect (§5) at the cost of the EI shadow.
+
 ## 5. Owner questions outstanding
 
 | # | Question | Blocks |
@@ -697,7 +722,7 @@ been tested on hardware (owner).
 | OQ-27 | Panel link contract (§4.5): the core side is built to the R49 proposal; the board must tie the signature bits (frame 71:68 = 0101), buffer the clock (stiff pull-up or Schmitt) and have its one-shot checked against the framing (72 pulses at 500 kHz, sample at the end of each low phase, 40 us released gap) | `FP_LIVE` = 1 |
 | — | `[R51; names answered 2026-11-23: every lever has one]` Virtual panel (D-44): should the virtual board stay available once the real board is live (today it overrides the board while on)? | nothing (FW only) |
 | — | `[new R50]` Panel UX still open: the BP-ARM gesture (D-42 slots are 28-bit physical with a type) and lamp page 5; FREEZE; the `*` commentary format. And: should a hardware multi-step (`STEP_CTL` N > 1) stop on a data hit? (the monitor never asks for N > 1) | panel UX pass |
-| — | `[new R50]` The T80 shows a register loaded from memory only after the NEXT instruction starts, so `R`/`S` right after a load (or a data breakpoint on it) show the old value (§17 R50). Accept and document in the monitor help, or report the loaded value some other way? | nothing (display only) |
+| — | `[new R50]` The T80 shows a register loaded from memory only after the NEXT instruction starts, so `R`/`S` right after a load (or a data breakpoint on it) show the old value (§17 R50). Accept and document in the monitor help, or report the loaded value some other way? `[R54: REG_CTL.SETTLE now makes the park exact -- R/S could settle before display (ends an EI shadow); see §4.8]` | nothing (display only) |
 
 Settled this period (R50): OQ-26 (the breakpoint rules -- adopted and built, D-43)
 and OQ-28 (sovereignty split by originator; panel engine in Verilog). Earlier (R47): routine commands keep their one letter *and* answer to
@@ -833,6 +858,7 @@ make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset
 # (make -C sim dict-rtl / fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)
 make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)
+make -C sim regwrite              # R54 T80 direct register load (DIRSet/DIR) vs the real T80s, 8 cases (GHDL, ~1 min)
 make -C sim bp                    # R50 breakpoints vs the real T80 + MMU + latency sweep (GHDL, ~1 min)
 make -C sim panel                 # R50 fp_capture (production params, + R51 virtual board) + every lever, RV in reset (Verilator, ~1 min)
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms

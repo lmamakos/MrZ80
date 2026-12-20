@@ -1,8 +1,8 @@
 # T80 `REG` Debug Vector and Register-File Implementation
 
 Describes the 212-bit `REG` debug vector exported by the modified T80 CPU core
-in this project, and how `Components/Z80/T80_Reg.vhd` implements the Z80
-register set.  Several aspects of this core deviate from the stock OpenCores
+in this project, its write side (the `DIRSet`/`DIR` direct register load, §5),
+and how `Components/Z80/T80_Reg.vhd` implements the Z80 register set.  Several aspects of this core deviate from the stock OpenCores
 T80 and are not obvious without reading `T80.vhd` closely; this document
 records what was established (and machine-verified) during the `sim/tb_cpuregs`
 testbench work.
@@ -15,6 +15,7 @@ Source files:
 | `Components/Z80/T80_Reg.vhd` | The register *file*: 2 × 8 × 8-bit arrays + 3 read ports + flat `DOR` dump |
 | `Components/Z80/T80_MCode.vhd` | Control store: emits the register/pair selectors that choose file slots |
 | `sim/tb_cpuregs.vhd` | Ground-truth testbench validating every mapping below (8 cases, all passing) |
+| `sim/tb_regwrite.vhd` | The direct register load of §5 against the real `T80s` (8 cases) |
 
 ---
 
@@ -136,6 +137,9 @@ signal RegsL : Register_Image(0 to 7);   -- 8 × 8-bit "low"  bytes
 * **Flat debug dump**: `DOR` concatenates all 16 bytes, slot 7 first:
   `DOR = RegsH(7)&RegsL(7)& ... &RegsH(0)&RegsL(0)`.  `DOR` is used *only*
   by the `REG` vector (§1); it is not part of the datapath.
+* **Parallel load**: with `DIRSet` high, all eight slots load from `DIR` (same
+  order as `DOR`) on the clock edge, whatever `CEN` is; it wins over the write
+  port.  Only the direct register load of §5 uses it.
 * **No reset.**  `RESET_n` does not reach the file.  After a CPU reset the
   eight slots hold stale/undefined values; `tb_cpuregs` therefore only checks
   slots a test program actually wrote.
@@ -274,3 +278,85 @@ positions into `dbgReg_*` and drives the front-panel capture chain
 §1.3 invariant no `Alternate` awareness is needed there either.  The
 full chain map (all 384 positions) is documented in
 `Components/FRONTPANEL/README.md`, § *Current capture chain*.
+
+## 5. Direct register load: `DIRSet` / `DIRUnhalt` / `DIR`
+
+The write side of `REG`.  `T80` and `T80s` take three inputs, all defaulting to
+inactive so every other instantiation is unchanged:
+
+| Port | Meaning |
+|---|---|
+| `DIR(211:0)` | the register values, in exactly the §1.1 layout |
+| `DIRSet` | high for one clock: every register loads from `DIR` on that edge, whatever `CEN` and `BusAck` are |
+| `DIRUnhalt` | with `DIRSet`: also leave the HALT state |
+
+At the board level the SSP bridge drives them (`WR_REG0..6` and `REG_CTL` in
+`doc/SSP_REGS.md`; the monitor's `R name value`).
+
+### 5.1 Origin
+
+The port is derived from the `DIRSet`/`DIR` inputs of Sorgelig's MiSTer T80
+(the "T80(c)" core, version 350, 2018), as used by the Amstrad PCW core
+([MiSTer-devel/Amstrad-PCW_MiSTer](https://github.com/MiSTer-devel/Amstrad-PCW_MiSTer),
+`rtl/T80/T80.vhd` and `rtl/T80/T80_Reg.vhd`), where it loads a register set in
+one clock.  That core has the same 212-bit `REG` export and the same
+`DIR` layout.  Three things differ here, because this core is loaded while it is
+parked mid-program rather than at reset:
+
+1. **EXX window.**  The reference writes `DIR`'s register-file part straight into
+   slots 0-7 and leaves `Alternate` alone.  With an odd number of `EXX` executed
+   (`Alternate = '1'`), a vector read from `REG` and written back unchanged then
+   swaps BC/DE/HL with BC'/DE'/HL' (`REG` shows the current set at the fixed
+   positions, the file holds it in slots 4-6).  Here `T80.vhd` passes the file
+   `DIRp`: the same half-swap §1.2 applies when reading, which is its own
+   inverse.  `Alternate` is never touched, and `REG` reads back exactly `DIR`.
+2. **Overlapped write-back.**  The T80 finishes an instruction's last register
+   write during the *next* opcode fetch: an ALU result and its flags
+   (`Save_ALU_r`), a byte read from memory into A, F, SP or a file register
+   (`Read_To_Reg_r` at T1), and, by decoding the old `IR` during that M1, the
+   re-arm of `EI` (`SetEI` at T2), the mode of `IM n` (`IStatus <= IMode`) and
+   the P/V flag of a block instruction.  At a park on an instruction boundary all
+   of that is still pending, so a load would be overwritten when the CPU
+   resumes.  `DIRSet` therefore also clears `Read_To_Reg_r`, `Save_ALU_r` and
+   `ALU_Op_r` and sets `IR` to `00h`, `ISet`/`XY_State` to `00`: the core
+   is left exactly as at the end of a NOP.
+3. **T-state counter.**  `T_Res` compares `TState` with the `TStates` that
+   `T80_MCode` decodes from `IR` and `MCycle`; after a multi-cycle instruction
+   clearing `IR` would leave them disagreeing and the core would not start the
+   next M1.  `DIRSet` sets `MCycle = 1`, `TState = 4`, `MCycles = 1`: the last
+   T-state of a NOP's opcode fetch, whose next cycle is an M1.
+   `DIRUnhalt` clears `Halt_FF`; `A` (the address register) is loaded with the
+   new PC, since it already holds the next fetch address at the park.
+
+So after `DIRSet` the registers are exactly `DIR` when the CPU resumes, and
+nothing from before the load lands after it.
+
+### 5.2 Use
+
+* Load only while the CPU is parked on an instruction boundary (`BusAck` with
+  `would_boundary`).  Loading mid-instruction (or while running) moves the
+  M-cycle state to the end of an M1 under a bus cycle in flight.
+* Because the pending write-back is *dropped*, a vector read from `REG` at a
+  plain park may hold a stale value (right after `LD A,(nn)` it still shows the
+  old A, because the byte read is written during the next fetch).  Writing it
+  back would lose the load.  Settle first: let the CPU execute one `NOP` (the SSP
+  feeds `00` on the opcode fetch of a one-instruction step, `ssp_bp`'s
+  `nop_inj`), which lands the write-back, then load the vector read *after* that
+  step with the PC and R from *before* it.  The SSP bridge does this in hardware
+  (`REG_CTL.SETTLE`) and refuses a load on a park that has not been settled.
+* The NOP ends an `EI`'s one-instruction interrupt shadow: after a settle on the
+  instruction following `EI`, an interrupt may be taken before it.
+* `R` is loaded like any register; it goes on counting M1 cycles from the new
+  value.
+
+### 5.3 Verification
+
+`sim/tb_regwrite.vhd` (`make -C sim regwrite`) runs the real `T80s` with the
+production generics (Mode 1, T2Write 1, IOWait 0) and a 1-in-5 `CEN`, parks it
+through `BUSRQ_n`, loads, and lets a routine at `0200h` push every register to
+memory so the check sees what the program sees.  Cases: a full load with the
+alternate set active; a settle that lands a pending `ADD`; a load beating a
+pending ALU, memory-read and register-file write-back; the `EI` and `IM 2`
+re-arm; HALT with and without `DIRUnhalt`.  Removing any one of the measures
+in §5.1 (the permutation, the write-back clear, the `IR` clear, the
+`MCycle`/`TState` set, the `A` load, the unhalt) makes the bench fail.

@@ -128,6 +128,8 @@ module ssp_p1a_top (
     // R50 breakpoints: bridge <-> the BFM's twin of ssp_bp
     wire [127:0] bp_cfg;
     wire        bp_arm, bp_xsup, bp_hit;
+    wire [211:0] reg_dir;                 // D-48 register write
+    wire        reg_dirset, reg_unhalt, reg_nop_inj;
     wire [3:0]  bp_hit_slots;
     wire [2:0]  bp_hit_type;
     wire [27:0] bp_hit_addr;
@@ -486,6 +488,8 @@ module ssp_p1a_top (
         .freeze_any (freeze_any), .int_hold (/*R39: no CPM INT gate in P1a*/),
         .sys_rst_req (sys_rst_req),
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .reg_dir (reg_dir), .reg_dirset (reg_dirset), .reg_unhalt (reg_unhalt),
+        .reg_nop_inj (reg_nop_inj),
         .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
         .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
         .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
@@ -531,6 +535,8 @@ module ssp_p1a_top (
         .eng_mreq_n (eng_mreq_n), .eng_iorq_n (eng_iorq_n),
         .eng_rd_n (eng_rd_n), .eng_wr_n (eng_wr_n), .eng_m1_n (eng_m1_n),
         .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .reg_dir (reg_dir), .reg_dirset (reg_dirset), .reg_unhalt (reg_unhalt),
+        .reg_nop_inj (reg_nop_inj),
         .bp_hit (bp_hit), .bp_hit_slots (bp_hit_slots), .bp_hit_type (bp_hit_type),
         .bp_hit_addr (bp_hit_addr), .bp_hit_pc (bp_hit_pc),
         .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),

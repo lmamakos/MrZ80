@@ -16,7 +16,16 @@
 \                 a bare CR leaves it unchanged, either way advance; `.` ends.
 \   G aaaa        Z80 restarts at aaaa (reset vent + reset-vector JP, D-02)
 \   G             continue: resume the parked Z80, console back to it
-\   R             registers (parked snapshot)
+\   R             registers (parked snapshot); *HALT* = the Z80 is in HALT
+\   R name value  set one register (D-48): A F B C D E H L I R AF BC DE HL IX IY
+\                 SP PC, the shadow set with a ' (A' F' AF' B' ... HL'), IM (0-2)
+\                 and IFF (bit 0 IFF1, bit 1 IFF2, as R shows it).  The park is
+\                 first settled (SSP_REG_CTL: one injected NOP lets the T80 finish
+\                 the previous instruction's overlapped write-back; PC and R are
+\                 put back), then every register is loaded at once from
+\                 SSP_WR_REG0..6 and R shows the result.  Setting PC also leaves
+\                 the HALT state, so G resumes at the new PC.  The NOP step ends
+\                 an EI's one-instruction interrupt shadow.
 \   S [n]         single-step n instructions (default 1) with boundary
 \                 re-park; INT is held off for the whole sequence (R39);
 \                 each line shows the NEXT instruction (PC, bytes, registers
@@ -675,6 +684,7 @@ SSP_CTRL_ESC_BREAK_EN
   m-need-park 0= if exit then
   SSP_STATUS @ SSP_STATUS_AT_BOUNDARY and 0= if ." *MID-INSN* " then
   SSP_STATUS @ SSP_STATUS_ALT and if ." *EXX* " then
+  SSP_STATUS @ SSP_STATUS_HALT_N and 0= if ." *HALT* " then
   cr
   ." PC=" SSP_SNAP_REG2 0 m-w
   ." SP=" SSP_SNAP_REG1 16 m-w
@@ -855,6 +865,89 @@ SSP_CTRL_ESC_BREAK_EN
   m-rtarget dup 0= if drop exit then
   m-end  m-bad @ if drop m-q exit then
   1 = if m-rst-cpu else m-rst-sys then ;
+
+\ ---- R name value : set a Z80 register (D-48) ----------------------------------------
+\ SSP_WR_REG0..6 hold the whole register vector in the SNAP_REG packing; a name is
+\ a field of it: word, bit offset, width.  AF / AF' are A and F swapped (REG keeps A
+\ in the low byte).
+0 variable m-rw                               \ field: word 0..6
+0 variable m-rs                               \        bit offset
+0 variable m-rwd                              \        width in bits
+0 variable m-raf                              \ -1, or AF (0) / AF' (16): A's offset
+0 variable m-rv                               \ the value
+: m-is? ( a u -- f )  dup m-tl @ = if m-pfx? else 2drop false then ;
+: m-rf ( -- word shift width true | false )   \ the field the token names
+  s" A"   m-is? if 0  0  8 true exit then
+  s" F"   m-is? if 0  8  8 true exit then
+  s" A'"  m-is? if 0 16  8 true exit then
+  s" F'"  m-is? if 0 24  8 true exit then
+  s" I"   m-is? if 1  0  8 true exit then
+  s" R"   m-is? if 1  8  8 true exit then
+  s" SP"  m-is? if 1 16 16 true exit then
+  s" PC"  m-is? if 2  0 16 true exit then
+  s" BC"  m-is? if 2 16 16 true exit then
+  s" C"   m-is? if 2 16  8 true exit then
+  s" B"   m-is? if 2 24  8 true exit then
+  s" DE"  m-is? if 3  0 16 true exit then
+  s" E"   m-is? if 3  0  8 true exit then
+  s" D"   m-is? if 3  8  8 true exit then
+  s" HL"  m-is? if 3 16 16 true exit then
+  s" L"   m-is? if 3 16  8 true exit then
+  s" H"   m-is? if 3 24  8 true exit then
+  s" IX"  m-is? if 4  0 16 true exit then
+  s" BC'" m-is? if 4 16 16 true exit then
+  s" C'"  m-is? if 4 16  8 true exit then
+  s" B'"  m-is? if 4 24  8 true exit then
+  s" DE'" m-is? if 5  0 16 true exit then
+  s" E'"  m-is? if 5  0  8 true exit then
+  s" D'"  m-is? if 5  8  8 true exit then
+  s" HL'" m-is? if 5 16 16 true exit then
+  s" L'"  m-is? if 5 16  8 true exit then
+  s" H'"  m-is? if 5 24  8 true exit then
+  s" IY"  m-is? if 6  0 16 true exit then
+  s" IM"  m-is? if 6 16  2 true exit then
+  s" IFF" m-is? if 6 18  2 true exit then
+  false ;
+: m-rname ( -- f )                            \ m-rw/m-rs/m-rwd or m-raf from the token
+  -1 m-raf !
+  s" AF"  m-is? if  0 m-raf !  16 m-rwd !  true exit then
+  s" AF'" m-is? if 16 m-raf !  16 m-rwd !  true exit then
+  m-rf if m-rwd ! m-rs ! m-rw ! true exit then
+  false ;
+: m-rput ( v word shift width -- )            \ into WR_REG word "word", the rest kept
+  1 swap lshift 1-  over lshift  >r
+  rot swap lshift r@ and
+  swap 2 lshift SSP_WR_REG0 +
+  dup @ r> invert and  rot or  swap ! ;
+\ WR_REG <- the exact registers.  A park is settled once (one NOP step, PC and R
+\ put back); after that, and after every load, REG is exact and a COPY will do.
+: m-rsettle ( -- f )
+  SSP_REG_CTL @ drop                          \ read-clear a stale ERR
+  SSP_REG_CTL @ SSP_REG_CTL_SETTLED and if
+    SSP_REG_CTL_COPY SSP_REG_CTL ! true exit
+  then
+  SSP_REG_CTL_SETTLE SSP_REG_CTL !
+  begin SSP_REG_CTL @ dup SSP_REG_CTL_BUSY and while drop repeat
+  dup SSP_REG_CTL_ERR and 0=  swap SSP_REG_CTL_SETTLED and 0<> and ;
+: m-rset ( -- )                               \ R NAME VALUE
+  0 m-bad !
+  m-token m-rname 0= if m-q exit then
+  m-num 0= if m-q exit then  m-rv !  m-end
+  m-bad @ if m-q exit then
+  m-rv @  1 m-rwd @ lshift  u< 0= if m-q exit then       \ too wide for it
+  s" IM" m-is?  m-rv @ 3 = and if m-q exit then          \ IM 0..2
+  m-need-park 0= if exit then
+  m-rsettle 0= if ." REG ERR" cr exit then
+  m-raf @ 0< if
+    m-rv @ m-rw @ m-rs @ m-rwd @ m-rput
+  else
+    m-rv @ 8 rshift   0 m-raf @      8 m-rput           \ A
+    m-rv @ $FF and    0 m-raf @ 8 +  8 m-rput           \ F
+  then
+  SSP_REG_CTL_LOAD  s" PC" m-is? if SSP_REG_CTL_UNHALT or then  SSP_REG_CTL !
+  SSP_REG_CTL @ SSP_REG_CTL_ERR and if ." REG ERR" cr exit then
+  m-regs ;
+: m-rcmd ( -- )  m-spaces m-getc 0= if m-regs exit then  m-rset ;
 
 \ ---- B / BC : breakpoints (R50, D-42) ---------------------------------------------
 \ Slot n = SSP_BP0 + 4n = {X W R EN ADDR[27:0]}.  m-bpl remembers the logical address
@@ -1235,7 +1328,8 @@ $10 constant m-tdef                           \ entries shown by a bare T
   ." E [AAAA [N]]  EXAMINE" cr
   ." D [AAAA]      DEPOSIT: HEX=SET  CR=SKIP  .=END" cr
   ." G [AAAA]      GO (NO ADDRESS = CONTINUE)" cr
-  ." R             REGISTERS" cr
+  ." R [NAME VAL]  REGISTERS: SHOW / SET ONE (A F BC DE HL IX IY SP PC I R IM IFF;" cr
+  ."               B C D E H L; ' = SHADOW SET: AF' HL' ...)" cr
   ." I AAAA       INPUT: READ Z80 I/O PORT" cr
   ." O AAAA DD    OUTPUT: WRITE Z80 I/O PORT" cr
   ." MAP          MMU FRAMES: LOGICAL -> PHYSICAL" cr
@@ -1266,7 +1360,7 @@ $10 constant m-tdef                           \ entries shown by a bare T
   dup 1 = if drop m-examine exit then
   dup 2 = if drop m-deposit exit then
   dup 3 = if drop m-go exit then
-  dup 4 = if drop m-regs exit then
+  dup 4 = if drop m-rcmd exit then
   dup 5 = if drop m-port-r exit then
   dup 6 = if drop m-port-w exit then
   dup 7 = if drop m-map exit then

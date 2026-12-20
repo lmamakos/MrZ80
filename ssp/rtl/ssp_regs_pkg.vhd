@@ -396,6 +396,22 @@ package ssp_regs_pkg is
     constant C_SSP_FILE_STAT_AUTO         : natural range 0 to 31 := 4;  -- field 4:4
     constant C_SSP_FILE_STAT_GEN          : natural range 0 to 31 := 15;  -- field 15:8
 
+    constant C_SSP_WR_REG0        : natural := 536871316;  -- 0x20000194 RW | register write staging, word 0: the vector REG_CTL.LOAD gives the Z80, packed exactly like SNAP_REG0..6 (REG layout: A F A' F' here) (D-48)
+    constant C_SSP_WR_REG1        : natural := 536871320;  -- 0x20000198 RW | register write staging, word 1 (I R SP)
+    constant C_SSP_WR_REG2        : natural := 536871324;  -- 0x2000019C RW | register write staging, word 2 (PC BC)
+    constant C_SSP_WR_REG3        : natural := 536871328;  -- 0x200001A0 RW | register write staging, word 3 (DE HL)
+    constant C_SSP_WR_REG4        : natural := 536871332;  -- 0x200001A4 RW | register write staging, word 4 (IX BC')
+    constant C_SSP_WR_REG5        : natural := 536871336;  -- 0x200001A8 RW | register write staging, word 5 (DE' HL')
+    constant C_SSP_WR_REG6        : natural := 536871340;  -- 0x200001AC RW | register write staging, word 6 (IY; IM at 17:16, IFF1 bit 18, IFF2 bit 19)
+    constant C_SSP_REG_CTL        : natural := 536871344;  -- 0x200001B0 RW | Z80 register write (D-48). Write 1s to act: COPY = WR_REG <- the live REG vector; SETTLE = make the park exact: the T80 finishes the previous instruction's overlapped write-back by executing one injected NOP (one-instruction step, INT held, no history entry, no breakpoint), then PC and R are put back by a register load, so nothing executed and REG and WR_REG hold the exact registers; LOAD = load every Z80 register from WR_REG in one clock (T80 DIRSet), with UNHALT set in the same write also leaving the HALT state so the new PC is fetched. Read: BUSY = a SETTLE is running; SETTLED = the current park has been settled; ERR = sticky, read-clear: a SETTLE or LOAD was refused (not parked on an instruction boundary, RV unhealthy, a step, engine cycle or trampoline busy, or LOAD before SETTLE on this park) or the settle step timed out. SETTLED clears whenever the Z80 is released. SNAP_REG and PC_LATCH refresh after every load
+    constant C_SSP_REG_CTL_COPY         : natural range 0 to 31 := 0;  -- field 0:0
+    constant C_SSP_REG_CTL_LOAD         : natural range 0 to 31 := 1;  -- field 1:1
+    constant C_SSP_REG_CTL_SETTLE       : natural range 0 to 31 := 2;  -- field 2:2
+    constant C_SSP_REG_CTL_UNHALT       : natural range 0 to 31 := 3;  -- field 3:3
+    constant C_SSP_REG_CTL_BUSY         : natural range 0 to 31 := 4;  -- field 4:4
+    constant C_SSP_REG_CTL_SETTLED      : natural range 0 to 31 := 5;  -- field 5:5
+    constant C_SSP_REG_CTL_ERR          : natural range 0 to 31 := 8;  -- field 8:8
+
     constant C_SSP_DEC_ERR_COUNT  : natural := 536874992;  -- 0x20000FF0 R | unimplemented-offset counter (saturating)
     constant C_SSP_DEC_ERR_COUNT_COUNT        : natural range 0 to 31 := 7;  -- field 7:0
 

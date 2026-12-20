@@ -107,4 +107,12 @@ W1C, RCW (shared FW/engine, G-3).
 | 0x188 | `FILE_BASE` | R | `07000000` | ADDR 27:0 | physical SDRAM address of the OSD file window (8 MB); read the file with MD=1 |
 | 0x18C | `FILE_LEN` | R | `00000000` | LEN 23:0 | bytes of the last file loaded with OSD SSP Source File; survives every reset but a hard one |
 | 0x190 | `FILE_STAT` | R | `00000000` | BUSY 0:0; VALID 1:1; TRUNC 2:2; ERR 3:3; AUTO 4:4; GEN 15:8 | OSD file state: BUSY = download in progress; VALID = a file is present; TRUNC = it was longer than the window; ERR = the Z80 never released the bus and the file was discarded; GEN counts completed downloads; AUTO = the OSD SSP Autoload switch |
+| 0x194 | `WR_REG0` | RW | `00000000` |  | register write staging, word 0: the vector REG_CTL.LOAD gives the Z80, packed exactly like SNAP_REG0..6 (REG layout: A F A' F' here) (D-48) |
+| 0x198 | `WR_REG1` | RW | `00000000` |  | register write staging, word 1 (I R SP) |
+| 0x19C | `WR_REG2` | RW | `00000000` |  | register write staging, word 2 (PC BC) |
+| 0x1A0 | `WR_REG3` | RW | `00000000` |  | register write staging, word 3 (DE HL) |
+| 0x1A4 | `WR_REG4` | RW | `00000000` |  | register write staging, word 4 (IX BC') |
+| 0x1A8 | `WR_REG5` | RW | `00000000` |  | register write staging, word 5 (DE' HL') |
+| 0x1AC | `WR_REG6` | RW | `00000000` |  | register write staging, word 6 (IY; IM at 17:16, IFF1 bit 18, IFF2 bit 19) |
+| 0x1B0 | `REG_CTL` | RW | `00000000` | COPY 0:0; LOAD 1:1; SETTLE 2:2; UNHALT 3:3; BUSY 4:4; SETTLED 5:5; ERR 8:8 | Z80 register write (D-48). Write 1s to act: COPY = WR_REG <- the live REG vector; SETTLE = make the park exact: the T80 finishes the previous instruction's overlapped write-back by executing one injected NOP (one-instruction step, INT held, no history entry, no breakpoint), then PC and R are put back by a register load, so nothing executed and REG and WR_REG hold the exact registers; LOAD = load every Z80 register from WR_REG in one clock (T80 DIRSet), with UNHALT set in the same write also leaving the HALT state so the new PC is fetched. Read: BUSY = a SETTLE is running; SETTLED = the current park has been settled; ERR = sticky, read-clear: a SETTLE or LOAD was refused (not parked on an instruction boundary, RV unhealthy, a step, engine cycle or trampoline busy, or LOAD before SETTLE on this park) or the settle step timed out. SETTLED clears whenever the Z80 is released. SNAP_REG and PC_LATCH refresh after every load |
 | 0xFF0 | `DEC_ERR_COUNT` | R | `00000000` | COUNT 7:0 | unimplemented-offset counter (saturating) |

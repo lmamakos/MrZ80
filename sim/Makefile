@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -94,6 +94,10 @@ tramp-p1a: p1a
 # hit-to-BUSRQ latency margin swept (GHDL, ~1 min)
 bp:
 	$(ROOT)/sim/run_bp.sh
+
+# D-48: the T80 direct register load (DIRSet/DIR) against the real T80s
+regwrite:
+	$(ROOT)/sim/run_regwrite.sh
 
 # R50: front panel without a board -- fp_capture at production parameters, and
 # behavioural board -> fp_capture -> ssp_top (bridge + fp_engine) -> Z80 BFM

@@ -88,6 +88,10 @@
 --	LOCAL : (MrZ80, R50) added the insn_start export (breakpoints: an
 --	        opcode fetch that is the first byte of an instruction, not a
 --	        prefix continuation or an interrupt acknowledge). Output only.
+--	LOCAL : (MrZ80 D-48) added the DIRSet/DIRUnhalt/DIR inputs, passed to
+--	        the T80: the write side of REG (direct register load, after
+--	        Sorgelig's MiSTer T80 in the Amstrad PCW core). Defaults leave the
+--	        core unchanged.
 --
 
 library IEEE;
@@ -128,8 +132,11 @@ entity T80s is
 		FREEZE_any	: in std_logic;                   -- LOCAL (MrZ80 D-25): off-boundary grant (step; tie 0 P1a)
 		would_boundary	: out std_logic;                -- LOCAL (MrZ80 D-25): boundary qualifier
 		insn_start	: out std_logic;                -- LOCAL (MrZ80 R50): M1 of an instruction's first byte
-		REG		: out std_logic_vector(211 downto 0)  -- IFF2, IFF1, IM, IY, HL', DE', BC', IX,
+		REG		: out std_logic_vector(211 downto 0);  -- IFF2, IFF1, IM, IY, HL', DE', BC', IX,
                                                                       -- HL, DE, BC, PC, SP, R, I, F', A', F, A
+		DIRSet		: in std_logic := '0';                  -- LOCAL (MrZ80 D-48): load every register from DIR
+		DIRUnhalt	: in std_logic := '0';                  -- LOCAL (MrZ80 D-48): with DIRSet, leave HALT
+		DIR		: in std_logic_vector(211 downto 0) := (others => '0')  -- same layout as REG
 	);
 end T80s;
 
@@ -181,7 +188,10 @@ begin
 			FREEZE_any => FREEZE_any,
 			would_boundary => would_boundary,
 			insn_start => insn_start,
-			REG => REG);
+			REG => REG,
+			DIRSet => DIRSet,
+			DIRUnhalt => DIRUnhalt,
+			DIR => DIR);
 
 	process (RESET_n, CLK_n)
 	begin

@@ -410,7 +410,7 @@ The command set is deliberately tiny and classic:
 | `E [aaaa [n]]` | **Examine** — hex+ASCII dump; a bare `E` carries on where the last one stopped. Logical address by default, physical after `PHY` |
 | `D [aaaa]` | **Deposit** — prompts with each address and its current byte; type a value to replace it, a bare CR to skip, `.` to end |
 | `G [aaaa]` | **Go** — resume where you stopped, or start the Z80 at an arbitrary address via a hardware reset trampoline that injects `JP aaaa` at the reset vector |
-| `R` | **Registers** — PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops |
+| `R [name value]` | **Registers** — PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops; `R name value` sets one (`R PC 0100`, `R HL' 1234`, `R IM 2`), and a new `PC` takes a halted CPU out of HALT |
 | `I aaaa` / `O aaaa dd` | **Input/Output** — master Z80 I/O ports while the CPU is parked |
 | `MAP` | **MMU decode** — the four logical frames and the physical pages they point at |
 | `S [n]` | **Single-step** — one line per instruction: `PC`, its bytes, the registers after the step and the **disassembled next instruction**; CR repeats; any key breaks out. `HALTED` when the CPU halts. |

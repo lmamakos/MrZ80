@@ -42,10 +42,16 @@
 //     (R-42, sim/ssp/p1a_engine_golden.sh).
 //   * Guest ACIA RX model: deserializes the ssp_top guest_rxd wire at the
 //     same O9B baud_increment, counts bytes (transparency proof R-43).
-//   * t80_reg vector per doc/t80_reg_debug_vector.md 1.1: only PC/SP/R/A
-//     meaningful (SP const FFFE, A = 00 until an LD A,(nn) loads it,
-//     R = fetch counter); snapshot words elsewhere are don't-care model
-//     values -- boundary/PC behaviour is what this lane proves.
+//   * t80_reg vector per doc/t80_reg_debug_vector.md 1.1, combinational like
+//     the T80's REG: PC and A are live (A = 00 until an LD A,(nn) loads it),
+//     R = fetch counter (+ the offset a register load sets); every other
+//     field is a stored value (reset: SP FFFE, A' FF, F 5A, the rest 0)
+//     that only a register load changes.
+//   * D-48 register write: behavioural twin of the T80's DIRSet port (which
+//     is verified on the REAL T80 in sim/tb_regwrite.vhd): reg_dirset loads
+//     PC, A, R and the stored fields from reg_dir, reg_unhalt with it leaves
+//     HALT; reg_nop_inj (the bridge's settle step) makes an opcode fetch read
+//     00, executed as a one-byte NOP with no history entry or breakpoint.
 //   * R50 breakpoints: behavioural twin of ssp/rtl/ssp_bp.vhd (which is
 //     verified against the REAL T80 and MMU in sim/tb_bp.vhd).  Two more
 //     instructions give data cycles: LD A,(nn) (3A) and LD (nn),A (32), at
@@ -103,6 +109,11 @@ module z80_bfm (
     input  wire [127:0] bp_cfg,
     input  wire        bp_arm,
     input  wire        bp_xsup,
+    // D-48 register write (twin of the T80 DIRSet port and ssp_bp nop_inj)
+    input  wire [211:0] reg_dir,
+    input  wire        reg_dirset,
+    input  wire        reg_unhalt,
+    input  wire        reg_nop_inj,
     output reg         bp_hit,
     output reg  [3:0]  bp_hit_slots,
     output reg  [2:0]  bp_hit_type,
@@ -189,12 +200,16 @@ module z80_bfm (
     reg [15:0] insn_pc;                     // address of the current opcode
     reg [7:0]  areg;                        // A (LD A,(nn) / LD (nn),A)
     reg [1:0]  jr_cnt;                      // injected JR $ bus cycles left
+    reg [211:0] mreg;                       // D-48: the fields REG takes from store
+    reg [7:0]  r_off;                       // R = fetch_count[7:0] + r_off
     reg        g_wr;                        // guest memory write (to pmem)
     reg [15:0] g_waddr;
     reg [7:0]  g_wdata;
 
     initial begin
         areg = 8'h00;  jr_cnt = 2'd0;  op = 8'h00;  g_wr = 1'b0;
+        mreg = 212'd0;  mreg[63:48] = 16'hFFFE;  mreg[23:16] = 8'hFF;
+        mreg[15:8] = 8'h5A;  r_off = 8'd0;
         bp_hit = 1'b0;  bp_hit_slots = 4'd0;  bp_hit_type = 3'd0;
         bp_hit_addr = 28'd0;  bp_hit_pc = 16'd0;
         hist_ev = 1'b0;  hist_addr = 16'd0;  hist_phys = 28'd0;  hist_regs = 112'd0;
@@ -223,14 +238,15 @@ module z80_bfm (
     // is open (opcode, lo, hi == cyc 0, 1, 2), else the program memory.
     wire [7:0] inj_byte = (cyc == 2'd0) ? 8'hC3 :
                           (cyc == 2'd1) ? tramp_target[7:0] : tramp_target[15:8];
-    wire [7:0] fbyte    = inj_armed ? inj_byte : pget(pc);
+    wire [7:0] fbyte    = (reg_nop_inj && cyc == 2'd0 && jr_cnt == 2'd0) ? 8'h00
+                        : inj_armed ? inj_byte : pget(pc);
     wire       is_jp    = (cyc == 2'd0) & (fbyte == 8'hC3) & ~halted;
     wire       is_ldm   = (cyc == 2'd0) & ((fbyte == 8'h3A) | (fbyte == 8'h32))
                           & ~halted & ~inj_armed;
     wire       is_hlt   = (cyc == 2'd0) & (fbyte == 8'h76) & ~halted;
     wire [3:0] x_match  = bp_match(phys_of(pc), 31);
     wire       is_xbp   = (cyc == 2'd0) & (jr_cnt == 2'd0) & ~halted & ~inj_armed
-                          & ~bp_xsup & (x_match != 4'd0);
+                          & ~bp_xsup & ~reg_nop_inj & (x_match != 4'd0);
     wire [3:0] r_match  = bp_match(phys_of(nn), 29);
     wire [3:0] w_match  = bp_match(phys_of(nn), 30);
 
@@ -299,7 +315,8 @@ module z80_bfm (
                 if (cyc == 2'd0 && jr_cnt == 2'd0) insn_pc <= pc;
                 // instruction history: the first opcode fetch of an instruction
                 // (not the HALT re-fetches, not the injected trampoline JP)
-                if (cyc == 2'd0 && jr_cnt == 2'd0 && !halted && !inj_armed) begin
+                if (cyc == 2'd0 && jr_cnt == 2'd0 && !halted && !inj_armed
+                    && !reg_nop_inj) begin
                     hist_ev   <= 1'b1;
                     hist_addr <= pc;
                     hist_phys <= phys_of(pc);
@@ -381,29 +398,30 @@ module z80_bfm (
                 busack_n <= 1'b1;                // release to the guest
                 boundary <= 1'b0;                // next grant needs an insn (R39)
             end
+            if (reg_dirset) begin                // D-48: direct register load
+                pc    <= reg_dir[79:64];
+                areg  <= reg_dir[7:0];
+                mreg  <= reg_dir;
+                r_off <= reg_dir[47:40] - fetch_count[7:0];
+                cyc   <= 2'd0;
+                jr_cnt <= 2'd0;
+                if (reg_unhalt) halted <= 1'b0;
+            end
         end
     end
 
     assign would_boundary = boundary;
 
     // ------------------------------------------------ t80_reg vector -----
-    // PC=79:64, SP=63:48 (const FFFE), R=47:40 (fetch low byte), rest 0.
-    always @(posedge clk) begin
-        t80_reg <= {4'd0,            // IFF2 IFF1 IM(2)
-                   16'd0,            // IY
-                   16'd0, 16'd0, 16'd0,   // HL' DE' BC'
-                   16'd0,           // IX
-                   16'd0,           // HL (model: zeros)
-                   16'd0,           // DE
-                   16'd0,           // BC
-                   pc,              // PC  [79:64]
-                   16'hFFFE,       // SP  [63:48]
-                   fetch_count[7:0],// R   [47:40]
-                   8'd0,           // I
-                   8'h00,          // F'
-                   8'hFF,          // A'
-                   8'h5A,          // F
-                   areg};          // A (R50: LD A,(nn))
+    // PC [79:64] and A [7:0] live, R [47:40] = fetch counter + r_off, the
+    // rest from the store (combinational, as the T80's REG).
+    always @(*) begin
+        t80_reg = {mreg[211:80],
+                   pc,                              // PC  [79:64]
+                   mreg[63:48],                     // SP
+                   fetch_count[7:0] + r_off,        // R   [47:40]
+                   mreg[39:8],                      // I F' A' F
+                   areg};                           // A (R50: LD A,(nn))
     end
 
     // ------------------------------------------------ bus mux + answers --

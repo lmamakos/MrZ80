@@ -1219,6 +1219,9 @@ wire [211:0] ssp_t80_reg;
 // R50 breakpoints: bridge slots + gating out, ssp_bp hit report back
 wire [127:0] ssp_bp_cfg;
 wire        ssp_bp_arm, ssp_bp_xsup, ssp_bp_hit;
+// D-48 register write: bridge -> T80 DIRSet port, settle NOP override
+wire [211:0] ssp_reg_dir;
+wire        ssp_reg_dirset, ssp_reg_unhalt, ssp_reg_nop_inj;
 wire [3:0]  ssp_bp_slots;
 wire [2:0]  ssp_bp_type;
 wire [27:0] ssp_bp_addr;
@@ -1345,6 +1348,10 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .ssp_bp_cfg         (ssp_bp_cfg),           // R50 breakpoints
     .ssp_bp_arm         (ssp_bp_arm),
     .ssp_bp_xsup        (ssp_bp_xsup),
+    .ssp_reg_dir        (ssp_reg_dir),          // D-48 register write
+    .ssp_reg_dirset     (ssp_reg_dirset),
+    .ssp_reg_unhalt     (ssp_reg_unhalt),
+    .ssp_reg_nop_inj    (ssp_reg_nop_inj),
     .ssp_bp_hit         (ssp_bp_hit),
     .ssp_bp_slots       (ssp_bp_slots),
     .ssp_bp_type        (ssp_bp_type),
@@ -1471,6 +1478,10 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .bp_cfg         (ssp_bp_cfg),           // R50 breakpoints (ssp_bp in the core)
     .bp_arm         (ssp_bp_arm),
     .bp_xsup        (ssp_bp_xsup),
+    .reg_dir        (ssp_reg_dir),          // D-48 register write (T80 DIRSet)
+    .reg_dirset     (ssp_reg_dirset),
+    .reg_unhalt     (ssp_reg_unhalt),
+    .reg_nop_inj    (ssp_reg_nop_inj),
     .bp_hit         (ssp_bp_hit),
     .bp_hit_slots   (ssp_bp_slots),
     .bp_hit_type    (ssp_bp_type),

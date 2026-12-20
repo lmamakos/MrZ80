@@ -34,6 +34,13 @@
 -- Nothing matches while the reset-vector trampoline is active (OQ-05: G aaaa
 -- and RESET CPU inject JP aaaa at $0000..$0002).
 --
+-- nop_inj (bridge: a register-write settle step is running, D-48): every
+-- opcode fetch is overridden with 00 (NOP), so the one-instruction step
+-- executes a NOP instead of the instruction at PC.  That NOP's fetch lets the
+-- T80 finish the overlapped write-back of the instruction before the park;
+-- it is not an instruction the program ran, so it makes no history entry and
+-- matches no breakpoint.
+--
 -- Timing: T80s drives MREQ_n/RD_n (or WR_n) low from the end of T1 through T2
 -- and samples DI on the cpu_cen edge that ends T2 (later with wait states), so
 -- a REGISTERED compare (evaluated on the first clk of the strobe) is in place
@@ -60,6 +67,7 @@ entity ssp_bp is
         arm        : in  std_logic;                       -- B1: a park can follow
         x_sup      : in  std_logic;                       -- step running: no X
         tramp_act  : in  std_logic;                       -- trampoline window
+        nop_inj    : in  std_logic := '0';                -- settle step: fetch NOPs
 
         -- the T80's own bus (before z80_bus_mux)
         busak_n    : in  std_logic;
@@ -170,7 +178,8 @@ begin
                 end loop;
 
                 -- the instruction-start fetch: remember its address (BP_HIT_PC)
-                xok := fetch and insn_start = '1' and halt_n = '1';
+                xok := fetch and insn_start = '1' and halt_n = '1'
+                       and nop_inj = '0';
                 if xok then
                     last_pc <= addr;
                     if tramp_act = '0' then
@@ -195,13 +204,14 @@ begin
                         addr_r  <= phys;
                         pc_r    <= addr;
                     elsif start_rd and m1_n = '1' and tramp_act = '0'
-                          and mr /= "0000" then
+                          and nop_inj = '0' and mr /= "0000" then
                         hit_r   <= '1';
                         slots_r <= mr;
                         type_r  <= "010";
                         addr_r  <= phys;
                         pc_r    <= last_pc;
-                    elsif start_wr and tramp_act = '0' and mw /= "0000" then
+                    elsif start_wr and tramp_act = '0' and nop_inj = '0'
+                          and mw /= "0000" then
                         hit_r   <= '1';
                         slots_r <= mw;
                         type_r  <= "100";
@@ -232,7 +242,8 @@ begin
     -- Combinational override, active on the strobes of the overridden read
     -- only.  OPC is entered one clk into the opcode read and DISP one clk into
     -- the displacement read, both well before the T80 samples DI.
-    din_out <= x"18" when st = OPC and rd_cyc = '1' and m1_n = '0' else
+    din_out <= x"00" when nop_inj = '1' and rd_cyc = '1' and m1_n = '0' else
+               x"18" when st = OPC and rd_cyc = '1' and m1_n = '0' else
                x"FE" when st = DISP and rd_cyc = '1' else
                din_in;
 

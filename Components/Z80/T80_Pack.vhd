@@ -92,7 +92,10 @@ package T80_Pack is
 		FREEZE_any	: in std_logic;		-- LOCAL (MrZ80 D-25)
 		would_boundary	: out std_logic;	-- LOCAL (MrZ80 D-25)
 		insn_start	: out std_logic;	-- LOCAL (MrZ80 R50)
-		REG		: out std_logic_vector(211 downto 0) -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+		REG		: out std_logic_vector(211 downto 0); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+		DIRSet		: in std_logic := '0';	-- LOCAL (MrZ80 D-48): load every register from DIR
+		DIRUnhalt	: in std_logic := '0';	-- LOCAL (MrZ80 D-48): with DIRSet, leave the HALT state
+		DIR		: in std_logic_vector(211 downto 0) := (others => '0') -- same layout as REG
 	);
 	end component;
 
@@ -113,7 +116,9 @@ package T80_Pack is
 		DOBL		: out std_logic_vector(7 downto 0);
 		DOCH		: out std_logic_vector(7 downto 0);
 		DOCL		: out std_logic_vector(7 downto 0);
-		DOR		: out std_logic_vector(127 downto 0)
+		DOR		: out std_logic_vector(127 downto 0);
+		DIRSet		: in std_logic := '0';	-- LOCAL (MrZ80 D-48): load all eight slots
+		DIR		: in std_logic_vector(127 downto 0) := (others => '0') -- same order as DOR
 	);
 	end component;
 

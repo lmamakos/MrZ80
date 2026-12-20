@@ -192,6 +192,11 @@ module ssp_bridge #(
     input  wire [2:0]  bp_hit_type,      // {W, R, X}
     input  wire [27:0] bp_hit_addr,
     input  wire [15:0] bp_hit_pc,
+    // ---------------- register write (D-48; T80 DIRSet at the CPM boundary)
+    output wire [211:0] reg_dir,         // = WR_REG, the vector loaded
+    output wire        reg_dirset,       // 1 clk: load every register from reg_dir
+    output wire        reg_unhalt,       // with reg_dirset: leave the HALT state
+    output wire        reg_nop_inj,      // settle step: opcode fetches read NOP
     // instruction history (ssp_hist): one pulse per instruction the Z80 starts
     input  wire        hist_ev,
     input  wire [15:0] hist_addr,         // logical address of its opcode fetch
@@ -276,6 +281,9 @@ module ssp_bridge #(
         `SSP_RIDX_HIST_ENT0, `SSP_RIDX_HIST_ENT1, `SSP_RIDX_HIST_ENT2,
         `SSP_RIDX_HIST_ENT3, `SSP_RIDX_HIST_ENT4, `SSP_RIDX_HIST_ENT5,
         `SSP_RIDX_BP_HOOK,
+        `SSP_RIDX_WR_REG0, `SSP_RIDX_WR_REG1, `SSP_RIDX_WR_REG2,
+        `SSP_RIDX_WR_REG3, `SSP_RIDX_WR_REG4, `SSP_RIDX_WR_REG5,
+        `SSP_RIDX_WR_REG6, `SSP_RIDX_REG_CTL,
         `SSP_RIDX_FILE_BASE, `SSP_RIDX_FILE_LEN, `SSP_RIDX_FILE_STAT,
         `SSP_RIDX_TICK_US, `SSP_RIDX_UART_TXDATA, `SSP_RIDX_UART_RXDATA,
         `SSP_RIDX_UART_STAT, `SSP_RIDX_UART_CTRL, `SSP_RIDX_DEC_ERR_COUNT:
@@ -336,6 +344,26 @@ module ssp_bridge #(
                        s_ras = 3'd2,  // re-assert request level
                        s_rpk = 3'd3;  // awaiting boundary re-park
     reg [2:0] step_st;              // (park controller reads these phases)
+    reg         step_go_one;         // D-48: the step being armed is a settle (N=1)
+
+    // D-48 register write.  The T80 overlaps the last write of an instruction
+    // (ALU result, loaded byte, IM, the EI re-arm) with the next opcode fetch,
+    // so at a park that write is still pending: REG shows the old value and
+    // a register load would be overwritten when the CPU resumes.  SETTLE lets
+    // it land by stepping one injected NOP, then loads the registers back with
+    // the pre-step PC and R; after that nothing is pending, REG is exact, and
+    // LOAD (allowed only on a settled park) is final.
+    localparam [1:0] rs_idl = 2'd0,      // idle
+                     rs_stp = 2'd1,      // NOP step running (reg_nop_inj)
+                     rs_fix = 2'd2;      // step done: restore PC and R
+    reg  [1:0]  rs_st;
+    reg  [211:0] wr_reg;                 // WR_REG0..6 = reg_dir
+    reg  [15:0] rs_pc;                   // PC and R before the NOP step
+    reg  [7:0]  rs_r;
+    reg         rs_settled;              // this park has been settled
+    reg         rs_err;                  // REG_CTL.ERR (sticky, read-clear)
+    reg         rs_load;                 // WR_REG final: DIRSet next clock
+    reg         rs_dirset, rs_unhalt, rs_dirset_q;
     // R50 sovereignty split (OQ-28a): hold_fw is ctr_eff (SSP_ACTIVE and
     // rv_ctrl_ok already in it); the panel's STOP latch and transient hold
     // (pnl_park) and a panel-originated step or engine cycle need SSP_ACTIVE
@@ -449,7 +477,7 @@ module ssp_bridge #(
             end else case (step_st)
             s_idl: if (step_go) begin
                        step_busy <= 1'b1;
-                       step_rem  <= step_go_pnl ? 14'd1      // panel: one step
+                       step_rem  <= (step_go_pnl | step_go_one) ? 14'd1  // panel / settle: one
                                                 : {5'd0, step_ctl[8:0]};   // N (decode-owned)
                        step_to   <= 25'd0;
                        step_st   <= s_rlk;
@@ -823,6 +851,14 @@ module ssp_bridge #(
     wire osd_take = osd_enter & ssp_active & rv_ctrl_ok;
     // R50 (R49 B6): a breakpoint hit is the same hand-over -- park + console
     assign bp_take = bp_hit & ssp_active & rv_ctrl_ok;
+    // D-48: a register write needs a park on an instruction boundary that
+    // nothing else is using (step, engine cycle, trampoline, settle)
+    wire reg_ok = park_act && at_boundary_q && rv_ctrl_ok && ssp_active
+                  && !step_busy && !step_go && !seq_busy && rs_st == rs_idl
+                  && !ctr_eff[`SSP_BIT_CTRL_TRAMP_EN];
+    // WR_REG0..5: bit offset of the word written (32 x its index)
+    wire [9:0] wr_k    = widx - `SSP_RIDX_WR_REG0;
+    wire [7:0] wr_base = {wr_k[2:0], 5'd0};
     wire pnl_run;                          // panel RUN: drop the FW hold + console
     wire        pnl_ar_we, pnl_dr_we, pnl_pr_we, pnl_md_we, pnl_md_v, pnl_log;
     wire [27:0] pnl_ar_v, pnl_log_addr;
@@ -862,6 +898,10 @@ module ssp_bridge #(
             uart_tx_wr_r  <= 1'b0; uart_tx_wdata_r <= 8'd0;
             halt_reason <= 4'd0; pc_latch <= 16'd0; snap_q <= 212'd0;
             esc_pending <= 1'b0;
+            step_go_one <= 1'b0;
+            rs_st <= rs_idl; wr_reg <= 212'd0; rs_pc <= 16'd0; rs_r <= 8'd0;
+            rs_settled <= 1'b0; rs_err <= 1'b0; rs_load <= 1'b0;
+            rs_dirset <= 1'b0; rs_unhalt <= 1'b0; rs_dirset_q <= 1'b0;
             wdg_run_kick <= 1'b0; wdg_park_kick <= 1'b0;
         end else begin
             uart_rx_clr_r <= 1'b0;               // self-clearing strobes
@@ -871,7 +911,10 @@ module ssp_bridge #(
             wdg_park_kick <= 1'b0;
             step_go       <= 1'b0;
             step_go_pnl   <= 1'b0;
+            step_go_one   <= 1'b0;
             pnl_step_rej  <= 1'b0;
+            rs_dirset     <= 1'b0;
+            rs_dirset_q   <= rs_dirset;
 
             // R50 read-clear registers (a same-cycle event below wins)
             if (rd_fire && (widx == `SSP_RIDX_BP_HIT)) bp_hit_r <= 7'd0;
@@ -893,7 +936,9 @@ module ssp_bridge #(
             if (busrq_act & ~z_busack_n & ~park_act) begin   // park entry
                 pc_latch    <= t80_reg[79:64];  // REG PC field (vector doc 1.1)
                 snap_q      <= t80_reg;
-                halt_reason <= bp_pending ? (bp_pend_x ? 4'd2   // R50: execute bp
+                // a settle step re-park keeps the reason the park had
+                halt_reason <= (rs_st != rs_idl) ? halt_reason
+                            : bp_pending ? (bp_pend_x ? 4'd2   // R50: execute bp
                                                        : 4'd5)  //      data bp
                             : step_busy ? 4'd3         // step re-park (R39)
                             : esc_pending ? 4'd4        // escape
@@ -901,6 +946,38 @@ module ssp_bridge #(
                 esc_pending <= 1'b0;
                 bp_pending  <= 1'b0;
             end
+            // D-48: the registers just loaded become the snapshot
+            if (rs_dirset_q) begin
+                pc_latch <= t80_reg[79:64];
+                snap_q   <= t80_reg;
+            end
+
+            // ---- D-48 register write: settle sequence, load, read-clear
+            if (rd_fire && (widx == `SSP_RIDX_REG_CTL)) rs_err <= 1'b0;
+            if (!park_act) rs_settled <= 1'b0;      // any release ends it
+            if (rs_load) begin
+                rs_load   <= 1'b0;
+                rs_dirset <= 1'b1;
+            end
+            case (rs_st)
+            rs_stp: if (!step_busy && !step_go) begin   // the step has ended
+                        if (park_act && !step_to_err) rs_st <= rs_fix;
+                        else begin                       // timeout / abort
+                            rs_err <= 1'b1;
+                            rs_st  <= rs_idl;
+                        end
+                    end
+            rs_fix: begin
+                        wr_reg <= {t80_reg[211:80], rs_pc, t80_reg[63:48],
+                                   rs_r, t80_reg[39:0]};
+                        rs_unhalt  <= 1'b0;
+                        rs_load    <= 1'b1;
+                        rs_settled <= 1'b1;
+                        rs_st      <= rs_idl;
+                    end
+            default: ;
+            endcase
+
             // R50: not while the panel holds the park -- a panel STOP or step
             // with the RV in reset is legitimate and keeps its own reason
             if (!rv_ctrl_ok && park_act && !pnl_ctl)
@@ -914,7 +991,7 @@ module ssp_bridge #(
             // R50 panel step (one INSN step): needs SSP_ACTIVE, not the RV
             if (pnl_step) begin
                 if (step_busy || step_go || !park_act || !ssp_active
-                    || seq_busy || tramp_arm)
+                    || seq_busy || tramp_arm || rs_st != rs_idl)
                     pnl_step_rej <= 1'b1;
                 else begin
                     step_go     <= 1'b1;
@@ -928,7 +1005,7 @@ module ssp_bridge #(
                     // trampoline armed; sequencer idle).  N=0 and the
                     // reserved MCYCLE/TSTATE modes reject with STEP_ERR.
                     if (step_busy || step_go || !park_act || !rv_ctrl_ok
-                        || !ssp_active
+                        || !ssp_active || rs_st != rs_idl
                         || seq_busy || ctr_eff[`SSP_BIT_CTRL_TRAMP_EN])
                         step_err <= 1'b1;
                     else if (mem_wdata[`SSP_HI_STEP_CTL_MODE-:2] != 2'd1
@@ -950,6 +1027,37 @@ module ssp_bridge #(
                     if (mem_wmask[1]) tramp_addr[15:8] <= w1;
                 end
                 // STEP_CTL: written only by the R39 kick decode above
+                `SSP_RIDX_REG_CTL: if (mem_wmask[0]) begin      // D-48
+                    if (w[`SSP_BIT_REG_CTL_COPY]) wr_reg <= t80_reg;
+                    if (w[`SSP_BIT_REG_CTL_SETTLE]) begin
+                        if (!reg_ok) rs_err <= 1'b1;
+                        else begin
+                            rs_pc       <= t80_reg[79:64];
+                            rs_r        <= t80_reg[47:40];
+                            rs_st       <= rs_stp;
+                            step_go     <= 1'b1;
+                            step_go_one <= 1'b1;
+                        end
+                    end else if (w[`SSP_BIT_REG_CTL_LOAD]) begin
+                        if (!reg_ok || !rs_settled) rs_err <= 1'b1;
+                        else begin
+                            rs_load   <= 1'b1;   // after a same-write COPY
+                            rs_unhalt <= w[`SSP_BIT_REG_CTL_UNHALT];
+                        end
+                    end
+                end
+                `SSP_RIDX_WR_REG0, `SSP_RIDX_WR_REG1, `SSP_RIDX_WR_REG2,
+                `SSP_RIDX_WR_REG3, `SSP_RIDX_WR_REG4, `SSP_RIDX_WR_REG5: begin
+                    if (mem_wmask[0]) wr_reg[wr_base      +: 8] <= w;
+                    if (mem_wmask[1]) wr_reg[wr_base +  8 +: 8] <= w1;
+                    if (mem_wmask[2]) wr_reg[wr_base + 16 +: 8] <= w2;
+                    if (mem_wmask[3]) wr_reg[wr_base + 24 +: 8] <= w3;
+                end
+                `SSP_RIDX_WR_REG6: begin                        // 20 bits
+                    if (mem_wmask[0]) wr_reg[199:192] <= w;
+                    if (mem_wmask[1]) wr_reg[207:200] <= w1;
+                    if (mem_wmask[2]) wr_reg[211:208] <= w2[3:0];
+                end
                 `SSP_RIDX_BP0: begin                // 32-bit: lanes 0..3 (R50)
                     if (mem_wmask[0]) bp0[7:0]   <= w;
                     if (mem_wmask[1]) bp0[15:8]  <= w1;
@@ -1147,6 +1255,10 @@ module ssp_bridge #(
     );
     assign bp_arm  = ssp_active & rv_ctrl_ok;     // = the FW park gating (B1)
     assign bp_xsup = step_busy;                   // step / continue (B5)
+    assign reg_dir     = wr_reg;                  // D-48 register write
+    assign reg_dirset  = rs_dirset;
+    assign reg_unhalt  = rs_unhalt;
+    assign reg_nop_inj = (rs_st == rs_stp);
 
     // ------------------------------------------------ virtual board (R51) --
     // The firmware's stand-in for the panel board: FP_VFRAMEn are the switch
@@ -1342,6 +1454,15 @@ module ssp_bridge #(
         `SSP_RIDX_HIST_ENT4:     q_reg = hist_regs_q[47:16];
         `SSP_RIDX_HIST_ENT5:     q_reg = {16'd0, hist_regs_q[15:0]};
         `SSP_RIDX_BP_HOOK:       q_reg = {28'd0, bp_hook};
+        `SSP_RIDX_WR_REG0:       q_reg = wr_reg[31:0];
+        `SSP_RIDX_WR_REG1:       q_reg = wr_reg[63:32];
+        `SSP_RIDX_WR_REG2:       q_reg = wr_reg[95:64];
+        `SSP_RIDX_WR_REG3:       q_reg = wr_reg[127:96];
+        `SSP_RIDX_WR_REG4:       q_reg = wr_reg[159:128];
+        `SSP_RIDX_WR_REG5:       q_reg = wr_reg[191:160];
+        `SSP_RIDX_WR_REG6:       q_reg = {12'd0, wr_reg[211:192]};
+        `SSP_RIDX_REG_CTL:       q_reg = {23'd0, rs_err, 2'd0, rs_settled,
+                                          rs_st != rs_idl, 4'd0};
         `SSP_RIDX_FILE_BASE:     q_reg = {4'd0, file_base};
         `SSP_RIDX_FILE_LEN:      q_reg = {8'd0, file_len};
         `SSP_RIDX_FILE_STAT:     q_reg = file_stat;

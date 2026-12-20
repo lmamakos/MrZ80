@@ -48,6 +48,13 @@
 --
 --	0244 : Changed to single register file
 --
+--	LOCAL : (MrZ80 D-48) added the DIRSet/DIR parallel load: with DIRSet
+--	        high, all eight slots load from DIR (same order as DOR) on the
+--	        clock edge, whatever CEN is, and it wins over the write port.
+--	        Derived from the DIRSet/DIR port of Sorgelig's MiSTer T80 as used
+--	        in the Amstrad PCW core
+--	        (github.com/MiSTer-devel/Amstrad-PCW_MiSTer, rtl/T80/T80_Reg.vhd).
+--
 
 library IEEE;
 use IEEE.std_logic_1164.all;
@@ -70,7 +77,9 @@ entity T80_Reg is
 		DOBL		: out std_logic_vector(7 downto 0);
 		DOCH		: out std_logic_vector(7 downto 0);
 		DOCL		: out std_logic_vector(7 downto 0);
-		DOR		: out std_logic_vector(127 downto 0)
+		DOR		: out std_logic_vector(127 downto 0);
+		DIRSet		: in std_logic := '0';
+		DIR		: in std_logic_vector(127 downto 0) := (others => '0')
 	);
 end T80_Reg;
 
@@ -85,7 +94,12 @@ begin
 	process (Clk)
 	begin
 		if Clk'event and Clk = '1' then
-			if CEN = '1' then
+			if DIRSet = '1' then
+				for i in 0 to 7 loop
+					RegsH(i) <= DIR(16*i + 15 downto 16*i + 8);
+					RegsL(i) <= DIR(16*i + 7 downto 16*i);
+				end loop;
+			elsif CEN = '1' then
 				if WEH = '1' then
 					RegsH(to_integer(unsigned(AddrA))) <= DIH;
 				end if;

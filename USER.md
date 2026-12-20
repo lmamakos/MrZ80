@@ -792,7 +792,7 @@ but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
 | `E [aaaa [n]]` | **Examine** — `n` bytes (default `$80`) at `aaaa`, hex + ASCII, 16 per line. A bare `E` continues where the last examine/deposit stopped. |
 | `D [aaaa]` | **Deposit** — prompts with each address and its current byte; type a value to replace it, a bare CR to skip, `.` to end. |
 | `G [aaaa]` | **Go** — bare `G` resumes the parked Z80 (console back to it); `G aaaa` restarts it at `aaaa`. |
-| `R` | **Registers** — PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops. |
+| `R [name value]` | **Registers** — bare `R` shows PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops (`*HALT*` when the CPU is halted). `R name value` **sets one** and shows them again: `A F B C D E H L I R`, the pairs `AF BC DE HL IX IY SP PC`, the shadow set with a `'` (`AF'`, `HL'`, `B'` …), `IM` (0–2) and `IFF` (bit 0 IFF1, bit 1 IFF2, as `R` shows it). Setting `PC` also takes a halted CPU out of HALT, so `G` carries on from the new address with everything else intact. |
 | `S [n]` | **Single-step** — `n` instructions (default 1), one line each: the next instruction (PC, bytes, mnemonic) and the registers after the step. Interrupts are held off for the whole sequence so a 50 Hz tick cannot hijack your trace; bare CR repeats; any key breaks out. |
 | `U [aaaa [n]]` | **Unassemble** — `n` instructions (default 16): address, bytes, Z-80 mnemonic; `JR`/`DJNZ` show their target; knows the custom instructions by name; any key breaks out. |
 | `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z-80 executed, oldest first: back-count, logical and physical address, bytes, mnemonic. A loop that repeats in place (`JR $`, `DJNZ $`, `LDIR`) is one line with its count (`X1023`). `R` adds a line per entry with `A F BC DE HL SP IX IY` as they were when that instruction started (newest 1024 entries). `T CLEAR` / `T OFF` / `T ON` empty / stop / resume recording. Recorded in hardware at zero CPU cost; survives `RESET CPU`. |
@@ -806,6 +806,13 @@ but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
 | `RESET SYSTEM` | Reset the **whole core** for ~65 ms, monitor included — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts; type the escape again to get the monitor back. |
 | `F` | Leave to the raw Mecrisp **Forth** the monitor is written in (`mon` re-enters the monitor). |
 | `?` / `H` | Help. |
+
+Changing a register is exact: the first change after a stop lets the Z-80 finish
+the instruction it stopped after (the T80 writes some results during the next
+opcode fetch) by stepping one `NOP` it never sees, with PC and R put back, then
+every register is loaded at once. The one side effect: changing a register on the
+instruction right after an `EI` ends the `EI`'s one-instruction grace, so an
+interrupt can come before that instruction.
 
 The two `RESET` commands are deliberately wordy: `RESET` must be spelled out
 (`RES` prints `? RES: RESET`) and always takes a target — `RESET C` / `RESET S`

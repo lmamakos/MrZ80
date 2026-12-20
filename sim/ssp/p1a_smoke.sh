@@ -35,8 +35,8 @@ if [ ! -f "$APP" ] || [ ssp/fw/apps/monitor.fs -nt "$APP" ] || [ forth/disasm/z8
 fi
 
 fail=0
-# PARTS=F runs only Part F (default: all parts)
-want() { [[ "${PARTS:-ABCDEFGHIJKLMNOPQ}" == *$1* ]]; }
+# PARTS=F runs only Part F (default: all parts; Part R: R name value, D-48)
+want() { [[ "${PARTS:-ABCDEFGHIJKLMNOPQR}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -1262,6 +1262,63 @@ ev    "file arrived after the banner" '^\[p1a-file @8000000\] start'
 if grep -aq 'WDG_PARK expired' "$WORK/Q.events.log"; then
   echo "  FAIL: WDG_PARK expired while autoload waited at the prompt"; fail=1
 else echo "  ok: WDG_PARK never expired"; fi
+fi
+
+# ---- Part R: R name value -- set Z80 registers (D-48) ----------------------------
+# The first set settles the park (one injected NOP; PC and R put back), every set
+# is a whole-vector load (REG_CTL.LOAD).  Then argument errors, a PC change that G
+# resumes at, and a HALTed CPU that a PC change takes out of HALT.
+if want R; then
+TAG=R
+{
+  printf '\x1d'
+  printf 'R\r'
+  printf 'R BC 1234\r'
+  printf 'R AF 12FE\r'
+  printf "R hl' beef\r"
+  printf 'R B 99\r'
+  printf 'R IX A1B2\rR IY C3D4\rR SP 8000\rR I 3F\rR R 7F\rR IM 2\rR IFF 3\r'
+  printf "R DE' 5566\r"
+  printf 'R ZZ 1\rR BC 12345\rR IM 3\rR PC\rR PC 1 2\r'   # five errors -> ?
+  printf 'R PC 0300\r'
+  printf 'G\r'
+  printf '\x1d'; printf 'R\r'                       # resumed at 0300, values kept
+  printf 'D 5000\r76\r.\r'                          # HALT at 5000
+  printf 'G 5000\r'
+  printf '\x1d'; printf 'R\r'                       # halted: *HALT*, PC=5001
+  printf 'R PC 0200\r'                              # leaves HALT
+  printf 'G\r'
+  printf '\x1d'; printf 'R\r'
+  printf '?\r'                                      # help names the new form
+} | runmodel R +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part R console ---"; cat "$WORK/R.norm.log"
+check "help lists R NAME VAL"                  '^R \[NAME VAL\]'
+check "R before: the BFM's reset values"       '^PC=0100 SP=FFFE AF=005A BC=0000 '
+check "R BC: set, PC put back after the settle" '^PC=0100 SP=FFFE AF=005A BC=1234 '
+check "R AF: A high byte, F low byte"          '^PC=0100 SP=FFFE AF=12FE BC=1234 '
+check "R HL' (lower case): shadow HL"          "HL'=BEEF *\$"
+check "R B: high byte of BC only"              '^PC=0100 SP=FFFE AF=12FE BC=9934 '
+check "every field after the sets"             '^PC=0100 SP=8000 AF=12FE BC=9934 DE=0000 HL=0000 *$'
+check "IX IY and the shadow set"               "^IX=A1B2 IY=C3D4 AF'=FF00 BC'=0000 DE'=5566 HL'=BEEF *\$"
+check "I R IM IFF (R stays while parked)"      '^I=3F R=7F IM=2 IFF=3 *$'
+n_qR=$(grep -ac '^?$' "$WORK/R.norm.log")
+[ "$n_qR" -eq 5 ] && echo "  ok: five '?' (unknown name, too wide, IM 3, no value, extra token)" \
+  || { echo "  FAIL: expected 5 '?' replies, got $n_qR"; fail=1; }
+check "R PC: shown at once"                    '^PC=0300 SP=8000 AF=12FE BC=9934 '
+n_pc3=$(grep -ac '^PC=0300 ' "$WORK/R.norm.log")
+[ "$n_pc3" -eq 2 ] && echo "  ok: G resumed at the new PC (PC=0300 again after the escape)" \
+  || { echo "  FAIL: expected two PC=0300 lines, got $n_pc3"; fail=1; }
+check "halted: R shows *HALT* and PC=HALT+1"    '^PC=5001 '
+n_halt=$(grep -ac '^\*HALT\* *$' "$WORK/R.norm.log")
+[ "$n_halt" -eq 1 ] && echo "  ok: *HALT* once (the PC set left HALT)" \
+  || { echo "  FAIL: expected one *HALT* line, got $n_halt"; fail=1; }
+n_pc2=$(grep -ac '^PC=0200 ' "$WORK/R.norm.log")
+[ "$n_pc2" -eq 2 ] && echo "  ok: out of HALT, G ran from 0200 (PC=0200 twice)" \
+  || { echo "  FAIL: expected two PC=0200 lines, got $n_pc2"; fail=1; }
+absent "no refused register write"            'REG ERR|NOT PARKED|not found'
+if grep -aq 'p1a-ERR' "$WORK/R.events.log"; then
+  echo "  FAIL: BUSRQ released during an engine cycle (Part R)"; fail=1
+fi
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

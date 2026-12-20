@@ -81,6 +81,8 @@ module tb_panel;
     reg  [7:0]  ph_rdata = 8'd0;
     wire [127:0] bp_cfg;
     wire        bp_arm, bp_xsup, bp_hit;
+    wire [211:0] reg_dir;                 // D-48 register write
+    wire        reg_dirset, reg_unhalt, reg_nop_inj;
     wire [3:0]  bp_slots;  wire [2:0] bp_type;  wire [27:0] bp_addr;  wire [15:0] bp_pc;
     wire        hist_ev;  wire [15:0] hist_addr;  wire [27:0] hist_phys;  wire [111:0] hist_regs;
     wire [31:0] fetch_count, guest_rx_count, io_wr_count, freeze_acc;
@@ -104,7 +106,9 @@ module tb_panel;
         .z_cen_gate (z_cen_gate),
         .tramp_arm (tramp_arm), .tramp_target (tramp_target), .tramp_done (tramp_done),
         .freeze_any (freeze_any), .sys_rst_req (sys_rst_req), .int_hold (),
-        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup), .bp_hit (bp_hit),
+        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .reg_dir (reg_dir), .reg_dirset (reg_dirset), .reg_unhalt (reg_unhalt),
+        .reg_nop_inj (reg_nop_inj), .bp_hit (bp_hit),
         .bp_hit_slots (bp_slots), .bp_hit_type (bp_type), .bp_hit_addr (bp_addr),
         .bp_hit_pc (bp_pc),
         .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),
@@ -133,7 +137,9 @@ module tb_panel;
         .eng_own (eng_own), .eng_addr (eng_addr), .eng_dout (eng_dout),
         .eng_mreq_n (eng_mreq_n), .eng_iorq_n (eng_iorq_n), .eng_rd_n (eng_rd_n),
         .eng_wr_n (eng_wr_n), .eng_m1_n (eng_m1_n),
-        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup), .bp_hit (bp_hit),
+        .bp_cfg (bp_cfg), .bp_arm (bp_arm), .bp_xsup (bp_xsup),
+        .reg_dir (reg_dir), .reg_dirset (reg_dirset), .reg_unhalt (reg_unhalt),
+        .reg_nop_inj (reg_nop_inj), .bp_hit (bp_hit),
         .bp_hit_slots (bp_slots), .bp_hit_type (bp_type), .bp_hit_addr (bp_addr),
         .bp_hit_pc (bp_pc),
         .hist_ev (hist_ev), .hist_addr (hist_addr), .hist_phys (hist_phys),

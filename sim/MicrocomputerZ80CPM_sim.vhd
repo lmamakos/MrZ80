@@ -200,6 +200,12 @@ entity MicrocomputerZ80CPM is
 		ssp_bp_cfg		: in  std_logic_vector(127 downto 0) := (others => '0');
 		ssp_bp_arm		: in  std_logic := '0';
 		ssp_bp_xsup		: in  std_logic := '0';
+		-- D-48 register write: the T80's direct register load (DIRSet/DIR,
+		-- the write side of REG) and the settle step's NOP override in ssp_bp
+		ssp_reg_dir		: in  std_logic_vector(211 downto 0) := (others => '0');
+		ssp_reg_dirset	: in  std_logic := '0';
+		ssp_reg_unhalt	: in  std_logic := '0';
+		ssp_reg_nop_inj	: in  std_logic := '0';
 		ssp_bp_hit		: out std_logic;
 		ssp_bp_slots	: out std_logic_vector(3 downto 0);
 		ssp_bp_type		: out std_logic_vector(2 downto 0);
@@ -596,7 +602,10 @@ port map(
 	-- LOCAL (D-25): FREEZE_req_n is a dead port in the T80 (R28 erratum);
 	-- the park request is BUSRQ_n. FREEZE_any is the P1b step-mode hook.
 	FREEZE_req_n => '1', FREEZE_any => ssp_freeze_any,
-        REG => cpuDbgRegisters
+        REG => cpuDbgRegisters,
+	DIRSet => ssp_reg_dirset,
+	DIRUnhalt => ssp_reg_unhalt,
+	DIR => ssp_reg_dir
 );
 
 -- SSP boundary (D-26, R25): the single Z80 bus master mux sits at the T80
@@ -667,6 +676,7 @@ port map (
 	arm        => ssp_bp_arm,
 	x_sup      => ssp_bp_xsup,
 	tramp_act  => tramp_active,
+	nop_inj    => ssp_reg_nop_inj,
 	busak_n    => n_BUSAK,
 	m1_n       => t80_m1_n,
 	mreq_n     => t80_mreq_n,

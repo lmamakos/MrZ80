@@ -102,7 +102,7 @@ terms before reusing it.
 
 | Component | Author / source | Where |
 |---|---|---|
-| T80 Z-80 CPU | **Daniel Wallner** (2001-2002), with fixes by **Mike Johnson**. [OpenCores T80](https://opencores.org/projects/t80). Extended here with the custom `ED` instructions, clock enable, boundary parking and the register debug vector. | `Components/Z80/` |
+| T80 Z-80 CPU | **Daniel Wallner** (2001-2002), with fixes by **Mike Johnson**. [OpenCores T80](https://opencores.org/projects/t80). Extended here with the custom `ED` instructions, clock enable, boundary parking and the register debug vector. The direct register load (`DIRSet`/`DIR`, the write side of that vector) is derived from **Sorgelig**'s MiSTer T80 (T80(c), 2018) as used in the [MiSTer Amstrad PCW core](https://github.com/MiSTer-devel/Amstrad-PCW_MiSTer) (`rtl/T80/`). | `Components/Z80/` |
 | 16K paged MMU | **William R. Sowerbutts** (2013-2014), from his *socz80* Z80 FPGA computer. [sowerbutts.com/socz80](https://sowerbutts.com/socz80/). Extended with physical addressing, a direct-access window and the block-RAM page. | `Components/MMU/MMU.vhd` |
 | SDRAM controller | **Sorgelig** (2015-2019), modified by **Stan Hodge** (Oct 2021). Taken from the [MiSTer CoCo3 core](https://github.com/MiSTer-devel/CoCo3_MiSTer) (`rtl/sdram/sdram2.sv`). Parts derive from the [Hamsterworks Simple SDRAM Controller](http://hamsterworks.co.nz/mediawiki/index.php/Simple_SDRAM_Controller). | `Components/SDRAM/sdram2.sv` |
 | SPI SD-card controller | Adapted from a design by **Steven J. Merrifield** (2008); read states derived from the Apple II emulator by **Stephen Edwards**; Grant Searle's 2013 modifications; SDHC support and 25 MHz SPI clock by **Rienk Koolstra**. | `Components/SDCARD/sd_controller.vhd` |

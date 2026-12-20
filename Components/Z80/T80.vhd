@@ -66,6 +66,19 @@
 --
 --	0247 : Fixed bus req/ack cycle
 --
+--	LOCAL : (MrZ80 D-48) added the DIRSet/DIRUnhalt/DIR inputs, the write
+--	        side of the REG export: with DIRSet high for one clock, every
+--	        register in REG loads from DIR (same layout), whatever CEN and
+--	        BusAck are.  Derived from the DIRSet/DIR port of Sorgelig's
+--	        MiSTer T80 (T80(c) version 350, 2018) as used in the Amstrad PCW
+--	        core (github.com/MiSTer-devel/Amstrad-PCW_MiSTer, rtl/T80/T80.vhd),
+--	        with three changes: the register-file slots are loaded through
+--	        the same EXX permutation REG reads them with, so a vector read
+--	        from REG writes back unchanged whatever the EXX state; the
+--	        overlapped write-back of the previous instruction is cancelled
+--	        and IR is cleared, so nothing from before the load lands after
+--	        it; DIRUnhalt leaves the HALT state, so a new PC is fetched.
+--
 
 library IEEE;
 use IEEE.std_logic_1164.all;
@@ -114,7 +127,10 @@ entity T80 is
 		FREEZE_any	: in std_logic;	-- LOCAL (MrZ80 D-25): allow off-boundary grant (step M/T)
 		would_boundary	: out std_logic;	-- LOCAL (MrZ80 D-25): last-T_Res-of-instruction qualifier
 		insn_start	: out std_logic;	-- LOCAL (MrZ80 R50): this M1 fetches an instruction's first byte
-		REG		: out std_logic_vector(211 downto 0) -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+		REG		: out std_logic_vector(211 downto 0); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+		DIRSet		: in std_logic := '0';	-- LOCAL (MrZ80 D-48): load every register from DIR
+		DIRUnhalt	: in std_logic := '0';	-- LOCAL (MrZ80 D-48): with DIRSet, leave the HALT state
+		DIR		: in std_logic_vector(211 downto 0) := (others => '0') -- same layout as REG
 	);
 end T80;
 
@@ -248,6 +264,7 @@ architecture rtl of T80 is
 	signal IMode			: std_logic_vector(1 downto 0);
 	signal Halt				: std_logic;
 	signal DOR			: std_logic_vector(127 downto 0);
+	signal DIRp			: std_logic_vector(127 downto 0);
 
 begin
         -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
@@ -257,6 +274,14 @@ begin
 	  else IntE_FF2 & IntE_FF1 & IStatus &
                DOR(127 downto 112) & DOR(47 downto 0) & DOR(63 downto 48) & DOR(111 downto 64) &
                std_logic_vector(PC) & std_logic_vector(SP) & std_logic_vector(R) & I & Fp & Ap & F & ACC;
+
+	-- LOCAL (MrZ80 D-48): the register-file image to load from DIR.  REG
+	-- shows the slots in architectural order (BC at 95:80 is the CURRENT
+	-- BC); with Alternate = '1' that is slots 4-6 swapped with 0-2.  The
+	-- swap is its own inverse, so the same permutation turns DIR back into
+	-- slot order and Alternate is left alone.
+	DIRp <= DIR(207 downto 80) when Alternate = '0'
+	  else DIR(207 downto 192) & DIR(127 downto 80) & DIR(143 downto 128) & DIR(191 downto 144);
 
 	-- LOCAL (MrZ80 D-08/D-25, sessions R24/R25): debug + freeze exports.
 	-- ALT = EXX bank in effect (was internal).
@@ -752,6 +777,37 @@ begin
 
 		end if;
 
+			-- LOCAL (MrZ80 D-48): direct register load.  Meant for a CPU
+			-- parked on an instruction boundary (BusAck).  The T80 overlaps
+			-- an instruction's last write (ALU result, loaded byte, IM, the
+			-- EI re-arm) with the next opcode fetch; that pending work is
+			-- dropped here, and the core is left exactly as at the end of a
+			-- NOP (IR, MCycle/MCycles and TState below and in the FSM
+			-- process), so the registers are exactly DIR when the CPU
+			-- resumes.  A caller that wants the dropped write kept lets it
+			-- land first (the SSP settles the park with one injected NOP
+			-- before a load).
+			if DIRSet = '1' then
+				ACC <= DIR(7 downto 0);
+				F   <= DIR(15 downto 8);
+				Ap  <= DIR(23 downto 16);
+				Fp  <= DIR(31 downto 24);
+				I   <= DIR(39 downto 32);
+				R   <= unsigned(DIR(47 downto 40));
+				SP  <= unsigned(DIR(63 downto 48));
+				PC  <= unsigned(DIR(79 downto 64));
+				A   <= DIR(79 downto 64);		-- the next opcode fetch address
+				IStatus <= DIR(209 downto 208);
+				IR <= "00000000";
+				ISet <= "00";
+				XY_State <= "00";
+				XY_Ind <= '0';
+				Read_To_Reg_r <= "00000";
+				Save_ALU_r <= '0';
+				ALU_Op_r <= "0000";
+				MCycles <= "001";
+			end if;
+
 		end if;
 
 	end process;
@@ -885,6 +941,8 @@ begin
 
 	Regs : T80_Reg
 		port map(
+			DIRSet => DIRSet,
+			DIR => DIRp,
 			Clk => CLK_n,
 			CEN => ClkEn,
 			WEH => RegWEH,
@@ -1134,6 +1192,17 @@ begin
 			if TState = 0 then
 				M1_n <= '0';
 			end if;
+			end if;
+			-- LOCAL (MrZ80 D-48): direct register load (see the main process):
+			-- the last T-state of a NOP's M1, so the next cycle is an M1
+			if DIRSet = '1' then
+				MCycle <= "001";
+				TState <= "100";
+				IntE_FF2 <= DIR(211);
+				IntE_FF1 <= DIR(210);
+				if DIRUnhalt = '1' then
+					Halt_FF <= '0';
+				end if;
 			end if;
 		end if;
 	end process;

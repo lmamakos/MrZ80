@@ -177,7 +177,7 @@ $D0–$D3 as the seed of HBIOS cooperation.
 | # | Decision | Notes / alternatives rejected |
 |---|---|---|
 | D-01 | `[decided]` Serial console SNAC mux: `monitor_owned = OSD OK(bit20) ∧ FW CTRL.console_own`; Z80 forced to Console Port while owned; untouched passthrough otherwise; hardware `OK`/S32-off forces release (P-B). Ratified in session R4. | bit-bang shared UART; passive-snoop-only |
-| D-02 | `[decided]` Registers read-only in v1; `G aaaa`/START = trampoline (§7.4) after reset-vent; context loss accepted (session R2); write-back `[deferred]` P3. | invasive T80 write datapath (rejected) |
+| D-02 | `[decided]` Registers read-only in v1; `G aaaa`/START = trampoline (§7.4) after reset-vent; context loss accepted (session R2); write-back `[deferred]` P3. **[R54: write-back built, D-48 (owner directed). `G aaaa` and RESET CPU keep the trampoline; a context-preserving restart is `R PC aaaa` + `G`.]** | invasive T80 write datapath (rejected) |
 | D-03 | `[decided, revised v0.7]` Front panel = **32 address/mode toggle switches (S31..S0)** + **SPDT momentary function switches** (9 two-way = 18 lines incl. MMU EXAM/DEPOSIT added R10, §11.2) + quadrature encoder w/push + escape/disable toggle, SNAC bridge board (74HC165 frame). Toggle bank has **dual personality**: panel-engine input *and* Z80 sense switches ($FC–$FF, D-05). Function **execution is hardware** (panel engine, D-18). Electrical/board freeze at bridge-board design (OQ-09). | 64-switch bank (v0.1, retired by R5/R7 layout); FW-only panel (v0.2 — superseded by session R5/R6); matrix keyboard |
 | D-04 | `[decided, session R5]` **$D0–$D3 Z80→monitor mailbox allocated**: Z80 writes mirror to bridge `MBX0..3` + raise monitor IRQ; Z80 reads return the mirror (never stalls). 0xD4–0xDF, 0xE0–0xEF reserved. | reserved-for-later |
 | D-05 | `[decided, revised v0.4 (R7)]` Z80 **sense-switch ports** at the top of the port space, IMSAI-style: **$FF = S31..S24** (mode byte, incl. bit7=S31 PHYS), **$FE = S23..S16**, **$FD = S15..S8**, **$FC = S7..S0** (also the DEP data byte), **$FB = encoder menu counter** (§11.6). Reads return debounced state from hardware — zero FW dependency (P-B). **$FF write still drives `fpLatch`** LED latch (`MicrocomputerZ80CPM.vhd:~570`); $FF *read* repurposed from `fpLatchDataOut` (no Z80 reader exists — §3). $F8–$FA reserved. | 8-byte $F8–$FF window for a 64-switch bank (v0.1/D-05-original); FW-served sense reads |
@@ -218,6 +218,7 @@ $D0–$D3 as the seed of HBIOS cooperation.
 | D-44 | `[decided, new R51, owner directed]` **A virtual panel board the SSP drives, until (and beside) the real one.** Bridge registers `FP_VCTRL` (EN) and `FP_VFRAME0-2` hold a complete 72-bit switch frame in the board's own layout (signature included, reset 0101 with the encoder at rest); with EN set `fp_capture` scans them instead of `USER_IN[4]`, on the same burst schedule: the frame is copied at the start of each burst (the 74HC165 parallel load) and the source is latched at the same instant, so no frame mixes two writes or two sources, and a source change is an unplug + re-plug (presence re-acquired, new baseline, no phantom lever edges). Everything downstream -- checks, presence, debounce, encoder, `fp_engine`, the bridge mirrors and the Z80 sense ports -- is the production path. The scanner is therefore built in every build; `FP_LIVE` now only says whether the pin carries a board. The virtual escape toggle (`FP_VFRAME1.ESC`) is a ~2 s hardware dead-man, because it drops SSP_ACTIVE and with it the console of the firmware that set it. `FP_SCAN` (frame counter, valid, present, virtual) and `FP_RAW0-2` (last raw frame) are read-only diagnostics, also for bringing up the real board. Monitor command `PANEL`. | Behavioural stubs at the `fp_capture` outputs (would skip the checks and debounce the board will need); firmware writing the debounced outputs directly (bypasses the engine's baseline rules); a virtual ESC without a dead-man (locks the console out until a reset) |
 | D-45 | `[decided, owner directed]` **Instruction history: a hardware ring of executed-instruction addresses, with registers for the newest.** `ssp_hist` (`ssp/rtl/ssp_hist.v`, in the bridge) records one entry per instruction the T80 starts, fed by `ssp_bp`'s `istart` pulse (the opcode fetch of the first byte, from the T80's own bus: not a prefixed byte, interrupt acknowledge, HALT re-fetch, engine cycle or the trampoline's injected `JP`). An entry is the logical and physical address of that fetch -- stored as `{rep, page, frame, offset}`, 40 bits, since the MMU only remaps A15:A14 into a 14-bit page -- in a `2**HIST_AW` ring (4096). The same instruction executed again at once (`JR $`, `DJNZ $`, `LDIR`: the T80 re-fetches per iteration) bumps the newest entry's repeat count (saturating at 1023) instead of adding one; matching is on both addresses, and a multi-instruction loop is not collapsed. The newest `2**HIST_RW` (1024) entries also carry `A F BC DE HL SP IX IY` as they were at the start of the instruction, copied from the T80's existing registered `REG` export (the active set, so BC/DE/HL follow `EXX`) at the same pulse; a repeat keeps its latest iteration's registers. Nothing in the T80 changes and nothing it waits on: the recording is a passive copy, one write per instruction (>= 4 Z80 clocks apart). The buffer survives a Z80 reset and is emptied only by `HIST_CTL.CLR` and the SSP reset; firmware stops recording (`HIST_CTL.EN`) while it reads. Read through `HIST_IDX` (0 = newest) and `HIST_ENT0..5`; the monitor's `T [n] [R]` lists oldest first, reading the bytes for the disassembly from SDRAM by physical address, or from block RAM by logical address when the map still agrees. | T80 `CTEV*` jump side-band + 16-entry ring (D-06: needs `Ret` classification, OQ-06, and only sees jumps); software trace by single-step (too slow, and changes timing); registers for every entry (4096 x 112 bits = 64 M10K for the extra depth, which nobody has asked for yet -- `HIST_RW` is the knob) |
 | D-46 | `[decided, owner directed]` **Breakpoint hooks: a slot may name a Forth word that runs on a hit instead of the interactive stop.** `B n aaaa [t] WORD`; the word is called with the Z80 parked as `( n type paddr pc by -- )` and the Z80 is released afterwards (execute hits are stepped over first). Bridge register `BP_HOOK` (one bit per slot): a hit of only hook slots parks the Z80 but does not set `CTRL.CONSOLE_OWN`, so the Z80's serial console is not switched to the monitor (which would cut off a character in flight and divert received bytes); any non-hook slot in the hit hands the console over as before. Dispatch is firmware: `m-hrun` in `mon`'s idle wait, and `m-bphit?` for hits seen at the banner, in `S` and in `G`'s step. `BP-STOP` from the word makes the hit interactive. Hold time ~33 us per hit for an empty word (p1a lane). Limits: hooks are not served at the `F` prompt; `^]` is not recognised while the Z80 is parked, so a hook on a near-continuously hit address makes it unreliable; Reset SSP clears `BP_HOOK` because the word table is RAM. |
+| D-48 | `[decided, new R54, owner directed]` **Z80 register write: a T80 direct register load, settled by an injected NOP.** (1) **T80 port** `DIRSet`/`DIRUnhalt`/`DIR(211:0)` on `T80` and `T80s` (defaults inactive), the write side of `REG` in the same layout, derived from the `DIRSet`/`DIR` inputs of Sorgelig's MiSTer T80 (T80(c) v350) as used by the Amstrad PCW core (`github.com/MiSTer-devel/Amstrad-PCW_MiSTer`, `rtl/T80/`). Three changes to it: the file slots load through `REG`'s own EXX half-swap (`DIRp`), so a vector read from `REG` writes back unchanged with `Alternate`=1 and `Alternate` is never touched (the reference swaps BC/DE/HL with the shadows there); the previous instruction's overlapped write-back (`Save_ALU_r`, `Read_To_Reg_r`, `ALU_Op_r`; the `EI`/`IM`/block-P/V re-decode of the old `IR` in the next M1) is dropped and the core is left as at the end of a NOP's M1 (`IR`=00, `MCycle`=1, `TState`=4, `MCycles`=1), else `T_Res` desynchronises after a multi-cycle instruction; `DIRUnhalt` clears `Halt_FF`, and `A` loads the new PC. (2) **Settle.** A park holds the previous instruction's write-back pending, so `REG` can be stale (the R50 "one instruction late" effect) and a copy-modify-write would lose it: bridge `REG_CTL.SETTLE` runs one-instruction step (the R39 sequencer, N=1, INT held) with `ssp_bp.nop_inj` feeding `00` on the opcode fetch -- no history entry, no breakpoint match, `HALT_REASON` unchanged -- then loads the vector read after the step with the PC and R from before it. Nothing executed, `REG` is now exact, and a load cannot be clobbered. (3) **Bridge** `WR_REG0..6` (0x194-0x1AC, `SNAP_REG` packing) + `REG_CTL` (0x1B0: `COPY`, `SETTLE`, `LOAD`, `UNHALT`; `BUSY`, `SETTLED`, `ERR` RC); `LOAD` and `SETTLE` need a boundary park nothing else is using (no step, engine cycle, trampoline, `ctr_eff` live) and `LOAD` a settled one -- `SETTLED` falls at any release; `SNAP_REG`/`PC_LATCH` refresh after every load. (4) **Monitor** `R name value`: `A F B C D E H L I R AF BC DE HL IX IY SP PC`, primes with `'`, `IM` (0-2), `IFF` (2 bits as `R` shows); `PC` adds `UNHALT`. Known effect: the settle NOP ends an `EI` shadow. | per-register write-back suppression inside the T80 (hold flags with different lifetimes per target: hard to prove); instruction injection with no T80 change (`LD`/`POP AF` sequences: IFF2 not settable apart from IFF1, R drifts, stack reads to fake); a write port without the settle (a stale `REG` written back loses the last load) |
 | D-21 | `[decided, session R1]` **Code is data lifecycle**: monitor boots before/independent of Z80 image; ROM image (index 6) and FORTH pack (index 7: text source staged in RV RAM, auto-`EVAL`'d at boot, magic+length trailer; position-independent, survives kernel rebuilds) both OSD-loadable; serial upload path (P2) reuses the same "eval a buffer" primitive. No NVRAM machinery in v1. | refit-per-change; battery-backed dict (deferred OQ-13) |
 | D-22 | `[decided, session R5]` Addressing is **modal** on both surfaces: logical (MMU-translated, 16-bit) ⟷ physical (28-bit). FW keeps a live MMU shadow from the `mmu_frame` HW tap (state-neutral) and can translate/report either view; serial mode command (`PHY`/`LOG`); panel physical mode = **S31 = '1'** (§11.2). | single addressing mode |
 | D-23 | `[decided, new v0.5 (R8)]` Panel UX package (full spec `SSP_PANEL_UX.md`): sovereignty-with-`PANEL_LOCK` (G-8) · S28=**BP ARM** (LOAD-ADDR also sets BP at encoder-cursor slot), S29=**FREEZE**, S30=**START-AT-A** (hardware trampoline start, firmware-free — closes D-07 panel gap) · per-page lamp remap with pinned chrome + page-ID lamps (G-9; cold default = identity ⇒ CLASSIC) · encoder: hold-cursor after commit, rapid double-press zeroes (no commit) · hybrid `*` commentary · colour conventions · WDG-dead ⇒ page forced to CLASSIC, lock cleared. | static-map/paged-content (rejected R8 in favour of per-page layout); unconditional RUN; zero-after-commit; queue-only or silent commentary |
@@ -1113,6 +1114,19 @@ target* (PC = aaaa, nothing executed): a free "set PC and stay parked" mode
 (release reset but keep hold/own). Plain `G` (no address) = drop hold/own
 only, never injects. Park request = `BUSRQ_n` (see R28 finding).
 
+7.5 `[R54, D-48]` **Register write.** While parked on a boundary the FW
+(or any `SSP_REG_CTL` user) changes Z80 registers in three steps: `SETTLE`
+(once per park; ~20 Z80 clocks: one NOP step, then a load that restores PC
+and R -- `REG`, `SNAP_REG` and `WR_REG` then hold the exact registers);
+modify fields of `WR_REG0..6` (or `COPY` first); `LOAD` (+`UNHALT` for a new
+PC). The load is one `clk_sys` pulse on the T80's `DIRSet`, taken whatever
+`CEN` is; the CPU resumes from exactly those registers at the next release.
+Interactions: `int_hold` and `x_sup` cover the settle (it is a step);
+`ssp_hist` and the breakpoint compare ignore the NOP fetch; a step or panel
+step is refused while a settle runs; the settle re-park keeps the park's
+`HALT_REASON`. Real-T80 proof `sim/tb_regwrite.vhd`, FW/bridge proof smoke
+Part R; details `doc/t80_reg_debug_vector.md` §5.
+
 ---
 
 ## 8. Breakpoints & Jump History (carried)
@@ -1250,6 +1264,8 @@ only while OSD `OM` is On) + `F`/`ODT` skin switch.
 correctly, `'AF=`… line conditional on bank). **R15:** if
 `STATUS.at_boundary`=0 (after an M-cycle/T-state step) `R` prefixes
 `*MID-INSN*` — register values are then not architectural (D-25).
+**[R54, D-48]** `R name value` sets one register (settle once per park, then a
+whole-vector load from `WR_REG`); `R` also marks `*HALT*` when `HALT_N` is low.
 
 10.2b `[landed R47]` **Command matching.** A command is the first blank-
 delimited token (case-insensitive). Routine commands keep their one letter;
@@ -1576,7 +1592,7 @@ OQ-18)**.
 | **P1a — "first light"** `[new R15]` | Minimum vertical slice that exercises the riskiest RTL on real hardware: bridge `ID/CTRL/STATUS/TICK_US/ESC_CHAR/IRQ_PENDING/MEM_CTL/MEM_ADDR/MEM_DATA/SNAP_REG`, **`insn_end` export + boundary parking** (D-25), **`z80_bus_mux` + cycle-faithful engine (logical mem + I/O)** (D-26), micro-op sequencer core (D-30, FW kicks only), `ssp_uart` + **OSD `OM` escape recognizer** (D-14, OQ-22 resolved), SNAC console mux; FW (polled, D-27): `E D G H R X` + `ESC` **[R27: FW command set per D-39 (examine, modify-with-prompt, `G aaaa`, bare `G` continue); the trampoline moves here from P1b]** | R-40, R-42, R-43, R-45, R-46, R-23, R-25 + the R-01…R-09 subset covering halt/examine/deposit/go green; **on hardware**: escape into the SSP, examine/deposit Z80 memory, resume — with `OM` Off proven bit-transparent **[CLOSED R35: all exit items PASS on hardware, 2026-10-27]** |
 | **P1b — console complete** | Remaining P1 scope: `MD/AR/DR/PR` shared regs, `MAP0..3`, `MBX`, WDG×2, STEP assist (INSN/MCYCLE/TSTATE), reset stretcher, trampoline / `G aaaa`, **`ssp_mem_client`** (physical P/W), MROM/MPKG mount path (monitor-only reset) **[R43: MROM done; MPKG deferred]**, T80s MC/TS/ALT export completion; FW: ODT skin + `S T K I O A W V ? U F ODT PHY LOG MB` **[R47: `RESET CPU`/`RESET SYSTEM` landed, and the skin now accepts any unique command prefix (see §10.2b); `A W V K T MB` still unbuilt]** | rest of R-01…R-09, R-12, R-19…R-22, R-24, R-27, R-29…R-31 green in sim; real-terminal bring-up (halt/dump/examine/step/G) incl. no-Z80-image boot; panel *not* yet wired. **Bridge board (OQ-09) designed in parallel with P1a/P1b** |
 | **P2 — panel + assist** | `fp_capture`+`fp_engine` (+engine priority/log), new switch map live, Z80 sense/encoder port decode (§11.6, R-16/R-32), **D-23 UX package: BP-ARM/FREEZE/START-AT-A, PANEL_LOCK, per-page profile-7 lamp remap + chrome + page-ID (`SSP_PANEL_UX.md`), encoder hold/double-zero, `*` commentary**, **MMU map switch ops (D-24: tap-exam display + parked deposit macro, R-37…R-39)**, panel macros on the D-30 sequencer, profile-7 interlock (D-31, R-44), BP/`C` with **self-loop stop-before-execute** (D-25, R-41/OQ-23) (with panel BP-set), CTEV ring + `J`, traps, `S?/TR/H/P/SD`, `ssp_sd` READ (R-26 gate), MPKG auto-eval polish, ~~HDMI mirror (`CONN_ROUTE`)~~ [superseded by the R44 exclusive SSP terminal], serial XModem | R-10…R-18, R-26, R-28 green; **RESET/DEP/START ritual from switches alone, RV held in reset**; panel-op mirror visible in FW |
-| **P3 — polish** | T80 register write-back (retires trampoline), step-over, conditional BPs, `Y`, MMU writes from monitor, ~~exclusive HDMI+kbd console (D-19)~~ [**done early, R44**], vid-write revisit (OQ-11), HPS path eval, mailbox protocol hardening with HBIOS | D-02 retired; all prior green |
+| **P3 — polish** | ~~T80 register write-back (retires trampoline)~~ [**done early, R54 (D-48); the trampoline stays for `G aaaa`**], step-over, conditional BPs, `Y`, MMU writes from monitor, ~~exclusive HDMI+kbd console (D-19)~~ [**done early, R44**], vid-write revisit (OQ-11), HPS path eval, mailbox protocol hardening with HBIOS | D-02 retired; all prior green |
 
 > **SDRAM arbiter milestone (R9):** P1/P2 use additive borrowed-wiring
 > clients (Option A) exactly as scoped above; formal `sd_arb` extraction
@@ -3384,3 +3400,62 @@ re-enters the monitor rather than stranding it at the Forth prompt.
 
 *Built.* `ssp_filedl.v`; `FILE_BASE/LEN/STAT`; `loader.fs`; monitor port and
 autoload; `tools/mkforthlib.py`. Not on hardware.
+
+### R54 (2026-12-20) — Z80 register write (D-48)
+
+*Need (owner).* Modify Z80 registers from the SSP monitor, through register
+access added to the T80, using the direct register access of the MiSTer T80 in
+the Amstrad PCW core as the example (`rtl/T80/T80.vhd` line 269 there: the same
+212-bit `REG` export, and a `DIRSet`/`DIR` write port). The owner asked for the
+Amstrad implementation to be credited as a contribution. D-02 (registers
+read-only, write-back deferred to P3) is retired by D-48.
+
+*Findings while building.* (1) The reference port writes the register-file
+slots straight and leaves `Alternate` alone; with an odd number of `EXX` a vector
+read from `REG` and written back swaps BC/DE/HL with the shadows (reproduced by
+removing the permutation: `tb_regwrite` "full" reports BC = BC'). (2) The T80
+overlaps an instruction's last write with the next opcode fetch: ALU result and
+flags (`Save_ALU_r`), a byte read into A/F/SP or a file register
+(`Read_To_Reg_r`, T1), and re-decodes of the old `IR` during that M1 (`EI`'s
+`SetEI` at T2, `IStatus <= IMode`, block P/V). At a boundary park all of it is
+pending, so a load is overwritten on resume, and `REG` is stale -- the R50
+"one instruction late" display effect is the same mechanism. (3) `T_Res` compares
+`TState` with `TStates` decoded from `IR`/`MCycle`; clearing `IR` after a
+multi-cycle instruction would desynchronise them (reproduced: removing the
+`MCycle`/`TState` set corrupts every multi-cycle park case).
+
+*Decisions (D-48).* The port drops the pending write-back and leaves the core as
+at the end of a NOP's M1; the bridge settles a park first, with one
+injected-NOP step through the existing R39 step sequencer and `ssp_bp`'s data
+override, then restores PC and R by a load -- the NOP is the only thing that
+ran, and it is invisible (no history, no breakpoint, `HALT_REASON` kept, INT
+held). `LOAD` is refused on an unsettled park. Rejected: per-target write-back
+suppression in the T80 datapath (six hold flags with two different lifetimes);
+pure instruction injection with no T80 change (IFF2 not settable on its own, R
+drift, faked stack reads). `G aaaa` keeps the reset-vent trampoline (a reset is
+what it means); `R PC aaaa` + `G` is the context-preserving restart.
+
+*Built.* `Components/Z80/T80.vhd`, `T80_Reg.vhd`, `T80s.vhd`, `T80_Pack.vhd`
+(port, `DIRp` permutation, NOP-end state, unhalt; credit in each header);
+`ssp/rtl/ssp_bp.vhd` (`nop_inj`); `ssp/rtl/ssp_bridge.v` (`WR_REG0..6`, `REG_CTL`,
+settle FSM `rs_*`, step sequencer N=1 for a settle, step/panel-step refused while
+settling, snapshot refresh after a load); `ssp_top.v`, `MrZ80.sv`,
+`MicrocomputerZ80CPM.vhd` (+ sim copy) wiring; `ssp/regs/ssp_regs.csv`
+(regenerated outputs); `ssp/fw/apps/monitor.fs` (`R name value`, `*HALT*`);
+`sim/ssp/z80_bfm.v` (DIRSet twin, combinational `t80_reg`, NOP override).
+
+*Verification.* `make -C sim regwrite` (`sim/tb_regwrite.vhd`, real `T80s` at the
+production generics and 1-in-5 CEN; a dump routine pushes every register so the
+check is what the program sees): 8 cases -- full load with `Alternate`=1, settle
+landing a pending `ADD`, load beating a pending ALU / memory / file write-back,
+`EI` and `IM 2` re-decode, HALT with and without `DIRUnhalt`. Six mutants of the
+T80 change (permutation, write-back clear, `IR` clear, `MCycle`/`TState` set,
+`A` load, unhalt), all killed. `tb_cpuregs` unchanged and green. Smoke Part R on
+the p1a lane (every name form, AF byte order, shadows, five argument errors,
+PC change resumed by `G`, `*HALT*` and the PC change that leaves it).
+`lint-ssp`, `sync`, `seam-check`, `regmap-check`, `bp`, `hist`, `panel`, `tramp`,
+`integ-park`, `integ-core`, `cycle-golden` (T80 bus waveforms unchanged),
+`engine-golden`, `vdu` and the full `smoke-p1a` (A-R, 335 checks) green.
+Quartus 17.0 full compile: 18,093 ALMs (43 %), 387/553 M10K, every slack positive
+at every corner (`clk_sys` setup 2.49 ns, worst hold 0.09 ns); build_id 261220.
+Not on hardware.
