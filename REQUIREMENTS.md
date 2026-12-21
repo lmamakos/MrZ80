@@ -543,3 +543,37 @@ the sieve). Loops of primitives gain nothing from either.
    (`forth/life/life_check.py`) and the storage check (`forth/storage/test/check.py`) still pass.
 3. Full build, `build_id.v` committed with it; run the Life benchmark on the
    board and compare with the table above.
+
+### 13. Future: a HELP facility in CamelFORTH (recorded 2026-12-21)
+
+**Status.** An idea to plan; nothing designed or implemented.
+
+**Goal.** From the CamelFORTH prompt, `HELP` shows plain-text reference
+material a screen or two at a time: the MrZ80 platform (ports, devices, OSD
+loads, the storage units) as well as the Forth environment (the kernel and
+block words, the loadable packages, the editors). It should work on a machine
+with only the RAM disk, and not need a host or the SSP.
+
+**Questions for the plan.**
+
+- **Where the text lives.** Candidates: a range of blocks on the RAM disk
+  (`forth.dsk`, always present on the bare-metal machine, but rebuilt by
+  `make` and lost on reload unless saved); the `META` area of a Forth
+  partition (1 MB, of which the header and slice table use only the first few
+  sectors; persistent, but only on a machine with a formatted disk); or a
+  slice of its own on `forth.img`. Possibly more than one, searched in order.
+  The CP/M build would read it from a file.
+- **Format.** LF-delimited text ending at a NUL, as `LOADT`/`LISTT` already
+  read, so it can be written with an ordinary editor and copied in with
+  `tools/forthdisk.py put --text`; topics marked by a heading line that
+  `HELP name` can find.
+- **Viewer.** Page by the terminal's height, with a key to go on or quit;
+  reuse the loader's line reader rather than add a second one. `HELP` alone
+  lists the topics.
+- **Source and build.** One Markdown-ish source in the repository, perhaps
+  generated in part from `doc/FORTH-GLOSSARY.md` and `USER.md` so the help
+  does not drift from the documents; a `make` step that places it on the
+  RAM disk image and in the empty `forth.img`.
+- **Size.** The kernel word should be small; the viewer could itself be
+  loaded from blocks, like the editors.
+- **The SSP monitor** could later show the same text through its own loader.
