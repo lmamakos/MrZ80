@@ -1,6 +1,6 @@
 -- tb_z80ref.vhd - run a payload on T80s with the core's generics (Mode 1,
 -- T2Write 1, IOWait 0), stop at HALT, and write its results area
--- (8000h-8FFFh) to OUTF.  sim/z80ref_test.py generates the payload and
+-- (8000h-BFFFh) to OUTF.  sim/z80ref_test.py generates the payload and
 -- compares the dump with a reference Z-80 emulator; sim/run_z80ref.sh runs it.
 library ieee;
 use ieee.std_logic_1164.all;
@@ -18,6 +18,7 @@ architecture sim of tb_z80ref is
 	type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
 	signal mem : mem_t := (others => x"00");
 	signal loaded, done : boolean := false;
+	signal reg : std_logic_vector(211 downto 0);
 begin
 	clk <= not clk after 50 ns when not done else '0';
 	cpu : entity work.T80s
@@ -27,8 +28,11 @@ begin
 			NMI_n => '1', BUSRQ_n => '1', M1_n => m1_n, MREQ_n => mreq_n,
 			IORQ_n => iorq_n, RD_n => rd_n, WR_n => wr_n, RFSH_n => rfsh_n,
 			HALT_n => halt_n, BUSAK_n => busak_n, A => a, DI => di, DO => do,
-			REG => open, FREEZE_req_n => '1', FREEZE_any => '0');
-	di <= mem(to_integer(unsigned(a)));
+			REG => reg, FREEZE_req_n => '1', FREEZE_any => '0');
+	-- a read of 7FFFh returns the interrupt mode (0, 1, 2); I/O reads return
+	-- the RAM byte at the port address (sim/z80ref_test.py models the same)
+	di <= "000000" & reg(209 downto 208) when mreq_n = '0' and a = x"7FFF" else
+	      mem(to_integer(unsigned(a)));
 	ram : process (clk)
 		type char_file_t is file of character;
 		file f : char_file_t;
@@ -74,7 +78,7 @@ begin
 				integer'image(to_integer(unsigned(a))) & ")";
 		end if;
 		file_open(o, OUTF, write_mode);
-		for i in 16#8000# to 16#8FFF# loop
+		for i in 16#8000# to 16#BFFF# loop
 			write(o, character'val(to_integer(unsigned(mem(i)))));
 		end loop;
 		file_close(o);

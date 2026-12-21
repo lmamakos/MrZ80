@@ -1159,16 +1159,30 @@ not by the SSP firmware.
 
 Besides the documented instruction set, the T80 core executes the
 undocumented Z-80 instructions that real software relies on, among them the
-`IXH`/`IXL`/`IYH`/`IYL` register halves, `SLL`, and the `DD CB d op` /
-`FD CB d op` forms whose op names a register (`op & 7 /= 6`).  Those operate
-on `(IX+d)` / `(IY+d)` like the `op & 7 = 6` form, and the rotates, shifts,
+`IXH`/`IXL`/`IYH`/`IYL` register halves, `SLL`, the `ED` mirrors of `NEG`,
+`RETN` and `IM` (`ED 4E`/`66`/`6E` are `IM 0`, `ED 76` is `IM 1`, `ED 7E` is
+`IM 2`; `ED 77` and `ED 7F` are NOPs), and the `DD CB d op` / `FD CB d op`
+forms whose op names a register (`op & 7 /= 6`).  Those operate on
+`(IX+d)` / `(IY+d)` like the `op & 7 = 6` form, and the rotates, shifts,
 `SET` and `RES` also copy the result into the register (`DD CB d 00` is
 `RLC (IX+d),B`), in the same 23 T; `BIT b,(IX+d)` with any register field is
-`BIT b,(IX+d)`, 20 T.  One difference from a Zilog part remains: the
-internal `MEMPTR` register is not modelled, so `BIT b,(HL)` and
-`BIT b,(IX+d)` leave flag bits 3 and 5 at 0, where a Zilog Z-80 copies
-them from `MEMPTR`.  `sim/run_z80ref.sh` checks all 1024 `DD`/`FD CB` cases,
-and the flags of `LD A,I` / `LD A,R`, against a reference emulator.
+`BIT b,(IX+d)`, 20 T.  A `DD`/`FD` prefix in front of an instruction that
+does not use `HL` is ignored, as on a Z-80.
+
+The undocumented flag bits (bits 5 and 3, and H, N and P where Zilog leaves
+them undefined) follow a Zilog Z-80 for the block instructions: `CPI`/`CPD`
+and their repeats, `INI`/`IND`/`OUTI`/`OUTD` and their repeats, and the
+values seen when a repeating block instruction is interrupted.  Two
+differences from a Zilog part remain:
+
+- The internal `MEMPTR` register is not modelled, so `BIT b,(HL)` and
+  `BIT b,(IX+d)` leave flag bits 5 and 3 at 0, where a Zilog Z-80 copies
+  them from `MEMPTR`.
+- `SCF` and `CCF` set flag bits 5 and 3 from `A` alone; a Zilog Z-80 also
+  keeps the old bits when the previous instruction left the flags alone.
+
+Neither affects documented behaviour.  `sim/run_z80ref.sh` checks these
+instructions against a reference emulator.
 
 ## Custom CPU instructions
 

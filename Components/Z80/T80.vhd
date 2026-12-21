@@ -227,6 +227,9 @@ architecture rtl of T80 is
 	signal PC_To_RP			: std_logic_vector(2 downto 0);	-- custom: "1rr" writes PC to pair rr at T2
 	signal XYbit_undoc		: std_logic;	-- DD/FD CB d r: operate on (XY+d), copy to r
 	signal ALU_IR			: std_logic_vector(5 downto 0);
+	signal BTR_r2			: std_logic;	-- the repeating block instruction is INIR/INDR/OTIR/OTDR
+	signal IO_C				: std_logic_vector(7 downto 0);	-- INI/IND: C+1 / C-1, for the flags
+	signal Last_B			: std_logic_vector(7 downto 0);	-- block I/O: B after the decrement
 	signal Prefix			: std_logic_vector(1 downto 0);
 	signal Read_To_Acc		: std_logic;
 	signal Read_To_Reg		: std_logic;
@@ -433,6 +436,9 @@ begin
 		ALU_Q;
 
 	process (RESET_n, CLK_n)
+		variable pc_tmp : unsigned(15 downto 0);
+		variable n : unsigned(7 downto 0);
+		variable ioq : unsigned(8 downto 0);
 	begin
 		if RESET_n = '0' then
 			PC <= (others => '0');  -- Program Counter
@@ -458,6 +464,7 @@ begin
 			F <= (others => '1');
 			Arith16_r <= '0';
 			BTR_r <= '0';
+			BTR_r2 <= '0';
 			Z16_r <= '0';
 			ALU_Op_r <= "0000";
 			Save_ALU_r <= '0';
@@ -541,6 +548,7 @@ begin
 
 				if T_Res = '1' then
 					BTR_r <= (I_BT or I_BC or I_BTR) and not No_BTR;
+					BTR_r2 <= I_BTR;
 					if Jump = '1' then
 						A(15 downto 8) <= DI_Reg;
 						A(7 downto 0) <= TmpAddr(7 downto 0);
@@ -639,6 +647,25 @@ begin
 					end if;
 				end if;
 
+				-- INI/IND/OUTI/OUTD and repeats (undocumented flags): with k the
+				-- byte moved plus C+1 (INI), C-1 (IND) or the new L (OUTI/OUTD),
+				-- N = bit 7 of the byte, H = C = carry of k, P = parity of
+				-- (k and 7) xor B.  S, Z, 5 and 3 come from the B decrement.
+				if (TState = 2 and I_BTR = '1' and IR(0) = '1') or (TState = 1 and I_BTR = '1' and IR(0) = '0') then
+					if IR(0) = '0' then
+						ioq := unsigned('0' & DI_Reg) + unsigned('0' & IO_C);
+					else
+						ioq := unsigned('0' & DI_Reg) + unsigned('0' & std_logic_vector(ID16(7 downto 0)));
+					end if;
+					F(Flag_N) <= DI_Reg(7);
+					F(Flag_C) <= ioq(8);
+					F(Flag_H) <= ioq(8);
+					ioq := (ioq and "000000111") xor unsigned('0' & BusA);
+					F(Flag_P) <= not (ioq(0) xor ioq(1) xor ioq(2) xor ioq(3) xor
+						ioq(4) xor ioq(5) xor ioq(6) xor ioq(7));
+					Last_B <= BusA;
+				end if;
+
 				if TState = 2 and Wait_n = '1' then
 					if ISet = "01" and MCycle = "111" then
 						IR <= DInst;
@@ -649,7 +676,26 @@ begin
 						PC <= PC + 1;
 					end if;
 					if BTR_r = '1' then
-						PC <= PC - 2;
+						-- a block instruction repeats: flags 5 and 3 come from
+						-- bits 13 and 11 of its own address
+						pc_tmp := PC - 2;
+						PC <= pc_tmp;
+						F(Flag_X) <= pc_tmp(11);
+						F(Flag_Y) <= pc_tmp(13);
+						if BTR_r2 = '1' then
+							-- INIR/INDR/OTIR/OTDR: H and P also take B -/+ 1 into account
+							n := unsigned(Last_B);
+							if F(Flag_C) = '1' then
+								if F(Flag_N) = '1' then
+									F(Flag_H) <= not (Last_B(0) or Last_B(1) or Last_B(2) or Last_B(3));
+									n := unsigned(Last_B) - 1;
+								else
+									F(Flag_H) <= Last_B(0) and Last_B(1) and Last_B(2) and Last_B(3);
+									n := unsigned(Last_B) + 1;
+								end if;
+							end if;
+							F(Flag_P) <= F(Flag_P) xor (n(0) xor n(1) xor n(2));
+						end if;
 					end if;
 					if RstP = '1' then
 						TmpAddr <= (others =>'0');
@@ -658,6 +704,14 @@ begin
 				end if;
 				if TState = 3 and MCycle = "110" then
 					TmpAddr <= std_logic_vector(signed(RegBusC) + signed(DI_Reg));
+				end if;
+				if MCycle = "010" and ISet = "10" and IR(7 downto 5) = "101" and IR(2 downto 0) = "010" then
+					-- INI/IND/INIR/INDR: keep C+1 or C-1 for the flags (BC is on bus A)
+					if IR(3) = '0' then
+						IO_C <= std_logic_vector(unsigned(RegBusA(7 downto 0)) + 1);
+					else
+						IO_C <= std_logic_vector(unsigned(RegBusA(7 downto 0)) - 1);
+					end if;
 				end if;
 
 				if (TState = 2 and Wait_n = '1') or (TState = 4 and MCycle = "001") then
@@ -784,6 +838,12 @@ begin
 				F(Flag_H) <= '0';
 				F(Flag_N) <= '0';
 			end if;
+			if TState = 1 and I_BC = '1' then
+				-- CPI/CPD/CPIR/CPDR: flags 5 and 3 are bits 1 and 3 of A - (HL) - H
+				n := unsigned(ALU_Q) - unsigned'("0000000" & F_Out(Flag_H));
+				F(Flag_X) <= n(3);
+				F(Flag_Y) <= n(1);
+			end if;
 			if I_BC = '1' or I_BT = '1' then
 				F(Flag_P) <= IncDecZ;
 			end if;
@@ -906,7 +966,7 @@ begin
 				(TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and IncDec_IX = '1' else
 			-- 16 bit increment/decrement
 			Alternate & IncDec_16(1 downto 0) when (TState = 2 or
-				(TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and XY_State = "00" else
+				(TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and (XY_State = "00" or IncDec_16(1 downto 0) /= "10") else
 			XY_State(1) & "11" when (TState = 2 or
 				(TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and IncDec_16(1 downto 0) = "10" else
 			-- EX HL,DL

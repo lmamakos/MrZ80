@@ -1,7 +1,9 @@
 #!/bin/bash
 # run_z80ref.sh - T80 instructions checked against a reference Z-80 emulator:
 # every DD/FD CB d op (1024 cases, including the undocumented register forms
-# such as DD CB d 00 = RLC (IX+d),B) and the flags of LD A,I / LD A,R.
+# such as DD CB d 00 = RLC (IX+d),B), the flags of LD A,I / LD A,R, DD/FD
+# before 16-bit INC/DEC, the block instructions (plain and interrupted
+# repeats), and the IM opcodes.
 # See sim/z80ref_test.py and sim/tb_z80ref.vhd.  Needs GHDL, um80/ul80 and
 # the `z80` Python package.
 # Exits non-zero on any difference or hang.
