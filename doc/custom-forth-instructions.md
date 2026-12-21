@@ -35,6 +35,31 @@ pointed at the next bottleneck, the return stack used by every
 colon-definition call and return, which led to a second pair of
 instructions, `PUSHIX` and `POPIX`.  This post describes both.
 
+## Measuring in T-states
+
+The measurements in this post are mostly given in **T-states**.  A
+T-state ("timing state") is one period of the CPU clock, the smallest
+unit of time in which a Z80 does anything.  MrZ80 runs its CPU at
+10 MHz, so one T-state is 100 ns, and 10 T-states are one microsecond.
+
+The T-states an instruction takes come from the steps it performs:
+fetching each opcode byte (normally 4 T-states), reading or writing each
+byte of memory (normally 3), and sometimes a few more for internal work.
+Slow memory can add wait states on top; the counts here are without
+them.  For example:
+
+| Instruction | What it does | T-states | Time at 10 MHz |
+|---|---|---:|---:|
+| `inc hl` | 1 opcode fetch, plus 2 T-states of 16-bit arithmetic | 6 | 0.6 us |
+| `ld e,(hl)` | 1 opcode fetch, 1 memory read | 7 | 0.7 us |
+| `ld e,(ix+0)` | 2 opcode fetches, 1 displacement read, 5 T-states to add it to `IX`, 1 memory read | 19 | 1.9 us |
+
+Adding up the T-states of a sequence gives its running time, and fewer
+is faster.  T-states are the useful unit here because they do not
+depend on the clock speed: a sequence that drops from 38 T-states to 14
+is 2.7 times as fast at any clock speed.  Listings and tables below
+shorten "14 T-states" to "14 T".
+
 ## Why `NEXT`
 
 Camel Forth is a classic direct-threaded system.  Every word in the
@@ -228,12 +253,6 @@ than the stock `NEXT` itself, and four times what the custom `NEXT`
 now costs.  The indexed `(IX+d)` instructions are the slowest common
 addressing mode on the Z80, because each one fetches a prefix, an
 opcode and a displacement byte before touching memory.
-
-A **T-state**, or _timing state_ is one period of the Z80's input
-clock.  Z80 instructions have multiple execution phases that such as
-instruction fetch, decode, ALU operations, operand memory access
-cycles.  Fewer T-states are less time spent per instruction or
-sequence of instructions.
 
 ## `PUSHIX` and `POPIX`
 

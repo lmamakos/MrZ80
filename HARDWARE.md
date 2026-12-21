@@ -1181,8 +1181,33 @@ differences from a Zilog part remain:
 - `SCF` and `CCF` set flag bits 5 and 3 from `A` alone; a Zilog Z-80 also
   keeps the old bits when the previous instruction left the flags alone.
 
-Neither affects documented behaviour.  `sim/run_z80ref.sh` checks these
-instructions against a reference emulator.
+Neither affects documented behaviour.
+
+### Instruction-set test results
+
+Results on the MiSTer hardware, with the test programs run as `.COM` files
+under RomWBW:
+
+| Test program | Compares | Result |
+|---|---|---|
+| `ZEXDOC` (Frank Cringle's Z80 instruction exerciser) | registers, memory and the documented flags | all 67 tests pass |
+| `ZEXALL` (the same tests) | the same, plus flag bits 5 and 3 | all 67 tests pass |
+| `Z80DOC` ([raxoft/z80test](https://github.com/raxoft/z80test)) | registers and the documented flags | 150 of 159 pass |
+| `Z80FULL` (the same tests) | registers and all flags | 142 of 159 pass |
+
+The nine `Z80DOC` failures are the port-input tests (095-103: `IN`, `INI`,
+`IND`, `INIR`, `INDR`).  They expect the value a ZX Spectrum returns from
+port `FEh`, which this machine does not have, so they say nothing about the
+CPU.  `Z80FULL` fails the same nine and eight more, which are the two
+differences listed above: `BIT` (071-074, `MEMPTR`) and `SCF`/`CCF` (001,
+002, 005, 006).  `ZEXALL` passes in spite of those differences, so a clean
+`ZEXALL` run does not show that they are gone.
+
+These programs do not check instruction timing or interrupts, and the
+port-input tests above cannot pass here.  `sim/run_z80ref.sh` covers part of
+that gap in simulation: it compares the `DD`/`FD CB` forms, the block
+instructions including port input, and the `IM` opcodes with a reference
+emulator.
 
 ## Custom CPU instructions
 

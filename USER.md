@@ -1078,7 +1078,10 @@ threaded Forth, and the disassemblers in this project (§9.3, §12) print them
 by name. Apart from these the CPU is a Z-80, including the undocumented
 instructions software relies on (the `IXH`/`IXL` halves, `SLL`, and the
 `DD CB`/`FD CB` forms that copy the result into a register); `HARDWARE.md`
-§"Undocumented Z-80 instructions" has the details:
+§"Undocumented Z-80 instructions" has the details. The machine passes every
+test of the `ZEXDOC` and `ZEXALL` instruction exercisers; that section also
+lists the other test results and the two small flag differences that remain.
+The extra instructions are:
 
 | Mnemonic | Encoding | Operation | T-states | Stock-Z80 equivalent |
 |----------|----------|-----------|---------:|----------------------|
