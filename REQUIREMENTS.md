@@ -405,3 +405,128 @@ note crediting Grant Searle's MultiComp. Also unrelated to the bitstream: the
 unbuilt `ROMS/Z80/` (Microsoft/NASCOM BASIC, "non commercial use only") and
 `Z80 CPM and bootloader (basmon)/` are candidates for removal from the public
 repository.
+
+### 12. Future: custom ENTER and DOVAR instructions for CamelFORTH (analysis 2026-12-21)
+
+**Status.** Not started; designed and measured in the emulator only. No HDL,
+kernel or tool change has been made.
+
+**Why.** Every colon definition starts with `CALL docolon`, and every
+VARIABLE or CREATEd word with `CALL dovar`. The CALL pushes the return address
+to the hardware stack only for the next instruction to pop it again, as the
+parameter field address. In `camelf` (`CUSTNEXT` + `CUSTRSP`):
+
+| Code field action | Today | Cycles | Memory cycles |
+|---|---|---:|---:|
+| ENTER | `CALL docolon` 17, `ED D5` 14, `POP DE` 10, `ED 92` 14 | 55 T | 16 |
+| DOVAR | `CALL dovar` 17, `POP HL` 10, `PUSH BC` 11, `LD B,H` 4, `LD C,L` 4, `ED 92` 14 | 60 T | 14 |
+
+**The instructions.** Two new `ED`-page opcodes; `ED 93` and `ED 94` are
+currently in T80's undefined-NOP list (`T80_MCode.vhd`, the `ISet = "10"`
+`others` case). Each sits in the code field as a 3-byte `ED xx 00`. The pad
+byte keeps every code field 3 bytes, so `>BODY` (`3 +`), `,CF`, `!COLON`'s
+`-3 ALLOT`, `DOES>` and `IS` are unchanged. It costs no cycles: it is never
+fetched, only skipped by an `Inc_PC` in a write cycle, whose address comes
+from IX or SP (T80 applies `Inc_PC` at T2 of any M-cycle). A 2-byte form
+would save one byte per colon definition (about 460 bytes in a typical
+session) at no speed gain, and would make colon code fields a different size
+from every other kind; rejected.
+
+| Mnemonic | Encoding | Operation | T | M-cycles after the prefix |
+|---|---|---|---:|---|
+| `F_ENTER` | `ED 93 00` | `(IX-1) <- D`, `(IX-2) <- E`, `IX <- IX-2`; `DE <- PC` (the parameter field); then as `F_NEXT` | 20 | fetch `93`; write D; write E; read 2 (thread) |
+| `F_DOVAR` | `ED 94 00` | `(SP-1) <- B`, `(SP-2) <- C`, `SP <- SP-2`; `BC <- PC` (the parameter field); then as `F_NEXT` | 21 | fetch `94` (5 T, SP-1); write B; write C; read 2 (thread) |
+
+**T80 changes.** Built from microcode that already exists:
+
+- The push half: `F_ENTER` copies `PUSHIX DE` (`aIX`, `IncDec_IX`);
+  `F_DOVAR` copies `PUSH qq` (`aSP`, `IncDec_16 = "1111"`, 5-T first cycle).
+  The pad is skipped by `Inc_PC` in the first write cycle.
+- The NEXT half: the last two cycles are `ED 92`'s M2/M3 unchanged
+  (`aDE`, `LDZ`/`LDW`, `IncDec_16 = "0101"`, `Jump`).
+- **One new datapath leg**, the only change outside `T80_MCode.vhd`: a
+  control signal that writes PC into a register pair (DE for ENTER, BC for
+  DOVAR) in one step, built like `IncDec_IX`: force `RegAddrA` to the pair,
+  assert `RegWEH`/`RegWEL`, drive `RegDIH`/`RegDIL` from PC. T80 today writes a
+  pair in one step only from `EX DE,HL` or the 16-bit inc/dec unit, and the
+  8-bit route (`ExchangeRp` with `BusB` = PC) would take two cycles and clash
+  with `BusB`, which the push needs. The write must land after the pad is
+  skipped and before the NEXT half's first DE/address use; check this timing
+  in the GHDL lane.
+- Both fit 5 M-cycles after the prefix, like the longest stock instructions.
+
+**DOCON was considered and rejected.** A fused `ED 95` (push BC, BC <- the
+constant, NEXT) would be 27 T against 72 T, but needs 7 M-cycles. T80 reserves
+M-cycles 6 and 7 for `(IX+d)`: at M-cycle 7 the sequencer always returns to
+`Pre_XY_F_M + 1`, and M-cycle 6 forces the address register to IX and
+overwrites WZ with `RegBusC + DI_Reg`. Changing that logic, which every
+DD/FD-prefixed instruction relies on, is not worth DOCON's measured gain of
+under 1% on every workload. If constants ever matter, CONSTANT could compile
+inline `PUSH BC` / `LD BC,nn` / `ED 92` (about 35 T) with no hardware change,
+at the cost of the value not being at `>BODY`.
+
+**Simulation results.** Scratch kernels (not committed) built from
+`forth/*.azm` with `CUSTNEXT` and `CUSTRSP`: one with `ED 93 00` in every
+colon code field (`head`/`immed` macros, the three hand-written headers,
+`!COLON`), one also with `!CF` as a code word that lays down `ED 93/94/95 00`
+for docolon, dovar and docon (so VARIABLE, CREATE and CONSTANT get them at
+run time). They ran in `tools/z80sim.py` with a scratch extension of
+`CustomOps` that executes the new opcodes at the cycle counts above, including
+in words compiled at run time and in words reached by `EXECUTE` (`JP (HL)`).
+Times are from the kernel's own `US@`, so prompt idling is excluded. FIB and
+the sieve gave correct results on every kernel. The figures match the cycle
+model exactly (FIB: 35,659 ENTERs x 35 T = 124.8 ms predicted, 124.0 ms
+measured; sieve: 69,564 DOVARs x 39 T + 7,878 DOCONs x 45 T = 306.7 ms both).
+
+| Workload | camel80 | camelf | + ENTER | + ENTER + DOVAR/DOCON | ENTER gain | DOVAR/DOCON gain | vs camel80 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Life DZ soup (ms/gen) | 543.9 | 337.1 | 323.8 | 292.6 | 4.0% | 9.3% | 46% |
+| Life DZ R-pentomino | 424.6 | 258.6 | 247.4 | 224.5 | 4.4% | 8.8% | 47% |
+| Life FP soup | 77.7 | 49.9 | 48.4 | 43.3 | 2.9% | 10.2% | 44% |
+| Life FP R-pentomino | 53.9 | 33.2 | 31.8 | 29.2 | 4.4% | 7.7% | 46% |
+| BYTE sieve, 8190 flags x 3 (ms) | 5730 | 4454 | 4454 | 4148 | 0.0% | 6.9% | 28% |
+| `0 400 DISASM`, fixed input (ms) | 1097 | 662 | 612 | 601 | 7.7% | 1.7% | 45% |
+| Compile blocks 30-49 (s) | 10.68 | 8.88 | 8.66 | 8.60 | 2.4% | 0.7% | 20% |
+| `400 0 DO I . LOOP` (ms) | 1040 | 768 | 731 | 729 | 4.8% | 0.2% | 30% |
+| Recursive `21 FIB` (ms) | 2550 | 1502 | 1378 | 1378 | 8.3% | 0.0% | 46% |
+| Block 27 `outer` (ms) | 875 | 601 | 601 | 601 | 0.0% | 0.0% | 31% |
+
+Gains are percentages of the `camelf` time. DOCON is at most 0.8% (sieve) and
+about 0.3% on Life of the DOVAR/DOCON column; the rest is DOVAR. ENTER helps
+factored code (colon definitions are 11-15% of NEXT dispatches in it); DOVAR
+helps code working on VARIABLE/CREATE data (10-12% of dispatches in Life and
+the sieve). Loops of primitives gain nothing from either.
+
+**Kernel and tool changes.**
+
+- `forth/camel80.azm`: a new build define (with `CUSTNEXT`/`CUSTRSP`) under
+  which the `head`/`immed` macros emit `DB 0EDh,93h,0` for `docolon` and
+  `DB 0EDh,94h,0` for `dovar`/`docreate`; the hand-written headers of `'`,
+  `[']` and `:` likewise. Extend the startup CPU check to both opcodes.
+- `forth/camel80d.azm`: `!CF` lays down `ED 93 00` / `ED 94 00` for docolon /
+  dovar and `CALL adrs` otherwise (a code word is simplest), so `!COLON`,
+  CREATE and VARIABLE need no change of their own. DEFER and `DOES>` re-point
+  a CREATEd code field with a 3-byte `CALL` as now.
+- `forth/Makefile`: a kernel built with the new define (or fold it into
+  `camelf`).
+- SEE (blocks 21-23): `CALL?`, `>ACT`, `DOCOL`, `DOCREA` and `ACT?` recognise
+  the new code fields.
+- `forth/disasm/z80dis.fth`: name `ED 93` and `ED 94` (then
+  `make -C forth/disasm check`, rebuild the Camel blocks and the SSP ROM).
+- `tools/z80sim.py` `CustomOps`: execute both opcodes. Its breakpoints cover
+  only the loaded image, and every colon definition compiled at run time
+  contains `ED 93`, so it also has to catch them after `ED 92` and `JP (HL)`
+  (the scratch extension does this) or by another trap.
+- `HARDWARE.md` "Custom CPU instructions" table, `doc/custom-forth-instructions.md`.
+
+**Work plan.**
+
+1. T80: the PC-to-pair write leg, `F_ENTER`, `F_DOVAR`; remove `ED 93`/`ED 94`
+   from the undefined-NOP list. Run `sim/run_forth.sh` and the existing
+   custom-instruction checks; add a GHDL test that checks both opcodes'
+   register, stack and cycle effects.
+2. Kernel, SEE, disassembler and `z80sim`; check that the Life benchmark
+   (`bench/life/forth/lifebench_check.py`), the LIFE! game check
+   (`forth/life/life_check.py`) and the storage check (`forth/storage/test/check.py`) still pass.
+3. Full build, `build_id.v` committed with it; run the Life benchmark on the
+   board and compare with the table above.
