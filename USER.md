@@ -82,7 +82,7 @@ games/MrZ80/
     CPMBOOT.BIN             BASIC/monitor (§9.4)
     camel80.bin             CamelFORTH, stock Z-80 (§9.3)
     camelf.bin              CamelFORTH using the custom instructions (§9.3)
-    forth.dsk               the Forth block library (§9.3)
+    forth.ram               the Forth block library, loaded into the RAM disk (§9.3)
     forth.img               an empty disk image with a Forth partition (§9.3)
     forthdisk.py            the Forth partition tool, for a PC or the MiSTer (§9.3)
     mrz80-ssp.mrz           SSP monitor ROM (§12.5)
@@ -131,7 +131,7 @@ The OSD file pickers browse the SD card; the distribution keeps everything in
 | File | Loaded by the OSD item | What it is |
 |------|------------------------|------------|
 | `MRZ80_std.rom`, `CPMBOOT.BIN`, `camel80.bin`, … (any `.BIN`/`.ROM`) | **Boot Rom Image** | the software the Z80 runs: RomWBW, a CP/M boot image, the CamelFORTH kernel, the BASIC/monitor, a diagnostic, or your own program |
-| `forth.dsk` (`.DSK`) | **8MB Disk Image** | a RAM-disk image streamed into the top 8 MB of SDRAM — the Forth block library |
+| `forth.ram` (`.RAM` or `.DSK`) | **8MB Disk Image** | a RAM-disk image streamed into the top 8 MB of SDRAM — the Forth block library |
 | `hd1k_all.img`, `hd_mrz80.img` (`.IMG`) | **SD card image** | a disk image mounted as the image "drive" (CP/M disks, RomWBW's combined image, the MrZ80 utilities disk; §9.2) |
 | `profile.fpp`, `example_profiles.fpp` (`.FPP`) | **Front Panel Profiles** | the 8 blinkenlights LED profiles (§11) |
 | `mrz80-ssp.mrz` (`.MRZ`) | **SSP Monitor ROM** | replacement debug-monitor firmware; loaded without disturbing the running Z80 (§12) |
@@ -427,9 +427,9 @@ to 8 GB, so set it no larger than the real card).
 
 ### 8.3 RAM disk (8MB Disk Image)
 
-A `.DSK` file is streamed into the top 8 MB of SDRAM (physical `0x7800000`),
-out of the way of program memory. Its main use is the **Forth block library**:
-mount `forth.dsk` (§9.3), boot CamelFORTH, and the block device, screen editor
+A `.RAM` or `.DSK` file is streamed into the top 8 MB of SDRAM (physical
+`0x7800000`), out of the way of program memory. Its main use is the **Forth
+block library**: load `forth.ram` (§9.3), boot CamelFORTH, and the block device, screen editor
 and disassembler all come from it. It survives OSD Resets; like the boot image
 it is sticky.
 
@@ -553,7 +553,7 @@ ways from the same dictionary:
 
 Boot a standalone kernel from **Boot Rom Image** and you have a full ANS Forth
 prompt at the console within a blink. Mount the block library with **8MB Disk
-Image** (`forth.dsk`), boot the kernel, and type `0 LOAD 1 LOAD blocks`:
+Image** (`forth.ram`), boot the kernel, and type `0 LOAD 1 LOAD blocks`:
 that loads the block package and a line-oriented **screen editor**. What
 ships in the blocks:
 
@@ -577,7 +577,7 @@ the storage units are:
 
 | Unit | Device | |
 |------|--------|---|
-| 0 | the RAM disk (`forth.dsk`) | a single volume, 8192 blocks; lost at power-off unless saved |
+| 0 | the RAM disk (`forth.ram`) | a single volume, 8192 blocks; lost at power-off unless saved |
 | 1 | the disk image mounted as the image block device | a disk; the CamelFORTH launcher mounts `forth.img` |
 | 2 | the SD card | a disk |
 
@@ -664,7 +664,7 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `CPMBOOT.BIN` | Grant Searle BASIC/monitor (basmon) — the legacy boot image (§9.4) |
 | `camel80.bin` | standalone CamelFORTH kernel, stock Z-80 (§9.3) |
 | `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
-| `forth.dsk` | the Forth block library — mount with **8MB Disk Image** (§9.3) |
+| `forth.ram` | the Forth block library — load with **8MB Disk Image** (§9.3) |
 | `cpm/camel80cpm.com` | CamelFORTH for CP/M |
 | `cpm/mzinfo.com`, `cpm/rtttl.com` | the MrZ80 utilities (§9.2); also already on `hd_mrz80.img` and `hd1k_all.img` |
 | `diags/psgtest.bin` | probes both PSGs, prints the mixer settings and OSD mode, plays the *Close Encounters* motif on each chip (under ABC panning: left, then right) |

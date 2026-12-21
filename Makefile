@@ -20,17 +20,19 @@
 #                   separate RomWBW tree $(ROMWBW); not part of `all`
 #
 # Distribution
-#   make dist       `make all`, then assemble dist/: every file the MiSTer
-#                   needs, laid out exactly as it goes under /media/fat
+#   make dist       `make software`, then assemble dist/: every file the
+#                   MiSTer needs, laid out exactly as it goes under /media/fat.
+#                   It takes the FPGA core as it is and never starts Quartus;
+#                   it warns if the core is older than its inputs (make rbf)
 #   make deploy     `make dist`, then rsync dist/ to $(MISTER):$(MISTER_ROOT).
+#                   Unchanged files, the core included, are not transferred.
 #                   Disk images (.img) are copied only if absent on the MiSTer,
 #                   so a disk you have written to is never overwritten
 #   make deploy-images   copy the .img disk images too, replacing the MiSTer's
 #   make install    copy just the core image, as _Computer/MrZ80_YYYYMMDD.rbf
 #
 # Variables: MISTER (ssh host, default `mister`), MISTER_ROOT (default
-# /media/fat), ROMWBW (default ~/RomWBW), FPGA=no (dist/deploy use the
-# existing MrZ80.rbf instead of rebuilding a stale one).
+# /media/fat), ROMWBW (default ~/RomWBW).
 #
 # Each software target dispatches to the Makefile that owns the artifact
 # (forth/, testing/, utils/, ssp/fw/, Components/FRONTPANEL/tools/); those stay
@@ -43,7 +45,6 @@ MISTER      ?= mister
 MISTER_ROOT ?= /media/fat
 DESTDIR     ?= $(MISTER_ROOT)/_Computer
 ROMWBW      ?= $(HOME)/RomWBW
-FPGA        ?= yes
 
 DIST  := dist
 GAMES := $(DIST)/games/MrZ80
@@ -65,11 +66,7 @@ RSYNC := rsync -rtv --modify-window=2
 .PHONY: all software forth testing utils ssp profile rbf fpga build rbf-mark \
         romwbw dist deploy deploy-images install check-rsync
 
-ifeq ($(FPGA),no)
-all: software
-else
 all: software rbf
-endif
 
 software: forth testing utils ssp profile
 
@@ -118,8 +115,10 @@ romwbw: utils
 # dist/ mirrors the MiSTer's /media/fat.  It is rebuilt from scratch each
 # time, so nothing stale lingers; large RomWBW images are hard-linked when the
 # file system allows.
-dist: all
+dist: software
 	@test -f $(MRBF) || { echo "No $(MRBF): build the core first (make rbf)." >&2; exit 1; }
+	@[ "$$(cat $(RBF_STAMP) 2>/dev/null)" = "$$($(rbf_hash))" ] || \
+	  echo "warning: $(MRBF) is not built from the current FPGA inputs (or has no record of them); dist/ gets it anyway. Run make rbf to rebuild." >&2
 	rm -rf $(DIST)
 	mkdir -p $(DIST)/_Computer $(GAMES)/diags $(GAMES)/cpm
 	cp -p MrZ80.mgl MrZ80-CamelFORTH.mgl $(DIST)/
@@ -128,7 +127,7 @@ dist: all
 	      ssp/fw/build/mrz80-ssp.mrz \
 	      Components/FRONTPANEL/tools/profile.fpp \
 	      Components/FRONTPANEL/tools/example_profiles.fpp $(GAMES)/
-	cp -p forth/blocks/forth.blk $(GAMES)/forth.dsk
+	cp -p forth/blocks/forth.blk $(GAMES)/forth.ram
 	python3 tools/forthdisk.py create $(GAMES)/forth.img --slices 1 >/dev/null
 	cp -p tools/forthdisk.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/

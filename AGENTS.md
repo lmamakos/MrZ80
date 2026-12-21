@@ -70,8 +70,9 @@ Raising `clk_ram` back to 112 MHz is known but deliberately deferred (see
 `make` brings every artifact up to date (the Z-80 and SSP software, then the
 FPGA core only if its inputs' checksum changed); `make dist` assembles `dist/`,
 laid out like the MiSTer's `/media/fat`; `make deploy` rsyncs it to the host
-`mister` without overwriting `.img` disk images already there. `FPGA=no` skips
-the Quartus run. When a new artifact is meant for the MiSTer, add it to the
+`mister` without overwriting `.img` disk images already there. `dist` and
+`deploy` never run Quartus: they take the existing `MrZ80.rbf` and warn if it
+is stale, so run `make rbf` first after a core change. When a new artifact is meant for the MiSTer, add it to the
 `dist` recipe and to the layout in `doc/BUILDING.md`, which lists every target
 and prerequisite.
 

@@ -76,13 +76,15 @@ So the SDRAM Disk Image is at page 7680 (0x1E00), i.e. page# 7680 x 16K
 
 Start phys addr 0x7800000   0x07 80 00 00
 
-This matches the download path in `MultiComp.sv`:
+This matches the download path in `MrZ80.sv`:
 `dl_dsk_base = SDRAM_TOP - (slot+1)*8MB` with `SDRAM_TOP = 0x8000000` and
 `DSK_IMAGE_SIZE = 0x0800000`, so the first RAM disk (slot 0) lands in the
-top 8 MB at `0x7800000`.
+top 8 MB at `0x7800000`. The slot is `ioctl_index[15:8]`, 0 for every load
+today; bits 7:6 say which of the item's extensions the file matched (0 for
+`.DSK`, 1 for `.RAM`), so both land in the same place.
 
 OSD file indices (`ioctl_index[5:0]`): 1 = `.BIN` boot image (SDRAM at 0, or
-block RAM), 2 = `.DSK` RAM disk, 3 and 4 = reserved for larger RAM-disk
+block RAM), 2 = `.RAM` or `.DSK` RAM disk, 3 and 4 = reserved for larger RAM-disk
 images (SDRAM, same slot/base scheme as index 2), 5 = front-panel profile
 file (`FC5`; goes to `FrontPanel_Subsystem`, never to SDRAM), 6 = SSP monitor
 ROM (`FC6`, `.MRZ`; goes to the SSP's 128 KB ROM, never to SDRAM, and does not
@@ -142,10 +144,10 @@ Consequences of the "files are loaded before the settings are restored" ordering
 - An auto-loaded Boot Rom Image **always goes to SDRAM**, even if
   *Boot Load Target = Block RAM* is saved. Block RAM loading only works for a
   file you pick manually in the OSD.
-- A `.DSK` image is written into the top of SDRAM (slot base as in the memory
+- A `.RAM`/`.DSK` image is written into the top of SDRAM (slot base as in the memory
   map) and a `.FPP` profile into the front-panel subsystem; neither one starts
   the CPU. Only a `.BIN` sets `bin_loaded`.
-- Any completed download (`.BIN`, `.DSK` or `.FPP`) resets the CPU for a short
+- Any completed download (`.BIN`, `.RAM`/`.DSK` or `.FPP`) resets the CPU for a short
   stretch afterwards so it restarts cleanly into the new memory contents.
   While a download is in progress the CPU is held in reset.
 - The exception is an **SSP Monitor ROM** (`.MRZ`): the Z-80 keeps running and
@@ -183,7 +185,7 @@ return to the "nothing loaded" state.
 | **Hard reset** | Framework `RESET` from the HPS; rising edge (the user button, `buttons[1]`, only resets the CPU, like OSD Reset: image and SDRAM kept) | Reset | **Cleared**: the image is discarded and the CPU is held in reset | **Not reloaded.** You must pick the Boot Rom Image in the OSD again. The front-panel profile (`.FPP`) is also cleared |
 | **OSD Reset** | OSD item *Reset* (`R0`, `status[0]`) | Reset while asserted | **Kept**: the loaded image is restarted from `0x0000`. SDRAM is not re-initialised, so the image is intact | None |
 | **Reset after Mount** | OSD option *Reset after Mount = Yes*, then mounting an `*.IMG` | Reset for 65536 `clk_sys` cycles | Kept (image restarted) | None. CPU-only reset like OSD Reset: the SDRAM controller is not re-initialised and the image is untouched |
-| **Manual file load** | You pick a file in the OSD | Reset during the download and for a short stretch after | `.BIN` sets it, `.DSK`/`.FPP` leave it unchanged | The picked file only |
+| **Manual file load** | You pick a file in the OSD | Reset during the download and for a short stretch after | `.BIN` sets it, `.RAM`/`.DSK`/`.FPP` leave it unchanged | The picked file only |
 | **Post-download restart** | Automatic, end of any download | Reset for 65536 `clk_sys` cycles | Unchanged (a `.BIN` sets it) | None |
 
 Rules of thumb:

@@ -388,7 +388,7 @@ assign AUDIO_MIX = 0;
 parameter CONF_STR = {
 	"MrZ80;;",
 	"FC1,BINROM,Boot Rom Image;",                     // index 1: boot ROM image -> SDRAM @ 0x000000 (or block RAM if OD set). No built-in ROM: CPU is held in reset until one is loaded
-	"FC2,DSK,8MB Disk Image;",                        // index 2: RAM-disk image -> SDRAM, top 8 MB first
+	"FC2,DSKRAM,8MB Disk Image;",                     // index 2: RAM-disk image (.DSK or .RAM) -> SDRAM, top 8 MB first
 	                                                  // indices 3,4: reserved for larger RAM-disk images (SDRAM, DSK-style slots)
 	"FC5,FPP,Front Panel Profiles;",                  // index 5: front-panel LED profiles -> FrontPanel_Subsystem (not SDRAM)
 	"OGJ,Front Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
@@ -954,13 +954,13 @@ end
 //
 // Target physical address:
 //   .BIN (index 1): physical 0x000000 + ioctl_addr   (boots at 0x0000)
-//   .DSK (index 2): physical base + ioctl_addr, where the first RAM-disk
-//                   sits in the top 8 MB and each further image is placed
-//                   8 MB lower. The extra-image slot number comes from the
-//                   upper bits of ioctl_index (ioctl_index[15:6]); with a
-//                   single "F2,DSK;" entry that field is 0, giving the
-//                   top-8 MB base. Adding more "F,DSK;" config entries (or
-//                   HPS multi-load) increments the slot automatically.
+//   .DSK/.RAM (index 2): physical base + ioctl_addr, where the first
+//                   RAM-disk sits in the top 8 MB and each further image is
+//                   placed 8 MB lower. The slot number is ioctl_index[15:8],
+//                   above the extension index in bits 7:6 (0 for .DSK, 1 for
+//                   .RAM, which must land in the same place); it is 0 for
+//                   every load the HPS makes today, giving the top-8 MB
+//                   base.
 
 localparam [26:0] SDRAM_TOP      = 27'h8000000;          // 128 MB
 localparam [26:0] DSK_IMAGE_SIZE = 27'h0800000;          //   8 MB
@@ -973,9 +973,9 @@ localparam [26:0] DSK_IMAGE_SIZE = 27'h0800000;          //   8 MB
 // File index map:
 //   1       .BIN boot image               -> SDRAM @ 0 (or block RAM)
 //   2,3,4   RAM-disk style images         -> SDRAM, top-of-memory slots
-//           (2 = "FC2" DSK; 3 and 4 are RESERVED for the contemplated
+//           (2 = "FC2" DSK/RAM; 3 and 4 are RESERVED for the contemplated
 //           larger RAM-disk work. They use the same slot-from-
-//           ioctl_index[15:6] base as index 2, so they never touch the
+//           ioctl_index[15:8] base as index 2, so they never touch the
 //           boot image; that work must choose its own slot/base so it
 //           does not collide with a DSK loaded at index 2, and will
 //           probably need to revisit DSK_IMAGE_SIZE.)
@@ -994,7 +994,7 @@ wire        dl_is_file = (ioctl_index[5:0] == 6'd7);
 // Downloads that are written to SDRAM (BIN + DSK-style); everything else
 // (e.g. the profile file) must leave the SDRAM download FSM idle.
 wire        dl_to_sdram = ioctl_download & (dl_is_bin | dl_is_dsk);
-wire [9:0]  dl_dsk_slot = ioctl_index[15:6];             // 0 = first DSK
+wire [9:0]  dl_dsk_slot = {2'b00, ioctl_index[15:8]};    // 0 = first DSK; bits 7:6 are the extension
 // base = 128MB - (slot+1)*8MB  -> first DSK at 0x7800000 (top 8 MB)
 wire [26:0] dl_dsk_base = SDRAM_TOP - ((dl_dsk_slot + 1'b1) * DSK_IMAGE_SIZE);
 wire [26:0] dl_addr     = dl_is_dsk ? (dl_dsk_base + ioctl_addr) : ioctl_addr;

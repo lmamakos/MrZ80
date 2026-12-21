@@ -1,12 +1,10 @@
-CPMDISK=../z80pack/cpmsim/disks/drivei.dsk
-CPMFORMAT=z80pack-hd
-CPMDEST=4:
+all:	camel80.bin camelf.bin camel80cpm.com blocks
 
-MULTICOMPDEST=5:
-MULTICOMPDISK=../z80pack/cpmsim/disks/drivei.dsk
-MULTICOMPFORMAT=z80pack-hd
+# The block file blocks/forth.blk: its own Makefile tracks the sources.
+blocks:
+	$(MAKE) -C blocks
 
-all:	camel80.bin camelf.bin camel80cpm.com
+.PHONY: all blocks clean install
 
 # Assembly: all variants share the camel80.azm kernel and differ in -D
 # defines.  -D CPM selects the platform file plat-cpm.azm (a CP/M .COM
@@ -43,48 +41,7 @@ clean:
 	rm -f  *.prn *.lst *.rel *.sym camel80.bin camelf.bin camel80cpm.com
 	rm -f  *~
 
-all:
-	cd blocks; make
-
-install:	camel80.bin camelf.bin
+install:	camel80.bin camelf.bin blocks
 	scp camel80.bin       mister:/media/fat/games/MrZ80/camel80.bin
 	scp camelf.bin        mister:/media/fat/games/MrZ80/camelf.bin
-	scp blocks/forth.blk  mister:/media/fat/games/MrZ80/forth.dsk
-
-cpm: blocks/forth.blk
-	@echo make sure to remove all the *.AZM and *.SUB files from the CP/M disk image
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80.azm    ${CPMDEST}camel80.azm
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80d.azm   ${CPMDEST}camel80d.azm
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80h.azm   ${CPMDEST}camel80h.azm	
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80cfg.azm ${CPMDEST}camelcfg.azm
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  plat-cpm.azm   ${CPMDEST}plat-cpm.azm
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  build.sub      ${CPMDEST}build.sub
-	cpmcp    -f ${CPMFORMAT}  ${CPMDISK}  blocks/forth.blk   ${CPMDEST}forth.blk
-	@echo "Now ^C in CP/M to login disk and then build"
-
-cpminstall: blocks/forth.blk
-	cpmcp    -f ${CPMFORMAT}  ${CPMDISK}  blocks/forth.blk   ${CPMDEST}forth.blk
-
-fetchcpm:
-	cpmcp -f ${CPMFORMAT}  ${CPMDISK}  ${CPMDEST}camel80.com zout/camel80.com
-	cp blocks/forth.blk zout/
-
-embedded:
-	@echo make sure to remove all the *.AZM and *.SUB files from the CP/M disk image
-	cpmcp -t -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  camel80.azm    ${MULTICOMPDEST}camel80.azm
-	cpmcp -t -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  camel80d.azm   ${MULTICOMPDEST}camel80d.azm
-	cpmcp -t -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  camel80h-embedded.azm   ${MULTICOMPDEST}camel80h.azm	
-	cpmcp    -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  blocks/forthmon.blk   ${MULTICOMPDEST}forthmon.blk
-	cpmcp -t -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  camel80cfg-embedded.azm ${MULTICOMPDEST}camelcfg.azm
-	cpmcp -t -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  build-embedded.sub      ${MULTICOMPDEST}build.sub
-	cpmcp    -f ${MULTICOMPFORMAT}  ${MULTICOMPDISK}  support/m80.com support/l80.com   ${MULTICOMPDEST}forthmon.blk
-	@echo "Now ^C in CP/M to login disk and then build"
-
-blocks/forth.blk: blocks
-	cd blocks; make
-
-%.blk: %.f
-	./mkblk.sh $<   > $@ 
-
-%.blk: %.fth
-	./mkblk.sh $<   > $@ 
+	scp blocks/forth.blk  mister:/media/fat/games/MrZ80/forth.ram

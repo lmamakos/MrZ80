@@ -149,7 +149,7 @@ The MrZ80 OSD menu, and what it means:
   (If a sticky image ever hangs the system, open the file picker and press
   **Backspace** — MiSTer's undocumented little hatch — to clear the saved
   selection.)
-* **8MB Disk Image** (`.DSK`) — streams an image into the top 8 MB of SDRAM,
+* **8MB Disk Image** (`.RAM` or `.DSK`) — streams an image into the top 8 MB of SDRAM,
   where it becomes a RAM disk (also used for Forth blocks, §5).
 * **SD card image** (`.IMG`) + **Reset after Mount** — mounts a disk image on
   the HPS block device (`$90`); you can swap images at any time — an in-flight
@@ -325,7 +325,7 @@ diagnostics are one line long:
 
 Kernels and library: `make -C forth install` copies `camel80.bin` (the stock
 kernel), `camelf.bin` (custom-instruction kernel), `camel80cpm.com` for CP/M, and
-`forth.blk` — the library you mount as **8MB Disk Image**. Typing `blocks`
+`forth.blk` (as `forth.ram`) — the library you load as **8MB Disk Image**. Typing `blocks`
 loads the block package and screen editor, and three words then cover "what is
 this machine doing": `SEE` reads a Forth definition back as source, `DISASM`
 disassembles the machine code underneath it, and the SSP's `U` (§6) does the

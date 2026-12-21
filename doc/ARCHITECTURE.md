@@ -67,7 +67,7 @@ Files loaded from the on-screen menu:
 | File | Where it goes |
 |------|---------------|
 | `.BIN` boot ROM | the bottom of memory (on-chip RAM, if *Boot Load Target* says so) |
-| `.DSK` disk images | a RAM-disk slot near the top of the 128 MB |
+| `.RAM`/`.DSK` RAM-disk images | a RAM-disk slot near the top of the 128 MB |
 | `.FPP` front-panel profiles | the panel's own RAM |
 | `.MRZ` monitor firmware | the service monitor's memory; the Z-80 keeps running |
 

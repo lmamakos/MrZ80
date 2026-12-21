@@ -557,7 +557,7 @@ with only the RAM disk, and not need a host or the SSP.
 **Questions for the plan.**
 
 - **Where the text lives.** Candidates: a range of blocks on the RAM disk
-  (`forth.dsk`, always present on the bare-metal machine, but rebuilt by
+  (`forth.ram`, always present on the bare-metal machine, but rebuilt by
   `make` and lost on reload unless saved); the `META` area of a Forth
   partition (1 MB, of which the header and slice table use only the first few
   sectors; persistent, but only on a machine with a formatted disk); or a

@@ -30,8 +30,8 @@ From the top of the tree:
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
 | `make fpga` | `output_files/MrZ80.rbf`, rebuilt unconditionally |
 | `make romwbw` | `MRZ80_std.rom`, `hd1k_mrz80.img` and `hd1k_all.img` in the RomWBW tree (not part of `make`) |
-| `make dist` | `make`, then assembles `dist/` (below) |
-| `make deploy` | `make dist`, then copies `dist/` to the MiSTer with `rsync` |
+| `make dist` | `make software`, then assembles `dist/` (below) with the core as it is |
+| `make deploy` | `make dist`, then copies `dist/` to the MiSTer with `rsync`; unchanged files are not sent |
 | `make deploy-images` | also replaces the `.img` disk images on the MiSTer |
 | `make install` | copies only the core image to the MiSTer |
 
@@ -40,8 +40,9 @@ From the top of the tree:
 factory ROM), recorded in `output_files/.MrZ80.inputs` after each build, so a
 `git checkout` that only touches timestamps does not trigger a rebuild. After
 running `tools/build.sh` by hand, `make rbf-mark` records the result as
-current. A full Quartus compile takes a while; `FPGA=no` makes `make`, `dist`
-and `deploy` skip it and use the existing `MrZ80.rbf`.
+current. `make dist` and `make deploy` never start Quartus: they take the
+existing `MrZ80.rbf`, and warn when it is not built from the current inputs.
+Rebuild it with `make rbf` (or plain `make`) first when the core has changed.
 
 The SSP factory ROM is part of the bitstream: when `make ssp` changes
 `ssp/fw/forth_rom.mif`, the next `make rbf` rebuilds the core.
@@ -63,7 +64,7 @@ dist/
     ├── CPMBOOT.BIN           BASIC/monitor
     ├── camel80.bin           CamelFORTH, stock Z-80
     ├── camelf.bin            CamelFORTH, custom instructions
-    ├── forth.dsk             Forth block library (forth/blocks/forth.blk)
+    ├── forth.ram             Forth block library for the RAM disk (forth/blocks/forth.blk)
     ├── forth.img             empty disk image: a 1-slice Forth partition
     ├── forthdisk.py          Forth partition tool (tools/forthdisk.py; runs
     │                         on the MiSTer or a PC, Python 3)
