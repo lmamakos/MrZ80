@@ -16,11 +16,14 @@
 --    2   LBA0     W    block number bits  7:0
 --    3   LBA1     W    block number bits 15:8
 --    4   LBA2     W    block number bits 23:16
+--    5   LBA3     W    block number bits 31:24 (0 after reset)
 --    5   SIZE0    R    image size in 512-byte blocks, bits  7:0
 --    6   SIZE1    R                                   bits 15:8
 --    7   SIZE2    R                                   bits 23:16
 --
 --    Size saturates at $FFFFFF blocks (8 GB). It reads 0 with no image.
+--    Images are at most 8 GB, so a command with LBA3 nonzero is rejected;
+--    LBA3 is there so that one driver serves this device and the SD card.
 --
 -- STATUS (same bit meanings as sd_controller where they overlap):
 --    b7  write byte can be accepted (idle, or filling the write buffer)
@@ -33,10 +36,10 @@
 --    b1:0  0
 --
 -- To read block N:
---    wait STATUS = $80; write LBA0..2; write $00 to CONTROL;
+--    wait STATUS = $80; write LBA0..3; write $00 to CONTROL;
 --    512 times: wait STATUS = $E0, read DATA.   (then STATUS returns to $80)
 -- To write block N:
---    wait STATUS = $80; write LBA0..2; write $01 to CONTROL;
+--    wait STATUS = $80; write LBA0..3; write $01 to CONTROL;
 --    512 times: wait STATUS = $A0, write DATA.  (device then writes the
 --    block to the image; STATUS = $20 while that completes, then $80)
 --
@@ -119,8 +122,8 @@ architecture rtl of hps_blockdev is
 	signal sd_wr_r  : std_logic := '0';
 
 	-- registers
-	signal lba      : unsigned(23 downto 0) := (others => '0');
-	signal req_lba  : unsigned(23 downto 0) := (others => '0');
+	signal lba      : unsigned(31 downto 0) := (others => '0');
+	signal req_lba  : unsigned(31 downto 0) := (others => '0');
 	signal err      : std_logic := '0';
 
 	-- mounted image info (not cleared by CPU reset)
@@ -160,7 +163,7 @@ begin
 	end process;
 
 	sd_buff_din <= ram_q;
-	sd_lba      <= x"00" & std_logic_vector(req_lba);
+	sd_lba      <= std_logic_vector(req_lba);
 	sd_rd       <= sd_rd_r;
 	sd_wr       <= sd_wr_r;
 
@@ -229,8 +232,12 @@ begin
 					when "010"  => lba(7 downto 0)   <= unsigned(dataIn);
 					when "011"  => lba(15 downto 8)  <= unsigned(dataIn);
 					when "100"  => lba(23 downto 16) <= unsigned(dataIn);
+					when "101"  => lba(31 downto 24) <= unsigned(dataIn);
 					when others => null;
 				end case;
+			end if;
+			if n_reset = '0' then
+				lba(31 downto 24) <= (others => '0');
 			end if;
 
 			if n_reset = '0' or mnt_evt = '1' then
@@ -246,7 +253,7 @@ begin
 					when S_IDLE =>
 						if wr_pulse = '1' and regAddr = "001" then
 							if dataIn = x"00" or dataIn = x"01" then
-								if mounted = '0' or lba >= blocks
+								if mounted = '0' or lba >= (x"00" & blocks)
 								   or (dataIn = x"01" and readonly = '1') then
 									err <= '1';                -- rejected
 								else

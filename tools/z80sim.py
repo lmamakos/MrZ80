@@ -9,7 +9,7 @@ carried out in Python at 14 T-states each, so kernels built with
 CUSTNEXT/CUSTRSP run with the core's timing.  sim/run_forth.sh (GHDL, real
 T80) is the reference for them.
 
-Modelled hardware (see forth/io-multi.azm, HARDWARE.md):
+Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
   port 82h  console status: bit0 = RX byte ready, bit1 = TX ready (always)
   port 83h  console data
   port 80h  video-terminal status: TX ready, never any RX (input is on 82h)
@@ -20,13 +20,19 @@ Modelled hardware (see forth/io-multi.azm, HARDWARE.md):
             counted from frame_tick at 10 MHz), IN reads the latched bytes
   A0h..A7h  front-panel subsystem registers (see Peripherals)
   0Eh/0Fh   Dazzler control/format registers (port model only, no snoop)
+  90h..97h  image block device, backed by the --img file (BlockDev)
+  88h..8Fh  SPI SD card, backed by the --sd file (BlockDev)
 The RAM disk (FORTH blocks) is the --blk file placed at physical --rd-base
-(default 0x07800000, the address io-multi.azm uses), so the kernel's own
-LOAD / BLOCK / read-file words work unchanged.  64 KB of flat RAM.
+(default 0x07800000, the address plat-boot.azm uses), so the kernel's own
+LOAD and the block system's RAM-disk unit work unchanged.  64 KB of flat RAM.
+The two block devices answer at once (no SPI or HPS latency); writes go
+straight through to their files.
 
 Command line:
   tools/z80sim.py [--bin FILE | --build] [--blk forth.blk] [-f FILE]... [-e LINE]...
-    --build   assemble forth/camel80.azm (-D BOOTABLE=1) into a scratch dir
+    --build   assemble forth/camel80.azm into a scratch dir
+    --img F   image file for the 90h block device (--img-ro: read-only)
+    --sd F    image file standing in for the SD card on 88h
     -e LINE   send LINE (+CR) to the console       (repeatable)
     -f FILE   send each line of FILE               (repeatable)
               (-e and -f are sent in command-line order)
@@ -44,6 +50,7 @@ import argparse, os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RD_BASE = 0x07800000
+RD_SIZE = 16384 * 512
 
 # The z80 package's frame_tick wraps every 100,000 T-states (its C core
 # raises an end-of-frame event at that period).  run() is therefore wrapped
@@ -254,26 +261,111 @@ class Peripherals:
         return 0xFF                          # +3 is write-only
 
 
+class BlockDev:
+    """The image block device (90h) or the SPI SD card (88h): the same
+    registers (HARDWARE.md, "Storage").  +0 DATA, +1 STATUS/CONTROL,
+    +2..+5 LBA0..LBA3 (write).  Reads at +5..+7: the image device's size in
+    sectors (24 bits, saturating); the SD card's diagnostics (idle state).
+    With no file the image device reads 90h (no image) and the SD card
+    stays in initialisation (90h), like a socket with no card."""
+
+    def __init__(self, path, sd=False, readonly=False):
+        self.sd, self.readonly, self.path = sd, readonly, path
+        self.data = bytearray(open(path, 'rb').read()) if path else None
+        self.lba = [0, 0, 0, 0]
+        self.err = 0
+        self.mode = None              # None idle, 'r' reading, 'w' writing
+        self.buf = bytearray()
+        self.pos = 0
+
+    def sectors(self):
+        return len(self.data) // 512 if self.data is not None else 0
+
+    def status(self):
+        if self.data is None:
+            return 0x90
+        st = {None: 0x80, 'r': 0xE0, 'w': 0xA0}[self.mode]
+        if not self.sd:
+            st |= (8 if self.readonly else 0) | (4 if self.err else 0)
+        return st
+
+    def read(self, off):
+        if off == 0:
+            if self.mode != 'r':
+                return 0xFF
+            v = self.buf[self.pos]
+            self.pos += 1
+            if self.pos == 512:
+                self.mode = None
+            return v
+        if off == 1:
+            return self.status()
+        if off >= 5:
+            if self.sd:
+                return (0x09, 0x09, 0x10)[off - 5]
+            n = min(self.sectors(), 0xFFFFFF)
+            return (n >> (8 * (off - 5))) & 255
+        return 0xFF
+
+    def write(self, off, v):
+        if off == 0:
+            if self.mode == 'w':
+                self.buf[self.pos] = v
+                self.pos += 1
+                if self.pos == 512:
+                    self.mode = None
+                    self._store()
+        elif off == 1 and self.mode is None and self.data is not None and v in (0, 1):
+            n = self.lba[0] | self.lba[1] << 8 | self.lba[2] << 16 | self.lba[3] << 24
+            bad = n >= self.sectors() or (v == 1 and self.readonly)
+            if bad and not self.sd:
+                self.err = 1
+                return
+            self.err, self.cur, self.pos = 0, n, 0
+            if v == 0:
+                self.buf = bytearray(self.data[n * 512:n * 512 + 512].ljust(512, b'\xff'))
+                self.mode = 'r'
+            else:
+                self.buf = bytearray(512)
+                self.mode = 'w'
+        elif 2 <= off <= 5:
+            self.lba[off - 2] = v
+
+    def _store(self):
+        n = self.cur
+        if n >= self.sectors():
+            return                    # beyond the card: dropped
+        self.data[n * 512:n * 512 + 512] = self.buf
+        if self.path:
+            with open(self.path, 'r+b') as f:
+                f.seek(n * 512)
+                f.write(self.buf)
+
+
 class Z80Forth:
     def __init__(self, binfile, blk=None, rd_base=RD_BASE, ram=None,
-                 custom=False):
+                 custom=False, img=None, img_ro=False, sd=None):
         try:
             import z80
         except ImportError:
             sys.exit("z80sim: the 'z80' package is missing: pip install --user z80")
         self.m = z80.Z80Machine()
-        img = open(binfile, 'rb').read()
-        self.m.set_memory_block(0, img)
+        kernel = open(binfile, 'rb').read()
+        self.m.set_memory_block(0, kernel)
         self.rd_base = rd_base
+        # The RAM disk is 8 MB (16384 sectors); the --blk file fills its start.
         self.blk = bytearray(open(blk, 'rb').read()) if blk else bytearray()
+        self.blk.extend(bytes(max(0, RD_SIZE - len(self.blk))))
         self.ptr = [0, 0, 0, 0]
         self.inq = bytearray()
         self.out = bytearray()
         self.idle = 0
         self.tracker = TickTracker(self.m)
         if custom:
-            self.tracker.custom = CustomOps(self.m, img)
+            self.tracker.custom = CustomOps(self.m, kernel)
         self.periph = Peripherals(self.m, self.tracker)
+        self.img = BlockDev(img, readonly=img_ro)
+        self.sd = BlockDev(sd, sd=True)
         self.m.set_input_callback(self._in)
         self.m.set_output_callback(self._out)
         self.settle()                       # boot banner + first prompt
@@ -306,6 +398,10 @@ class Z80Forth:
             return self.periph.fp_read(p - 0xA0)
         if p == 0x0E:                       # Dazzler status: static model
             return 0xFF
+        if 0x90 <= p <= 0x97:
+            return self.img.read(p - 0x90)
+        if 0x88 <= p <= 0x8F:
+            return self.sd.read(p - 0x88)
         return 0xFF
 
     def _out(self, port, v):
@@ -332,6 +428,10 @@ class Z80Forth:
             self.periph.dz_base = (v & 0x7F) << 9
         elif p == 0x0F:                     # Dazzler: format
             self.periph.dz_mode = v
+        elif 0x90 <= p <= 0x97:
+            self.img.write(p - 0x90, v)
+        elif 0x88 <= p <= 0x8F:
+            self.sd.write(p - 0x88, v)
 
     # ---- driving -----------------------------------------------------
     def settle(self, chunk=100000, limit=6000, quiet_polls=300):
@@ -346,11 +446,11 @@ class Z80Forth:
                 return i
         return -1
 
-    def send(self, line):
-        """Type LINE + CR; return (text, settled_ok)."""
+    def send(self, line, limit=None):
+        """Type LINE + CR; return (text, settled_ok).  limit: as settle()."""
         n = len(self.out)
         self.inq.extend(line.encode() + b'\r')
-        ok = self.settle() >= 0
+        ok = (self.settle(limit=limit) if limit else self.settle()) >= 0
         return bytes(self.out[n:]).decode('latin1').replace('\r', ''), ok
 
     def peek(self, addr, n=1):
@@ -369,7 +469,7 @@ def build_kernel(custom=False):
             with open(os.path.join(ROOT, 'forth', f), 'rb') as s, open(os.path.join(d, f), 'wb') as t:
                 t.write(s.read())
     t = os.path.join(ROOT, 'tools')
-    defs = ['-D', 'BOOTABLE=1']
+    defs = []
     if custom:
         defs += ['-D', 'CUSTNEXT=1', '-D', 'CUSTRSP=1']
     subprocess.run([f'{t}/um80.sh', 'camel80.azm', *defs, '-g', '-o', 'k.rel',
@@ -393,6 +493,9 @@ def main():
                     help='emulate the custom FORTH instructions (with --build: build for them)')
     ap.add_argument('--blk', help='FORTH block file (the RAM disk), e.g. forth/blocks/forth.blk')
     ap.add_argument('--rd-base', type=lambda s: int(s, 0), default=RD_BASE)
+    ap.add_argument('--img', help='image file for the 90h block device')
+    ap.add_argument('--img-ro', action='store_true', help='the image is read-only')
+    ap.add_argument('--sd', help='image file standing in for the SD card (88h)')
     ap.add_argument('-e', dest='todo', action=Seq, default=[], metavar='LINE')
     ap.add_argument('-f', dest='todo', action=Seq, default=[], metavar='FILE')
     ap.add_argument('--echo', action='store_true', help='include the boot banner')
@@ -400,7 +503,8 @@ def main():
     if not a.bin and not a.build:
         ap.error('give --bin FILE or --build')
     binfile = build_kernel(a.custom) if a.build else a.bin
-    f = Z80Forth(binfile, a.blk, a.rd_base, custom=a.custom)
+    f = Z80Forth(binfile, a.blk, a.rd_base, custom=a.custom, img=a.img,
+                 img_ro=a.img_ro, sd=a.sd)
     if a.echo:
         sys.stdout.write(bytes(f.out).decode('latin1').replace('\r', ''))
     todo = []

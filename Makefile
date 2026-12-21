@@ -129,6 +129,8 @@ dist: all
 	      Components/FRONTPANEL/tools/profile.fpp \
 	      Components/FRONTPANEL/tools/example_profiles.fpp $(GAMES)/
 	cp -p forth/blocks/forth.blk $(GAMES)/forth.dsk
+	python3 tools/forthdisk.py create $(GAMES)/forth.img --slices 1 >/dev/null
+	cp -p tools/forthdisk.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
 	cp -p forth/camel80cpm.com utils/mzinfo.com utils/rtttl.com $(GAMES)/cpm/
 	@for f in MRZ80_std.rom hd1k_all.img; do \

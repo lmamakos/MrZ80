@@ -91,86 +91,37 @@
 
 
 ; ===============================================
-; some configuration knobs  
-; CPM     EQU        1
+; Platform.  Everything that depends on where the kernel runs
+; lives in one file per platform, included twice: PLATSECT 1
+; (here) for the origin, restart vectors and the memtop macro;
+; PLATSECT 2 (after the high-level words) for the console,
+; storage and startup words.  Select the platform with -D:
+;   (none)  plat-boot.azm  bare metal: ORG 0, console on the
+;                          serial port, RAM disk, SD/image disks
+;   CPM     plat-cpm.azm   CP/M .COM file: BIOS console and a
+;                          block file
+; A platform file provides, in PLATSECT 1:
+;   TITLE, ASEG, ORG, any restart vectors, and the macro
+;   'memtop' that loads HL with the end of usable RAM;
+; and in PLATSECT 2:
+;   platinit  (routine) called once after the stacks are set
+;   platputs  (routine) print the 0-terminated string at HL
+;   platexit  (routine) leave the kernel, never returns
+;   EMIT KEY KEY? BYE   console words
+;   PLATCOLD  -- )      run by COLD before the banner
+;   BANNER    -- c-addr u    sign-on text
+;   BOOTLINE  addr row blk -- )  read 64 bytes, row 0-15 of
+;             block blk of the boot unit, for the bootstrap LOAD
+;   DEVICES   -- addr n )  the storage units, n entries of four
+;             cells: sector read xt, write xt, size xt, kind
+;             (1 fixed, 2 MBR disk); unit 0 is the boot unit
 TIBSIZE$  EQU	     512
 
-; ===============================================
-
-      IFDEF      CPM
-        TITLE  CAMEL80 FORTH for CP/M
-        ASEG       ; this, or get rid of the ORG statement later.
-        org 100h   ; CP/M ENTRY POINT
-$ENDADDR EQU       8000h    ; might be handy to have the linker manage the start address
-
+PLATSECT DEFL 1
+      IFDEF CPM
+        INCLUDE plat-cpm.azm
       ELSE
-        TITLE  CAMEL80 FORTH (BOOTABLE)
-        ASEG
-        ORG 0000H
-RST0:	DI
-	JP	RESET	; RST 0
-
-	ORG 0008H
-RST8:
-	PUSH AF
-	LD A,08H
-	JP SPURIOUS
-	
-	ORG 0010H
-RST10:
-	PUSH AF
-	LD A,10H
-	JP SPURIOUS
-
-	ORG 0018H
-RST18:
-	PUSH AF
-	LD A,18H
-	JP SPURIOUS
-
-	ORG 0020H
-RST20:
-	PUSH AF
-	LD A,20H
-	JP SPURIOUS
-
-	ORG 0028H
-RST28:
-	PUSH AF
-	LD A,28H
-	JP SPURIOUS
-
-	ORG 0030H
-RST30:
-	PUSH AF
-	LD A,30H
-	JP SPURIOUS
-
-	ORG 0038H
-RST38:
-	PUSH AF
-	LD A,38H
-	JP SPURIOUS
-
-	ORG 0066H
-NMIRST:
-	PUSH AF
-	LD A,66H
-	; fall-thru
-
-SPURIOUS:
-	PUSH AF
-	LD HL,SPURMSG
-	CALL puts
-	POP AF
-	CALL puthex
-	HALT
-SPURMSG:
-	DB "Spurious interrupt/RST ",0
-
-$ENDADDR EQU       8000h ; end of first two 16K MMU frames (32K); the
-                         ; stacks/user area/TIB sit just below this, and
-                         ; the dictionary grows up toward the TIB
+        INCLUDE plat-boot.azm
       ENDIF
 
 ; ===============================================
@@ -322,26 +273,29 @@ rpophl  MACRO
 ; ===============================================
 ; ===============================================
 
-; RESET AND INTERRUPT VECTORS ===================
-; ...are not used in the CP/M implementation
-; Instead, we have the...
+; RESET =========================================
+; The platform's restart vectors (if any) jump here.
+; Memory map, with EM the end of usable RAM (memtop):
+;   kernel, then the dictionary, growing up
+;   U0-TIBSIZE$  Terminal Input Buffer
+;   U0 = EM-400h User area, 128 bytes
+;   U0+180h      Parameter stack top, 256 bytes, grows down
+;   U0+1A8h      PAD; the HOLD area grows down from it
+;   U0+200h      end of PAD = Leave stack (compile time), up
+;   U0+400h = EM Return stack top, 512 bytes, grows down
 
 reset::
-        IFDEF   $ENDADDR
-         ld hl,$ENDADDR
-        ELSE
-         ld hl,(6h)  ; BDOS address, rounded down
-        ENDIF
-        ld l,0       ;    = end of avail.mem (EM)
-        dec h        ; EM-100h
-        ld sp,hl     ;      = top of param stack
-        inc h        ; EM
+        memtop       ; HL = end of usable RAM
+        ld l,0       ; EM, page aligned
         push hl
         pop ix       ;      = top of return stack
-        dec h        ; EM-200h
-        dec h
+        ld de,-400h
+        add hl,de
         push hl
-        pop iy       ;      = bottom of user area
+        pop iy       ; EM-400h = bottom of user area
+        ld de,180h
+        add hl,de
+        ld sp,hl     ; U0+180h = top of param stack
 
   IFDEF CUSTCPU
 ; Verify that this CPU really implements the custom
@@ -372,44 +326,15 @@ cpuck2:
     ENDIF
   ENDIF ; CUSTCPU
 
+        call platinit
         ld de,1      ; do reset if COLD returns
-      IFDEF CPM
-        ; io-cpm.azm has no raw-hardware 'puts'/'introdump'; those are
-        ; only defined in io-multi.azm and talk directly to the embedded
-        ; board's ACIA1 UART, which doesn't exist under CP/M (I/O there
-        ; goes through BDOS instead -- see io-cpm.azm). Skip this
-        ; embedded-only startup banner/register dump for this build.
-      ELSE
- push hl
-  ld hl,hello
-  call puts
-  call introdump
- pop hl
-      ENDIF
-
         jp COLD      ; enter top-level Forth word
 
   IFDEF CUSTCPU
 ; Custom instruction check failed: print the message
-; at HL (0-terminated), then exit to CP/M or halt.
-cpubad:
-    IFDEF CPM
-        ld a,(hl)
-        or a
-        jp z,0       ; CP/M warm boot
-        push hl
-        ld e,a
-        ld c,2       ; BDOS console output
-        call 5
-        pop hl
-        inc hl
-        jr cpubad
-    ELSE
-        call puts
-        di
-cpuhlt: halt
-        jr cpuhlt    ; stay halted even after an NMI
-    ENDIF
+; at HL (0-terminated), then leave.
+cpubad: call platputs
+        jp platexit
 cpumsg1: db 13,10,"This CPU does not implement the custom NEXT"
         db " instruction (ED 92) this FORTH was built for.",13,10,0
 cpumsg2: db 13,10,"This CPU does not implement the custom PUSHIX/POPIX"
@@ -424,31 +349,6 @@ hello:  db "Hello world from CamelFORTH"
   	db ", with custom PUSHIX/POPIX instructions"
   ENDIF
 	db 13,10,0
-
-  IFDEF CPM
-; CP/M Memory map:
-;   0080h       Terminal Input Buffer, 128 bytes (for CP/M)
-;   0100h       Forth kernel = start of CP/M TPA
-;     ? h       Forth dictionary (user RAM)
-;   EM-200h     User area, 128 bytes
-;   EM-180h     Parameter stack, 128B, grows down
-;   EM-100h     HOLD area, 40 bytes, grows down
-;   EM-0D8h     PAD buffer, 88 bytes
-;   EM-80h      Return stack, 128 B, grows down
-;   EM          End of RAM = start of CP/M BDOS
- ELSE
-; MultiComp Memory Map:
-;   0000h       Forth kernel = start of memory
-;     ? h       Forth dictionary (user RAM)
-;   EM-200h-128 TIB (for non CP/M systems)
-;   EM-200h     User area, 128 bytes
-;   EM-180h     Parameter stack, 128B, grows down
-;   EM-100h     HOLD area, 40 bytes, grows down
-;   EM-0D8h     PAD buffer, 88 bytes
-;   EM-80h     Return stack, 128 B, grows down
-;   EM          End of RAM = start of CP/M BDOS
- ENDIF
-
 
 ; See also the definitions of U0, S0, and R0
 ; in the "system variables & constants" area.
@@ -1312,16 +1212,15 @@ snext:  next
 ; include High Level words
         INCLUDE camel80h.azm   ; High Level words
 
+; platform words: console, storage, startup
+PLATSECT DEFL 2
       IFDEF CPM
-        INCLUDE io-cpm.azm  ; include CP/M file I/O low-level words
-enddict EQU $       ; user's code starts here
+        INCLUDE plat-cpm.azm
       ELSE
-        INCLUDE io-multi.azm ; include Z80 Multicomputer ROM words
-; enddict EQU $ENDADDR    ; continue userdict at start of RAM bank
-enddict  EQU $		  ; on the multicomputer, FORTH is loaded into RAM, so
-	     		  ; dictionary can continue here.
+        INCLUDE plat-boot.azm
       ENDIF
 
+enddict EQU $       ; user's code starts here
 lastword EQU link   ; nfa of last word in dict.
 
         END 	   RESET

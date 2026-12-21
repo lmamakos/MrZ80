@@ -2,22 +2,39 @@
 
 ## Background
 
-This FORTH implementation has been modified from it's original target
+This FORTH implementation has been modified from its original target
 of running on a Z-80 CP/M system to also run on the "bare metal" of a
 Z-80 system, with direct I/O to the console and no other operating
 system.  The intention is to use it as a standalone capability to
-explore the hardware of the system an act as a sort of monitor
+explore the hardware of the system and act as a sort of monitor
 program.
 
-The intention is that the OS specific modules be isolated in the
-`io-cpm.azm` and `io-multi.azm` files.
 
-The first, `io-cpm.azm` accesses the standard CP/M BDOS to do console
-I/O as well as accessing files on the CP/M system to store and load
-FORTH "blocks".
+## Platforms
 
-The second, `io-multi.azm` is alternatively used in the "bare-metal"
-version which runs directly on the hardware.
+Everything that depends on where the kernel runs is in one platform
+file, which `camel80.azm` includes twice (once for the origin and end
+of RAM, once for the console, storage and start-up words).  The
+contract a platform file meets is in the comment above the include.
+
+| Build | Platform file | Runs as |
+|-------|---------------|---------|
+| `camel80.bin`, `camelf.bin` | `plat-boot.azm` | bare metal at 0000h: serial console; RAM disk, image device (90h) and SD card (88h) |
+| `camel80cpm.com` (`-D CPM`) | `plat-cpm.azm` | a CP/M 2.2 or 3 program: BIOS console; one block file, named on the command line or `FORTH.BLK` |
+
+`make` builds all three.  Each platform's `DEVICES` table lists its
+storage units, unit 0 being the one blocks 0 and 1 are loaded from.
+
+Start-up is the same everywhere: `0 LOAD 1 LOAD` loads the bootstrap
+words, then `blocks` loads the rest, including the block system
+(`forth/storage`).
+
+
+## Storage
+
+The block system, the source loader and the disk words are shared with
+the SSP's Mecrisp monitor; see `storage/README.md`.  They become blocks
+64-98 of `forth.blk` (generated; do not edit `blocks/*-storage.fth`).
 
 
 ## Shared Z-80 disassembler

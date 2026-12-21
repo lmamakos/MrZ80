@@ -3,7 +3,12 @@
 Runs a .COM in the `z80` Python emulator with the console served from Python
 (BDOS calls and the BIOS CONST/CONIN/CONOUT entries) and the MrZ80 I/O
 ports (BenchTimer, front panel, Dazzler registers) modelled by tools/z80sim.
-There is no disk: programs are typed in at the console.
+Files: with drive=DIR, the BDOS file calls a .COM needs for random
+access (open, close, make, delete, set DMA, read/write random, file size)
+work on the files in host directory DIR, whatever drive the FCB names.
+tail= sets the command tail at 80h and its first name in the FCB at 5Ch,
+as the CCP does.  With block=True the BIOS CONIN waits for input (run()
+returns once the program is idle there) instead of returning CR.
 """
 import os
 import sys
@@ -20,8 +25,17 @@ STUB = 0xF300
 ENTRIES = 17
 
 
+def fcb_name(text):
+    """'B:FORTH.BLK' -> FCB bytes 0-11 (drive, 8-byte name, 3-byte type)."""
+    drive = 0
+    if len(text) > 1 and text[1] == ':':
+        drive, text = ord(text[0].upper()) - 64, text[2:]
+    name, _, ext = text.upper().partition('.')
+    return bytes([drive]) + name[:8].ljust(8).encode() + ext[:3].ljust(3).encode()
+
+
 class CPM:
-    def __init__(self, comfile):
+    def __init__(self, comfile, drive=None, tail='', block=False):
         self.m = m = z80.Z80Machine()
         with open(comfile, 'rb') as f:
             m.set_memory_block(0x100, f.read())
@@ -37,6 +51,13 @@ class CPM:
         self.periph = Peripherals(m, self.tracker)
         m.set_input_callback(self._in)
         m.set_output_callback(self._out)
+        self.drive = drive
+        self.block = block          # CONIN waits, instead of returning CR
+        self.dma = 0x80
+        fcb = fcb_name(tail.split()[0]) if tail.split() else bytes([0]) + b' ' * 11
+        m.set_memory_block(0x5C, fcb + bytes(24))
+        t = (' ' + tail.upper()).encode() if tail else b''
+        m.set_memory_block(0x80, bytes([len(t)]) + t + b'\0')
         m.pc = 0x100
         m.sp = BDOS - 4
         m.set_memory_block(BDOS - 4, b'\0\0')      # RET from the .COM -> 0
@@ -107,16 +128,70 @@ class CPM:
             self._ret(self._get() or 13)
         elif f == 11:
             self._ret(0xFF if self.inq else 0)
+        elif f == 26:
+            self.dma = m.de
+            self._ret()
+        elif f in (15, 16, 19, 22, 33, 34, 35) and self.drive:
+            self._ret(self._file(f, m.de))
         else:
             self._ret(0x22 if f == 12 else 0)
+
+    def _path(self, fcb):
+        mem = self.m.memory
+        name = bytes(mem[fcb + 1:fcb + 9]).decode('latin1').strip()
+        ext = bytes(mem[fcb + 9:fcb + 12]).decode('latin1').strip()
+        want = (name + ('.' + ext if ext else '')).upper()
+        for f in os.listdir(self.drive):
+            if f.upper() == want:
+                return os.path.join(self.drive, f)
+        return os.path.join(self.drive, want)
+
+    def _file(self, f, fcb):
+        """The file BDOS functions; returns the A register."""
+        mem, path = self.m.memory, self._path(fcb)
+        if f in (15, 16):                           # open, close
+            return 0 if os.path.exists(path) else 0xFF
+        if f == 19:                                 # delete
+            if not os.path.exists(path):
+                return 0xFF
+            os.unlink(path)
+            return 0
+        if f == 22:                                 # make
+            open(path, 'wb').close()
+            return 0
+        if not os.path.exists(path):
+            return 0xFF if f == 35 else 1
+        size = os.path.getsize(path)
+        rec = mem[fcb + 33] | mem[fcb + 34] << 8 | mem[fcb + 35] << 16
+        if f == 35:                                 # file size, in records
+            n = (size + 127) // 128
+            self.m.set_memory_block(fcb + 33, bytes([n & 255, n >> 8 & 255, n >> 16 & 255]))
+            return 0
+        if rec >= 1 << 18:
+            return 6                                # seek past the end
+        if f == 33:                                 # read random
+            if rec * 128 >= size:
+                return 1                            # unwritten data
+            with open(path, 'rb') as h:
+                h.seek(rec * 128)
+                data = h.read(128).ljust(128, b'\x1a')
+            self.m.set_memory_block(self.dma, data)
+            return 0
+        with open(path, 'r+b') as h:                # write random
+            h.seek(rec * 128)
+            h.write(bytes(mem[self.dma:self.dma + 128]))
+        return 0
 
     def _bios(self, i):
         if i < 2:                                   # BOOT, WBOOT
             self.exited = True
         elif i == 2:
             self._ret(0xFF if self.inq else 0)
-        elif i == 3:
-            self._ret(self._get() or 13)
+        elif i == 3:                                # CONIN waits for input
+            if self.inq or not self.block:
+                self._ret(self._get() or 13)
+            else:
+                self.idle += 1
         elif i == 4:
             self.out.append(self.m.c)
             self._ret()

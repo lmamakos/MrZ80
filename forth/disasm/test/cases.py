@@ -4,7 +4,7 @@ Every instruction encoding the Z-80 has (documented, undocumented, ED/DD/FD
 page oddities, DDCB/FDCB) in an 8-byte slot, laid out at BASE in the test
 memory image.  Operand bytes are 34 12 (so nn = 1234h, d = 34h, n = 12h).
 """
-BASE = 0x9000
+BASE = 0xC000
 
 
 def slots():

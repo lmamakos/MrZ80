@@ -64,6 +64,9 @@ dist/
     ├── camel80.bin           CamelFORTH, stock Z-80
     ├── camelf.bin            CamelFORTH, custom instructions
     ├── forth.dsk             Forth block library (forth/blocks/forth.blk)
+    ├── forth.img             empty disk image: a 1-slice Forth partition
+    ├── forthdisk.py          Forth partition tool (tools/forthdisk.py; runs
+    │                         on the MiSTer or a PC, Python 3)
     ├── mrz80-ssp.mrz         SSP monitor ROM
     ├── profile.fpp           front-panel profiles
     ├── example_profiles.fpp

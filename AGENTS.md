@@ -238,10 +238,12 @@ text, ok = f.send('1 2 + .')      # ok=False: no prompt (hung/crashed)
 f.poke(0x9000, b'\xf3\xc3'); f.peek(0x9000, 2)    # 64 KB flat RAM
 ```
 
-Kernels built with `CUSTNEXT`/`CUSTRSP` (`camelf.bin`) need `--custom`
+`--img FILE` and `--sd FILE` back the image block device (90h) and the SD
+card (88h) with host files (written through). Kernels built with
+`CUSTNEXT`/`CUSTRSP` (`camelf.bin`) need `--custom`
 (library: `custom=True`), which carries out the core's custom `ED` opcodes at
 14 T-states each; `sim/run_forth.sh` (real T80 under GHDL, slow) remains the
-reference for them. Limits: No SSP, MMU frame remapping or SD card. It
+reference for them. Limits: No SSP, MMU frame remapping or SPI timing. It
 reproduced real crashes (e.g. the RST 38 on a block that spans a `THRU`), so
 trust it for logic bugs; it cannot show hardware timing.
 
@@ -276,6 +278,21 @@ contract and workflow: `forth/disasm/README.md`. The monitor's own port is
 tested by `PARTS=H sim/ssp/p1a_smoke.sh`. After changing the core, rebuild the
 Camel blocks (`make -C forth/blocks`) and the factory ROM (`make -C ssp/fw`,
 which rebuilds only what changed; recommit `ssp/fw/forth_rom.mif`).
+
+### Shared Forth source: the block system and the loader
+
+`forth/storage/` (`loader.fth`, `blocks.fth`, `disk.fth`) is the block system
+of every CamelFORTH platform and, for `loader.fth`, the SSP monitor's source
+loader. Camel gets it as generated blocks 64-98 (`forth/storage/camel-port.fth`
+through `mkblocks.py`; never edit `forth/blocks/*-storage.fth`); the monitor
+splices it in through `ssp/fw/apps/loader-port.fs`. Rules, port contract and
+disk layout: `forth/storage/README.md`. `python3 forth/storage/test/check.py`
+runs the same scenario in both Forths (z80sim with `--img`/`--sd` disk files,
+qforth with RAM disks) and requires identical transcripts. CamelFORTH's
+platform code is one file per platform (`forth/plat-boot.azm`,
+`forth/plat-cpm.azm`); the contract is in `forth/camel80.azm`.
+`bench/life/cpmsim.py` runs `camel80cpm.com` with a host directory as its
+drive (`drive=`, `block=True`).
 
 ### Porting facts that bit us
 

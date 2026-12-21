@@ -10,5 +10,6 @@
       2DUP + 1- C@ BL <> IF EXIT THEN 1-  REPEAT ;
 : .BASE BASE @ DUP DECIMAL . BASE ! ;
 
-\ look up LOAD as it's defined in initial loaded screens
-: blocks CR ." Loading.. " 9 2 DO I . I LOAD SPACE LOOP CR ;
+\ the block system (64-98, from forth/storage), then 2, 5-8
+: blocks CR ." Loading.. " 99 64 DO I LOAD LOOP  2 LOAD
+  9 5 DO I LOAD LOOP ." done" CR ;

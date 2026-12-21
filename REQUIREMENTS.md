@@ -148,17 +148,21 @@ Work plan:
 
 ### 10. Future: persistent storage for the Forth environments (design agreed 2026-12-20)
 
-**Status.** Design discussed and agreed with the owner; nothing implemented.
-Card capacity on the `$88` controller is the one open question (below).
+**Status.** Work-plan steps 1-3 implemented 2026-12-20, tested in simulation
+(`forth/storage/test/check.py`, the GHDL block-device testbenches), not yet on
+hardware. The partition type byte is `0x2F` (owner, 2026-12-20: next to RomWBW's
+`0x2E`). One choice is left for the owner to confirm: the `$88` capacity question (below), answered for now by
+trusting the requested size. Where the build differs from the design below, an
+*As built* note says so.
 
 **Goal.** Give the four Forth environments storage that survives a core reload,
 and a common way to load source from it:
 
 | Environment | Storage today | Storage to add |
 |---|---|---|
-| CamelFORTH, bare metal (`io-multi.azm`) | RAM disk in SDRAM (FC2, volatile); its SD words are stubs | Forth partition on the S0 image (`$90`) or the physical card (`$88`) |
+| CamelFORTH, bare metal (`plat-boot.azm`) | RAM disk in SDRAM (FC2, volatile); its SD words are stubs | Forth partition on the S0 image (`$90`) or the physical card (`$88`) |
 | CamelFORTH, RomWBW ROM application (not yet written) | — | HBIOS disk units, then the Forth partition (later; not an initial requirement) |
-| CamelFORTH, CP/M (`io-cpm.azm`) | CP/M block file | CP/M files only, initially |
+| CamelFORTH, CP/M (`plat-cpm.azm`) | CP/M block file | CP/M files only, initially |
 | SSP Mecrisp monitor | FC7 source file in an SDRAM window (`ssp_filedl`, `loader.fs`) | new S1 image slot; physical card while the Z-80 is held in reset |
 
 The secondary SD card is shared with RomWBW. Only RomWBW `hd1k` layouts (with an
@@ -170,7 +174,8 @@ MBR partition table) are supported; the older `hd512` layout is not.
   unassigned, and not RomWBW's `0x2E` or a FAT type). The same layout is used on
   the physical card, the S0 image and the S1 image. The S1 image is a whole disk
   (MBR + partition), not a bare partition, so one discovery routine serves every
-  device.
+  device. *As built:* type `0x2F` (owner's choice, beside RomWBW's `0x2E`); it is one constant,
+  `FPART` in `forth/storage/disk.fth` and `tools/forthdisk.py`.
 - **Reserved area.** The first 1 MB of the partition holds metadata. With a
   1 MB-aligned partition, every slice then starts on a 1 MB boundary.
 - **Slices.** After the reserved area, 8 MB slices (16384 sectors, 8192 Forth
@@ -224,17 +229,26 @@ partition a card):
   that 16-byte entry (CHS fields set to the usual "use LBA" values), leaving the
   boot code, disk signature and other entries untouched. It never resizes
   another partition. Writing a new MBR on a disk with no signature needs an
-  explicit force argument.
+  explicit force argument. *As built:* the force is a separate word,
+  `NEWMBR ( unit -- )`, which writes an empty MBR only on a disk without the
+  signature.
 - **`FORMAT ( nslices unit -- )`** writes the header and an empty slice table; it
   does not clear the slices. It refuses a partition whose type byte is not ours,
   and, unless forced, one that already holds a valid header. The slice count
   comes from the MBR partition size; discovery reports a mismatch between header
-  and MBR rather than guessing.
+  and MBR rather than guessing. *As built:* `FORMAT ( unit -- )`, since the count
+  comes from the MBR; `REFORMAT ( unit -- )` is the forced form. The header CRC is
+  CRC-16/CCITT over bytes 0-29.
 
 Portability: LBAs and generation numbers are double cells on CamelFORTH (16-bit
 cells) and single cells on Mecrisp. The shared source uses explicit field
 accessors; Camel's `2@` puts the high cell first in memory and does not match
 the little-endian field layout. Error results use standard `THROW` codes.
+*As built:* doubles on both Forths (one source, and Mecrisp has the double
+words); errors print a message and `ABORT` (Camel) or `quit` (Mecrisp), through
+the port's `LD-ERROR`. The CamelFORTH platform code was regrouped into one file
+per platform (`forth/plat-boot.azm`, `forth/plat-cpm.azm`), each with a
+`DEVICES` table of its storage units.
 
 #### 10.3 Line loader for CamelFORTH
 

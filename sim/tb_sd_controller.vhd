@@ -39,6 +39,7 @@ architecture sim of tb_sd_controller is
   signal sdMISO   : std_logic := '1';
   signal done     : boolean := false;
   signal sdhc_card : boolean := true;
+  signal card_arg : unsigned(31 downto 0) := (others => '0');   -- last CMD17 argument
 begin
   clk <= not clk after 10 ns when not done;
 
@@ -118,6 +119,7 @@ begin
                 acmd := false;
               when 58 => push_byte(0); if V1 then push_byte(16#80#); else push_byte(16#C0#); end if; push_byte(16#FF#); push_byte(16#80#); push_byte(0);
               when 17 =>
+                card_arg <= arg;
                 push_byte(0);
                 for i in 1 to 16 loop push('1'); end loop;
                 push_byte(16#FE#);
@@ -284,6 +286,19 @@ begin
     assert ok report "readback did not return to idle" severity failure;
     assert mism = 0 report "write/readback mismatch" severity failure;
     assert mism = 0 report "read data mismatch" severity failure;
+    -- LBA3 (register 5): the top byte of an SDHC block number; SDSC ignores it
+    wr(5, 2); wr(2, 9); wr(3, 0); wr(4, 0); wr(1, 0);
+    for i in 0 to 511 loop
+      wait_status(x"E0", x"E0", 1000, ok);
+      if not ok then report "LBA3 read byte timeout at " & integer'image(i) severity failure; end if;
+      rd(0, b);
+    end loop;
+    wait_status(x"F0", x"80", 1000, ok);
+    if V1 then
+      assert card_arg = to_unsigned(9 * 512, 32) report "SDSC address with LBA3 written" severity failure;
+    else
+      assert card_arg = x"02000009" report "SDHC address with LBA3" severity failure;
+    end if;
     report "PASS: tb_sd_controller";
     done <= true;
     wait;

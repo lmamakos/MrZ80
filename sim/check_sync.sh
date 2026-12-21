@@ -22,7 +22,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 CHECKS=(
     "MicrocomputerZ80CPM.vhd:sim/MicrocomputerZ80CPM_sim.vhd:18 19"
     "Components/UART/bufferedUART.vhd:sim/bufferedUART_sim.vhd:21"
-    "Components/SDCARD/sd_controller.vhd:sim/sd_controller_sim.vhd:100"
+    "Components/SDCARD/sd_controller.vhd:sim/sd_controller_sim.vhd:101"
 )
 
 fail=0

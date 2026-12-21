@@ -277,14 +277,36 @@ begin
 		end loop;
 		wait_status(16#80#, "idle after blk0 (error cleared)");
 
-		-- 6. CPU reset in the middle of a transfer returns to idle; image stays mounted
+		-- 5b. LBA3 (write at offset 5): nonzero is beyond any image, rejected
+		e := hps_reads;
+		set_lba(0);
+		io_write(5, 1);
+		io_write(1, 0);
+		tick(10);
+		expect_status(16#84#, "LBA3 nonzero rejected");
+		assert hps_reads = e report "HPS read for LBA3 nonzero" severity failure;
+		io_read(5, d);  assert d = NBLK report "offset 5 still reads SIZE0" severity failure;
+		io_write(5, 0);
+
+		-- 6. CPU reset in the middle of a transfer returns to idle; image stays
+		--    mounted; LBA3 is cleared
 		set_lba(3);
 		io_write(1, 0);
 		wait_status(16#E0#, "pre-reset");
 		io_read(0, d);
+		io_write(5, 7);
 		n_reset <= '0';  tick(4);  n_reset <= '1';  tick(4);
 		expect_status(16#80#, "idle after CPU reset (still mounted)");
 		io_read(5, d);  assert d = NBLK report "size kept over reset" severity failure;
+		set_lba(2);
+		io_write(1, 0);
+		tick(2);
+		for i in 0 to 511 loop
+			wait_status(16#E0#, "after reset byte " & integer'image(i));
+			io_read(0, d);
+		end loop;
+		wait_status(16#80#, "idle after post-reset read");
+		assert last_lba = x"00000002" report "LBA3 not cleared by reset" severity failure;
 		tick(200);
 
 		-- 7. read-only image: writes rejected, reads ok

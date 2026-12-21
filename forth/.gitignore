@@ -13,3 +13,5 @@ zout
 
 # generated from the shared disassembler source (forth/disasm)
 blocks/[34][0-9]-disasm.fth
+# generated from the shared block system source (forth/storage)
+blocks/*-storage.fth

@@ -1,0 +1,329 @@
+; plat-cpm.azm -- CamelFORTH platform: a CP/M .COM program
+;
+; The kernel is loaded at 0100h by the CCP and takes the memory up to
+; the BDOS (the CCP is overwritten; BYE warm-boots CP/M).  Console
+; through the BIOS CONST/CONIN/CONOUT entries; storage is one block
+; file, named on the command line or FORTH.BLK:
+;     A>CAMEL80 B:MYWORK.BLK
+; Its 512-byte sectors are unit 0 of the block system, and blocks 0
+; and 1 hold the bootstrap words.  Runs on CP/M 2.2 and CP/M 3.
+; Included twice by camel80.azm; see the platform contract there.
+
+ IF PLATSECT EQ 1
+; ==================================================================
+; Origin and end of RAM
+; ==================================================================
+        TITLE  CAMEL80 FORTH (CP/M)
+        ASEG
+        ORG 0100H
+        JP RESET
+
+; The return stack ends just below the BDOS entry page.
+memtop  MACRO
+        ld hl,(6)
+        ENDM
+
+ ENDIF ; PLATSECT 1
+
+ IF PLATSECT EQ 2
+; ==================================================================
+; Calls into CP/M
+; ==================================================================
+; The BDOS and BIOS may use any register, the Z-80 index registers
+; included; cbios and cbdos keep IX and IY (Forth's return stack and
+; user pointer).  Callers keep BC (top of stack) and DE (IP).
+
+; cbdos: BDOS function C with argument DE; returns A
+cbdos:  push ix
+        push iy
+        call 5
+        pop iy
+        pop ix
+        ret
+
+; cbios: BIOS entry A bytes past WBOOT, argument in C; returns A
+cbios:  push ix
+        push iy
+        ld hl,(1)           ; WBOOT entry of the jump table
+        ld e,a
+        ld d,0
+        add hl,de
+        ld de,cbios1
+        push de             ; the entry returns to cbios1
+        jp (hl)
+cbios1: pop iy
+        pop ix
+        ret
+
+BCONST  EQU 3               ; BIOS entries, past WBOOT
+BCONIN  EQU 6
+BCONOUT EQU 9
+
+; ==================================================================
+; Console: the BIOS character device
+; ==================================================================
+
+;C EMIT     c --    output character to console
+    head EMIT,4,'EMIT',docode
+        push de
+        ld a,BCONOUT        ; C = the character
+        call cbios
+        pop de
+        pop bc
+        next
+
+;X KEY?     -- f    return true if char waiting
+    head querykey,4,'KEY?',docode
+        push bc
+        push de
+        ld a,BCONST
+        call cbios
+        pop de
+        ld bc,0
+        or a
+        jr z,qkey1
+        dec bc
+qkey1:  next
+
+;C KEY      -- c    get character from keyboard
+    head KEY,3,'KEY',docode
+        push bc
+        push de
+        ld a,BCONIN
+        call cbios
+        pop de
+        ld c,a
+        ld b,0
+        next
+
+;X BYE     i*x --    return to CP/M
+    head bye,3,'bye',docode
+        jp 0
+
+; ------------------------------------------------------------------
+; Start-up routines (not Forth words)
+; ------------------------------------------------------------------
+platinit:
+        ret
+
+; platputs: print the 0-terminated string at HL
+platputs:
+        ld a,(hl)
+        or a
+        ret z
+        push hl
+        ld c,a
+        ld a,BCONOUT
+        call cbios
+        pop hl
+        inc hl
+        jr platputs
+
+platexit:
+        jp 0
+
+; ==================================================================
+; The block file
+; ==================================================================
+; One FCB, opened by PLATCOLD.  The file's 128-byte records are read
+; and written with random access: a 512-byte sector is 4 records, a
+; 1024-byte block 8.  The random record number is 18 bits on CP/M 3
+; (a 32 MB file) and 16 bits on CP/M 2.2 (8 MB).
+
+blkfcb: DS 36               ; the block file's FCB
+blkok:  DB 0                ; 1 once the file is open
+cpmrec: DS 128              ; one record, for BOOTLINE
+cpmdma: DW 0                ; sector transfer: next DMA address
+cpmcnt: DB 0                ;                  records left
+cpmfn:  DB 0                ;                  BDOS function
+blrow:  DB 0                ; BOOTLINE: row
+bldst:  DW 0                ;           destination
+defname: DB 'FORTH   BLK'
+
+;Z platcold  --        open the block file named on the command line
+;   The CCP leaves the first name of the command tail in the FCB at
+;   5Ch; with none, FORTH.BLK on the current drive.
+    head PLATCOLD,8,'platcold',docode
+        push bc
+        push de
+        ld hl,5Ch
+        ld de,blkfcb
+        ld bc,12            ; drive and name
+        ldir
+        ld a,(blkfcb+1)
+        cp ' '
+        jr nz,pcold1
+        ld hl,defname
+        ld de,blkfcb+1
+        ld bc,11
+        ldir
+pcold1: ld hl,blkfcb+12     ; extent, s1, s2, rc, map, cr, r0-r2
+        ld (hl),0
+        ld de,blkfcb+13
+        ld bc,36-13
+        ldir
+        ld de,blkfcb
+        ld c,15             ; open file
+        call cbdos
+        inc a               ; FFh = not found
+        jr z,pcold2
+        ld a,1
+        ld (blkok),a
+        jr pcold3
+pcold2: ld hl,nofile
+        call platputs
+pcold3: pop de
+        pop bc
+        next
+nofile: DB 'No block file',0Dh,0Ah,0
+
+;Z DEVICES  -- addr n   storage units: n entries of read xt,
+;                       write xt, size xt, kind (forth/storage)
+    head DEVICES,7,'DEVICES',docode
+        push bc
+        ld hl,devtab
+        push hl
+        ld bc,1
+        next
+devtab: DW cpmsecfetch,cpmsecstore,cpmsize,1
+
+;Z CPMSEC@  ud addr -- ior   read sector ud of the block file
+;Z CPMSEC!  ud addr -- ior   write sector ud of the block file
+  head cpmsecfetch,7,'CPMSEC@',docode
+        ld a,33             ; read random
+        jr cpmsec
+  head cpmsecstore,7,'CPMSEC!!',docode
+        ld a,34             ; write random
+cpmsec: ld (cpmfn),a
+        pop hl              ; high cell of the sector number
+        ld a,h
+        or l
+        pop hl              ; low cell
+        jr nz,cpmbad
+        ld a,(blkok)
+        or a
+        jr z,cpmbad
+        ld (cpmdma),bc
+        xor a               ; record = sector * 4, 18 bits
+        add hl,hl
+        rla
+        add hl,hl
+        rla
+        ld (blkfcb+33),hl
+        ld (blkfcb+35),a
+        ld a,4
+        ld (cpmcnt),a
+        push de             ; IP
+cpms1:  ld de,(cpmdma)
+        ld c,26             ; set DMA address
+        call cbdos
+        ld de,blkfcb
+        ld a,(cpmfn)
+        ld c,a
+        call cbdos
+        or a
+        jr nz,cpms8
+        ld hl,(blkfcb+33)   ; next record (no carry into r2:
+        inc hl              ; the first record is a multiple of 4)
+        ld (blkfcb+33),hl
+        ld hl,(cpmdma)
+        ld de,128
+        add hl,de
+        ld (cpmdma),hl
+        ld hl,cpmcnt
+        dec (hl)
+        jr nz,cpms1
+        ld bc,0
+        jr cpms9
+cpms8:  ld bc,-1
+cpms9:  pop de
+        next
+cpmbad: ld bc,-1
+        next
+
+;Z CPMSIZE  -- ud    the block file's length in sectors
+  head cpmsize,7,'CPMSIZE',docode
+        push bc
+        ld hl,0
+        xor a
+        ld b,a
+        ld a,(blkok)
+        or a
+        jr z,csize1
+        push de
+        ld de,blkfcb
+        ld c,35             ; compute file size: records in r0-r2
+        call cbdos
+        pop de
+        ld hl,(blkfcb+33)
+        ld a,(blkfcb+35)
+        srl a               ; records / 4
+        rr h
+        rr l
+        srl a
+        rr h
+        rr l
+csize1: push hl             ; low cell
+        ld c,a              ; high cell
+        ld b,0
+        next
+
+;Z BOOTLINE  addr row blk --    64 bytes of row 0-15 of a block
+;   A record holds two rows.  With no file, or past its end, the
+;   row reads as blanks.
+    head BOOTLINE,8,'BOOTLINE',docode
+        pop hl
+        ld a,l
+        ld (blrow),a
+        pop hl
+        ld (bldst),hl
+        push de             ; IP
+        ld h,b              ; record = blk * 8 + row / 2
+        ld l,c
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,(blrow)
+        srl a
+        ld e,a
+        ld d,0
+        add hl,de
+        ld (blkfcb+33),hl
+        xor a
+        ld (blkfcb+35),a
+        ld de,cpmrec
+        ld c,26             ; set DMA address
+        call cbdos
+        ld a,(blkok)
+        or a
+        jr z,bline1
+        ld de,blkfcb
+        ld c,33             ; read random
+        call cbdos
+        or a
+        jr z,bline2
+bline1: ld hl,cpmrec        ; no record: blanks
+        ld (hl),' '
+        ld de,cpmrec+1
+        ld bc,127
+        ldir
+bline2: ld hl,cpmrec
+        ld a,(blrow)
+        and 1
+        jr z,bline3
+        ld de,64
+        add hl,de
+bline3: ld de,(bldst)
+        ld bc,64
+        ldir
+        pop de
+        pop bc
+        next
+
+;Z banner    -- c-addr u    sign-on text
+    head BANNER,6,'banner',docolon
+        DW XSQUOTE
+        DB 36,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 CP/M',0Dh,0Ah
+        DW EXIT
+
+ ENDIF ; PLATSECT 2

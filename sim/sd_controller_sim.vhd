@@ -46,13 +46,14 @@
 --
 -- For SDHC cards, the read/write address parameter is the ordinal number of 512-byte block ie, the
 -- 9 low address bits are implicity 0. The 24 programmable address bits select the 512-byte block.
--- This gives an address capacity of 2^24 * 512 = 8GByte. SDHC can be upto 32GByte but this design
--- can only access the low 8GByte (could add SDLBA3 to get the extra address lines if required).
+-- SDLBA3 (register 5, write only) supplies the top 8 bits, for a 32-bit block number: 2 TByte,
+-- the whole of any SDHC/SDXC card.  It is cleared by reset, so a driver that writes only
+-- SDLBA0-2 addresses the low 8 GByte as before.  SDSC cards ignore it.
 --
 -- The SDLBA registers are used like this:
 --
 -- 31 30 29 28.27 26 25 24.23 22 21 20.19 18 17 16.15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
---  0  0  0  0  0  0  0  0+---------- SDLBA2 -----+------- SDLBA1 --------+------- SDLBA0 --------+
+--+------- SDLBA3 --------+---------- SDLBA2 -----+------- SDLBA1 --------+------- SDLBA0 --------+
 --
 -- The end result of all this is that the addressing looks the same for SDSC and SDHC cards.
 --
@@ -265,10 +266,12 @@ begin
 
 	clkEn <= '1' when ( HighSpeed = '0' and clkCount = 0 ) or ( HighSpeed = '1' and hsCount = 0 ) else '0';
 
-	wr_adrs_reg: process(n_wr)
+	wr_adrs_reg: process(n_wr, n_reset)
 	begin
 	-- sdsc address 0..8 (first 9 bits) always zero because each sector is 512 bytes
-		if rising_edge(n_wr) then
+		if n_reset = '0' then
+			address <= (others => '0');
+		elsif rising_edge(n_wr) then
 			if sdhc = '0' then	-- SDSC card
 				if regAddr = "010" then
 					address(16 downto 9) <= dataIn;
@@ -285,6 +288,8 @@ begin
 					address(15 downto 8) <= dataIn;	-- 32 M
 				elsif regAddr = "100" then
 					address(23 downto 16) <= dataIn;	-- addresses upto 8 G
+				elsif regAddr = "101" then
+					address(31 downto 24) <= dataIn;	-- addresses upto 2 T
 				end if;
 			end if;
 		end if;

@@ -1,6 +1,7 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-10** (**Forth source loader** (R53): OSD "SSP Source File" / "SSP
+Updated: **2026-12-20** (the source loader's core moved to the shared
+`forth/storage/loader.fth`; monitor behaviour unchanged — §4.7) · **2026-12-10** (**Forth source loader** (R53): OSD "SSP Source File" / "SSP
 Autoload", `ssp_filedl.v`, `ssp/fw/apps/loader.fs`, `tools/mkforthlib.py`;
 simulation only, not on hardware — §4.7) · **2026-12-09** (Life benchmark, SSP leg rewritten: 32 board cells per
 word, Dazzler x4 mode, four fixed cases; 7.8 / 3.8 ms per generation on the
@@ -676,8 +677,12 @@ bench proves it on the T80 at the production 1-in-5 enable), and that no `T` lin
 OSD index 7 → `ssp/rtl/ssp_filedl.v` → SDRAM `0x7000000` (8 MB). The download
 asserts BUSRQ (core `ext_busrq`/`ext_grant`), holds the SSP bus engine
 (`z_hold`) and resets nothing. `FILE_BASE/LEN/STAT` (0x188-0x190).
-`ssp/fw/apps/loader.fs` is the portable core; its port (`ld-read` over the
-physical client) and autoload are in `monitor.fs`.
+The loader's core is `forth/storage/loader.fth`, shared with CamelFORTH
+(REQUIREMENTS.md item 10, `forth/storage/README.md`); `ssp/fw/apps/loader-port.fs`
+fits it to the downloaded file and `ssp/fw/apps/loader.fs` adds `block`,
+`file-info` and the automatic load. `ld-read` over the physical client and the
+autoload hook are in `monitor.fs`. Behaviour is unchanged by the split
+(2026-12-20; `sim/ssp/loader_test.py` green).
 
 Hardware check, with CP/M running: load a file and see CP/M carry on and
 earlier SSP words survive; reload a changed file; core restart with the file

@@ -318,8 +318,8 @@ physical card inserted `sd_controller` stays in its initialisation state
 | 1 | STATUS | CONTROL | Control: `0x00` = read block, `0x01` = write block |
 | 2 | - | LBA0 | block number bits 7:0 |
 | 3 | - | LBA1 | block number bits 15:8 |
-| 4 | - | LBA2 | block number bits 23:16 (24-bit block numbers = 8 GB) |
-| 5 | SIZE0 | - | **HPS block device only**: image size in 512-byte blocks, bits 7:0 |
+| 4 | - | LBA2 | block number bits 23:16 |
+| 5 | SIZE0 | LBA3 | write: block number bits 31:24, 0 after reset (32-bit block numbers = 2 TB). Read: **HPS block device only**, image size in 512-byte blocks, bits 7:0 |
 | 6 | SIZE1 | - | bits 15:8 |
 | 7 | SIZE2 | - | bits 23:16 |
 
@@ -354,7 +354,7 @@ STATUS bits:
 | 5 | block busy | block busy (command in progress / waiting for the HPS) |
 | 4 | **init busy** (card being initialised, or absent) | **no image mounted** |
 | 3 | 0 | image is **read-only** |
-| 2 | 0 | last command was **rejected** (no image, LBA >= size, or a write to a read-only image); cleared by the next accepted command |
+| 2 | 0 | last command was **rejected** (no image, LBA >= size, which includes any nonzero LBA3, or a write to a read-only image); cleared by the next accepted command |
 | 1:0 | 0 | 0 |
 
 Typical HPS block device status values: `0x90` no image, `0x80` idle (`0x88`
@@ -365,15 +365,21 @@ the "rejected" flag set.
 SIZE0..2 read 0 when no image is mounted and saturate at `0xFFFFFF` blocks
 (8 GB). A mounted size that is not a multiple of 512 is rounded down.
 
+LBA3 reads back as nothing (reads at offset 5 are SIZE0 or the SD
+diagnostics). Reset clears it, so a driver that writes only LBA0-2 sees the
+first 8 GB exactly as before; one that writes LBA3 reaches the whole of an
+SDHC/SDXC card. An SDSC card ignores it. Image files are at most 8 GB, so
+the HPS block device rejects any command with LBA3 nonzero.
+
 #### Programming sequence
 
 ```
 read block N:    wait STATUS = 0x80 (mask 0xF0)    ; previous command done
-                 OUT LBA0, LBA1, LBA2
+                 OUT LBA0, LBA1, LBA2 (, LBA3)
                  OUT CONTROL, 0x00
                  512 times: wait STATUS = 0xE0 ; IN DATA
 write block N:   wait STATUS = 0x80 (mask 0xF0)
-                 OUT LBA0, LBA1, LBA2
+                 OUT LBA0, LBA1, LBA2 (, LBA3)
                  OUT CONTROL, 0x01
                  512 times: wait STATUS = 0xA0 ; OUT DATA
                  (the device then writes the block; STATUS = 0x20 until it

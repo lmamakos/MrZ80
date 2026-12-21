@@ -574,6 +574,8 @@ SSP_CTRL_ESC_BREAK_EN
   then
   m-funpark
   m-fmd @ SSP_MD ! ;
+\ @include ssp/fw/apps/loader-port.fs
+\ @include forth/storage/loader.fth
 \ @include ssp/fw/apps/loader.fs
 
 \ ---- autoload (OSD "SSP Autoload") --------------------------------------------

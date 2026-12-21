@@ -39,22 +39,12 @@
 
 ;Z tibsize  -- n         size of TIB
     head TIBSIZE,7,'TIBSIZE',docon
-      IFDEF CPM
-        dw 124          ; 2 chars safety zone
-      ELSE
         dw TIBSIZE$-2           ; match TIB definition below
-      ENDIF
 
 ;X tib     -- a-addr     Terminal Input Buffer
-;  HEX 82 CONSTANT TIB   CP/M systems: 126 bytes
-;  HEX -80 USER TIB      others: below user area
-        ifdef CPM
-    head TIB,3,'TIB',docon
-        dw 82h
-        ELSE
+;  -TIBSIZE$ USER TIB    just below the user area
     head TIB,3,'TIB',douser
         dw -TIBSIZE$
-        ENDIF
 
 ;Z u0      -- a-addr       current user area adrs
 ;  0 USER U0
@@ -108,20 +98,20 @@ TICKSOURCE: call douser         ; in name!
 
 ;Z s0       -- a-addr     end of parameter stack
     head S0,2,'S0',douser
-        dw 100h
+        dw 180h
 
 ;X PAD       -- a-addr    user PAD buffer
 ;                         = end of hold area!
     head PAD,3,'PAD',douser
-        dw 128h
+        dw 1A8h
 
 ;Z l0       -- a-addr     bottom of Leave stack
     head L0,2,'L0',douser
-        dw 180h
+        dw 200h
 
 ;Z r0       -- a-addr     end of return stack
     head R0,2,'R0',douser
-        dw 200h
+        dw 400h
 
 ;Z uinit    -- addr  initial values for user area
     head UINIT,5,'UINIT',docreate
@@ -538,29 +528,68 @@ WORD1:  DW RFROM,RFROM,ROT,MINUS,TOIN,PLUSSTORE
 ;C FIND   c-addr -- c-addr 0   if not found
 ;C                  xt  1      if immediate
 ;C                  xt -1      if "normal"
-;   LATEST @ BEGIN             -- a nfa
-;       2DUP OVER C@ CHAR+     -- a nfa a nfa n+1
-;       S=                     -- a nfa f
-;       DUP IF
-;           DROP
-;           NFA>LFA @ DUP      -- a link link
-;       THEN
-;   0= UNTIL                   -- a nfa  OR  a 0
-;   DUP IF
-;       NIP DUP NFA>CFA        -- nfa xt
-;       SWAP IMMED?            -- xt iflag
-;       0= 1 OR                -- xt 1/-1
-;   THEN ;
-    head FIND,4,'FIND',docolon
-        DW LATEST,FETCH
-FIND1:  DW TWODUP,OVER,CFETCH,CHARPLUS
-        DW SEQUAL,DUP,qbranch,FIND2
-        DW DROP,NFATOLFA,FETCH,DUP
-FIND2:  DW ZEROEQUAL,qbranch,FIND1
-        DW DUP,qbranch,FIND3
-        DW NIP,DUP,NFATOCFA
-        DW SWOP,IMMEDQ,ZEROEQUAL,LIT,1,oOR
-FIND3:  DW EXIT
+; Walks the dictionary from LATEST.  The count byte is compared
+; first, so most entries are passed over after one compare; its
+; smudge bit (80h) hides a word that is being defined.  Names
+; are compared exactly (CamelFORTH is case-sensitive).
+; Header: link (2), immediate flag (1), nfa: count, name, code.
+    head FIND,4,'FIND',docode
+        push de         ; save IP
+        ld d,b
+        ld e,c          ; DE = c-addr
+        ld l,(iy+14)    ; LATEST @
+        ld h,(iy+15)
+find1:  ld a,h
+        or l
+        jr z,fnone      ; end of the dictionary
+        ld a,(de)
+        cp (hl)         ; count (and smudge bit) equal?
+        jr nz,fnext
+        or a
+        jr z,fnext
+        push hl
+        push de
+        ld b,a
+fcmp:   inc hl
+        inc de
+        ld a,(de)
+        cp (hl)
+        jr nz,fdiff
+        djnz fcmp
+        pop de
+        pop hl
+        jr ffound
+fdiff:  pop de
+        pop hl
+fnext:  dec hl          ; link field = nfa-3
+        dec hl
+        dec hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a          ; previous word's nfa
+        jr find1
+ffound: ld a,(hl)       ; nfa -> cfa = nfa + 1 + count
+        and 7Fh
+        ld c,a
+        ld b,0
+        dec hl
+        ld a,(hl)       ; immediate flag
+        inc hl
+        add hl,bc
+        inc hl
+        pop de          ; IP
+        push hl         ; xt
+        ld bc,1
+        or a
+        jr nz,find9
+        ld bc,-1
+find9:  next
+fnone:  ex de,hl        ; c-addr
+        pop de          ; IP
+        push hl
+        ld bc,0
+        next
 
 ;C LITERAL  x --        append numeric literal
 ;   STATE @ IF ['] LIT ,XT , THEN ; IMMEDIATE
@@ -660,7 +689,7 @@ INTER2: DW COMMAXT
 INTER3: DW branch,INTER8
 INTER4: DW QNUMBER,qbranch,INTER5
         DW LITERAL,branch,INTER6
-INTER5: DW COUNT,TYPE,LIT,3FH,EMIT,CR,ABORT
+INTER5: DW COUNT,TYPE,LIT,3FH,EMIT,CR,LIT,-13,THROW
 INTER6:
 INTER8: DW branch,INTER1
 INTER9: DW DROP,EXIT
@@ -676,52 +705,88 @@ INTER9: DW DROP,EXIT
         DW TICKSOURCE,TWOSTORE,EXIT
 
 ;C QUIT     --    R: i*x --    interpret from kbd
-;   LATEST @ C@ 80 AND IF       unfinished colon definition?
-;       LATEST @ NFA>LFA        drop its header and body:
-;       DUP DP !  @ LATEST !
-;   THEN
-;   L0 LP !  R0 RP!   0 STATE !
+;   L0 LP !  R0 RP!   0 STATE !  0 HANDLER !  0 LDDEPTH !
+;   (unfinished colon definition?  drop its header and body)
 ;   BEGIN
 ;       TIB DUP TIBSIZE ACCEPT  SPACE
-;       INTERPRET
-;       STATE @ 0= IF CR ." OK" THEN
+;       ['] INTERPRET CATCH ?DUP IF
+;           .ERROR  S0 SP!  restart as above
+;       THEN
+;       STATE @ 0= IF CR ." ok " THEN
 ;   AGAIN ;
 ; An error inside a definition (e.g. POSTPONE with nothing to
-; parse, or an unknown word) ABORTs into here with the new word
+; parse, or an unknown word) THROWs back here with the new word
 ; still hidden (smudge bit set by HIDE, cleared only by ;).
 ; Left alone it stays LATEST, and WORDS then prints garbage.
 ; The header starts at its link field, which is where HERE was
 ; when CREATE began, so DP := lfa and LATEST := old link
 ; removes the partial definition completely.
     head QUIT,4,'QUIT',docolon
-        DW LATEST,FETCH,CFETCH,LIT,80H,aAND,qbranch,QUIT0
+QUIT0:  DW LATEST,FETCH,CFETCH,LIT,80H,aAND,qbranch,QUIT1
         DW LATEST,FETCH,NFATOLFA,DUP,DP,STORE
         DW FETCH,LATEST,STORE
-QUIT0:  DW L0,LP,STORE
+QUIT1:  DW L0,LP,STORE
         DW R0,RPSTORE,LIT,0,STATE,STORE
-QUIT1:  DW TIB,DUP,TIBSIZE
-      IFDEF CPM
-        DW CPMACCEPT
-      ELSE
-        DW ACCEPT
-      ENDIF
-        DW SPACE
-        DW INTERPRET
-        DW STATE,FETCH,ZEROEQUAL,qbranch,QUIT2
+        DW LIT,0,HANDLER,STORE,LIT,0,LDDEPTH,STORE
+QUIT2:  DW TIB,DUP,TIBSIZE,ACCEPT,SPACE
+        DW LIT,INTERPRET,CATCH,QDUP,qbranch,QUIT3
+        DW DOTERROR,S0,SPSTORE,branch,QUIT0
+QUIT3:  DW STATE,FETCH,ZEROEQUAL,qbranch,QUIT2
         DW CR,XSQUOTE
         DB 3,'ok '
         DW TYPE
-QUIT2:  DW branch,QUIT1
+        DW branch,QUIT2
+
+;Z .ERROR   n --      report an uncaught THROW code
+;   DUP -1 = OVER -2 = OR OVER -13 = OR
+;   IF DROP ELSE ." ERROR " . CR THEN ;
+; ABORT (-1) is silent; ABORT" (-2) and an undefined word (-13)
+; have shown their message where they were raised.
+    head DOTERROR,6,'.ERROR',docolon
+        DW DUP,LIT,-1,EQUAL,OVER,LIT,-2,EQUAL,oOR
+        DW OVER,LIT,-13,EQUAL,oOR,qbranch,DOTER1
+        DW DROP,EXIT
+DOTER1: DW XSQUOTE
+        DB 6,'ERROR '
+        DW TYPE,DOT,CR,EXIT
+
+;Z HANDLER  -- a-addr   return stack frame of the innermost CATCH
+    head HANDLER,7,'HANDLER',dovar
+        DW 0
+
+;X CATCH    i*x xt -- j*x 0 | i*x n
+;   SP@ >R  HANDLER @ >R  RP@ HANDLER !
+;   EXECUTE
+;   R> HANDLER !  R> DROP  0 ;
+    head CATCH,5,'CATCH',docolon
+        DW SPFETCH,TOR,HANDLER,FETCH,TOR
+        DW RPFETCH,HANDLER,STORE,EXECUTE
+        DW RFROM,HANDLER,STORE,RFROM,DROP,LIT,0,EXIT
+
+;X THROW    k*x n -- k*x | i*x n
+;   ?DUP IF
+;       HANDLER @ ?DUP 0= IF  .ERROR S0 SP! QUIT  THEN
+;       RP!  R> HANDLER !  R> SWAP >R  SP! DROP R>
+;   THEN ;
+; With no CATCH active (before QUIT has started) the error is
+; reported and QUIT restarts the system.
+    head THROW,5,'THROW',docolon
+        DW QDUP,qbranch,THROW9
+        DW HANDLER,FETCH,QDUP,qbranch,THROW5
+        DW RPSTORE,RFROM,HANDLER,STORE
+        DW RFROM,SWOP,TOR,SPSTORE,DROP,RFROM
+THROW9: DW EXIT
+THROW5: DW DOTERROR,S0,SPSTORE,QUIT
 
 ;C ABORT    i*x --   R: j*x --   clear stk & QUIT
-;   S0 SP!  QUIT ;
+;   -1 THROW ;
     head ABORT,5,'ABORT',docolon
-        DW S0,SPSTORE,QUIT   ; QUIT never returns
+        DW LIT,-1,THROW
 
 ;Z ?ABORT   f c-addr u --      abort & print msg
-;   ROT IF TYPE ABORT THEN 2DROP ;
+;   ROT IF TYPE -2 THROW THEN 2DROP ;
     head QABORT,6,'?ABORT',docolon
-        DW ROT,qbranch,QABO1,TYPE,ABORT
+        DW ROT,qbranch,QABO1,TYPE,LIT,-2,THROW
 QABO1:  DW TWODROP,EXIT
 
 ;C ABORT"  i*x 0  -- i*x   R: j*x -- j*x  x1=0
@@ -1083,56 +1148,98 @@ WDS1:   DW DUP,COUNT,TYPE,SPACE,NFATOLFA,FETCH
 DOTS1:  DW II,FETCH,UDOT,LIT,-2,XPLUSLOOP,DOTS1
 DOTS2:  DW EXIT
 
-; BLOCK I/O TRANSFER BUFFER =======================
-;
-; A single 1024-byte buffer is needed very early (before blocks.fth's
-; BLOCK/BUFFER buffer pool exists) by the low-level bootstrap LOAD word
-; in io-cpm.azm / io-multi.azm, to hold one FORTH block while it is
-; read in and EVALUATEd.  It used to be a hard-coded absolute address
-; (e.g. 8000h) picked by hand for each target; instead it is allocated
-; dynamically out of the dictionary at cold-start, below, using the
-; ordinary HERE/ALLOT mechanism.  Since this is done entirely with
-; portable, target-independent kernel words, it works unchanged for
-; the embedded (bare-metal) build, the CP/M build, and any future
-; RomWBW/HBIOS build -- each simply gets the buffer placed just past
-; whatever its own compiled dictionary happens to end at.
-;
-;Z BLKBUF   -- a-addr   holds address of block I/O transfer buffer
-;                       (filled in once, by COLD, below)
-    head BLKBUF,6,'BLKBUF',dovar
+; BOOTSTRAP LOAD ================================
+; Until the block system (forth/storage, loaded from blocks) is
+; in place, LOAD reads the boot unit directly through the
+; platform's BOOTLINE: the RAM disk on bare metal, the block
+; file under CP/M.  Each of the 16 rows of 64 characters is read
+; into a buffer of its own nesting level and evaluated, so a
+; block may LOAD another and a definition may run across rows.
+; An error says where it happened and is passed on.  The block
+; system later defines its own LOAD.
+
+LDMAX   EQU 4          ; nesting levels
+
+;Z ldbufs   -- a-addr   LDMAX row buffers of 64 characters
+    head LDBUFS,6,'ldbufs',dovar
+        DS LDMAX*64
+;Z ldblks   -- a-addr   block being loaded, per level
+    head LDBLKS,6,'ldblks',dovar
+        DS LDMAX*2
+;Z ldrow    -- a-addr   row being evaluated (innermost level)
+    head LDROW,5,'ldrow',dovar
+        DW 0
+;Z lddepth  -- a-addr   nesting level, 0 = not loading
+    head LDDEPTH,7,'lddepth',dovar
         DW 0
 
-; size, in bytes, of one FORTH block transfer buffer
-BLKBUFSIZE EQU 1024
+;Z ldlv     -- n        index of the current level
+    head LDLV,4,'ldlv',docolon
+        DW LDDEPTH,FETCH,ONEMINUS,EXIT
 
-; XXX - this needs to move to a different file with all of
-;       the platform specific code in one spot
+;Z (load)   --          evaluate the 16 rows of the current level
+;   16 0 DO
+;       I ldrow !
+;       ldlv 64 * ldbufs +  I  ldlv CELLS ldblks + @  BOOTLINE
+;       ldlv 64 * ldbufs + 64 EVALUATE
+;   LOOP ;
+    head XLOAD,6,'(load)',docolon
+        DW LIT,16,LIT,0,xdo
+XLOAD1: DW II,LDROW,STORE
+        DW LDLV,LIT,64,STAR,LDBUFS,PLUS,II
+        DW LDLV,CELLS,LDBLKS,PLUS,FETCH,BOOTLINE
+        DW LDLV,LIT,64,STAR,LDBUFS,PLUS,LIT,64,EVALUATE
+        DW xloop,XLOAD1
+        DW EXIT
+
+;C LOAD     i*x n -- j*x     interpret block n of the boot unit
+;   lddepth @ LDMAX = ABORT" LOAD nested too deep"
+;   lddepth @ CELLS ldblks + !  1 lddepth +!
+;   ['] (load) CATCH ?DUP IF
+;       lddepth @ IF ." in block " ldlv CELLS ldblks + @ .
+;                    ." row " ldrow @ . CR  0 lddepth !  THEN
+;       THROW
+;   THEN  -1 lddepth +! ;
+    head LOAD,4,'LOAD',docolon
+        DW LDDEPTH,FETCH,LIT,LDMAX,EQUAL,XSQUOTE
+        DB 20,'LOAD nested too deep'
+        DW QABORT
+        DW LDDEPTH,FETCH,CELLS,LDBLKS,PLUS,STORE
+        DW LIT,1,LDDEPTH,PLUSSTORE
+        DW LIT,XLOAD,CATCH,QDUP,qbranch,LOAD2
+        DW LDDEPTH,FETCH,qbranch,LOAD1
+        DW BASE,FETCH,DECIMAL,XSQUOTE
+        DB 9,'in block '
+        DW TYPE,LDLV,CELLS,LDBLKS,PLUS,FETCH,DOT
+        DW XSQUOTE
+        DB 4,'row '
+        DW TYPE,LDROW,FETCH,DOT,CR,BASE,STORE
+        DW LIT,0,LDDEPTH,STORE
+LOAD1:  DW THROW
+LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
+
+;X INIT     --          load blocks 0 and 1 of the boot unit
+    head INIT,4,'INIT',docolon
+        DW LIT,0,LOAD,LIT,1,LOAD,EXIT
+
+; STARTUP =======================================
+
 ;Z COLD     --      cold start Forth system
 ;   UINIT U0 #INIT CMOVE      init user area
-;   HERE BLKBUF !  BLKBUFSIZE ALLOT   allocate block I/O buffer
-;   80 COUNT INTERPRET       interpret CP/M cmd
-;   ." Z80 CamelForth etc."
+;   PLATCOLD                  platform start-up
+;   BANNER TYPE
 ;   ABORT ;
     head COLD,4,'COLD',docolon
         DW UINIT,U0,NINIT,CMOVE
-        DW HERE,BLKBUF,STORE, LIT,BLKBUFSIZE,ALLOT
-    IFDEF CPM
-        DW LIT,80h,COUNT,INTERPRET
-    ENDIF
-        DW XSQUOTE
-        DB 45,00Dh,0Ah,'Z80 CamelForth v1.02 2026-10-11 for CP/M '
-        DB 0dh,0ah
-        DW TYPE
+        DW PLATCOLD
+        DW BANNER,TYPE
+        DW LIT,0,HANDLER,STORE   ; no CATCH frame yet (also after RST 0)
 	DW ABORT       ; ABORT never returns
 	DW XSQUOTE
 	DB 26,  13,10,10,'COLD: ABORT returned!',13,10
 	DW TYPE,DOHALT
 
-;
-; XXX
-;
 ;Z HALT   --    halt the CPU
-;
     head DOHALT,4,'HALT',docode
        HALT
        

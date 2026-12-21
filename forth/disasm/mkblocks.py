@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Pack the shared Z-80 disassembler into CamelFORTH blocks.
+"""Pack shared Forth source into CamelFORTH blocks.
 
-    mkblocks.py <port.fth> <core.fth> <outdir> [first-block-number]
+    mkblocks.py <port.fth> <core.fth|-> <outdir> [first [name [last]]]
 
-The port file is the template: its "\\ @core" line is replaced by the core.
-Text before the first "\\ ====" marker is dropped (file headers).  Each
-marker starts one block, written as <n>-disasm.fth with a "( n title )"
-first line.  Blocks are 16 lines x 64 columns, so this lints the result for
+The port file is the template: its "\\ @core" line is replaced by the core,
+and a "\\ @include FILE" line by FILE (a path relative to the port file).
+Text before the first "\\ ====" marker of each file is dropped (file
+headers).  Each marker starts one block, written as <n>-<name>.fth (name
+"disasm" unless given) with a "( n title )" first line; the blocks must end
+by block <last> (default 49).  Blocks are 16 lines x 64 columns, so this lints the result for
 things a block load cannot digest: over-long lines, more than 16 lines, a
 parsing word dangling at end of line, unterminated ." strings or ( comments.
 Files are only rewritten when their content changes (keeps make quiet).
@@ -42,15 +44,22 @@ def main():
         sys.exit(__doc__)
     port, core, outdir = sys.argv[1:4]
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 30
-    core_lines = open(core).read().split("\n")
-    for i, l in enumerate(core_lines):                # drop the core's header
-        if l.startswith("\\ ===="):
-            core_lines = core_lines[i:]
-            break
+    tag = sys.argv[5] if len(sys.argv) > 5 else "disasm"
+    final = int(sys.argv[6]) if len(sys.argv) > 6 else 49
+
+    def body(path):                                   # a file minus its header
+        ls = open(path).read().split("\n")
+        for i, l in enumerate(ls):
+            if l.startswith("\\ ===="):
+                return ls[i:]
+        return []
     lines = []
     for l in open(port).read().split("\n"):
-        if l.strip() == "\\ @core":
-            lines.extend(core_lines)
+        m = re.match(r"\\ @include\s+(\S+)\s*$", l)
+        if l.strip() == "\\ @core" and core != "-":
+            lines.extend(body(core))
+        elif m:
+            lines.extend(body(os.path.join(os.path.dirname(port), m.group(1))))
         else:
             lines.append(l)
     sections, cur = [], None
@@ -65,9 +74,9 @@ def main():
         while sec[1] and not sec[1][-1].strip(): sec[1].pop()
         while sec[1] and not sec[1][0].strip(): sec[1].pop(0)
     last = first + len(sections) - 1
-    if last > 49:
-        sys.exit("mkblocks: %d sections do not fit blocks %d..49"
-                 % (len(sections), first))
+    if last > final:
+        sys.exit("mkblocks: %d sections do not fit blocks %d..%d"
+                 % (len(sections), first, final))
     want = {}
     for i, (title, body) in enumerate(sections):
         n = first + i
@@ -75,7 +84,7 @@ def main():
             bad.append("section title has a parenthesis (ends the block's "
                        "title comment early): %s" % title)
         text = ["( %d %s )" % (n, title)] + body
-        name = "%d-disasm.fth" % n
+        name = "%d-%s.fth" % (n, tag)
         if len(text) > 16:
             bad.append("%s: %d lines (max 16): %s" % (name, len(text), title))
         for k, l in enumerate(text, 1):
@@ -84,7 +93,7 @@ def main():
     if bad:
         print("\n".join(bad), file=sys.stderr); sys.exit(1)
     os.makedirs(outdir, exist_ok=True)
-    for old in glob.glob(os.path.join(outdir, "[34][0-9]-disasm.fth")):
+    for old in glob.glob(os.path.join(outdir, "*-%s.fth" % tag)):
         if os.path.basename(old) not in want:
             os.remove(old)
     for name, text in want.items():

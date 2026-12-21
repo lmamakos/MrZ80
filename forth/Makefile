@@ -8,24 +8,24 @@ MULTICOMPFORMAT=z80pack-hd
 
 all:	camel80.bin camelf.bin camel80cpm.com
 
-# Assembly: all variants share the camel80.azm kernel but differ in -D
-# defines (which also selects the io-*.azm it INCLUDEs via IFDEF CPM).
-camel80.rel:	camel80.azm camel80d.azm camel80h.azm cameltst.azm io-multi.azm
-	um80 camel80.azm -D BOOTABLE=1 -g -o camel80.rel -l camel80.prn
+# Assembly: all variants share the camel80.azm kernel and differ in -D
+# defines.  -D CPM selects the platform file plat-cpm.azm (a CP/M .COM
+# at 100h); without it the kernel INCLUDEs plat-boot.azm (bare metal
+# at 0000h).
+KERNEL = camel80.azm camel80d.azm camel80h.azm cameltst.azm
+
+camel80.rel:	$(KERNEL) plat-boot.azm
+	um80 camel80.azm -g -o camel80.rel -l camel80.prn
 
 # this version enabled for custom instructions in FPGA T80 CPU:
 #   CUSTNEXT = NEXT (ED 92), CUSTRSP = PUSHIX/POPIX return stack ops
 #   (ED C5/D5/E5, ED C1/D1/E1).  Requires a core with both.
-camelf.rel:	camel80.azm camel80d.azm camel80h.azm cameltst.azm io-multi.azm
-	um80 camel80.azm -D BOOTABLE=1 -D CUSTNEXT=1 -D CUSTRSP=1 -g -o camelf.rel -l camelf.prn
+camelf.rel:	$(KERNEL) plat-boot.azm
+	um80 camel80.azm -D CUSTNEXT=1 -D CUSTRSP=1 -g -o camelf.rel -l camelf.prn
 
-# CP/M variant: same camel80.azm kernel, assembled with -D CPM so it
-# INCLUDEs io-cpm.azm (BDOS file I/O) instead of io-multi.azm (embedded
-# Z80 Multicomputer ROM words). Output is a flat binary with ORG 100h
-# baked in by the source (CP/M's TPA entry point) -- i.e. it can be copied
-# directly onto a CP/M disk image as CAMEL80.COM with no on-CP/M assembly
-# step required.
-camel80cpm.rel:	camel80.azm camel80d.azm camel80h.azm cameltst.azm io-cpm.azm
+# CP/M variant: a flat binary with ORG 100h baked in by plat-cpm.azm, to
+# be copied onto a CP/M disk as CAMEL80.COM.
+camel80cpm.rel:	$(KERNEL) plat-cpm.azm
 	um80 camel80.azm -D CPM=1 -g -o camel80cpm.rel -l camel80cpm.prn
 
 # Link + flatten to flat binary, shared by all variants.
@@ -33,6 +33,7 @@ camel80cpm.rel:	camel80.azm camel80d.azm camel80h.azm cameltst.azm io-cpm.azm
 	ul80 -p 0 --sym -x -o $*.hex $<
 	objcopy -I ihex -O binary $*.hex $@ && rm $*.hex
 
+# objcopy starts the binary at the lowest address: 100h for a .COM.
 %.com: %.rel
 	ul80 -p 0 --sym -x -o $*.hex $<
 	objcopy -I ihex -O binary $*.hex $@ && rm $*.hex
@@ -56,7 +57,7 @@ cpm: blocks/forth.blk
 	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80d.azm   ${CPMDEST}camel80d.azm
 	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80h.azm   ${CPMDEST}camel80h.azm	
 	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  camel80cfg.azm ${CPMDEST}camelcfg.azm
-	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  io-cpm.azm     ${CPMDEST}io-cpm.azm
+	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  plat-cpm.azm   ${CPMDEST}plat-cpm.azm
 	cpmcp -t -f ${CPMFORMAT}  ${CPMDISK}  build.sub      ${CPMDEST}build.sub
 	cpmcp    -f ${CPMFORMAT}  ${CPMDISK}  blocks/forth.blk   ${CPMDEST}forth.blk
 	@echo "Now ^C in CP/M to login disk and then build"

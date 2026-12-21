@@ -78,7 +78,9 @@ def main():
         loads.append((path, at))
         at += (len(data) + 4095) // 4096 * 4096
 
-    src = PORT.splitlines() + open(os.path.join(ROOT, 'ssp/fw/apps/loader.fs')).read().splitlines()
+    src = PORT.splitlines()
+    for f in ('ssp/fw/apps/loader-port.fs', 'forth/storage/loader.fth', 'ssp/fw/apps/loader.fs'):
+        src += open(os.path.join(ROOT, f)).read().splitlines()
     q = QForth(loads=loads)
     failures = []
 

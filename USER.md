@@ -83,6 +83,8 @@ games/MrZ80/
     camel80.bin             CamelFORTH, stock Z-80 (§9.3)
     camelf.bin              CamelFORTH using the custom instructions (§9.3)
     forth.dsk               the Forth block library (§9.3)
+    forth.img               an empty disk image with a Forth partition (§9.3)
+    forthdisk.py            the Forth partition tool, for a PC or the MiSTer (§9.3)
     mrz80-ssp.mrz           SSP monitor ROM (§12.5)
     profile.fpp             front-panel profiles (§11)
     example_profiles.fpp    front-panel profiles, the annotated example set
@@ -545,12 +547,15 @@ ways from the same dictionary:
     (§15) for a measured ~30 % faster Forth loop. It verifies at startup that
     the CPU implements them.
 - **Under CP/M** — `camel80cpm.com` (in the distribution's `cpm/`), a normal
-  application using BDOS.
+  CP/M 2.2 or CP/M 3 program. Its blocks are a file:
+  `CAMEL80CPM B:WORK.BLK` uses `WORK.BLK` on drive B, and with no name it
+  opens `FORTH.BLK` on the current drive. `bye` returns to CP/M.
 
 Boot a standalone kernel from **Boot Rom Image** and you have a full ANS Forth
 prompt at the console within a blink. Mount the block library with **8MB Disk
-Image** (`forth.dsk`), boot the kernel, and type `blocks`: that loads the
-block package and a line-oriented **screen editor**. What ships in the blocks:
+Image** (`forth.dsk`), boot the kernel, and type `0 LOAD 1 LOAD blocks`:
+that loads the block package and a line-oriented **screen editor**. What
+ships in the blocks:
 
 - a **screen editor** and `SEE` (read a definition back as source),
 - `DUMP` / `DUMPW` hex dumps,
@@ -563,6 +568,52 @@ block package and a line-oriented **screen editor**. What ships in the blocks:
   counters as 32-bit doubles), MMU access words to walk all 128 MB,
 - a benchmark suite (`timed`, `utimed`, `times`, `bench`) that measures the
   machine with its own hardware timers, and Conway's **LIFE** game.
+
+#### Keeping your work: blocks on disk
+
+After `blocks`, `BLOCK`, `LOAD`, `LIST` and the editor work on the current
+**volume**, and `FLUSH` writes changed blocks back. On the standalone kernel
+the storage units are:
+
+| Unit | Device | |
+|------|--------|---|
+| 0 | the RAM disk (`forth.dsk`) | a single volume, 8192 blocks; lost at power-off unless saved |
+| 1 | the disk image mounted as the image block device | a disk |
+| 2 | the SD card | a disk |
+
+Under CP/M there is one unit, 0: the block file.
+
+A disk keeps Forth data in a partition of its own, so the same card or image
+can also carry RomWBW and CP/M. The partition is divided into **slices** of
+8 MB (8192 blocks); each slice is one volume and has a 16-character label:
+
+```forth
+.UNITS               \ what each unit holds
+1 MOUNT .SLICES      \ read unit 1's partition, list its slices
+3 1 VOLUME           \ use slice 3 of unit 1
+0 LIST  0 LOAD       \ list and load its block 0
+0 0 VOLUME           \ back to the RAM disk
+```
+
+To set up a disk: `2 1 MKPART` adds a 2-slice Forth partition to unit 1 in
+free space after its existing partitions, and `1 FORMAT` prepares it. A disk
+with no partition table at all must first be given one with `1 NEWMBR`; this
+erases nothing, but it is a separate step so that a disk in some other format
+is not taken over by mistake. `S" PROJECT" 0 LABEL!` names slice 0, and
+`FLUSH` writes it.
+
+Besides 16 × 64 screens, `LOADT` loads ordinary text: lines of any length up
+to 255 characters, ending at the first NUL byte. `n LOADT` starts at block n
+and carries on through the following blocks.
+
+On a PC, `tools/forthdisk.py` creates images, partitions and formats cards and
+images, labels slices, and copies text files and blocks in and out:
+
+```sh
+tools/forthdisk.py create forth.img --slices 4
+tools/forthdisk.py put forth.img 0 0 mycode.fth --text   # then: 0 1 VOLUME 0 LOADT
+tools/forthdisk.py list forth.img
+```
 
 The full word list is [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md). For
 the language itself,

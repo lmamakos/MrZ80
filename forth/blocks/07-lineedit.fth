@@ -11,6 +11,6 @@
 : THRU ( n1 n2 --) 1+ SWAP 2DUP > IF DO I LOAD KEY?
    ABORT" Map halted" LOOP ELSE 2DROP THEN ;
 : CLEANTHRU ( n1 n2 --)  ['] EB   EACH ;
-: COPY ( src dst -- ) FLUSH SWAP BLOCK 2 - !  UPDATE ;
+: COPY ( src dst -- ) SWAP BLOCK SWAP BUFFER B/BUF MOVE UPDATE ;
 : PASTE  ( -- ) \ for pasting text into a block
       16 0 DO  I LINE B/L ACCEPT UPDATE LOOP FLUSH ;

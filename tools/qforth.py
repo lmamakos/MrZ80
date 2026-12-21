@@ -41,10 +41,10 @@ ELF = os.path.join(ROOT, 'ssp/fw/build/mecrisp-ssp-qemu.elf')
 
 
 class QForth:
-    def __init__(self, elf=ELF, loads=(), boot_timeout=10):
+    def __init__(self, elf=ELF, loads=(), boot_timeout=10, mem=8):
         if not os.path.exists(elf):
             sys.exit('qforth: %s missing -- run: make -C ssp/fw qemu  (or --build)' % elf)
-        cmd = ['qemu-system-riscv32', '-M', 'virt', '-cpu', 'rv32', '-m', '8', '-bios', 'none',
+        cmd = ['qemu-system-riscv32', '-M', 'virt', '-cpu', 'rv32', '-m', str(mem), '-bios', 'none',
                '-kernel', elf, '-display', 'none', '-no-reboot', '-serial', 'pty']
         for path, addr in loads:
             cmd += ['-device', 'loader,file=%s,addr=0x%x,force-raw=on' % (path, addr)]

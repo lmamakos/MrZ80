@@ -1,0 +1,681 @@
+; plat-boot.azm -- CamelFORTH platform: bare metal on the MrZ80 core
+;
+; The kernel is loaded at 0000h and runs with no operating system.
+; Console on the serial port (6850-style ACIA at 82h/83h); storage on
+; the RAM disk in SDRAM, the image block device (90h) and the SD card
+; (88h).  Included twice by camel80.azm; see the platform contract
+; there.
+
+ IF PLATSECT EQ 1
+; ==================================================================
+; Origin, restart vectors, end of RAM
+; ==================================================================
+        TITLE  CAMEL80 FORTH (BOOTABLE)
+        ASEG
+        ORG 0000H
+RST0:	DI
+	JP	RESET	; RST 0
+
+	ORG 0008H
+RST8:
+	PUSH AF
+	LD A,08H
+	JP SPURIOUS
+
+	ORG 0010H
+RST10:
+	PUSH AF
+	LD A,10H
+	JP SPURIOUS
+
+	ORG 0018H
+RST18:
+	PUSH AF
+	LD A,18H
+	JP SPURIOUS
+
+	ORG 0020H
+RST20:
+	PUSH AF
+	LD A,20H
+	JP SPURIOUS
+
+	ORG 0028H
+RST28:
+	PUSH AF
+	LD A,28H
+	JP SPURIOUS
+
+	ORG 0030H
+RST30:
+	PUSH AF
+	LD A,30H
+	JP SPURIOUS
+
+	ORG 0038H
+RST38:
+	PUSH AF
+	LD A,38H
+	JP SPURIOUS
+
+	ORG 0066H
+NMIRST:
+	PUSH AF
+	LD A,66H
+	; fall-thru
+
+SPURIOUS:
+	PUSH AF
+	LD HL,SPURMSG
+	CALL puts
+	POP AF
+	CALL puthex
+	HALT
+SPURMSG:
+	DB "Spurious interrupt/RST ",0
+
+; MMU frames 0-2 (48K) are the Forth system's RAM: the dictionary
+; grows up from the kernel, the stacks, user area and TIB sit just
+; below C000h.  Frame 3 (C000h-FFFFh) is left for programs that map
+; other memory into it.
+memtop  MACRO
+        ld hl,0C000h
+        ENDM
+
+ ENDIF ; PLATSECT 1
+
+ IF PLATSECT EQ 2
+; ==================================================================
+; Console: serial port ACIA
+; ==================================================================
+ACIA1$D         equ 083H
+ACIA1$C         equ 082H
+
+;C EMIT     c --    output character to console
+    head EMIT,4,'EMIT',docode
+        LD B,C              ; character to transmit, from TOS
+        LD C,ACIA1$C
+emit1:  IN A,(C)
+        AND 0AH             ; n_cts and TX busy bits
+        JR Z,emit1
+        INC C               ; data port
+        OUT (C),B
+        POP BC              ; new TOS
+        NEXT
+
+;X KEY?     -- f    return true if char waiting
+    head querykey,4,'KEY?',docode
+        PUSH BC             ; raise stack
+        IN A,(ACIA1$C)
+        LD BC,0
+        AND 01h             ; bit zero is data ready
+        JR Z,qkey1
+        DEC BC              ; return -1
+qkey1:	NEXT
+
+;C KEY      -- c    get character from keyboard
+    head KEY,3,'KEY',docode
+	PUSH BC		    ; raise stack
+key1:   IN A,(ACIA1$C)
+        AND 01h             ; bit zero is data ready
+        JR Z,key1
+        IN A,(ACIA1$D)
+        LD C,A
+        LD B,0
+        NEXT
+
+;X BYE     i*x --    re-enable the ROM and restart
+    head bye,3,'bye',docode
+        DI
+        out (39h),A  ; re-enable ROM
+        jp 0
+
+; ------------------------------------------------------------------
+; Start-up and debugging output (routines, not Forth words)
+; ------------------------------------------------------------------
+
+; platinit: sign on and show the registers COLD starts with
+platinit:
+        push hl
+        ld hl,hello
+        call puts
+        call introdump
+        pop hl
+        ret
+
+platputs EQU puts
+
+; platexit: stop for good (an NMI returns to the HALT)
+platexit:
+        di
+platx1: halt
+        jr platx1
+
+putc:
+                push    af
+pc_wait:
+                in      a,(ACIA1$C)
+                and     02h
+                jr      z,pc_wait
+                pop     af
+                out     (ACIA1$D),a
+                ret
+
+puts:
+                ld      a,(hl)
+                or      a
+                ret     z
+                call    putc
+                inc     hl
+                jr      puts
+
+puthex:
+                push    af
+                rrca
+                rrca
+                rrca
+                rrca
+                call    puthexnib
+                pop     af
+                call    puthexnib
+                ret
+
+puthexnib:
+                and     00Fh
+                add     a,090h
+                daa
+                adc     a,040h
+                daa
+                call    putc
+                ret
+
+puthex16:
+                ld      a,h
+                call    puthex
+                ld      a,l
+                call    puthex
+                ret
+
+afmsg: db "CF Regs  AF: ",0
+hlmsg: db ", HL(W): ",0
+demsg: db ", DE(IP): ",0
+bcmsg: db ", BC(TOS): ",0
+ixmsg: db ", IX(RSP): ",0
+iymsg: db ", IY(UP): ",0
+spmsg: db ", SP: ",0
+newline: db 13,10,0
+introdump:
+	push af
+	push hl
+	push hl
+	push af
+	ld hl,afmsg ! call puts !           pop hl ! call puthex16
+	ld hl,hlmsg ! call puts !           pop hl ! call puthex16
+	ld hl,demsg ! call puts ! push de ! pop hl ! call puthex16
+	ld hl,bcmsg ! call puts ! push bc ! pop hl ! call puthex16
+	ld hl,ixmsg ! call puts ! push ix ! pop hl ! call puthex16
+	ld hl,iymsg ! call puts ! push iy ! pop hl ! call puthex16
+	ld hl,spmsg ! call puts ! ld hl,0 ! add hl,sp ! call puthex16
+	ld hl,newline ! call puts
+	pop hl
+	pop af
+	ret
+
+;Z platcold  --        platform start-up run by COLD (nothing here)
+    head PLATCOLD,8,'platcold',docolon
+        DW EXIT
+
+;Z banner    -- c-addr u    sign-on text
+    head BANNER,6,'banner',docolon
+        DW XSQUOTE
+        DB 42,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 bare metal',0Dh,0Ah
+        DW EXIT
+
+; ==================================================================
+; RAM disk
+; ==================================================================
+;  The RAM disk is the top 8 MB of the first 128 MB of SDRAM, preloaded
+;  from the OSD (FC2) with a FORTH block file (forth/blocks/forth.blk).
+;  It starts at physical byte address 0x07800000 (page 7680 x 16 KB):
+;  MrZ80.sv puts a disk download at SDRAM_TOP - (slot+1)*8MB.
+;
+;  The physical base is two 16-bit halves because the assembler
+;  evaluates expressions in 16 bits.
+
+RDBASELO EQU 0000h	; RAM-disk physical base, low  16 bits (0x07800000)
+RDBASEHI EQU 0780h	; RAM-disk physical base, high 16 bits
+RDSECS   EQU 16384	; RAM-disk size in 512-byte sectors (8 MB)
+B$BLK    EQU 1024	; FORTH block size in bytes (16 lines x 64 cols)
+
+; MMU direct-access I/O ports (16-port window based at 0xB0):
+;   0xB8..0xBB  direct-access pointer, bits 7:0 .. 31:24
+;   0xBC        direct-access data port.  Each IN/OUT accesses physical
+;               memory at the pointer, which then increments, so INIR and
+;               OTIR walk forward through memory.
+MMUP0    EQU 0B8h	; direct-access pointer, byte 0
+MMUDAT   EQU 0BCh	; direct-access data port (post-increment)
+
+addressbase:
+     dw RDBASELO,RDBASEHI	; 32-bit RAM-disk base, little-endian
+
+; RD-BASE ( -- a )  address of the 32-bit RAM-disk base, low cell first
+  head rd$base,7,'RD-BASE',docon
+     dw addressbase
+
+; B/BLK ( -- n )  FORTH block size in bytes
+  head slashblk,5,'B/BLK',docon
+     dw B$BLK
+
+; MMU-PTR ( -- port )  MMU direct-access pointer base port (0xB8)
+  head mmuptrport,7,'MMU-PTR',docon
+     dw MMUP0
+
+; MMU-DAT ( -- port )  MMU direct-access data port (0xBC)
+  head mmudatport,7,'MMU-DAT',docon
+     dw MMUDAT
+
+; -------------------------------------------------------------------
+; Benchmark timers (BenchTimer, ports 0C0h-0CFh; see HARDWARE.md).
+; Four 32-bit snapshot channels, four ports each, little-endian:
+;   ch0 0C0h-0C3h  1 ms/tick     ch2 0C8h-0CBh  1 us/tick
+;   ch1 0C4h-0C7h  1 ms/tick     ch3 0CCh-0CFh  1 us/tick
+; An OUT (any value) to a port of a channel latches it; IN returns the
+; latched bytes.  The counters are free-running and never reset, so
+; elapsed time is the difference of two readings as 32-bit unsigned
+; values (correct across a wrap).
+;
+; MS@ and US@ use ch0 and ch2 (so do the disk time-outs, below); ch1
+; and ch3 are left free for programs that want an independent timer.
+; -------------------------------------------------------------------
+TMRMS    EQU 0C0h	; ch0, milliseconds (wraps after ~49.7 days)
+TMRUS    EQU 0C8h	; ch2, microseconds (wraps after ~71.6 minutes)
+
+; MS@ ( -- ud )  milliseconds since the FPGA core was loaded, as an
+;   unsigned double (low cell, then high cell on top).
+  head msfetch,3,'MS@',docode
+	push bc			; old TOS -> param stack
+	out (TMRMS),a		; any write latches ch0
+	in a,(TMRMS)		; bits  7:0
+	ld l,a
+	in a,(TMRMS+1)		; bits 15:8
+	ld h,a
+	push hl			; low cell
+	in a,(TMRMS+2)		; bits 23:16
+	ld c,a
+	in a,(TMRMS+3)		; bits 31:24
+	ld b,a			; high cell = new TOS
+	next
+
+; US@ ( -- ud )  microseconds since the FPGA core was loaded, as an
+;   unsigned double.  Wraps every ~71.6 minutes (2^32 us).
+  head usfetch,3,'US@',docode
+	push bc			; old TOS -> param stack
+	out (TMRUS),a		; any write latches ch2
+	in a,(TMRUS)		; bits  7:0
+	ld l,a
+	in a,(TMRUS+1)		; bits 15:8
+	ld h,a
+	push hl			; low cell
+	in a,(TMRUS+2)		; bits 23:16
+	ld c,a
+	in a,(TMRUS+3)		; bits 31:24
+	ld b,a			; high cell = new TOS
+	next
+
+; RD>MEM ( phys-lo phys-hi c-addr count -- )
+;   Copy 'count' bytes from physical address (phys-hi:phys-lo) to Z-80
+;   memory at c-addr, through the MMU direct-access window.
+  head rdtomem,6,'RD>MEM',docode
+	; DE (IP), IX (RSP) and IY (UP) must be preserved: the work is done
+	; in the alternate register set.  SP is not banked, so the POPs
+	; still take cells off the parameter stack.
+	push bc			; TOS(count) -> param stack
+	exx
+	pop bc			; bc' = count
+	pop hl			; hl' = c-addr
+	pop de			; de' = phys-hi
+	ex (sp),hl		; (sp) <- c-addr ; hl' <- phys-lo
+	push bc			; save count
+	call mmuset		; pointer := de':hl'
+	pop bc			; bc' = count
+	pop hl			; hl' = destination
+	ld d,b			; d' = whole 256-byte chunks
+	ld e,c			; e' = final partial count
+	ld c,MMUDAT
+rdmem1:	ld a,d
+	or a
+	jr z,rdmem2
+	ld b,0			; b'=0 => INIR transfers 256 bytes
+	inir
+	dec d
+	jr rdmem1
+rdmem2:	ld a,e
+	or a
+	jr z,rdmem3
+	ld b,e
+	inir
+rdmem3:	exx
+	pop bc			; new TOS
+	next
+
+; MEM>RD ( phys-lo phys-hi c-addr count -- )
+;   The write counterpart of RD>MEM.
+  head memtord,6,'MEM>RD',docode
+	push bc
+	exx
+	pop bc			; bc' = count
+	pop hl			; hl' = c-addr (source)
+	pop de			; de' = phys-hi
+	ex (sp),hl		; (sp) <- source ; hl' <- phys-lo
+	push bc
+	call mmuset
+	pop bc
+	pop hl
+	ld d,b
+	ld e,c
+	ld c,MMUDAT
+wrmem1:	ld a,d
+	or a
+	jr z,wrmem2
+	ld b,0
+	otir
+	dec d
+	jr wrmem1
+wrmem2:	ld a,e
+	or a
+	jr z,wrmem3
+	ld b,e
+	otir
+wrmem3:	exx
+	pop bc
+	next
+
+; mmuset: set the direct-access pointer to DE:HL (alternate set active).
+mmuset: ld c,MMUP0
+	out (c),l		; bits  7:0
+	inc c
+	out (c),h		; bits 15:8
+	inc c
+	out (c),e		; bits 23:16
+	inc c
+	out (c),d		; bits 31:24
+	ret
+
+; >PHYS ( blk# -- phys-lo phys-hi )
+;   Physical address of FORTH block blk# of the RAM disk:
+;   base + blk# * 1024.
+  head tophys,5,'>PHYS',docode
+	push bc			; blk# -> param stack
+	exx
+	pop bc
+	ld h,b
+	ld l,c			; hl' = blk#
+	ld de,0			; de' = high word
+	ld a,10			; * 1024
+phys1:	add hl,hl
+	ex de,hl
+	adc hl,hl
+	ex de,hl
+	dec a
+	jr nz,phys1
+	ld bc,RDBASELO
+	add hl,bc
+	ex de,hl
+	ld bc,RDBASEHI
+	adc hl,bc
+	ex de,hl
+	push hl			; phys-lo
+	push de			; phys-hi
+	exx
+	pop bc			; new TOS = phys-hi
+	next
+
+;Z BOOTLINE  addr row blk --    64 bytes of row 0-15 of a RAM-disk block
+;   >PHYS ROT 64 * ROT + SWAP ROT 64 RD>MEM ;
+    head BOOTLINE,8,'BOOTLINE',docolon
+        DW tophys,ROT,LIT,64,STAR,ROT,PLUS,SWOP,ROT,LIT,64,rdtomem
+        DW EXIT
+
+; ==================================================================
+; Sector drivers: ( lba addr -- ior ), lba an unsigned double
+; ==================================================================
+; One 512-byte sector between the device and Z-80 memory.  ior is 0,
+; or -1 if the device is absent, refuses the sector or does not
+; answer in time.  These are the drivers the block system (forth/
+; storage) puts in its unit table.
+
+;Z RDSEC@  ud addr -- ior    read RAM-disk sector ud
+;Z RDSEC!  ud addr -- ior    write RAM-disk sector ud
+  head rdsecfetch,6,'RDSEC@',docode
+	xor a
+	jr rdsec
+  head rdsecstore,6,'RDSEC!!',docode
+	ld a,1
+rdsec:	push bc			; addr -> param stack: addr, hi, lo
+	exx
+	ex af,af'		; a' = direction
+	pop hl			; hl' = addr
+	pop bc			; bc' = lba high
+	pop de			; de' = lba low
+	push hl
+	ld a,b
+	or c
+	jr nz,rdsbad		; beyond 32 MB
+	ld a,d
+	cp RDSECS/256
+	jr nc,rdsbad		; beyond the RAM disk
+	ld h,e			; de':hl' := lba * 512 + base
+	ld l,0
+	add hl,hl		; low word; carry = bit 7 of the lba
+	ld a,d
+	rla
+	ld e,a
+	ld d,0
+	ld bc,RDBASELO
+	add hl,bc
+	ex de,hl
+	ld bc,RDBASEHI
+	adc hl,bc
+	ex de,hl
+	call mmuset
+	pop hl			; hl' = addr
+	ld bc,MMUDAT		; b' = 0: 256 bytes per INIR/OTIR
+	ex af,af'
+	or a
+	jr nz,rdsw
+	inir
+	inir
+	jr rdsok
+rdsw:	otir
+	otir
+rdsok:	exx
+	ld bc,0			; ior
+	next
+rdsbad:	pop hl
+	exx
+	ld bc,-1
+	next
+
+; Image block device (90h) and SPI SD card (88h): the same registers.
+;   +0 DATA  +1 STATUS/CONTROL  +2..+5 LBA0..LBA3 (write)
+; STATUS: b7 write byte accepted, b6 read byte ready, b5 block busy,
+;   b4 no image (90h) / card initialising (88h), b2 command rejected.
+; Each byte is moved only when STATUS says it may be.  The whole
+; transfer must finish within SDTMO ms of the call.
+
+SDTMO   EQU 2000
+
+sdport: DB 0		; base port
+sddir:  DB 0		; 0 read, 1 write
+sdlba:  DS 4		; little-endian LBA
+sddead: DW 0		; deadline, low 16 bits of the ms timer
+
+;Z IMGSEC@  ud addr -- ior   read sector of the mounted image (90h)
+;Z IMGSEC!  ud addr -- ior   write sector of the mounted image
+;Z SDSEC@   ud addr -- ior   read sector of the SD card (88h)
+;Z SDSEC!   ud addr -- ior   write sector of the SD card
+  head imgsecfetch,7,'IMGSEC@',docode
+	ld hl,0090h		; h = direction, l = base port
+	jr sdsec
+  head imgsecstore,7,'IMGSEC!!',docode
+	ld hl,0190h
+	jr sdsec
+  head sdsecfetch,6,'SDSEC@',docode
+	ld hl,0088h
+	jr sdsec
+  head sdsecstore,6,'SDSEC!!',docode
+	ld hl,0188h
+sdsec:	ld (sdport),hl		; sdport, sddir
+	push bc			; addr -> param stack: addr, hi, lo
+	exx
+	pop hl			; hl' = addr
+	pop bc			; bc' = lba high
+	pop de			; de' = lba low
+	push hl
+	ld hl,sdlba
+	ld (hl),e
+	inc hl
+	ld (hl),d
+	inc hl
+	ld (hl),c
+	inc hl
+	ld (hl),b
+	call msnow
+	ld de,SDTMO
+	add hl,de
+	ld (sddead),hl
+sdidl:	ld a,(sdport)		; wait until idle
+	inc a
+	ld c,a			; c' = status port
+	in a,(c)
+	ld b,a
+	and 0F0h
+	cp 80h
+	jr z,sdgo
+	ld a,(sdport)
+	cp 90h
+	jr nz,sdidl1
+	bit 4,b
+	jr nz,sdbad		; image device: nothing mounted
+sdidl1:	call sdlate
+	jr c,sdbad
+	jr sdidl
+sdgo:	inc c			; LBA0..LBA3
+	ld hl,sdlba
+	ld b,4
+sdlb:	ld a,(hl)
+	out (c),a
+	inc hl
+	inc c
+	djnz sdlb
+	ld a,(sdport)		; command
+	inc a
+	ld c,a
+	ld a,(sddir)
+	out (c),a
+	pop hl			; hl' = addr
+	ld de,512
+sdbyte:	in a,(c)
+	bit 2,a
+	jr nz,sdbad2		; command rejected
+	ld b,a
+	ld a,(sddir)
+	or a
+	jr nz,sdwr
+	bit 6,b			; read: byte ready?
+	jr z,sdnot
+	dec c
+	in a,(c)
+	ld (hl),a
+	jr sdnext
+sdwr:	ld a,b			; write: byte accepted?
+	and 0E0h
+	cp 0A0h
+	jr nz,sdnot
+	dec c
+	ld a,(hl)
+	out (c),a
+sdnext:	inc c
+	inc hl
+	dec de
+	ld a,d
+	or e
+	jr nz,sdbyte
+	exx
+	ld bc,0			; ior
+	next
+sdnot:	call sdlate
+	jr nc,sdbyte
+	jr sdbad2
+sdbad:	pop hl
+sdbad2:	exx
+	ld bc,-1
+	next
+
+; msnow: HL = low 16 bits of the millisecond timer (ch0).
+msnow:	out (TMRMS),a
+	in a,(TMRMS)
+	ld l,a
+	in a,(TMRMS+1)
+	ld h,a
+	ret
+
+; sdlate: carry set if the deadline has passed.  Keeps BC, DE, HL.
+sdlate:	push de
+	push hl
+	call msnow
+	ld de,(sddead)
+	or a
+	sbc hl,de		; now - deadline, as a signed difference
+	bit 7,h
+	pop hl
+	pop de
+	scf
+	ret z			; not negative: late
+	or a
+	ret
+
+;Z IMGSIZE  -- ud    size of the mounted image in sectors, 0 if none
+  head imgsize,7,'IMGSIZE',docode
+	push bc
+	in a,(95h)		; SIZE0
+	ld l,a
+	in a,(96h)		; SIZE1
+	ld h,a
+	push hl
+	in a,(97h)		; SIZE2
+	ld c,a
+	ld b,0
+	next
+
+;Z RDSIZE  -- ud    size of the RAM disk in sectors
+  head rdsize,6,'RDSIZE',docode
+	push bc
+	ld hl,RDSECS
+	push hl
+	ld bc,0
+	next
+
+;Z NOSIZE  -- ud    a device that cannot report its size: 0
+  head nosize,6,'NOSIZE',docode
+	push bc
+	ld hl,0
+	push hl
+	ld b,h
+	ld c,l
+	next
+
+;Z DEVICES  -- addr n   storage units: n entries of read xt,
+;                       write xt, size xt, kind (forth/storage)
+;   0 the RAM disk (the boot unit), 1 the image device, 2 the SD card
+    head DEVICES,7,'DEVICES',docode
+	push bc
+	ld hl,devtab
+	push hl
+	ld bc,3
+	next
+devtab:	DW rdsecfetch,rdsecstore,rdsize,1
+	DW imgsecfetch,imgsecstore,imgsize,2
+	DW sdsecfetch,sdsecstore,nosize,2
+
+ ENDIF ; PLATSECT 2

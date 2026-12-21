@@ -9,9 +9,9 @@ glossary source files that ship with the port:
 - [`forth/glosshi.txt`](../forth/glosshi.txt) — "Glossary of high-level
   words" (from `CAMEL80D.AZM` and `CAMEL80H.AZM`).
 
-For background on the port (standalone/bare-metal vs. CP/M I/O modules, the
-RAM-disk block device, the toolchain) see
-[`forth/README.md`](../forth/README.md).
+For background on the port (the standalone and CP/M platforms, the
+toolchain) see [`forth/README.md`](../forth/README.md); for the block system
+and the Forth partition on a disk, [`forth/storage/README.md`](../forth/storage/README.md).
 
 ## Guide to stack diagrams
 
@@ -251,6 +251,9 @@ Optional words specified by the ANS Forth document.
 | `TIB` | `-- a-addr` | Terminal Input Buffer |
 | `WITHIN` | `n1\|u1 n2\|u2 n3\|u3 -- f` | Test n2<=n1<n3? |
 | `WORDS` | `--` | List all words in dict. |
+| `CATCH` | `i*x xt -- j*x 0 \| i*x n` | Run xt; return the `THROW` code, 0 if none |
+| `THROW` | `k*x n -- k*x \| i*x n` | Unwind to the latest `CATCH` with code n; 0 does nothing. Uncaught: print `ERROR n` (silent for `ABORT`, `ABORT"` and an unknown word) and return to the prompt |
+| `LOAD` | `i*x n -- j*x` | Interpret block n (bootstrap: blocks 0 and 1 of the boot unit; after `blocks`: any block of the current volume, nesting up to 4 deep). An error names the block and row |
 
 ## Private Extensions
 
@@ -274,6 +277,12 @@ are not specified by the ANS document; others are useful functions.
 | `>DIGIT` | `n -- c` | Convert to 0..9A..Z |
 | `>L` | `x -- L: -- x` | Move to Leave stack |
 | `?ABORT` | `f c-addr u --` | Abort & print msg |
+| `.ERROR` | `n --` | Report an uncaught `THROW` code |
+| `BANNER` | `-- c-addr u` | The sign-on text (platform) |
+| `BOOTLINE` | `addr row blk --` | Read 64 bytes, row 0-15 of block blk of the boot unit (platform) |
+| `DEVICES` | `-- addr n` | The platform's storage units: n entries of read xt, write xt, size xt, kind |
+| `HANDLER` | `-- a-addr` | The latest `CATCH` frame |
+| `INIT` | `--` | `0 LOAD 1 LOAD` |
 | `?DNEGATE` | `d1 n -- d2` | Negate d1 if n negative |
 | `?NEGATE` | `n1 n2 -- n3` | Negate n1 if n2 negative |
 | `?NUMBER` | `c-addr -- n -1` | Convert string->number |
@@ -306,3 +315,67 @@ are not specified by the ANS document; others are useful functions.
 | `UINIT` | `-- addr` | Initial values for user area |
 | `UMAX` | `u1 u2 -- u` | Unsigned maximum |
 | `UMIN` | `u1 u2 -- u` | Unsigned minimum |
+
+## Platform words
+
+Console words (`EMIT`, `KEY`, `KEY?`, `bye`) come from the platform file;
+these are the storage drivers each provides. A sector driver moves one
+512-byte sector, `ud addr -- ior` (ior 0 = done, -1 = failed).
+
+| Word | Stack Effect | Platform | Description |
+|------|--------------|----------|-------------|
+| `RDSEC@` `RDSEC!` | `ud addr -- ior` | standalone | RAM-disk sector |
+| `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone | sector of the mounted disk image (ports 90h-97h) |
+| `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone | sector of the SD card (ports 88h-8Fh) |
+| `IMGSIZE` | `-- ud` | standalone | sectors in the mounted image, 0 if none |
+| `RDSIZE` | `-- ud` | standalone | sectors in the RAM disk |
+| `NOSIZE` | `-- 0 0` | standalone | the size of a device that cannot report it |
+| `CPMSEC@` `CPMSEC!` | `ud addr -- ior` | CP/M | sector of the block file |
+| `CPMSIZE` | `-- ud` | CP/M | sectors in the block file |
+
+# Words Loaded from Blocks
+
+`blocks` loads the block system (blocks 64-98), shared with the SSP monitor.
+See [`forth/storage/README.md`](../forth/storage/README.md) for the units,
+volumes and the disk layout.
+
+## Blocks and volumes
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `BLOCK` | `n -- addr` | Block n of the current volume, read if need be |
+| `BUFFER` | `n -- addr` | A buffer for block n, not read |
+| `UPDATE` | `--` | Mark the last block as changed |
+| `SAVE-BUFFERS` `FLUSH` | `--` | Write changed blocks (`FLUSH` also empties the buffers) |
+| `EMPTY-BUFFERS` | `--` | Forget all buffers, changed or not |
+| `VOLUME` | `s u --` | Use slice s of unit u (`META`, -1: the metadata area; 0 on a fixed unit) |
+| `VOL.` | `--` | Show the current volume |
+| `.UNITS` | `--` | Show each unit and what it holds |
+| `MOUNT` | `u --` | Read unit u's partition table and header |
+| `UNIT!` | `rd wr sz kind u --` | Register a unit (kind 1 fixed, 2 MBR disk) |
+| `BLK-INIT` | `--` | Register the platform's units, use unit 0 |
+
+## Loading source
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `LOAD` | `i*x n -- j*x` | Interpret block n: 16 rows of 64 characters |
+| `THRU` | `i*x n1 n2 -- j*x` | `LOAD` blocks n1 to n2 |
+| `LIST` | `n --` | Show block n |
+| `LOADT` | `i*x n -- j*x` | Interpret text from block n on: lines end with LF (or CR LF), the text with a NUL |
+| `LOAD-UNTIL` | `i*x n c -- j*x` | As `LOADT`, also ending at character c |
+| `LISTT` `LIST-UNTIL` | `n --` `n c --` | Show such text |
+
+## The Forth partition
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `NEWMBR` | `u --` | Give a disk with no partition table an empty one |
+| `MKPART` | `n u --` | Add an n-slice Forth partition in free space |
+| `FORMAT` | `u --` | Write the header and an empty slice table |
+| `REFORMAT` | `u --` | `FORMAT` over an existing header |
+| `SLICES` | `-- n` | Slices on the current volume's unit |
+| `.SLICES` | `--` | List them: label, generation |
+| `LABEL@` `LABEL!` | `s -- addr u` `addr u s --` | Slice s's label (16 characters) |
+| `GEN@` `GEN!` | `s -- ud` `ud s --` | Slice s's generation number |
+| `SFLAGS@` `SFLAGS!` | `s -- u` `u s --` | Slice s's flags |
