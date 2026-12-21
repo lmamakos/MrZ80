@@ -1155,6 +1155,21 @@ not by the SSP firmware.
 * **Reference:** user tour `doc/OVERVIEW.md` §6; design `doc/SSP_DESIGN.md`;
   live state `doc/SSP_STATUS.md`; register map `doc/SSP_REGS.md`.
 
+## Undocumented Z-80 instructions
+
+Besides the documented instruction set, the T80 core executes the
+undocumented Z-80 instructions that real software relies on, among them the
+`IXH`/`IXL`/`IYH`/`IYL` register halves, `SLL`, and the `DD CB d op` /
+`FD CB d op` forms whose op names a register (`op & 7 /= 6`).  Those operate
+on `(IX+d)` / `(IY+d)` like the `op & 7 = 6` form, and the rotates, shifts,
+`SET` and `RES` also copy the result into the register (`DD CB d 00` is
+`RLC (IX+d),B`), in the same 23 T; `BIT b,(IX+d)` with any register field is
+`BIT b,(IX+d)`, 20 T.  One difference from a Zilog part remains: the
+internal `MEMPTR` register is not modelled, so `BIT b,(HL)` and
+`BIT b,(IX+d)` leave flag bits 3 and 5 at 0, where a Zilog Z-80 copies
+them from `MEMPTR`.  `sim/run_z80ref.sh` checks all 1024 `DD`/`FD CB` cases,
+and the flags of `LD A,I` / `LD A,R`, against a reference emulator.
+
 ## Custom CPU instructions
 
 The T80 Z-80 core (`Components/Z80/T80_MCode.vhd`, `T80.vhd`) implements

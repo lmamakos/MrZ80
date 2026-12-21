@@ -89,6 +89,7 @@ entity T80_MCode is
 		F				: in std_logic_vector(7 downto 0);
 		NMICycle		: in std_logic;
 		IntCycle		: in std_logic;
+		XY_State		: in std_logic_vector(1 downto 0);
 		MCycles			: out std_logic_vector(2 downto 0);
 		TStates			: out std_logic_vector(2 downto 0);
 		Prefix			: out std_logic_vector(1 downto 0); -- None,BC,ED,DD/FD
@@ -97,6 +98,7 @@ entity T80_MCode is
 		IncDec_16		: out std_logic_vector(3 downto 0); -- BC,DE,HL,SP   0 is inc
 		IncDec_IX		: out std_logic; -- custom: IncDec_16 "x110" targets IX instead of HL
 		PC_To_RP		: out std_logic_vector(2 downto 0); -- custom: "1rr" writes PC to pair rr (BC,DE) at T2
+		XYbit_undoc		: out std_logic; -- DD/FD CB d r (r /= 6): ALU on (XY+d), result to r and memory
 		Read_To_Reg		: out std_logic;
 		Read_To_Acc		: out std_logic;
 		Set_BusA_To	: out std_logic_vector(3 downto 0); -- B,C,D,E,H,L,DI/DB,A,SP(L),SP(M),0,F
@@ -191,7 +193,7 @@ architecture rtl of T80_MCode is
 
 begin
 
-	process (IR, ISet, MCycle, F, NMICycle, IntCycle)
+	process (IR, ISet, MCycle, F, NMICycle, IntCycle, XY_State)
 		variable DDD : std_logic_vector(2 downto 0);
 		variable SSS : std_logic_vector(2 downto 0);
 		variable DPair : std_logic_vector(1 downto 0);
@@ -214,6 +216,7 @@ begin
 		IncDec_16 <= "0000";
 		IncDec_IX <= '0';
 		PC_To_RP <= "000";
+		XYbit_undoc <= '0';
 		Read_To_Acc <= '0';
 		Read_To_Reg <= '0';
 		Set_BusB_To <= "0000";
@@ -1369,10 +1372,29 @@ begin
 				-- SRA r
 				-- SRL r
 				-- SLL r (Undocumented) / SWAP r
-				if MCycle = "001" then
-					ALU_Op <= "1000";
-					Read_To_Reg <= '1';
-					Save_ALU <= '1';
+				if XY_State = "00" then
+					if MCycle = "001" then
+						ALU_Op <= "1000";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+					end if;
+				else
+				-- RLC/RRC/RL/RR/SLA/SRA/SLL/SRL (IX+d),r, undocumented
+					MCycles <= "011";
+					XYbit_undoc <= '1';
+					case to_integer(unsigned(MCycle)) is
+					when 1 | 7 =>
+						Set_Addr_To <= aXY;
+					when 2 =>
+						ALU_Op <= "1000";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+						Set_Addr_To <= aXY;
+						TStates <= "100";
+					when 3 =>
+						Write <= '1';
+					when others =>
+					end case;
 				end if;
 			when "00000110"|"00010110"|"00001110"|"00011110"|"00101110"|"00111110"|"00100110"|"00110110" =>
 				-- RLC (HL)
@@ -1406,9 +1428,23 @@ begin
 				|"01110000"|"01110001"|"01110010"|"01110011"|"01110100"|"01110101"|"01110111"
 				|"01111000"|"01111001"|"01111010"|"01111011"|"01111100"|"01111101"|"01111111" =>
 				-- BIT b,r
-				if MCycle = "001" then
-					Set_BusB_To(2 downto 0) <= IR(2 downto 0);
-					ALU_Op <= "1001";
+				if XY_State = "00" then
+					if MCycle = "001" then
+						Set_BusB_To(2 downto 0) <= IR(2 downto 0);
+						ALU_Op <= "1001";
+					end if;
+				else
+				-- BIT b,(IX+d) with r /= 6, undocumented
+					MCycles <= "010";
+					XYbit_undoc <= '1';
+					case to_integer(unsigned(MCycle)) is
+					when 1 | 7 =>
+						Set_Addr_To <= aXY;
+					when 2 =>
+						ALU_Op <= "1001";
+						TStates <= "100";
+					when others =>
+					end case;
 				end if;
 			when "01000110"|"01001110"|"01010110"|"01011110"|"01100110"|"01101110"|"01110110"|"01111110" =>
 				-- BIT b,(HL)
@@ -1430,10 +1466,29 @@ begin
 				|"11110000"|"11110001"|"11110010"|"11110011"|"11110100"|"11110101"|"11110111"
 				|"11111000"|"11111001"|"11111010"|"11111011"|"11111100"|"11111101"|"11111111" =>
 				-- SET b,r
-				if MCycle = "001" then
-					ALU_Op <= "1010";
-					Read_To_Reg <= '1';
-					Save_ALU <= '1';
+				if XY_State = "00" then
+					if MCycle = "001" then
+						ALU_Op <= "1010";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+					end if;
+				else
+				-- SET b,(IX+d),r, undocumented
+					MCycles <= "011";
+					XYbit_undoc <= '1';
+					case to_integer(unsigned(MCycle)) is
+					when 1 | 7 =>
+						Set_Addr_To <= aXY;
+					when 2 =>
+						ALU_Op <= "1010";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+						Set_Addr_To <= aXY;
+						TStates <= "100";
+					when 3 =>
+						Write <= '1';
+					when others =>
+					end case;
 				end if;
 			when "11000110"|"11001110"|"11010110"|"11011110"|"11100110"|"11101110"|"11110110"|"11111110" =>
 				-- SET b,(HL)
@@ -1460,10 +1515,29 @@ begin
 				|"10110000"|"10110001"|"10110010"|"10110011"|"10110100"|"10110101"|"10110111"
 				|"10111000"|"10111001"|"10111010"|"10111011"|"10111100"|"10111101"|"10111111" =>
 				-- RES b,r
-				if MCycle = "001" then
-					ALU_Op <= "1011";
-					Read_To_Reg <= '1';
-					Save_ALU <= '1';
+				if XY_State = "00" then
+					if MCycle = "001" then
+						ALU_Op <= "1011";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+					end if;
+				else
+				-- RES b,(IX+d),r, undocumented
+					MCycles <= "011";
+					XYbit_undoc <= '1';
+					case to_integer(unsigned(MCycle)) is
+					when 1 | 7 =>
+						Set_Addr_To <= aXY;
+					when 2 =>
+						ALU_Op <= "1011";
+						Read_To_Reg <= '1';
+						Save_ALU <= '1';
+						Set_Addr_To <= aXY;
+						TStates <= "100";
+					when 3 =>
+						Write <= '1';
+					when others =>
+					end case;
 				end if;
 			when "10000110"|"10001110"|"10010110"|"10011110"|"10100110"|"10101110"|"10110110"|"10111110" =>
 				-- RES b,(HL)

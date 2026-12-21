@@ -225,6 +225,8 @@ architecture rtl of T80 is
 	signal IncDec_16		: std_logic_vector(3 downto 0);
 	signal IncDec_IX		: std_logic;	-- custom: 16-bit inc/dec of "HL" goes to IX
 	signal PC_To_RP			: std_logic_vector(2 downto 0);	-- custom: "1rr" writes PC to pair rr at T2
+	signal XYbit_undoc		: std_logic;	-- DD/FD CB d r: operate on (XY+d), copy to r
+	signal ALU_IR			: std_logic_vector(5 downto 0);
 	signal Prefix			: std_logic_vector(1 downto 0);
 	signal Read_To_Acc		: std_logic;
 	signal Read_To_Reg		: std_logic;
@@ -340,6 +342,7 @@ begin
 			F => F,
 			NMICycle => NMICycle,
 			IntCycle => IntCycle,
+			XY_State => XY_State,
 			MCycles => MCycles_d,
 			TStates => TStates,
 			Prefix => Prefix,
@@ -348,6 +351,7 @@ begin
 			IncDec_16 => IncDec_16,
 			IncDec_IX => IncDec_IX,
 			PC_To_RP => PC_To_RP,
+			XYbit_undoc => XYbit_undoc,
 			Read_To_Acc => Read_To_Acc,
 			Read_To_Reg => Read_To_Reg,
 			Set_BusB_To => Set_BusB_To,
@@ -389,6 +393,9 @@ begin
 			NoRead => NoRead,
 			Write => Write);
 
+	-- DD/FD CB d r: BIT sets X/Y as for BIT b,(IX+d) whatever r is
+	ALU_IR <= IR(5 downto 3) & "110" when XYbit_undoc = '1' else IR(5 downto 0);
+
 	alu : T80_ALU
 		generic map(
 			Mode => Mode,
@@ -404,7 +411,7 @@ begin
 			Arith16 => Arith16_r,
 			Z16 => Z16_r,
 			ALU_Op => ALU_Op_r,
-			IR => IR(5 downto 0),
+			IR => ALU_IR,
 			ISet => ISet,
 			BusA => BusA,
 			BusB => BusB,
@@ -687,12 +694,33 @@ begin
 
 				if Special_LD(2) = '1' then
 					case Special_LD(1 downto 0) is
+					-- LD A,I / LD A,R: S, Z, 5 and 3 from the value, H = N = 0, P/V = IFF2
 					when "00" =>
 						ACC <= I;
 						F(Flag_P) <= IntE_FF2;
+						F(Flag_S) <= I(7);
+						if I = x"00" then
+							F(Flag_Z) <= '1';
+						else
+							F(Flag_Z) <= '0';
+						end if;
+						F(Flag_Y) <= I(5);
+						F(Flag_X) <= I(3);
+						F(Flag_H) <= '0';
+						F(Flag_N) <= '0';
 					when "01" =>
 						ACC <= std_logic_vector(R);
 						F(Flag_P) <= IntE_FF2;
+						F(Flag_S) <= R(7);
+						if R = x"00" then
+							F(Flag_Z) <= '1';
+						else
+							F(Flag_Z) <= '0';
+						end if;
+						F(Flag_Y) <= R(5);
+						F(Flag_X) <= R(3);
+						F(Flag_H) <= '0';
+						F(Flag_N) <= '0';
 					when "10" =>
 						I <= ACC;
 					when others =>
@@ -775,6 +803,10 @@ begin
 					F <= Save_Mux;
 				when others =>
 				end case;
+				-- DD/FD CB d r: the result goes to r (above) and to (XY+d)
+				if XYbit_undoc = '1' then
+					DO <= ALU_Q;
+				end if;
 			end if;
 
 		end if;
@@ -1034,6 +1066,11 @@ begin
 			when others =>
 				BusB <= "--------";
 			end case;
+			-- DD/FD CB d r: the ALU works on the byte read from (XY+d)
+			if XYbit_undoc = '1' then
+				BusA <= DI_Reg;
+				BusB <= DI_Reg;
+			end if;
 			end if;
 		end if;
 	end process;

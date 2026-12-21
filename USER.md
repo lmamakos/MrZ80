@@ -1075,7 +1075,10 @@ The T80 core implements a few extra instructions in previously-undefined
 `ED`-prefixed slots — on a stock Z-80 (and any other software) they are
 harmless 2-byte NOPs. None of them affect the flags. They exist to speed up
 threaded Forth, and the disassemblers in this project (§9.3, §12) print them
-by name:
+by name. Apart from these the CPU is a Z-80, including the undocumented
+instructions software relies on (the `IXH`/`IXL` halves, `SLL`, and the
+`DD CB`/`FD CB` forms that copy the result into a register); `HARDWARE.md`
+§"Undocumented Z-80 instructions" has the details:
 
 | Mnemonic | Encoding | Operation | T-states | Stock-Z80 equivalent |
 |----------|----------|-----------|---------:|----------------------|

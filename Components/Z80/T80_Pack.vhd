@@ -141,6 +141,7 @@ package T80_Pack is
 		F				: in std_logic_vector(7 downto 0);
 		NMICycle		: in std_logic;
 		IntCycle		: in std_logic;
+		XY_State		: in std_logic_vector(1 downto 0);
 		MCycles			: out std_logic_vector(2 downto 0);
 		TStates			: out std_logic_vector(2 downto 0);
 		Prefix			: out std_logic_vector(1 downto 0); -- None,BC,ED,DD/FD
@@ -149,6 +150,7 @@ package T80_Pack is
 		IncDec_16		: out std_logic_vector(3 downto 0); -- BC,DE,HL,SP   0 is inc
 		IncDec_IX		: out std_logic; -- custom: IncDec_16 "x110" targets IX instead of HL
 		PC_To_RP		: out std_logic_vector(2 downto 0); -- custom: "1rr" writes PC to pair rr (BC,DE) at T2
+		XYbit_undoc		: out std_logic; -- DD/FD CB d r (r /= 6): ALU on (XY+d), result to r and memory
 		Read_To_Reg		: out std_logic;
 		Read_To_Acc		: out std_logic;
 		Set_BusA_To	: out std_logic_vector(3 downto 0); -- B,C,D,E,H,L,DI/DB,A,SP(L),SP(M),0,F
