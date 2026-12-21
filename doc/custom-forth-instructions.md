@@ -500,17 +500,19 @@ body.
 Two more `ED`-page instructions replace the whole sequence and *are* the
 code field:
 
-- **`F_ENTER` (`ED 93 00`, 20 T):** push DE (the instruction pointer)
+- **`F_ENTER` (`ED 90`, 20 T):** push DE (the instruction pointer)
   on the IX return stack, set DE to the word's body, then `NEXT`.
-- **`F_DOVAR` (`ED 94 00`, 21 T):** push BC (the top of stack) on the
+- **`F_DOVAR` (`ED 91`, 21 T):** push BC (the top of stack) on the
   data stack, set BC to the word's body, then `NEXT`.
 
-The third byte is a pad, so that every code field stays 3 bytes long,
-the size of a `CALL`; `>BODY`, `DOES>`, `DEFER` and friends never need
-to know which kind of word they are looking at.  The pad costs nothing:
-it is never read.  The CPU steps the PC over it during the first write
-cycle, while the address bus is busy with the IX or SP push.  A 2-byte
-form would save a byte per colon definition but not a single cycle.
+Both take the word's body to begin 3 bytes after the start of the
+instruction, where it begins after a `CALL`, so `>BODY`, `DOES>`,
+`DEFER` and friends never need to know which kind of word they are
+looking at.  The byte between the 2-byte opcode and the body costs
+nothing: it is never read.  The CPU steps the PC over it during the first
+write cycle, while the address bus is busy with the IX or SP push.
+Putting the body right after the opcode would save a byte per colon
+definition but not a single cycle.
 
 ### The VHDL side, part three
 
@@ -543,8 +545,8 @@ A third build define, `CUSTCF`, selects the new code fields through one
 macro, `codefld`, used by the header macros, and through `!CF`, which
 lays down a code field at run time (for `:`, `CREATE` and `VARIABLE`).
 `camelf.bin` is built with all three defines.  The startup check gains a
-test of `F_DOVAR`, which can be made safe on an old core: there, `ED 94 00`
-runs as NOPs straight into the word's body, which holds a jump to the error
+test of `F_DOVAR`, which can be made safe on an old core: there, `ED 91`
+runs as a NOP straight into the word's body, which holds a jump to the error
 message.  `SEE` and the disassembler know the new code fields.
 
 ### Results

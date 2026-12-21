@@ -19,8 +19,8 @@ from parse import parse
 
 BASE = cases.BASE
 REG = "BCDEHL.A"
-CUSTOM = {0x92: "F_NEXT", 0x93: "F_ENTER", 0x94: "F_DOVAR"}
-CUSTLEN = {0x93: 3, 0x94: 3}                            # ED op pad; others 2
+CUSTOM = {0x92: "F_NEXT", 0x90: "F_ENTER", 0x91: "F_DOVAR"}
+CUSTLEN = {0x90: 3, 0x91: 3}                            # ED op pad; others 2
 for rp, hi in (("BC", 0xC), ("DE", 0xD), ("HL", 0xE)):
     CUSTOM[hi << 4 | 5] = "PUSHIX " + rp
     CUSTOM[hi << 4 | 1] = "POPIX " + rp

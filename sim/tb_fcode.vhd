@@ -1,5 +1,5 @@
 -- tb_fcode.vhd - self-checking GHDL testbench for the custom code-field
--- instructions F_ENTER (ED 93 00) and F_DOVAR (ED 94 00) in
+-- instructions F_ENTER (ED 90) and F_DOVAR (ED 91) in
 -- Components/Z80/T80_MCode.vhd and T80.vhd.
 --
 -- A bare T80s core (Mode 0) runs the payload assembled from sim/tb_fcode.asm

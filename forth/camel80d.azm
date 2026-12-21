@@ -92,7 +92,7 @@ noop:   next
 ; append CALL adrs or JUMP adrs.
   IFDEF CUSTCF
 ; With CUSTCF, docolon and dovar (=docreate) code fields are
-; the custom instructions ED 93 00 / ED 94 00, as laid down by
+; the custom instructions ED 90 00 / ED 91 00, as laid down by
 ; the codefld macro; any other action is CALL adrs.
     head STORECF,3,'!!CF',docode
         pop hl          ; action adrs; BC = cfa
@@ -102,13 +102,13 @@ noop:   next
         ld bc,docolon
         or a
         sbc hl,bc
-        ld a,093h       ; F_ENTER
+        ld a,090h       ; F_ENTER
         jr z,stcf2
         add hl,bc
         ld bc,dovar
         or a
         sbc hl,bc
-        ld a,094h       ; F_DOVAR
+        ld a,091h       ; F_DOVAR
         jr z,stcf2
         add hl,bc
         ex de,hl        ; HL = cfa, DE = action

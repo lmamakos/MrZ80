@@ -48,7 +48,7 @@ MEM_HL = {0x34, 0x35, 0x36} | {op for op in range(0x40, 0xC0)           # (HL), 
                                if op != 0x76 and (op & 7 == 6 or op & 0xF8 == 0x70)}
 ED_SKIP = {op for op in range(0x40, 0x80) if op & 7 in (0, 1, 5)}       # IN, OUT, RETN/RETI
 ED_SKIP |= {op for op in range(0xA0, 0xC0) if op & 7 in (2, 3)}         # block I/O
-ED_SKIP |= {0x92, 0x93, 0x94}                                           # custom opcodes
+ED_SKIP |= {0x90, 0x91, 0x92}                                           # custom opcodes
 ED_IMM16 = {op for op in range(0x40, 0x80) if op & 7 == 3}
 NN = [0x0E, 0xC0]                       # C00Eh, inside the compared memory
 BIT_HL = {'CB %02X' % op for op in range(0x46, 0x80, 8)}

@@ -1,7 +1,7 @@
 ; tb_fcode.asm - test payload for sim/tb_fcode.vhd
 ;
-; Exercises the custom code-field instructions F_ENTER (ED 93 00) and
-; F_DOVAR (ED 94 00) on a bare T80s core, alone, in a small threaded
+; Exercises the custom code-field instructions F_ENTER (ED 90) and
+; F_DOVAR (ED 91) on a bare T80s core, alone, in a small threaded
 ; program together with F_NEXT and PUSHIX/POPIX, and in the EXX bank.
 ; Each test stores what it observes into the RESULTS area at 8000h; the
 ; VHDL testbench compares that area against its table of expected values
@@ -18,10 +18,10 @@ FNEXT   MACRO
         db 0EDh,092h
         ENDM
 FENTER  MACRO
-        db 0EDh,093h,0
+        db 0EDh,090h,0
         ENDM
 FDOVAR  MACRO
-        db 0EDh,094h,0
+        db 0EDh,091h,0
         ENDM
 POPIXDE MACRO
         db 0EDh,0D1h

@@ -112,7 +112,7 @@ class TickTracker:
 class CustomOps:
     """The MrZ80 core's custom FORTH instructions: F_NEXT (ED 92) and
     PUSHIX/POPIX (ED C5/D5/E5, ED C1/D1/E1), 14 T-states each, and the code
-    fields F_ENTER (ED 93 00, 20 T) and F_DOVAR (ED 94 00, 21 T).
+    fields F_ENTER (ED 90, 20 T) and F_DOVAR (ED 91, 21 T).
 
     A breakpoint is set on every such byte sequence in the loaded image.  A
     breakpoint on bytes that are data or part of another instruction never
@@ -138,7 +138,7 @@ class CustomOps:
                                             or image[i + 1] in self.PUSH
                                             or image[i + 1] in self.POP)}
         cf = {base + i for i in range(len(image) - 2)
-              if image[i] == 0xED and image[i + 1] in (0x93, 0x94)
+              if image[i] == 0xED and image[i + 1] in (0x90, 0x91)
               and image[i + 2] == 0}
         self.jphl = ({base + i for i in range(len(image)) if image[i] == 0xE9}
                      if cf else set())
@@ -152,9 +152,9 @@ class CustomOps:
         while True:
             pc = m.pc
             op = mem[(pc + 1) & 0xFFFF]
-            if mem[pc] == 0xED and op in (0x93, 0x94) and mem[(pc + 2) & 0xFFFF] == 0:
+            if mem[pc] == 0xED and op in (0x90, 0x91) and mem[(pc + 2) & 0xFFFF] == 0:
                 pfa = (pc + 3) & 0xFFFF
-                if op == 0x93:                  # F_ENTER: IP to the return stack
+                if op == 0x90:                  # F_ENTER: IP to the return stack
                     de, ix = m.de, (m.ix - 2) & 0xFFFF
                     mem[ix] = de & 255
                     mem[(ix + 1) & 0xFFFF] = de >> 8

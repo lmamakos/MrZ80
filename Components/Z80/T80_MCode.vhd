@@ -1578,7 +1578,7 @@ begin
 
 				|"10000000"|"10000001"|"10000010"|"10000011"|"10000100"|"10000101"|"10000110"|"10000111"
 				|"10001000"|"10001001"|"10001010"|"10001011"|"10001100"|"10001101"|"10001110"|"10001111"
-				|"10010000"|"10010001"|                                  "10010101"|"10010110"|"10010111"
+				|                                 "10010011"|"10010100"|"10010101"|"10010110"|"10010111"
 				|"10011000"|"10011001"|"10011010"|"10011011"|"10011100"|"10011101"|"10011110"|"10011111"
 				|                                            "10100100"|"10100101"|"10100110"|"10100111"
 				|                                            "10101100"|"10101101"|"10101110"|"10101111"
@@ -1896,19 +1896,20 @@ begin
                                   when others => null;
                                 end case;
 
-			when "10010011" =>	-- ED 93
+			when "10010000" =>	-- ED 90
 				-- F_ENTER (custom), the code field of a CamelFORTH colon
-				-- definition, written ED 93 00   [20 T total]
+				-- definition   [20 T total]
 				--   IX <- IX - 1 ; (IX) <- D
 				--   IX <- IX - 1 ; (IX) <- E      (PUSHIX DE: save the IP)
-				--   DE <- PC = code field + 3     (the new IP)
+				--   DE <- address of the ED + 3   (the new IP)
 				--   PC <- (DE) ; DE <- DE + 2     (F_NEXT)
 				-- Replaces CALL docolon / PUSHIX DE / POP DE / F_NEXT (55 T).
-				-- The third byte is a pad that keeps every code field 3
-				-- bytes long; it is never fetched, only stepped over by
-				-- Inc_PC during the first write cycle, whose address comes
-				-- from IX.  Flags, BC and HL untouched; DE and the push use
-				-- the current (EXX) bank, IX is not banked.
+				-- The body starts 3 bytes after the ED, so that a code
+				-- field is as long as a CALL.  The byte after the opcode is
+				-- never fetched, only stepped over by Inc_PC during the
+				-- first write cycle, whose address comes from IX.  Flags,
+				-- BC and HL untouched; DE and the push use the current
+				-- (EXX) bank, IX is not banked.
 				--
 				-- Datapath: PC_To_RP writes PC into a register pair in one
 				-- step at T2, after the pushed byte is latched into DO (T1)
@@ -1925,7 +1926,7 @@ begin
 					Write <= '1';			-- (IX_old - 1) <- D
 					IncDec_16 <= "1110";		-- end-T2: IX <- IX - 2
 					IncDec_IX <= '1';
-					Inc_PC <= '1';			-- T2: step over the pad
+					Inc_PC <= '1';			-- T2: step over the byte after the opcode
 					Set_Addr_To <= aIX;		-- end-T3: A <- IX - 2
 					Set_BusB_To <= "0011";		-- E
 				when 3 =>
@@ -1943,16 +1944,16 @@ begin
 				when others => null;
 				end case;
 
-			when "10010100" =>	-- ED 94
+			when "10010001" =>	-- ED 91
 				-- F_DOVAR (custom), the code field of a CamelFORTH VARIABLE
-				-- or CREATEd word, written ED 94 00   [21 T total]
+				-- or CREATEd word   [21 T total]
 				--   SP <- SP - 1 ; (SP) <- B
 				--   SP <- SP - 1 ; (SP) <- C      (PUSH BC: the old TOS)
-				--   BC <- PC = code field + 3     (the parameter field, new TOS)
+				--   BC <- address of the ED + 3   (the parameter field, new TOS)
 				--   PC <- (DE) ; DE <- DE + 2     (F_NEXT)
 				-- Replaces CALL dovar / POP HL / PUSH BC / LD B,H / LD C,L /
 				-- F_NEXT (60 T).  The push follows PUSH qq (5 T opcode
-				-- fetch, SP is not in the register file), the pad is stepped
+				-- fetch, SP is not in the register file), the byte is stepped
 				-- over as in F_ENTER and the rest is F_ENTER's tail with BC
 				-- as the target pair.  Flags and HL untouched.
 				MCycles <= "101";
@@ -1965,7 +1966,7 @@ begin
 				when 2 =>
 					Write <= '1';			-- (SP_old - 1) <- B
 					IncDec_16 <= "1111";		-- T2: SP <- SP - 2
-					Inc_PC <= '1';			-- T2: step over the pad
+					Inc_PC <= '1';			-- T2: step over the byte after the opcode
 					Set_Addr_To <= aSP;
 					Set_BusB_To <= "0001";		-- C
 				when 3 =>

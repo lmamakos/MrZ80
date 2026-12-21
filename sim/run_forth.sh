@@ -6,7 +6,7 @@
 #   stock     - no custom instructions (runs on any Z-80)
 #   next      - -D CUSTNEXT            (custom NEXT, ED 92)
 #   nextrsp   - -D CUSTNEXT -D CUSTRSP (custom NEXT + PUSHIX/POPIX)
-#   nextrspcf - nextrsp + -D CUSTCF    (+ ENTER/DOVAR code fields, ED 93/94;
+#   nextrspcf - nextrsp + -D CUSTCF    (+ ENTER/DOVAR code fields, ED 90/91;
 #                                       the camelf.bin build)
 # runs each through sim/tb_forth.vhd, and diffs the transcripts after the
 # boot banner (which legitimately differs between variants).

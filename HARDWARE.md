@@ -1221,29 +1221,29 @@ core) these opcodes execute as 2-byte NOPs.  None of them affect the flags.
 | Mnemonic    | Encoding | Operation                                              | T-states | Replaces (stock Z-80)                                   |
 |-------------|----------|--------------------------------------------------------|---------:|---------------------------------------------------------|
 | `F_NEXT`    | `ED 92`  | `PC <- (DE)`, `DE <- DE + 2`                           | 14 | `ex de,hl` / `ld e,(hl)` / `inc hl` / `ld d,(hl)` / `inc hl` / `ex de,hl` / `jp (hl)` (38 T, 7 bytes) |
+| `F_ENTER`   | `ED 90 xx`  | `(IX-1) <- D`, `(IX-2) <- E`, `IX <- IX - 2`; `DE <-` the instruction's address + 3; then as `F_NEXT` | 20 | the code field `call docolon` and `docolon`'s `PUSHIX DE` / `pop de` / `F_NEXT` (55 T) |
+| `F_DOVAR`   | `ED 91 xx`  | `(SP-1) <- B`, `(SP-2) <- C`, `SP <- SP - 2`; `BC <-` the instruction's address + 3; then as `F_NEXT` | 21 | the code field `call dovar` and `dovar`'s `pop hl` / `push bc` / `ld b,h` / `ld c,l` / `F_NEXT` (60 T) |
 | `PUSHIX BC` | `ED C5`  | `(IX-1) <- B`, `(IX-2) <- C`, `IX <- IX - 2`           | 14 | `dec ix` / `ld (ix+0),b` / `dec ix` / `ld (ix+0),c` (58 T, 10 bytes) |
 | `PUSHIX DE` | `ED D5`  | `(IX-1) <- D`, `(IX-2) <- E`, `IX <- IX - 2`           | 14 | as above, with `d` / `e`                                |
 | `PUSHIX HL` | `ED E5`  | `(IX-1) <- H`, `(IX-2) <- L`, `IX <- IX - 2`           | 14 | as above, with `h` / `l`                                |
 | `POPIX BC`  | `ED C1`  | `C <- (IX)`, `B <- (IX+1)`, `IX <- IX + 2`             | 14 | `ld c,(ix+0)` / `inc ix` / `ld b,(ix+0)` / `inc ix` (58 T, 10 bytes) |
 | `POPIX DE`  | `ED D1`  | `E <- (IX)`, `D <- (IX+1)`, `IX <- IX + 2`             | 14 | as above, with `e` / `d`                                |
 | `POPIX HL`  | `ED E1`  | `L <- (IX)`, `H <- (IX+1)`, `IX <- IX + 2`             | 14 | as above, with `l` / `h`                                |
-| `F_ENTER`   | `ED 93 xx` | `(IX-1) <- D`, `(IX-2) <- E`, `IX <- IX - 2`; `DE <- PC` (the address after `xx`); then as `F_NEXT` | 20 | the code field `call docolon` and `docolon`'s `PUSHIX DE` / `pop de` / `F_NEXT` (55 T) |
-| `F_DOVAR`   | `ED 94 xx` | `(SP-1) <- B`, `(SP-2) <- C`, `SP <- SP - 2`; `BC <- PC` (the address after `xx`); then as `F_NEXT` | 21 | the code field `call dovar` and `dovar`'s `pop hl` / `push bc` / `ld b,h` / `ld c,l` / `F_NEXT` (60 T) |
 
 Notes:
 
-- `F_NEXT`, `PUSHIX` and `POPIX` are 2 bytes long.  `ED F5` / `ED F1` (the
+- All of them are 2-byte opcodes.  `ED F5` / `ED F1` (the
   `AF` positions in the `PUSH`/`POP` encoding pattern) are **not**
   implemented and remain NOPs.
-- `F_ENTER` and `F_DOVAR` are 3 bytes long: the third byte is a pad that
-  is skipped, never read (CamelFORTH writes `00`).  They are code fields,
-  the first 3 bytes of a Forth word: `F_ENTER` starts a colon definition
-  (it saves the instruction pointer DE on the IX return stack and makes the
-  word's body the new one), `F_DOVAR` a VARIABLE or CREATEd word (it pushes
-  the top of stack BC and makes the body's address the new one).  Both then
-  dispatch to the next word through DE, as `F_NEXT` does.  The pad keeps
-  every code field 3 bytes long, the size of a `CALL`.  DE, BC and the
-  push come from the current (`EXX`) bank; HL is untouched.
+- `F_ENTER` and `F_DOVAR` are code fields, the start of a Forth word whose
+  body begins 3 bytes after the start of the instruction, as it does after a
+  `CALL`. The CPU does not read the byte in between (`xx`). `F_ENTER` starts
+  a colon definition (it saves the instruction pointer DE on the IX return
+  stack and makes the word's body the new one), `F_DOVAR` a VARIABLE or
+  CREATEd word (it pushes the top of stack BC and makes the body's address
+  the new one). Both then dispatch to the next word through DE, as `F_NEXT`
+  does. DE, BC and the push come from the current (`EXX`) bank; HL is
+  untouched.
 - `PUSHIX`/`POPIX` treat `IX` as a stack pointer for a stack that grows
   downward, with `IX` pointing at the low byte of the top item — the layout
   CamelFORTH uses for its return stack.  The register pair is taken from the

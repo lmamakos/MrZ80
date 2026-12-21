@@ -421,6 +421,10 @@ repository.
 
 ### 12. Custom ENTER and DOVAR instructions for CamelFORTH (implemented 2026-12-21)
 
+**Encodings moved.** `F_ENTER` is now `ED 90` and `F_DOVAR` is `ED 91`.
+They were `ED 93` and `ED 94`, as the design below still says; `ED 93` is the
+Z180's `OTIMR`, which tools may recognise. Operation and timing are unchanged.
+
 **Status.** Work plan steps 1-3 done. On the board, `LB-ALL` on the new
 `camelf` gives 289.6 / 222.2 / 43.4 / 28.8 ms per generation, 12-13 % less
 than the previous `camelf` there (332.9 / 255.6 / 49.2 / 32.7) and about 1 %

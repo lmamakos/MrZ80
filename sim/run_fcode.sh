@@ -1,8 +1,8 @@
 #!/bin/bash
 # run_fcode.sh - compile and run the tb_fcode testbench with GHDL.
 #
-# Self-checking test of the custom code-field instructions F_ENTER (ED 93 00)
-# and F_DOVAR (ED 94 00) on a bare T80s core.  See sim/tb_fcode.vhd and
+# Self-checking test of the custom code-field instructions F_ENTER (ED 90)
+# and F_DOVAR (ED 91) on a bare T80s core.  See sim/tb_fcode.vhd and
 # sim/tb_fcode.asm.  Exits non-zero on any failure.
 #
 # Usage: sim/run_fcode.sh [workdir]     (run from anywhere)

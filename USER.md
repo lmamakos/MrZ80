@@ -1088,16 +1088,17 @@ The extra instructions are:
 | `F_NEXT` | `ED 92` | `PC ← (DE)`; `DE ← DE+2` | 14 | the Forth `NEXT` primitive: 7 instructions, 38 T |
 | `PUSHIX rr` | `ED C5/D5/E5` | store BC/DE/HL at `IX−1,IX−2`; `IX ← IX−2` | 14 | 4 instructions, 58 T |
 | `POPIX rr` | `ED C1/D1/E1` | load BC/DE/HL from `(IX)`; `IX ← IX+2` | 14 | 4 instructions, 58 T |
-| `F_ENTER` | `ED 93 00` | push DE on the `IX` stack; `DE ←` the word's body; then `F_NEXT` | 20 | a colon definition's code field and `ENTER`: 55 T |
-| `F_DOVAR` | `ED 94 00` | push BC; `BC ←` the word's body; then `F_NEXT` | 21 | a VARIABLE's code field and `DOVAR`: 60 T |
+| `F_ENTER` | `ED 90 xx` | push DE on the `IX` stack; `DE ←` the word's body; then `F_NEXT` | 20 | a colon definition's code field and `ENTER`: 55 T |
+| `F_DOVAR` | `ED 91 xx` | push BC; `BC ←` the word's body; then `F_NEXT` | 21 | a VARIABLE's code field and `DOVAR`: 60 T |
 
 `PUSHIX`/`POPIX` treat `IX` as a downward-growing stack pointer (CamelFORTH's
 return-stack layout); the register pair comes from the currently selected
 (`EXX`) bank. No *assembler* knows these mnemonics — emit them as
 `DB 0EDh,092h`, exactly as you would have coded undocumented opcodes in 1979.
-`F_ENTER` and `F_DOVAR` are code fields — the first three bytes of a Forth
-word, the third a pad the CPU skips — so every colon definition and VARIABLE
-starts with one instruction instead of a `CALL` to a routine.
+`F_ENTER` and `F_DOVAR` are code fields — the start of a Forth word, whose
+body begins three bytes after the start of the instruction (the CPU does not
+read the byte `xx`) — so every colon definition and VARIABLE starts with one
+instruction instead of a `CALL` to a routine.
 CamelFORTH wraps them in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so one source builds
 for a stock Z-80 or for this core, and the custom kernels verify at startup
 that the CPU really implements them. Measured on the board, a CamelFORTH loop
