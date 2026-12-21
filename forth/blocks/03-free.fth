@@ -12,5 +12,5 @@
 \ n LOADT           load LF or CR LF text from block n to a NUL
 \ UPDATE FLUSH EMPTY-BUFFERS   mark changed, write all, discard
 \ s LABEL@ ( -- a u )  s GEN@ ( -- ud )   slice s's table entry
-\ S" works only inside a definition, so to name slice 0:
-\   : NAME  S" PROJECT" 0 LABEL! ;  NAME FLUSH
+\ S" PROJECT" 0 LABEL! FLUSH    name slice 0 of the current disk
+\ u .PARTS          unit u's MBR: slot, type (hex), start, size

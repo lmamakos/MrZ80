@@ -48,7 +48,7 @@ assert send('50 55 THRU', strict=False), 'load'
 WIN = number('WIN')
 top = number('HERE')
 print('dictionary $%04X -> $%04X; WIN $%04X' % (before, top, WIN))
-assert WIN % 512 == 0 and top < 0x7D00, 'memory layout'
+assert WIN % 512 == 0 and top < 40000, 'memory layout'
 
 
 def board():

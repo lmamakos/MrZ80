@@ -217,7 +217,7 @@ document.
 | `SPACE` | `--` | Output a space |
 | `SPACES` | `n --` | Output n spaces |
 | `STATE` | `-- a-addr` | Holds compiler state |
-| `S"` | `--` | Compile in-line string |
+| `S"` | `-- c-addr u` | In a definition, compile an in-line string; at the prompt, put the string in a buffer (up to 80 characters) that the next `S"` at the prompt reuses |
 | `."` | `--` | Compile string to print |
 | `S>D` | `n -- d` | Single -> double precision |
 | `THEN` | `adrs --` | Resolve forward branch |
@@ -371,11 +371,12 @@ volumes and the disk layout.
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
 | `NEWMBR` | `u --` | Give a disk with no partition table an empty one |
-| `MKPART` | `n u --` | Add an n-slice Forth partition in free space |
+| `MKPART` | `n u --` | Add an n-slice Forth partition in free space; the unit is then unmounted until `FORMAT` |
 | `FORMAT` | `u --` | Write the header and an empty slice table |
 | `REFORMAT` | `u --` | `FORMAT` over an existing header |
 | `SLICES` | `-- n` | Slices on the current volume's unit |
-| `.SLICES` | `--` | List them: label, generation |
+| `.SLICES` | `--` | List them: label, generation (says so if the current volume is not on a disk) |
+| `.PARTS` | `u --` | Show unit u's MBR partition table: slot, type (hex), start sector, sectors |
 | `LABEL@` `LABEL!` | `s -- addr u` `addr u s --` | Slice s's label (16 characters) |
 | `GEN@` `GEN!` | `s -- ud` `ud s --` | Slice s's generation number |
 | `SFLAGS@` `SFLAGS!` | `s -- u` `u s --` | Slice s's flags |

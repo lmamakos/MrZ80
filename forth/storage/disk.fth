@@ -152,7 +152,7 @@ VAR M-U
   P-FREE DUP 0< IF ." PARTITION TABLE FULL" CR LD-ERROR THEN
   M-REC U-SZ @ EXECUTE P-DEV 2!
   P-ROOM 0= IF ." NO ROOM" CR LD-ERROR THEN
-  P-WRITE  0 0 M-U @ SEC!  M-U @ MOUNT ;
+  P-WRITE  0 0 M-U @ SEC!  -1 M-REC U-SLICES ! ;  \ FORMAT next
 
 \ ==== disk: NEWMBR
 : NEWMBR ( unit -- )             \ an empty MBR, if none
@@ -162,6 +162,10 @@ VAR M-U
 
 \ ==== disk: showing units, slices, the volume
 : .UD ( ud -- )  <# #S #> TYPE SPACE ;
+: .PARTS ( unit -- )             \ its MBR: slot type start size
+  DUP UNIT?  0 0 ROT SEC@  MBR? 0= IF ." NO MBR" CR EXIT THEN
+  BASE @  4 0 DO CR DECIMAL I . HEX I PTYPE . DECIMAL
+    I PSTART .UD I PSIZE .UD LOOP  CR BASE ! ;
 : .UNIT ( u -- )
   DUP .  U# DUP U-KIND @ 1 = IF ." FIXED " ELSE ." DISK " THEN
   DUP U-SLICES @ 0< IF DROP ." NOT MOUNTED" EXIT THEN
@@ -173,9 +177,11 @@ VAR M-U
 : .LABEL ( s -- )
   LABEL@ 0 DO DUP I + C@ DUP 32 < IF DROP 32 THEN EMIT LOOP
   DROP ;
-: .SLICES ( -- )  BASE @ DECIMAL  SLICES 0 MAX
-  VOL-U @ U# U-KIND @ 2 = AND  DUP IF 0 DO
+: .SLICES ( -- )                 \ of the current volume's disk
+  VOL-U @ U# U-KIND @ 2 = 0= IF
+    ." VOLUME IS NOT ON A DISK: SEE VOLUME" CR EXIT THEN
+  BASE @ DECIMAL  SLICES ?DUP IF 0 DO
     CR I . I .LABEL ."  GEN " I GEN@ .UD LOOP
-  ELSE DROP THEN CR BASE ! ;
+  ELSE ." NO SLICES" THEN CR BASE ! ;
 : VOL. ( -- )  BASE @ DECIMAL ." SLICE " VOL-S @ . ." UNIT "
   VOL-U @ . BASE ! ;

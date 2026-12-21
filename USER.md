@@ -599,14 +599,13 @@ To set up a disk: `2 1 MKPART` adds a 2-slice Forth partition to unit 1 in
 free space after its existing partitions, and `1 FORMAT` prepares it. A disk
 with no partition table at all must first be given one with `1 NEWMBR`; this
 erases nothing, but it is a separate step so that a disk in some other format
-is not taken over by mistake. `.SLICES` lists the slices of the disk the
-current volume is on. `S"` works only inside a definition, so a slice is
-named with one: `: NAME S" PROJECT" 0 LABEL! ;  NAME FLUSH` names slice 0 of
-the current disk and writes the label.
+is not taken over by mistake. `u .PARTS` shows a unit's partition table:
+slot, type in hex (2E RomWBW, C FAT, 2F Forth), start sector and size.
+`.SLICES` lists the slices of the disk the current volume is on, and
+`S" PROJECT" 0 LABEL! FLUSH` names slice 0 of that disk.
 
 Blocks 3 and 4 of the RAM disk are a quick reference to these words: `3 LIST`
-and `4 LIST`. `4 LOAD` also defines `u .PT`, which prints unit u's partition
-table: slot, type, start sector and size.
+and `4 LIST`.
 
 Besides 16 × 64 screens, `LOADT` loads ordinary text: lines of any length up
 to 255 characters, ending at the first NUL byte. `n LOADT` starts at block n

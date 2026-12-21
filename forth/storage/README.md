@@ -7,7 +7,7 @@ Mecrisp-Quintus monitor:
 |------|------|
 | `loader.fth` | `LOAD`, `THRU`, `LIST`, and the text loaders `LOADT`, `LOAD-UNTIL`, `LISTT`, `LIST-UNTIL` |
 | `blocks.fth` | units, volumes, block buffers: `BLOCK`, `BUFFER`, `UPDATE`, `SAVE-BUFFERS`, `FLUSH`, `EMPTY-BUFFERS` |
-| `disk.fth` | the Forth partition on an MBR disk: `MOUNT`, `VOLUME`, `MKPART`, `NEWMBR`, `FORMAT`, `REFORMAT`, slice labels, `.UNITS`, `.SLICES`, `VOL.` |
+| `disk.fth` | the Forth partition on an MBR disk: `MOUNT`, `VOLUME`, `MKPART`, `NEWMBR`, `FORMAT`, `REFORMAT`, slice labels, `.UNITS`, `.PARTS`, `.SLICES`, `VOL.` |
 | `camel-port.fth` | CamelFORTH's port: the words the shared source needs, and `BLK-INIT` |
 | `test/` | the test that runs the shared source in both Forths (below) |
 
@@ -94,7 +94,8 @@ after the existing partitions. A disk with no MBR at all must first be
 given one with `u NEWMBR`; the two steps are separate so that a disk
 in an unknown format is never overwritten by mistake. `u FORMAT`
 writes the header and an empty slice table (`REFORMAT` does it over
-an existing header).
+an existing header). Between `MKPART` and `FORMAT` the unit is left
+unmounted. `u .PARTS` shows the partition table.
 
 `tools/forthdisk.py` does all of this from the host, on an image file
 or a card in a reader, and copies files and blocks in and out.

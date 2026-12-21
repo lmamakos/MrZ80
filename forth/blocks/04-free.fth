@@ -9,8 +9,6 @@
 \ lo hi 2 SEC@ fails with DISK READ FAILED past the card's end.
 \ Errors: NO MBR  NO FORTH PARTITION  NOT FORMATTED
 \         NO SUCH VOLUME  NO SUCH SLICE  BLOCK OUTSIDE VOLUME
-\ 4 LOAD defines  u .PT  : unit u's MBR partition table
-\ columns: slot, type (2Eh RomWBW, 0Ch FAT, 2Fh Forth), start
-\ sector, sectors
-: .PT ( u -- )  >R 0 0 R> SEC@  BASE @ DECIMAL  4 0 DO CR I .
-  I PTYPE . I PSTART .UD I PSIZE .UD LOOP CR BASE ! ;
+\ u .PARTS          the partition table: slot, type in hex
+\                   (2E RomWBW, C FAT, 2F Forth), start, sectors
+\ After MKPART the unit reads NOT MOUNTED until u FORMAT.

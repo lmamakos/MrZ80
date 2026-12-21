@@ -348,18 +348,31 @@ TYP5:   DW EXIT
         DW RFROM,COUNT,TWODUP,PLUS,ALIGNED,TOR
         DW EXIT
 
-;C S"       --         compile in-line string
-;   COMPILE (S")  [ HEX ]
-;   22 WORD C@ 1+ ALIGNED ALLOT ; IMMEDIATE
+;C S"       --  | -- c-addr u   in-line string
+;   Compiling: lay the string in the definition.  Interpreting:
+;   copy it to a buffer of SQLEN bytes, which the next
+;   interpreted S" overwrites.
+;   STATE @ IF  COMPILE (S")  [ HEX ]
+;     22 WORD C@ 1+ ALIGNED ALLOT EXIT  THEN
+;   22 WORD COUNT SQLEN MIN >R  SQBUF R@ CMOVE  SQBUF R> ;
+;   IMMEDIATE
     immed SQUOTE,2,'S"',docolon
+        DW STATE,FETCH,QBRANCH,SQU1
         DW LIT,XSQUOTE,COMMAXT
         DW LIT,22H,WORD,CFETCH,ONEPLUS
         DW ALIGNED,ALLOT,EXIT
+SQU1:   DW LIT,22H,WORD,COUNT,LIT,SQLEN,MIN,TOR
+        DW LIT,sqbuf,RFETCH,CMOVE,LIT,sqbuf,RFROM,EXIT
+SQLEN   EQU 80
+sqbuf:  DS SQLEN
 
 ;C ."       --         compile string to print
-;   POSTPONE S"  POSTPONE TYPE ; IMMEDIATE
+;   COMPILE (S")  22 WORD C@ 1+ ALIGNED ALLOT
+;   POSTPONE TYPE ; IMMEDIATE
     immed DOTQUOTE,2,'."',docolon
-        DW SQUOTE
+        DW LIT,XSQUOTE,COMMAXT
+        DW LIT,22H,WORD,CFETCH,ONEPLUS
+        DW ALIGNED,ALLOT
         DW LIT,TYPE,COMMAXT
         DW EXIT
                         
