@@ -320,8 +320,12 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
   a support application for the FPGA core.
 - **PLLs are generated IP** — `rtl/pll/`, `sys/pll_hdmi/`, `sys/pll_audio/`.
   Regenerate via MegaWizard; do not hand-edit `.v` files in these dirs.
-- **No automated tests exist.** Verification is done by compiling and running
-  on hardware or in ModelSim.
+- **No single command runs every test.** The simulation lanes are the
+  `sim/run_*.sh` scripts and the `sim/Makefile` targets; run the ones that cover
+  what changed, then verify on hardware. After any change to `Components/Z80/`,
+  run at least `sim/run_z80sweep.sh` and `sim/run_z80ref.sh` (T80 against a
+  reference emulator, under a minute each), `sim/run_fcode.sh`,
+  `sim/run_ixstack.sh` and `sim/run_cycle_golden.sh`.
 - **The `*.qsf~` file** and other files with a `~` suffix are a stale editor
   backup files; ignore them.
 - When adding pins, add both the `set_location_assignment` and

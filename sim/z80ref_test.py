@@ -243,10 +243,10 @@ def reference(binfile):
     return bytes(m.memory[0x8000:0xC000])
 
 
-def t80(work, binfile):
+def t80(work, binfile, maxclk=4000000):
     dump = binfile[:-4] + '.t80'
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_z80ref',
-                        '--ieee-asserts=disable', '-gBIN=' + binfile, '-gOUTF=' + dump, '-gMAXCLK=4000000'],
+                        '--ieee-asserts=disable', '-gBIN=' + binfile, '-gOUTF=' + dump, '-gMAXCLK=%d' % maxclk],
                        capture_output=True, text=True)
     note = [l.split('): ', 1)[-1] for l in r.stdout.splitlines() if 'report note' in l]
     return open(dump, 'rb').read(), ' '.join(note)

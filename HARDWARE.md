@@ -1204,10 +1204,12 @@ differences listed above: `BIT` (071-074, `MEMPTR`) and `SCF`/`CCF` (001,
 `ZEXALL` run does not show that they are gone.
 
 These programs do not check instruction timing or interrupts, and the
-port-input tests above cannot pass here.  `sim/run_z80ref.sh` covers part of
-that gap in simulation: it compares the `DD`/`FD CB` forms, the block
-instructions including port input, and the `IM` opcodes with a reference
-emulator.
+port-input tests above cannot pass here.  Two simulations compare the T80
+with a reference emulator.  `sim/run_z80sweep.sh` runs 964 opcodes, nearly
+everything that neither transfers control nor does I/O, and compares all
+registers, all flags and the memory they touch.  `sim/run_z80ref.sh` covers
+the `DD`/`FD CB` forms, the block instructions including port input, and the
+`IM` opcodes.
 
 ## Custom CPU instructions
 
