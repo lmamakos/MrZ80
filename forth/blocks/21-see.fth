@@ -4,10 +4,10 @@
 : .WORD ( cfa -- ) CFA>NFA ?DUP IF COUNT 7F AND TYPE
  ELSE ." ???" THEN SPACE ;
 : .Q 22 EMIT ;    \ emit a " (22 hex) character
-\ action address in a word's code field, valid only if it
-\ begins with a CALL (0CD) instruction
-: >ACT ( xt -- adr ) 1+ @ ;
-: CALL? ( xt -- f ) C@ 0CD = ;
+\ code field: CALL act (0CD), or custom ED op 00 (act = op)
+: CF? ( xt -- f ) DUP C@ 0ED = SWAP 2 + C@ 0= AND ;
+: >ACT ( xt -- act ) DUP CF? IF 1+ C@ ELSE 1+ @ THEN ;
+: CALL? ( xt -- f ) DUP C@ 0CD = SWAP CF? OR ;
 : DOCOL   ['] CFA>NFA >ACT ; \ docolon action address 
 : DOCON   ['] BL >ACT ;      \ docon action address
 : DOCREA  ['] UINIT >ACT ;   \ docreate/dovar action address

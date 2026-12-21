@@ -113,10 +113,13 @@
   ENDCASE ;
 
 \ ==== disasm: custom CPU instructions, ED page
-\ F_NEXT ED 92; PUSHIX BC/DE/HL ED C5/D5/E5; POPIX ED C1/D1/E1.
+\ F_NEXT ED 92; PUSHIX BC/DE/HL ED C5/D5/E5; POPIX ED C1/D1/E1;
+\ F_ENTER ED 93 xx and F_DOVAR ED 94 xx step over a pad byte.
 \ See HARDWARE.md "Custom CPU instructions".
 : DZ-CUSTOM ( b -- flag )  \ custom ED b: print it, return true
   DUP 146 = IF DROP ." F_NEXT" -1 EXIT THEN
+  DUP 147 = IF DROP ." F_ENTER" DZ-GET DROP -1 EXIT THEN
+  DUP 148 = IF DROP ." F_DOVAR" DZ-GET DROP -1 EXIT THEN
   DUP 4 RSHIFT DUP 11 > SWAP 15 < AND
   OVER 15 AND DUP 1 = SWAP 5 = OR AND IF
     DUP 15 AND 5 = IF ." PUSHIX " ELSE ." POPIX " THEN

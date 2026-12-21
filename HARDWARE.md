@@ -1171,12 +1171,23 @@ core) these opcodes execute as 2-byte NOPs.  None of them affect the flags.
 | `POPIX BC`  | `ED C1`  | `C <- (IX)`, `B <- (IX+1)`, `IX <- IX + 2`             | 14 | `ld c,(ix+0)` / `inc ix` / `ld b,(ix+0)` / `inc ix` (58 T, 10 bytes) |
 | `POPIX DE`  | `ED D1`  | `E <- (IX)`, `D <- (IX+1)`, `IX <- IX + 2`             | 14 | as above, with `e` / `d`                                |
 | `POPIX HL`  | `ED E1`  | `L <- (IX)`, `H <- (IX+1)`, `IX <- IX + 2`             | 14 | as above, with `l` / `h`                                |
+| `F_ENTER`   | `ED 93 xx` | `(IX-1) <- D`, `(IX-2) <- E`, `IX <- IX - 2`; `DE <- PC` (the address after `xx`); then as `F_NEXT` | 20 | the code field `call docolon` and `docolon`'s `PUSHIX DE` / `pop de` / `F_NEXT` (55 T) |
+| `F_DOVAR`   | `ED 94 xx` | `(SP-1) <- B`, `(SP-2) <- C`, `SP <- SP - 2`; `BC <- PC` (the address after `xx`); then as `F_NEXT` | 21 | the code field `call dovar` and `dovar`'s `pop hl` / `push bc` / `ld b,h` / `ld c,l` / `F_NEXT` (60 T) |
 
 Notes:
 
-- All instructions are 2 bytes long.  `ED F5` / `ED F1` (the `AF` positions
-  in the `PUSH`/`POP` encoding pattern) are **not** implemented and remain
-  NOPs.
+- `F_NEXT`, `PUSHIX` and `POPIX` are 2 bytes long.  `ED F5` / `ED F1` (the
+  `AF` positions in the `PUSH`/`POP` encoding pattern) are **not**
+  implemented and remain NOPs.
+- `F_ENTER` and `F_DOVAR` are 3 bytes long: the third byte is a pad that
+  is skipped, never read (CamelFORTH writes `00`).  They are code fields,
+  the first 3 bytes of a Forth word: `F_ENTER` starts a colon definition
+  (it saves the instruction pointer DE on the IX return stack and makes the
+  word's body the new one), `F_DOVAR` a VARIABLE or CREATEd word (it pushes
+  the top of stack BC and makes the body's address the new one).  Both then
+  dispatch to the next word through DE, as `F_NEXT` does.  The pad keeps
+  every code field 3 bytes long, the size of a `CALL`.  DE, BC and the
+  push come from the current (`EXX`) bank; HL is untouched.
 - `PUSHIX`/`POPIX` treat `IX` as a stack pointer for a stack that grows
   downward, with `IX` pointing at the low byte of the top item — the layout
   CamelFORTH uses for its return stack.  The register pair is taken from the
@@ -1185,8 +1196,11 @@ Notes:
   (`forth/camel80.azm`) wraps them in macros selected by build defines:
   `CUSTNEXT` (`next`) and `CUSTRSP` (`rpushbc`/`rpushde`/`rpushhl`,
   `rpopbc`/`rpopde`/`rpophl`).  Without the defines the macros expand to the
-  equivalent stock Z-80 sequences.
-- Kernels built with either define check at startup that the CPU implements
+  equivalent stock Z-80 sequences.  A third define, `CUSTCF`, makes the
+  code field of every colon definition `F_ENTER` and of every VARIABLE or
+  CREATEd word `F_DOVAR` (the `codefld` macro and `!CF`); without it they
+  are `call docolon` / `call dovar`.  `camelf.bin` is built with all three.
+- Kernels built with any of the defines check at startup that the CPU implements
   the instructions, and print an error and halt (standalone) or exit
   (CP/M) if it does not.
 - Design notes, cycle-level comparison and verification:

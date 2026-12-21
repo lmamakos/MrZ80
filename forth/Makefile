@@ -17,9 +17,10 @@ camel80.rel:	$(KERNEL) plat-boot.azm
 
 # this version enabled for custom instructions in FPGA T80 CPU:
 #   CUSTNEXT = NEXT (ED 92), CUSTRSP = PUSHIX/POPIX return stack ops
-#   (ED C5/D5/E5, ED C1/D1/E1).  Requires a core with both.
+#   (ED C5/D5/E5, ED C1/D1/E1), CUSTCF = ENTER/DOVAR code fields
+#   (ED 93 00, ED 94 00).  Requires a core with all of them.
 camelf.rel:	$(KERNEL) plat-boot.azm
-	um80 camel80.azm -D CUSTNEXT=1 -D CUSTRSP=1 -g -o camelf.rel -l camelf.prn
+	um80 camel80.azm -D CUSTNEXT=1 -D CUSTRSP=1 -D CUSTCF=1 -g -o camelf.rel -l camelf.prn
 
 # CP/M variant: a flat binary with ORG 100h baked in by plat-cpm.azm, to
 # be copied onto a CP/M disk as CAMEL80.COM.

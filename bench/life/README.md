@@ -9,14 +9,15 @@ that suits its language.
 Milliseconds per generation, including the display update, averaged over
 10 generations.  The Z-80 figures are 10 MHz T-state-exact emulation; the
 SSP figures are from the cycle-accurate Verilator model.  `camelf` is the
-CamelFORTH kernel that uses the core's custom `NEXT` and return-stack
-instructions; `camel80` is the stock Z-80 kernel.  The table is from
+CamelFORTH kernel that uses the core's custom `NEXT`, return-stack and
+code-field (`F_ENTER`/`F_DOVAR`) instructions; `camel80` is the stock Z-80
+kernel.  The table is from
 simulation; the figures measured on the FPGA board follow it.
 
 | Implementation        | Dazzler soup | Dazzler R-pent | Panel soup | Panel R-pent |
 |-----------------------|-------------:|---------------:|-----------:|-------------:|
 | Z-80 assembly         |         33.8 |           30.3 |        2.9 |          1.9 |
-| CamelFORTH `camelf`   |          337 |            259 |         50 |           33 |
+| CamelFORTH `camelf`   |          293 |            224 |         44 |           29 |
 | CamelFORTH `camel80`  |          544 |            425 |         78 |           54 |
 | BASCOM (compiled)     |        1 236 |            849 |         32 |           16 |
 | MBASIC (interpreted)  |       18 889 |         17 023 |      1 866 |        1 032 |
@@ -26,7 +27,7 @@ Measured on the FPGA board (the others have not been):
 
 | Implementation        | Dazzler soup | Dazzler R-pent | Panel soup | Panel R-pent |
 |-----------------------|-------------:|---------------:|-----------:|-------------:|
-| CamelFORTH `camelf`   |        332.9 |          255.6 |       49.2 |         32.7 |
+| CamelFORTH `camelf`   |        289.6 |          222.2 |       43.4 |         28.8 |
 | SSP Mecrisp (RISC-V)  |          7.8 |            3.8 |        1.2 |         0.49 |
 
 ## The task

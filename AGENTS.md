@@ -241,10 +241,13 @@ f.poke(0x9000, b'\xf3\xc3'); f.peek(0x9000, 2)    # 64 KB flat RAM
 
 `--img FILE` and `--sd FILE` back the image block device (90h) and the SD
 card (88h) with host files (written through). Kernels built with
-`CUSTNEXT`/`CUSTRSP` (`camelf.bin`) need `--custom`
-(library: `custom=True`), which carries out the core's custom `ED` opcodes at
-14 T-states each; `sim/run_forth.sh` (real T80 under GHDL, slow) remains the
-reference for them. Limits: No SSP, MMU frame remapping or SPI timing. It
+`CUSTNEXT`/`CUSTRSP`/`CUSTCF` (`camelf.bin`) need `--custom`
+(library: `custom=True`), which carries out the core's custom `ED` opcodes
+with the core's T-state counts; `sim/run_forth.sh` (real T80 under GHDL, slow)
+remains the reference for them, and `sim/run_fcode.sh` tests the code-field
+opcodes (`F_ENTER`, `F_DOVAR`) on their own. The `F_ENTER`/`F_DOVAR` code
+fields of words compiled at run time are caught only where a `F_NEXT` or a
+`JP (HL)` lands on them (see `CustomOps`). Limits: No SSP, MMU frame remapping or SPI timing. It
 reproduced real crashes (e.g. the RST 38 on a block that spans a `THRU`), so
 trust it for logic bugs; it cannot show hardware timing.
 

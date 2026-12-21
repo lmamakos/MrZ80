@@ -6,7 +6,8 @@ the bytes compared with the original encoding; the number of bytes the
 disassembler consumed must equal the real instruction length.  Cases an
 assembler cannot reproduce are checked by explicit rules (listed in the
 summary): ED mirror encodings, undocumented IXH/IXL/IYH/IYL, the DDCB
-register-copy forms, ignored DD/FD prefixes, F_NEXT/PUSHIX/POPIX (custom).
+register-copy forms, ignored DD/FD prefixes, F_NEXT/PUSHIX/POPIX and the
+3-byte F_ENTER/F_DOVAR (custom).
 Exit 0 only if every case passes and the stack was left balanced.
 """
 import collections, json, os, re, subprocess, sys, tempfile
@@ -18,7 +19,8 @@ from parse import parse
 
 BASE = cases.BASE
 REG = "BCDEHL.A"
-CUSTOM = {0x92: "F_NEXT"}
+CUSTOM = {0x92: "F_NEXT", 0x93: "F_ENTER", 0x94: "F_DOVAR"}
+CUSTLEN = {0x93: 3, 0x94: 3}                            # ED op pad; others 2
 for rp, hi in (("BC", 0xC), ("DE", 0xD), ("HL", 0xE)):
     CUSTOM[hi << 4 | 5] = "PUSHIX " + rp
     CUSTOM[hi << 4 | 1] = "POPIX " + rp
@@ -71,10 +73,11 @@ def main(path):
     for i, (n, b) in enumerate(sl):
         a = BASE + i * 8; t = out[a]
         if b[0] == 0xED and b[1] in CUSTOM:
-            if t == CUSTOM[b[1]] and lens[a] == 2: cat['custom instruction'] += 1; ok += 1
+            if t == CUSTOM[b[1]] and lens[a] == CUSTLEN.get(b[1], 2):
+                cat['custom instruction'] += 1; ok += 1
             else: bad[n] = (t, CUSTOM[b[1]], b.hex(), lens[a])
             continue
-        if "F_NEXT" in t or "PUSHIX" in t or "POPIX" in t:
+        if re.search(r"F_NEXT|F_ENTER|F_DOVAR|PUSHIX|POPIX", t):
             bad[n] = (t, 'not a custom opcode', b.hex(), lens[a]); continue
         if b[0] == 0xED and b[1] in SPECIAL:
             if t == SPECIAL[b[1]] and lens[a] == 2: ok += 1

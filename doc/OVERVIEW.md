@@ -344,18 +344,24 @@ software that avoids them is untouched:
 | `F_NEXT` | `ED 92` | `PC ← (DE)`; `DE ← DE+2` | 14 | the Forth `NEXT` primitive: 7 instructions, 38 T |
 | `PUSHIX rr` | `ED C5/D5/E5` | store BC/DE/HL at `IX−1,IX−2`; `IX ← IX−2` | 14 | 4 instructions, 58 T |
 | `POPIX rr` | `ED C1/D1/E1` | load BC/DE/HL from `(IX)`; `IX ← IX+2` | 14 | 4 instructions, 58 T |
+| `F_ENTER` | `ED 93 00` | push DE on the `IX` stack; `DE ←` the word's body; then `F_NEXT` | 20 | a colon definition's code field and `ENTER`: 55 T |
+| `F_DOVAR` | `ED 94 00` | push BC; `BC ←` the word's body; then `F_NEXT` | 21 | a VARIABLE's code field and `DOVAR`: 60 T |
 
 `F_NEXT` *is* the inner interpreter of a threaded Forth: one instruction that
 fetches the next word's address and advances the instruction pointer.
 `PUSHIX`/`POPIX` make `IX` a true return-stack pointer, which is exactly how
-CamelFORTH organizes its return stack. None of them disturb the flags.
+CamelFORTH organizes its return stack. `F_ENTER` and `F_DOVAR` go one step
+further: they *are* the code field of a colon definition or a VARIABLE (three
+bytes, the last a pad the CPU skips), so entering a word no longer costs a
+`CALL` whose return address is popped straight back off. None of them disturb
+the flags.
 
 About **30% faster, in hardware, for a handful of two-byte opcodes**: the
 T-state counts above are architectural, and on the board a CamelFORTH loop ran
 that much faster on the custom kernel. (Those wall-clock figures predate the
 memory work in §8; re-recording them on the current core is an open item in
 `REQUIREMENTS.md`.) The CP/M application and the standalone kernel are the same
-dictionary: CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`) so
+dictionary: CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so
 one source builds for a stock Z-80 or for this core, and a kernel built with
 them verifies at startup that the CPU really implements them. No *assembler*
 knows these mnemonics — you emit `DB 0EDh,092h` like a pioneer, exactly as you

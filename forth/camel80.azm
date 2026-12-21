@@ -136,7 +136,7 @@ link    DEFL $
         DB length,name
 label:
 	IF (action NE DOCODE)
-          call action
+	  codefld action
         ENDIF
         ENDM
 
@@ -147,9 +147,36 @@ link    DEFL $
         DB length,name
 label:
 	IF (action+0 NE DOCODE)
-         call action
+	  codefld action
         ENDIF
         ENDM
+
+; The code field of a word that is not a CODE word: 3 bytes,
+; CALL action.  With CUSTCF the two commonest actions become
+; the MrZ80 core's custom instructions, padded to 3 bytes so
+; every code field keeps the same size (>BODY is still 3 +):
+;   docolon            -> ED 93 00  F_ENTER
+;   dovar (=docreate)  -> ED 94 00  F_DOVAR
+; Both arrive at the parameter field with the same registers
+; as the CALLed routines leave, so docolon and dovar stay for
+; the stock build and for code that CALLs them.
+    IFDEF CUSTCF
+codefld MACRO   action
+	IF (action EQ docolon)
+	  DB 0EDh,093h,0   ; custom F_ENTER
+	ELSE
+	  IF (action EQ dovar)
+	    DB 0EDh,094h,0 ; custom F_DOVAR
+	  ELSE
+            call action
+	  ENDIF
+	ENDIF
+        ENDM
+    ELSE    ; CUSTCF
+codefld MACRO   action
+        call action
+        ENDM
+    ENDIF   ; CUSTCF
 
 ; ===============================================
 
@@ -205,6 +232,11 @@ nexthl  MACRO
 CUSTCPU EQU 1
     ENDIF
     IFDEF CUSTRSP
+      IFNDEF CUSTCPU
+CUSTCPU EQU 1
+      ENDIF
+    ENDIF
+    IFDEF CUSTCF
       IFNDEF CUSTCPU
 CUSTCPU EQU 1
       ENDIF
@@ -324,6 +356,42 @@ cpuck2:
         cp 34h
         jp nz,cpubad
     ENDIF
+    IFDEF CUSTCF
+; F_DOVAR first: on a core without it, ED 94 00 runs as two
+; NOPs into the parameter field, which jumps to the error.
+; F_ENTER cannot be tested that way (its parameter field is
+; a thread cell, not code); it arrived in the same core
+; revision as F_DOVAR, so it is checked only for its effect.
+        ld hl,cpumsg3
+        ld bc,1111h  ; TOS to be pushed
+        ld de,cpuck4 ; IP: the next cell -> cpuck5
+        jp cpuck3
+cpuck3: db 0EDh,094h,0 ; custom F_DOVAR
+        jp cpubad    ; parameter field: ED 94 was a NOP
+cpuck4: dw cpuck5
+cpuck5: pop de       ; the pushed TOS
+        ld a,d
+        cp 11h
+        jp nz,cpubad
+        ld a,b       ; BC = parameter field of cpuck3
+        cp HIGH (cpuck3+3)
+        jp nz,cpubad
+        ld a,c
+        cp LOW (cpuck3+3)
+        jp nz,cpubad
+        ld de,1234h  ; IP to be saved on the return stack
+        jp cpuck6
+cpuck6: db 0EDh,093h,0 ; custom F_ENTER
+        dw cpuck7    ; first thread cell
+cpuck7: ld a,e       ; DE = cpuck6+5, the next cell
+        cp LOW (cpuck6+5)
+        jp nz,cpubad
+        ld a,(ix+1)  ; saved IP high byte
+        cp 12h
+        jp nz,cpubad
+        inc ix       ; drop the saved IP
+        inc ix
+    ENDIF
   ENDIF ; CUSTCPU
 
         call platinit
@@ -339,6 +407,8 @@ cpumsg1: db 13,10,"This CPU does not implement the custom NEXT"
         db " instruction (ED 92) this FORTH was built for.",13,10,0
 cpumsg2: db 13,10,"This CPU does not implement the custom PUSHIX/POPIX"
         db " instructions (ED C5../ED C1..) this FORTH was built for.",13,10,0
+cpumsg3: db 13,10,"This CPU does not implement the custom ENTER/DOVAR"
+        db " instructions (ED 93/ED 94) this FORTH was built for.",13,10,0
   ENDIF ; CUSTCPU
 
 hello:  db "Hello world from CamelFORTH"
@@ -347,6 +417,9 @@ hello:  db "Hello world from CamelFORTH"
   ENDIF
   IFDEF CUSTRSP
   	db ", with custom PUSHIX/POPIX instructions"
+  ENDIF
+  IFDEF CUSTCF
+  	db ", with custom ENTER/DOVAR instructions"
   ENDIF
 	db 13,10,0
 

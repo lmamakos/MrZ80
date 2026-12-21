@@ -21,16 +21,17 @@ LB-ALL
 
 Each case prints `us total` and `ms/gen`.  The blocks run unchanged on both
 kernels; `camelf.bin`, which uses the core's custom instructions, takes
-36-39 % less time per generation than `camel80.bin`.
+44-47 % less time per generation than `camel80.bin`.
 
 ## Results
 
-Milliseconds per generation on the 10 MHz emulator, not measured on the
-board; all implementations are compared in [`../README.md`](../README.md).
+Milliseconds per generation on the 10 MHz emulator; on the board `camelf.bin`
+measures 289.6 / 222.2 / 43.4 / 28.8.  All implementations are compared in
+[`../README.md`](../README.md).
 
 | | Dazzler soup | Dazzler R-pent | Panel soup | Panel R-pent |
 |---|---:|---:|---:|---:|
-| `camelf.bin` | 337 | 259 | 50 | 33 |
+| `camelf.bin` | 293 | 224 | 44 | 29 |
 | `camel80.bin` | 544 | 425 | 78 | 54 |
 
 ## Layout

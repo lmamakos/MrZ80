@@ -419,10 +419,28 @@ unbuilt `ROMS/Z80/` (Microsoft/NASCOM BASIC, "non commercial use only") and
 `Z80 CPM and bootloader (basmon)/` are candidates for removal from the public
 repository.
 
-### 12. Future: custom ENTER and DOVAR instructions for CamelFORTH (analysis 2026-12-21)
+### 12. Custom ENTER and DOVAR instructions for CamelFORTH (implemented 2026-12-21)
 
-**Status.** Not started; designed and measured in the emulator only. No HDL,
-kernel or tool change has been made.
+**Status.** Work plan steps 1-3 done. On the board, `LB-ALL` on the new
+`camelf` gives 289.6 / 222.2 / 43.4 / 28.8 ms per generation, 12-13 % less
+than the previous `camelf` there (332.9 / 255.6 / 49.2 / 32.7) and about 1 %
+under the emulator's figures; `INIT blocks` is about 3 % faster. `F_ENTER`/`F_DOVAR` are in T80 and pass their own GHDL
+test (`sim/run_fcode.sh`: register, stack, flag and `EXX` effects, a small
+threaded program, exact cycle counts, random wait states) and the existing
+T80 lanes (`run_ixstack`, `run_ixmin`, `run_cpuregs`, `run_regwrite`,
+`run_cycle_golden`). `camelf.bin` is built with the new define `CUSTCF`;
+`camel80.bin` and `camel80cpm.com` are byte-identical to before. On the T80
+under GHDL (`sim/run_forth.sh`, variant `nextrspcf`) the new `camelf` boots,
+passes its CPU check and gives the stock transcript, and `tools/z80sim.py`
+matches its clock counts within 1 clock on all 12 lines. The full Quartus
+build meets timing at every corner (worst slack +0.098 ns, a `pll_hdmi` hold
+path). In the emulator the Life benchmark check, the LIFE! game check and the storage check
+pass on `camelf` as well as on the stock kernel, SEE shows the same output on
+both, and Life takes 292.6 / 224.5 / 43.8 / 29.3 ms per generation, as the
+analysis below predicted. The same workloads on the built kernels (`camelf`
+before and after `CUSTCF`, current blocks): Life 11.9-13.2 % faster, recursive
+FIB 8.3 %, `DISASM` 7.2 %, the sieve 6.1 % (no DOCON), `I .` loop 4.8 %,
+compiling blocks 30-49 2.9 %, block 27 `outer` 0 %.
 
 **Why.** Every colon definition starts with `CALL docolon`, and every
 VARIABLE or CREATEd word with `CALL dovar`. The CALL pushes the return address
@@ -512,8 +530,8 @@ the sieve). Loops of primitives gain nothing from either.
 
 **Kernel and tool changes.**
 
-- `forth/camel80.azm`: a new build define (with `CUSTNEXT`/`CUSTRSP`) under
-  which the `head`/`immed` macros emit `DB 0EDh,93h,0` for `docolon` and
+- `forth/camel80.azm`: a new build define, `CUSTCF` (with `CUSTNEXT`/`CUSTRSP`), under
+  which the `head`/`immed` macros (through a `codefld` macro) emit `DB 0EDh,93h,0` for `docolon` and
   `DB 0EDh,94h,0` for `dovar`/`docreate`; the hand-written headers of `'`,
   `[']` and `:` likewise. Extend the startup CPU check to both opcodes.
 - `forth/camel80d.azm`: `!CF` lays down `ED 93 00` / `ED 94 00` for docolon /

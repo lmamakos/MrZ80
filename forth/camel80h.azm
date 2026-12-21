@@ -818,7 +818,7 @@ QABO1:  DW TWODROP,EXIT
         DB 0                    ; manually
 link    DEFL $                  ; because of
         DB 1,27h                ; tick character
-TICK:   call docolon
+TICK:   codefld docolon
         DW BL,WORD,FIND,ZEROEQUAL,XSQUOTE
         DB 1,'?'
         DW QABORT,EXIT
@@ -950,7 +950,7 @@ IS2:    DW EXIT
 ;C :        --      begin a colon definition
 ;   CREATE HIDE ] !COLON ;
     head COLON,1,':',docode
-        CALL docolon    ; code fwd ref explicitly
+        codefld docolon ; code fwd ref explicitly
         DW CREATE,HIDE,RIGHTBRACKET,STORCOLON
         DW EXIT
 
@@ -974,7 +974,7 @@ IS2:    DW EXIT
         DB 1                    ; manually
 link    DEFL $                  ; because of
         DB 3,5Bh,27h,5Dh        ; tick character
-BRACTICK: call docolon
+BRACTICK: codefld docolon
         DW TICK               ; get xt of 'xxx'
         DW LIT,LIT,COMMAXT    ; append LIT action
         DW COMMA,EXIT         ; append xt literal

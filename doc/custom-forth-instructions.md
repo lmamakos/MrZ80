@@ -1,6 +1,6 @@
 ---
 date: 2026-10-29 12:00:00 UTC-04:00
-description: 'Custom Z80 instructions for the CamelFORTH inner interpreter on MrZ80: F_NEXT (ED 92), PUSHIX and POPIX — design, VHDL, and measured results'
+description: 'Custom Z80 instructions for the CamelFORTH inner interpreter on MrZ80: F_NEXT (ED 92), PUSHIX and POPIX, and the F_ENTER/F_DOVAR code fields — design, VHDL, and measured results'
 order: 20
 slug: custom-forth-instructions
 tags: 'mrz80, z80, forth, romwbw, mister, fpga'
@@ -447,8 +447,9 @@ has been harvested!
 ## Conway's Game of Life benchmark
 
 The Life benchmark in `bench/life/forth/` runs the same high-level Forth on
-both kernels, `camel80` (stock) and `camelf` (custom `NEXT` and
-`PUSHIX`/`POPIX`).  Milliseconds per generation at 10 MHz, from emulation:
+both kernels, `camel80` (stock) and `camelf`, here with custom `NEXT` and
+`PUSHIX`/`POPIX` only (the code fields of the next section came later).
+Milliseconds per generation at 10 MHz, from emulation:
 
 | Case | `camel80` | `camelf` | Time saved |
 |---|---:|---:|---:|
@@ -461,6 +462,98 @@ The emulator (`tools/z80sim.py --custom`) carries out the custom
 instructions itself.  Its clock counts were checked against the T80 under
 GHDL (`sim/run_forth.sh`): within 1 clock on each of 12 test lines, for all
 three kernel builds.
+
+## Code fields: `F_ENTER` and `F_DOVAR`
+
+With `NEXT`, `EXIT` and the return stack down to one instruction each,
+the biggest remaining waste was in how a word *starts*.  Every colon
+definition begins with a 3-byte code field, `CALL docolon`, and every
+VARIABLE or CREATEd word with `CALL dovar`.  The `CALL` pushes a return
+address onto the hardware stack, and the very next instruction pops it
+off again: it was never a return address, only the address of the word's
+body.
+
+| Code field | Instructions | T-states | Memory cycles |
+|---|---|---:|---:|
+| colon definition | `CALL docolon`, `PUSHIX DE`, `POP DE`, `F_NEXT` | 55 | 16 |
+| VARIABLE | `CALL dovar`, `POP HL`, `PUSH BC`, `LD B,H`, `LD C,L`, `F_NEXT` | 60 | 14 |
+
+Two more `ED`-page instructions replace the whole sequence and *are* the
+code field:
+
+- **`F_ENTER` (`ED 93 00`, 20 T):** push DE (the instruction pointer)
+  on the IX return stack, set DE to the word's body, then `NEXT`.
+- **`F_DOVAR` (`ED 94 00`, 21 T):** push BC (the top of stack) on the
+  data stack, set BC to the word's body, then `NEXT`.
+
+The third byte is a pad, so that every code field stays 3 bytes long,
+the size of a `CALL`; `>BODY`, `DOES>`, `DEFER` and friends never need
+to know which kind of word they are looking at.  The pad costs nothing:
+it is never read.  The CPU steps the PC over it during the first write
+cycle, while the address bus is busy with the IX or SP push.  A 2-byte
+form would save a byte per colon definition but not a single cycle.
+
+### The VHDL side, part three
+
+Almost all of it is microcode that already existed.  The push half of
+`F_ENTER` is `PUSHIX DE`, the push half of `F_DOVAR` is the standard
+`PUSH qq` (with its 5-T opcode fetch, because SP is not in the register
+file), and the last two cycles of both are `F_NEXT`'s.  The one new piece
+of datapath writes PC into a register pair (DE or BC) in a single step:
+T80 could only write a whole pair at once from `EX DE,HL` or the 16-bit
+increment unit.  It is a new microcode output, `PC_To_RP`, built the same
+way as `IncDec_IX`: at T2 of the second push cycle it selects the pair on
+the register file's write port and drives PC onto it.  The pushed byte is
+already latched for the write by then, and the next cycle's address is
+taken from the new DE at the end of T3.  Both instructions take 5 machine
+cycles after the `ED` prefix, as many as the longest stock instructions.
+
+`sim/run_fcode.sh` checks both under GHDL: register, stack and flag
+effects, the `EXX` bank, a small threaded program that goes `NEXT`,
+`ENTER`, `ENTER`, `DOVAR`, `EXIT`, and the exact cycle counts, with and
+without random wait states.
+
+A fused constant (`DOCON`) was considered and dropped.  It needs 7 machine
+cycles, and T80 reserves cycles 6 and 7 for the `(IX+d)` displacement
+logic; constants are rare enough in the benchmarks that the gain would be
+under 1 %.
+
+### The Camel Forth side, part three
+
+A third build define, `CUSTCF`, selects the new code fields through one
+macro, `codefld`, used by the header macros, and through `!CF`, which
+lays down a code field at run time (for `:`, `CREATE` and `VARIABLE`).
+`camelf.bin` is built with all three defines.  The startup check gains a
+test of `F_DOVAR`, which can be made safe on an old core: there, `ED 94 00`
+runs as NOPs straight into the word's body, which holds a jump to the error
+message.  `SEE` and the disassembler know the new code fields.
+
+### Results
+
+The kernel with the code fields boots on the T80 under GHDL
+(`sim/run_forth.sh`) with the same transcript as the stock kernel, and the
+emulator's clock counts match it within 1 clock on each of the 12 test
+lines.  The Life benchmark, milliseconds per generation at 10 MHz, from
+emulation (`tools/z80sim.py --custom` carries out the new instructions too):
+
+| Case | `camel80` | `camelf` before | `camelf` with code fields | Time saved |
+|---|---:|---:|---:|---:|
+| 64×64 Dazzler, random soup | 544 | 337 | 293 | 13 % |
+| 64×64 Dazzler, R-pentomino | 425 | 259 | 224 | 13 % |
+| 32×8 panel, random soup | 78 | 50 | 44 | 12 % |
+| 32×8 panel, R-pentomino | 54 | 33 | 29 | 12 % |
+
+On the board the new kernel runs the four cases in 289.6, 222.2, 43.4 and
+28.8 ms, about 1 % under these figures and 12-13 % under the previous
+`camelf` measured there (332.9, 255.6, 49.2, 32.7).  Loading the block
+system (`INIT blocks`), which is mostly compiling, is about 3 % faster.
+
+The two instructions help different code.  `F_ENTER` pays off in code
+built from small colon definitions: a recursive Fibonacci runs 8 % faster
+and the disassembler 7 %.  `F_DOVAR` pays off in code that works on
+VARIABLE and CREATEd data, like Life (about 9 % of the 13 %) and the
+BYTE sieve (6 %).  Loops made only of primitives are unchanged; they
+were already as fast as `NEXT` makes them.
 
 ## Conclusion
 

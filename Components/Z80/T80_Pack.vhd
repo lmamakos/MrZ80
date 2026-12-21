@@ -148,6 +148,7 @@ package T80_Pack is
 		Inc_WZ			: out std_logic;
 		IncDec_16		: out std_logic_vector(3 downto 0); -- BC,DE,HL,SP   0 is inc
 		IncDec_IX		: out std_logic; -- custom: IncDec_16 "x110" targets IX instead of HL
+		PC_To_RP		: out std_logic_vector(2 downto 0); -- custom: "1rr" writes PC to pair rr (BC,DE) at T2
 		Read_To_Reg		: out std_logic;
 		Read_To_Acc		: out std_logic;
 		Set_BusA_To	: out std_logic_vector(3 downto 0); -- B,C,D,E,H,L,DI/DB,A,SP(L),SP(M),0,F

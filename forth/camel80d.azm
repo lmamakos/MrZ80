@@ -90,9 +90,48 @@ noop:   next
 ;   1+ ! ;              Z80 VERSION
 ; Depending on the implementation this could
 ; append CALL adrs or JUMP adrs.
+  IFDEF CUSTCF
+; With CUSTCF, docolon and dovar (=docreate) code fields are
+; the custom instructions ED 93 00 / ED 94 00, as laid down by
+; the codefld macro; any other action is CALL adrs.
+    head STORECF,3,'!!CF',docode
+        pop hl          ; action adrs; BC = cfa
+        push de         ; save IP
+        ld d,b
+        ld e,c          ; DE = cfa
+        ld bc,docolon
+        or a
+        sbc hl,bc
+        ld a,093h       ; F_ENTER
+        jr z,stcf2
+        add hl,bc
+        ld bc,dovar
+        or a
+        sbc hl,bc
+        ld a,094h       ; F_DOVAR
+        jr z,stcf2
+        add hl,bc
+        ex de,hl        ; HL = cfa, DE = action
+        ld (hl),0CDh    ; CALL action
+        inc hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        jr stcf3
+stcf2:  ex de,hl        ; HL = cfa
+        ld (hl),0EDh
+        inc hl
+        ld (hl),a
+        inc hl
+        ld (hl),0       ; pad: code fields stay 3 bytes
+stcf3:  pop de          ; restore IP
+        pop bc          ; new TOS
+        next
+  ELSE
     head STORECF,3,'!!CF',docolon
         DW LIT,0CDH,OVER,CSTORE
         DW ONEPLUS,STORE,EXIT
+  ENDIF
 
 ;Z ,CF    adrs --       append a code field
 ;   HERE !CF 3 ALLOT ;  Z80 VERSION (3 bytes)

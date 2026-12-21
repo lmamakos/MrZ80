@@ -224,6 +224,7 @@ architecture rtl of T80 is
 	signal Inc_WZ			: std_logic;
 	signal IncDec_16		: std_logic_vector(3 downto 0);
 	signal IncDec_IX		: std_logic;	-- custom: 16-bit inc/dec of "HL" goes to IX
+	signal PC_To_RP			: std_logic_vector(2 downto 0);	-- custom: "1rr" writes PC to pair rr at T2
 	signal Prefix			: std_logic_vector(1 downto 0);
 	signal Read_To_Acc		: std_logic;
 	signal Read_To_Reg		: std_logic;
@@ -346,6 +347,7 @@ begin
 			Inc_WZ => Inc_WZ,
 			IncDec_16 => IncDec_16,
 			IncDec_IX => IncDec_IX,
+			PC_To_RP => PC_To_RP,
 			Read_To_Acc => Read_To_Acc,
 			Read_To_Reg => Read_To_Reg,
 			Set_BusB_To => Set_BusB_To,
@@ -865,6 +867,8 @@ begin
 	end process;
 
 	RegAddrA <=
+			-- custom F_ENTER/F_DOVAR: PC written to a register pair (BC or DE)
+			Alternate & PC_To_RP(1 downto 0) when TState = 2 and PC_To_RP(2) = '1' else
 			-- custom PUSHIX/POPIX: 16 bit increment/decrement of IX (register 3)
 			"011" when (TState = 2 or
 				(TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and IncDec_IX = '1' else
@@ -889,7 +893,7 @@ begin
 			signed(RegBusA) + 1;
 
 	process (Save_ALU_r, Auto_Wait_t1, ALU_OP_r, Read_To_Reg_r,
-			ExchangeDH, IncDec_16, MCycle, TState, Wait_n)
+			ExchangeDH, IncDec_16, PC_To_RP, MCycle, TState, Wait_n)
 	begin
 		RegWEH <= '0';
 		RegWEL <= '0';
@@ -916,9 +920,15 @@ begin
 			when others =>
 			end case;
 		end if;
+
+		-- custom F_ENTER/F_DOVAR: PC -> BC or DE
+		if PC_To_RP(2) = '1' and TState = 2 and Wait_n = '1' then
+			RegWEH <= '1';
+			RegWEL <= '1';
+		end if;
 	end process;
 
-	process (Save_Mux, RegBusB, RegBusA_r, ID16,
+	process (Save_Mux, RegBusB, RegBusA_r, ID16, PC, PC_To_RP,
 			ExchangeDH, IncDec_16, MCycle, TState, Wait_n)
 	begin
 		RegDIH <= Save_Mux;
@@ -936,6 +946,12 @@ begin
 		if IncDec_16(2) = '1' and ((TState = 2 and MCycle /= "001") or (TState = 3 and MCycle = "001")) then
 			RegDIH <= std_logic_vector(ID16(15 downto 8));
 			RegDIL <= std_logic_vector(ID16(7 downto 0));
+		end if;
+
+		-- custom F_ENTER/F_DOVAR: PC -> BC or DE
+		if PC_To_RP(2) = '1' and TState = 2 then
+			RegDIH <= std_logic_vector(PC(15 downto 8));
+			RegDIL <= std_logic_vector(PC(7 downto 0));
 		end if;
 	end process;
 

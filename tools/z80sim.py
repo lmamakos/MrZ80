@@ -5,8 +5,8 @@
 Needs the emulator package:   pip install --user z80
 The emulator is a stock Z-80.  With --custom (library: custom=True) the
 MrZ80 core's FORTH instructions (HARDWARE.md, "Custom CPU instructions") are
-carried out in Python at 14 T-states each, so kernels built with
-CUSTNEXT/CUSTRSP run with the core's timing.  sim/run_forth.sh (GHDL, real
+carried out in Python with the core's T-state counts, so kernels built with
+CUSTNEXT/CUSTRSP/CUSTCF run with the core's timing.  sim/run_forth.sh (GHDL, real
 T80) is the reference for them.
 
 Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
@@ -110,15 +110,24 @@ class TickTracker:
 
 
 class CustomOps:
-    """The MrZ80 core's custom FORTH instructions, 14 T-states each:
-    F_NEXT (ED 92) and PUSHIX/POPIX (ED C5/D5/E5, ED C1/D1/E1).
+    """The MrZ80 core's custom FORTH instructions: F_NEXT (ED 92) and
+    PUSHIX/POPIX (ED C5/D5/E5, ED C1/D1/E1), 14 T-states each, and the code
+    fields F_ENTER (ED 93 00, 20 T) and F_DOVAR (ED 94 00, 21 T).
 
-    A breakpoint is set on every such byte pair in the loaded image (code
-    written later at run time is not seen).  A breakpoint on a pair that is
-    data or part of another instruction never fires.
+    A breakpoint is set on every such byte sequence in the loaded image.  A
+    breakpoint on bytes that are data or part of another instruction never
+    fires.  Code written later at run time is not seen, which matters for
+    the code fields: every colon definition and VARIABLE compiled at run
+    time starts with one.  So when the image has code fields, a breakpoint
+    also goes on every JP (HL) byte, and execute() carries on through any
+    code field that an F_NEXT or a JP (HL) lands on.  Those are the ways
+    CamelFORTH enters a word (NEXT; EXECUTE and deferred words); a code
+    field reached any other way from code compiled at run time is missed.
     """
 
     T = 14
+    T_ENTER = 20
+    T_DOVAR = 21
     PUSH = {0xC5: 'bc', 0xD5: 'de', 0xE5: 'hl'}
     POP = {0xC1: 'bc', 0xD1: 'de', 0xE1: 'hl'}
 
@@ -128,35 +137,64 @@ class CustomOps:
                    if image[i] == 0xED and (image[i + 1] == 0x92
                                             or image[i + 1] in self.PUSH
                                             or image[i + 1] in self.POP)}
-        for a in self.at:
+        cf = {base + i for i in range(len(image) - 2)
+              if image[i] == 0xED and image[i + 1] in (0x93, 0x94)
+              and image[i + 2] == 0}
+        self.jphl = ({base + i for i in range(len(image)) if image[i] == 0xE9}
+                     if cf else set())
+        for a in self.at | cf | self.jphl:
             machine.set_breakpoint(a)
 
     def execute(self):
         """Execute the custom instructions at PC (there may be several in
         a row); returns their T-states, 0 if PC is not on one."""
         m, mem, t = self.m, self.m.memory, 0
-        while m.pc in self.at:
+        while True:
             pc = m.pc
-            op = mem[pc + 1]
-            if op == 0x92:
-                de = m.de
+            op = mem[(pc + 1) & 0xFFFF]
+            if mem[pc] == 0xED and op in (0x93, 0x94) and mem[(pc + 2) & 0xFFFF] == 0:
+                pfa = (pc + 3) & 0xFFFF
+                if op == 0x93:                  # F_ENTER: IP to the return stack
+                    de, ix = m.de, (m.ix - 2) & 0xFFFF
+                    mem[ix] = de & 255
+                    mem[(ix + 1) & 0xFFFF] = de >> 8
+                    m.ix = ix
+                    m.de = pfa
+                    t += self.T_ENTER
+                else:                           # F_DOVAR: TOS to the data stack
+                    bc, sp = m.bc, (m.sp - 2) & 0xFFFF
+                    mem[sp] = bc & 255
+                    mem[(sp + 1) & 0xFFFF] = bc >> 8
+                    m.sp = sp
+                    m.bc = pfa
+                    t += self.T_DOVAR
+                de = m.de                       # then F_NEXT
                 m.pc = mem[de] | mem[(de + 1) & 0xFFFF] << 8
                 m.de = (de + 2) & 0xFFFF
-            else:
-                ix = m.ix
-                if op in self.PUSH:
-                    v = getattr(m, self.PUSH[op])
-                    ix = (ix - 2) & 0xFFFF
-                    mem[ix] = v & 255
-                    mem[(ix + 1) & 0xFFFF] = v >> 8
+            elif pc in self.jphl:               # JP (HL), 4 T
+                m.pc = m.hl
+                t += 4
+            elif pc in self.at:
+                if op == 0x92:
+                    de = m.de
+                    m.pc = mem[de] | mem[(de + 1) & 0xFFFF] << 8
+                    m.de = (de + 2) & 0xFFFF
                 else:
-                    setattr(m, self.POP[op],
-                            mem[ix] | mem[(ix + 1) & 0xFFFF] << 8)
-                    ix = (ix + 2) & 0xFFFF
-                m.ix = ix
-                m.pc = (pc + 2) & 0xFFFF
-            t += self.T
-        return t
+                    ix = m.ix
+                    if op in self.PUSH:
+                        v = getattr(m, self.PUSH[op])
+                        ix = (ix - 2) & 0xFFFF
+                        mem[ix] = v & 255
+                        mem[(ix + 1) & 0xFFFF] = v >> 8
+                    else:
+                        setattr(m, self.POP[op],
+                                mem[ix] | mem[(ix + 1) & 0xFFFF] << 8)
+                        ix = (ix + 2) & 0xFFFF
+                    m.ix = ix
+                    m.pc = (pc + 2) & 0xFFFF
+                t += self.T
+            else:
+                return t
 
 
 class Peripherals:
@@ -471,7 +509,7 @@ def build_kernel(custom=False):
     t = os.path.join(ROOT, 'tools')
     defs = []
     if custom:
-        defs += ['-D', 'CUSTNEXT=1', '-D', 'CUSTRSP=1']
+        defs += ['-D', 'CUSTNEXT=1', '-D', 'CUSTRSP=1', '-D', 'CUSTCF=1']
     subprocess.run([f'{t}/um80.sh', 'camel80.azm', *defs, '-g', '-o', 'k.rel',
                     '-l', 'k.prn'], cwd=d, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([f'{t}/ul80.sh', '-p', '0', '-x', '-o', 'k.hex', 'k.rel'], cwd=d,
