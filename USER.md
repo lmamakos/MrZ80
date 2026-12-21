@@ -72,7 +72,7 @@ MiSTer's SD card (`/media/fat`):
 
 ```
 MrZ80.mgl                   menu launcher: RomWBW, with hd1k_all.img mounted
-MrZ80-CamelFORTH.mgl        menu launcher: bare-metal CamelFORTH
+MrZ80-CamelFORTH.mgl        menu launcher: bare-metal CamelFORTH, with forth.img mounted
 _Computer/
     MrZ80_YYYYMMDD.rbf      the core, dated by its build
 games/MrZ80/
@@ -578,7 +578,7 @@ the storage units are:
 | Unit | Device | |
 |------|--------|---|
 | 0 | the RAM disk (`forth.dsk`) | a single volume, 8192 blocks; lost at power-off unless saved |
-| 1 | the disk image mounted as the image block device | a disk |
+| 1 | the disk image mounted as the image block device | a disk; the CamelFORTH launcher mounts `forth.img` |
 | 2 | the SD card | a disk |
 
 Under CP/M there is one unit, 0: the block file.
@@ -589,8 +589,8 @@ can also carry RomWBW and CP/M. The partition is divided into **slices** of
 
 ```forth
 .UNITS               \ what each unit holds
-1 MOUNT .SLICES      \ read unit 1's partition, list its slices
-3 1 VOLUME           \ use slice 3 of unit 1
+1 MOUNT              \ read unit 1's partition table and header
+3 1 VOLUME .SLICES   \ use slice 3 of unit 1; list unit 1's slices
 0 LIST  0 LOAD       \ list and load its block 0
 0 0 VOLUME           \ back to the RAM disk
 ```
@@ -599,8 +599,14 @@ To set up a disk: `2 1 MKPART` adds a 2-slice Forth partition to unit 1 in
 free space after its existing partitions, and `1 FORMAT` prepares it. A disk
 with no partition table at all must first be given one with `1 NEWMBR`; this
 erases nothing, but it is a separate step so that a disk in some other format
-is not taken over by mistake. `S" PROJECT" 0 LABEL!` names slice 0, and
-`FLUSH` writes it.
+is not taken over by mistake. `.SLICES` lists the slices of the disk the
+current volume is on. `S"` works only inside a definition, so a slice is
+named with one: `: NAME S" PROJECT" 0 LABEL! ;  NAME FLUSH` names slice 0 of
+the current disk and writes the label.
+
+Blocks 3 and 4 of the RAM disk are a quick reference to these words: `3 LIST`
+and `4 LIST`. `4 LOAD` also defines `u .PT`, which prints unit u's partition
+table: slot, type, start sector and size.
 
 Besides 16 × 64 screens, `LOADT` loads ordinary text: lines of any length up
 to 255 characters, ending at the first NUL byte. `n LOADT` starts at block n

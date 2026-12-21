@@ -53,7 +53,7 @@ The SSP factory ROM is part of the bitstream: when `make ssp` changes
 ```
 dist/
 ├── MrZ80.mgl                 menu launcher: RomWBW, with hd1k_all.img mounted
-├── MrZ80-CamelFORTH.mgl      menu launcher: bare-metal CamelFORTH
+├── MrZ80-CamelFORTH.mgl      menu launcher: bare-metal CamelFORTH, with forth.img mounted
 ├── _Computer/
 │   └── MrZ80_YYYYMMDD.rbf    the core, dated by its build
 └── games/MrZ80/
