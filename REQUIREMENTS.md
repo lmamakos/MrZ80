@@ -149,10 +149,13 @@ Work plan:
 ### 10. Future: persistent storage for the Forth environments (design agreed 2026-12-20)
 
 **Status.** Work-plan steps 1-3 implemented 2026-12-20, tested in simulation
-(`forth/storage/test/check.py`, the GHDL block-device testbenches), not yet on
-hardware. The partition type byte is `0x2F` (owner, 2026-12-20: next to RomWBW's
-`0x2E`). One choice is left for the owner to confirm: the `$88` capacity question (below), answered for now by
-trusting the requested size. Where the build differs from the design below, an
+(`forth/storage/test/check.py`, the GHDL block-device testbenches) and on
+hardware 2026-12-21: a 2-slice partition at 8 GB on the physical card (LBA3
+read and write), blocks and labels written and read back, the `forth.img`
+image on `$90`, and RomWBW still booting from the same card. The partition
+type byte is `0x2F` (owner, 2026-12-20: next to RomWBW's `0x2E`). One choice
+is left for the owner to confirm: the `$88` capacity question (below),
+answered for now by trusting the requested size. Where the build differs from the design below, an
 *As built* note says so.
 
 **Goal.** Give the four Forth environments storage that survives a core reload,
@@ -344,6 +347,16 @@ This reverses part of D-32/D-35 and answers OQ-13: record it as a decision in
   cleared on reset and left at zero unless written, so existing drivers are
   unaffected. This lifts the 8 GB (24-bit LBA) limit. `hps_blockdev`'s 24-bit size
   report stays: host image files will not exceed 8 GB.
+- **RomWBW driver** (`~/RomWBW/Source/HBIOS/mrz80sd.asm`, to do): write
+  LBA3 on every I/O instead of relying on reset to clear it. Today the driver
+  writes only LBA0-2 and gives the SPI card a fixed 24-bit capacity
+  (16777215 blocks), so RomWBW addresses only the card's low 8 GB. That is
+  safe only because a core reset or ROM load clears LBA3 after Forth has set
+  it; a program that switched from Forth to RomWBW without a reset would
+  read and write 8 GB higher. Writing the top byte of the 32-bit HBIOS LBA
+  (zero for every existing disk) fixes this, and is the first step towards
+  RomWBW reaching the Forth partition (the RomWBW ROM application) on a card
+  larger than 8 GB, which also needs a real capacity. The file is CRLF.
 - **Host tool**: create an S1 image; partition a card or image; format;
   list/label slices; put and get blocks, text files and `.mrz` images; copy a
   partition between an image and a card. Add it and an empty S1 image to the
