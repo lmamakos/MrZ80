@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -132,6 +132,10 @@ hist:
 # Forth loader that reads it (qemu)
 filedl:
 	$(ROOT)/sim/ssp/run_filedl.sh
+
+# Z-80 reset hold while the HPS loads a launcher's files
+boot-hold:
+	$(ROOT)/sim/run_boot_hold.sh
 
 loader:
 	python3 -B $(ROOT)/sim/ssp/loader_test.py

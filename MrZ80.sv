@@ -653,7 +653,24 @@ end
 wire dl_guest  = ioctl_download & ~dl_is_mrom & ~dl_is_file;   // downloads that own the Z-80 side
 wire reset_sys = RESET_sync | status[0] | buttons[1] | reset_from_mount
                | dl_guest | dl_reset_stretch;
-wire reset     = reset_sys | ~bin_loaded;
+
+// A menu launcher (.mgl) loads several files in a row.  Hold the Z-80 (not
+// the SSP, hence not part of reset_sys) until the loading has been quiet for
+// BOOT_HOLD_MS, so that it starts once, with everything in place.  Any other
+// download, an image mount, or the OSD Reset the HPS asserts while it loads
+// the remembered files extends a hold in progress; none of them starts one.
+// The time must exceed the HPS's longest pause between two files, measured at
+// 2.1 s (after the RAM disk image, when MrZ80.mgl boots RomWBW).
+localparam BOOT_HOLD_MS = 3000;
+wire boot_hold;
+boot_hold #(.CLK_KHZ(50000), .HOLD_MS(BOOT_HOLD_MS)) boot_hold_i (
+	.clk  (clk_sys),
+	.arm  (dl_guest),
+	.busy (ioctl_download | img_mounted | status[0]),
+	.hold (boot_hold)
+);
+
+wire reset     = reset_sys | ~bin_loaded | boot_hold;
 
 // The SDRAM controller must NOT be re-initialized during a download (that
 // would wipe the bytes we are streaming in, and would stall the HPS forever

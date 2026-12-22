@@ -334,7 +334,7 @@ image, the CamelFORTH kernel, the BASIC/monitor, or your own program.
 | **OSD Reset** | OSD item **Reset** | **kept** — the loaded image restarts from `$0000` | resets the Z80, its peripherals and the SSP monitor; SDRAM is not re-initialised |
 | **User button** | the MiSTer's user button | kept (restarted) | same depth as OSD Reset |
 | **Reset after Mount** | mounting a `.IMG` with that option = Yes | kept (restarted) | same depth as OSD Reset |
-| **File download** | picking any file in the OSD | the machine is held in reset during the download and for a short stretch after, then restarts | same depth as OSD Reset; the monitor's two files are the exception: with a `.MRZ` the Z80 keeps running, and an **SSP Source File** only pauses it and resets nothing |
+| **File download** | picking any file in the OSD | the machine is held in reset during the download and until 3 seconds have passed without another load, then restarts | same depth as OSD Reset, and a menu launcher that loads several files starts the Z80 only once; the monitor's two files are the exception: with a `.MRZ` the Z80 keeps running, and an **SSP Source File** only pauses it and resets nothing |
 
 Only two things ride through every reset: SDRAM contents (except after a hard
 reset) and the free-running benchmark counters (§13). The SSP monitor's own
