@@ -1,3 +1,20 @@
+# MrZ80 hardware reference
+
+This is the reference for people writing software for the MrZ80, or setting up
+an unusual board: every I/O port, the memory map, what each kind of reset does,
+and the build options. If you just want to use the machine, start with the
+[user guide](USER.md) instead.
+
+* [I/O port map (summary)](#io-port-map-summary)
+* [Memory map](#memory-map)
+* [Boot, reset and image loading](#boot-reset-and-image-loading)
+* [Build configuration](#build-configuration-conditional-compilation)
+* [I/O port map (reference)](#io-port-map-reference): storage, SD card board
+  options, terminal and serial, MMU, timers, clock, sound, front panel
+* [System Support Processor (SSP) monitor](#system-support-processor-ssp-monitor)
+* [Undocumented Z-80 instructions](#undocumented-z-80-instructions)
+* [Custom CPU instructions](#custom-cpu-instructions)
+
 ## I/O port map (summary)
 
 One row per device; ranges are inclusive.  Port ranges are not contiguous —
@@ -20,31 +37,33 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and data latch (write, `0xFF`)      |
 
-Note: `0x38` is unmapped — the former ROM-disable trigger, now ignored.
+Note: `0x38`, the ROM-disable port on some other machines, is unmapped here. Writes
+to it do nothing.
 
 ## Memory Map
 
-Pages are 16K each (14 bits).   Total address space is 256MB,
-with 128MB (SDRAM) followed by 64K of Block Ram at the start
-of the upper 128M address space - total of 27 bits.
+Pages are 16K each (14 bits). The physical address is 28 bits, or 256 MB: the
+lower 128 MB is SDRAM, and the first 64 KB of the upper half is on-FPGA block RAM.
 
+```
 1MB    =  0x10 0000
 8MB    =  0x80 0000
-128MB  = 0x800 0000
 120MB  = 0x780 0000
+128MB  = 0x800 0000
 
-Address format:    (Virtual)
-          |           |           |           |           |           |
-  26 25 24.23 22 21 20.19 18 17 16.15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
-  \--high pg#--/ \-- low order page #--/ \--- In-page low order address bits ----/
-          |           |           |           |           |           |
-                   (Logical)       15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
-                                   \pg#/ \--------- offset in 16K page ---------/
+Physical address:
+27 26 25 24.23 22 21 20.19 18 17 16.15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
+\--- high pg# --/ \-- low order page # -/ \---- In-page low order address bits ---/
 
-When bit 26 is zero, the lower 128MB is the SDRAM.
-When bit 26 is one, the first 64KB is the on-FPGA Block RAM memory.
+Logical (Z-80) address:
+                                    15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
+                                    \pg#/ \---------- offset in 16K page ---------/
+```
 
-| Memory Address  | 16K Page #  |  High MMU   |   Low MMU   | Pnysical   |
+When bit 27 is zero, the address is in SDRAM. When bit 27 is one, it is in the
+block RAM.
+
+| Memory Address  | 16K Page #  |  High MMU   |   Low MMU   | Physical   |
 |-----------------|-------------|-------------|-------------|------------|
 | SDRAM Start     |     0       |     0 /  0  |    0 / 0    | 0x000 0000 |
 | SSP source file |    7168     |  0x1C / 28  | 0x00 / 0    | 0x700 0000 |
@@ -52,14 +71,17 @@ When bit 26 is one, the first 64KB is the on-FPGA Block RAM memory.
 | SDRAM Disk End  |    8191     |  0x1F / 31  | 0xFF / 255  | 0x7FF FFFF |
 | SDRAM End       |    8191     |  0x1F / 31  | 0xFF / 255  | 0x7FF FFFF |
 | Block RAM Start |    8192     |  0x20 / 32  | 0x00 / 0    | 0x800 0000 |
-| Black RAM End   |    8195     |  0x20 / 32  | 0x03 / 3    | 0x801 0000 |
+| Block RAM End   |    8195     |  0x20 / 32  | 0x03 / 3    | 0x800 FFFF |
 
 
-Initial default mapping has:
+After a reset the MMU maps the four 16K frames like this. Frame 0 depends on
+where the boot image is: SDRAM page 0 normally, or block RAM when the image was
+loaded with **Boot Load Target = Block RAM**.
 
 | 16K Page Frame  |  Page Number | Upper | Lower |
 |-----------------|--------------|-------|-------|
-| 0 (0000-3FFF)   |    8192      | 0x20  | 0x00  |
+| 0 (0000-3FFF), boot image in SDRAM     |      0       | 0x00  | 0x00  |
+| 0 (0000-3FFF), boot image in block RAM |    8192      | 0x20  | 0x00  |
 | 1 (4000-7FFF)   |      1       | 0x00  | 0x01  |
 | 2 (8000-BFFF)   |      2       | 0x00  | 0x02  |
 | 3 (C000-FFFF)   |      3       | 0x00  | 0x03  |
@@ -68,13 +90,12 @@ Initial default mapping has:
 So the SDRAM Disk Image is at page 7680 (0x1E00), i.e. page# 7680 x 16K
 (0x4000) = physical byte address 0x07800000:
 
-      7   |     8     |    0      |    0      |    0      |    0      |    0     |
-  0  1  1  1  1  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0
-  26 25 24.23 22 21 20.19 18 17 16.15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
-  \--high pg#--/ \-- low order page #--/ \--- In-page low order address bits ----/
-       1E                  0
-
-Start phys addr 0x7800000   0x07 80 00 00
+```
+ 0  1  1  1  1  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0
+27 26 25 24.23 22 21 20.19 18 17 16.15 14 13 12.11 10 09 08.07 06 05 04.03 02 01 00
+\--- high pg# --/ \-- low order page # -/ \---- In-page low order address bits ---/
+       0x1E                 0x00
+```
 
 This matches the download path in `MrZ80.sv`:
 `dl_dsk_base = SDRAM_TOP - (slot+1)*8MB` with `SDRAM_TOP = 0x8000000` and
@@ -126,7 +147,7 @@ the CPU runs.
 The HPS writes to the core in exactly these situations:
 
 1. **You pick a file in the OSD** (any of Boot Rom Image, 8MB Disk Image,
-   Front Panel Profiles, SSP Monitor ROM). The file is streamed in immediately. The HPS also
+   Front Panel Profiles, SSP Monitor ROM, SSP Source File). The file is streamed in immediately. The HPS also
    remembers the file name for that menu item (see "Sticky" below).
 2. **The core is started** (power-up, or the core is (re)loaded by the
    MiSTer menu / FPGA reconfiguration). For each `FC` item that has a
@@ -157,12 +178,15 @@ Consequences of the "files are loaded before the settings are restored" ordering
 - The exception is an **SSP Monitor ROM** (`.MRZ`): the Z-80 keeps running and
   keeps the SDRAM. Only the SSP is held in reset while the file streams in; its
   ROM is first cleared, and the monitor restarts on the new image when the
-  download ends. The SSP no longer waits for a Boot Rom Image: it runs from its
+  download ends. The SSP does not need a Boot Rom Image: it runs from its
   own ROM even while the Z-80 is held in reset.
+- An **SSP Source File** resets nothing either. The Z-80 pauses while the file is
+  written to SDRAM and then carries on; the monitor reads the file from there
+  (see `USER.md` §12.5).
 
 ### "Sticky" `FC` selections and how to clear one
 
-The `C` in `FC1`, `FC2`, `FC5`, `FC6` means the HPS stores the chosen file name per
+The `C` in `FC1`, `FC2`, `FC5`, `FC6`, `FC7` means the HPS stores the chosen file name per
 menu item in the core's configuration area on the SD card and re-selects it at
 every core start. That is what makes a Boot Rom Image "sticky": after you have
 chosen it once, the core boots into it at power-up with no further action.
@@ -173,8 +197,8 @@ a MiSTer OSD feature and is not advertised on screen.) After clearing:
 
 - Nothing is unloaded from the running core: a currently running image keeps
   running, and its bytes stay in SDRAM.
-- At the next core start, or after the next hard reset, no file is loaded for
-  that item. With no Boot Rom Image saved the CPU stays held in reset until you
+- At the next core start, no file is loaded for that item. (A hard reset never
+  reloads files, whether they are remembered or not.) With no Boot Rom Image saved the CPU stays held in reset until you
   select one.
 
 Use Backspace to get out of a bad sticky boot image (for example one that
@@ -189,7 +213,7 @@ return to the "nothing loaded" state.
 | **Hard reset** | Framework `RESET` from the HPS; rising edge (the user button, `buttons[1]`, only resets the CPU, like OSD Reset: image and SDRAM kept) | Reset | **Cleared**: the image is discarded and the CPU is held in reset | **Not reloaded.** You must pick the Boot Rom Image in the OSD again. The front-panel profile (`.FPP`) is also cleared |
 | **OSD Reset** | OSD item *Reset* (`R0`, `status[0]`) | Reset while asserted | **Kept**: the loaded image is restarted from `0x0000`. SDRAM is not re-initialised, so the image is intact | None |
 | **Reset after Mount** | OSD option *Reset after Mount = Yes*, then mounting an `*.IMG` | Reset for 65536 `clk_sys` cycles | Kept (image restarted) | None. CPU-only reset like OSD Reset: the SDRAM controller is not re-initialised and the image is untouched |
-| **Manual file load** | You pick a file in the OSD | Reset during the download and for 3 s after | `.BIN` sets it, `.RAM`/`.DSK`/`.FPP` leave it unchanged | The picked file only |
+| **Manual file load** | You pick a file in the OSD | Reset during the download and for 3 s after. An SSP Monitor ROM or SSP Source File does not reset it | `.BIN` sets it, `.RAM`/`.DSK`/`.FPP` leave it unchanged | The picked file only |
 | **Post-download restart** | Automatic, end of a `.BIN`, `.RAM`/`.DSK` or `.FPP` download | Reset until nothing has been loaded or mounted for 3 s | Unchanged (a `.BIN` sets it) | None |
 
 Rules of thumb:
@@ -200,8 +224,7 @@ Rules of thumb:
 - The SDRAM controller is initialised at power-up and on a hard reset
   (core reload), but never by OSD Reset, the user button, Reset after Mount or while a download is in
   progress (that would stall the HPS in the middle of a transfer).
-- Because there is no ROM, any Z-80 write to port `0x38` (the old ROM-disable
-  trigger) is ignored.
+- There is no ROM to switch off, so writes to port `0x38` are ignored.
 
 ## Build configuration: conditional compilation
 
@@ -234,8 +257,7 @@ board's 74HC165 chain on `USER_IO[4]`.  In either build the SSP can plug in a
 through the same checks, debounce and encoder logic, so the panel engine and the
 sense ports behave exactly as they will with the board.
 Set it to 1 only once the board's latch one-shot has been checked against the
-framing described in `ssp/rtl/fp_capture.v` (open question OQ-27 in
-`doc/SSP_STATUS.md`).
+framing described in `ssp/rtl/fp_capture.v`.
 
 The net clocking, as built: `clk_sys` = 50 MHz for the whole computer (CPU, MMU,
 peripherals, sound, SSP and `hps_io`), `clk_ram` = 100 MHz for the SDRAM
@@ -270,18 +292,14 @@ Nothing else in the compiled sources is conditional.
 
 ## I/O port map (reference)
 
-A consolidated list of all I/O ports identified for use by this
-project so far. The "Core" column shows which Z-80 wrapper(s)
-currently decode the port (`CPM` = `MicrocomputerZ80CPM`,
-`Basic` = `MicrocomputerZ80Basic`). Ports marked "planned" are
-reserved by these requirements but not yet wired up in any wrapper.
-Entries should be kept in sync with the `n_*CS` decodes in the
-"CHIP SELECTS" section of each `Microcomputer*.vhd` wrapper.
+Every I/O port the machine decodes. The names in parentheses are the chip
+selects in the "CHIP SELECTS" section of `MicrocomputerZ80CPM.vhd`, and the
+source file for each device.
 
 | Port(s)       | Width | Function                                                                                                  |
 |---------------|-------|-----------------------------------------------------------------------------------------------------------|
 | `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" colour graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + picture base (A15..A9); `0x0F` = format (×4, 512 B/2 K, colour/B&W, 4-bit word). Writes into the enabled picture window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
-| `0x38`        | 1     | Unmapped. Formerly the ROM-disable trigger; the boot ROM has been removed, so writes are ignored.        |
+| `0x38`        | 1     | Unmapped. There is no boot ROM to disable, so writes are ignored.        |
 | `0x50`-`0x51` | 2     | PSG device 1, YM2149/AY-3-8910 (`n_psg1SelCS`/`n_psg1DatCS`, `Components/PSG/MrZ80_PSG.sv`). `0x50` = register SELECT, `0x51` = DATA; both read the selected register. RomWBW `AYMODE_COLECO`. Also reaches the stereo mixers. See PSG sound below. |
 | `0x60`, `0x68` | 2    | PSG device 2 (`n_psg2DatCS`/`n_psg2SelCS`). `0x68` = register SELECT, `0x60` = DATA; both read the selected register (vibetune's "EB" second card). See PSG sound below. |
 | `0x70`-`0x71` | 2     | DS12887 real-time clock (`n_rtcCS`, `Components/RTC/ds12887.vhd`). AT-style index/data pair: `0x70` = register index, `0x71` = selected register. See below. |
@@ -310,9 +328,7 @@ port.
 | HPS image block device | `0x90` | an image file on the MiSTer Linux host, mounted with the OSD **SD card image** entry (`S,IMG`) | `Components/SDCARD/hps_blockdev.vhd` |
 
 The SPI controller never touches the HPS image interface and the block
-device never touches the SD pins, so neither can disturb the other. (Earlier
-versions emulated an SD card on the SPI wires and switched the one
-`sd_controller` between the socket and the image; that was removed.) With no
+device never touches the SD pins, so neither can disturb the other. With no
 physical card inserted `sd_controller` stays in its initialisation state
 (`STATUS` bit 4 stays set), which is how software sees an absent card.
 
@@ -419,13 +435,12 @@ command wait for `0xE0`/`0xA0` *or* for bit 2 to get set; do not wait for
   by 20 ms so that short transfers are visible.
 - **Clocking.** `hps_io` runs on `clk_sys` (the core PLL clock), not on
   `CLK_50M`, so the mount, block-transfer and file-download signals are
-  synchronous with this device and with the boot-source latch. (An earlier
-  version clocked `hps_io` from `CLK_50M`; `sys_top.sdc` treats that as an
-  asynchronous clock group, so the crossing was unsynchronised and untimed
-  and made behaviour depend on the fit.)
+  synchronous with this device and with the boot-source latch. (`sys_top.sdc`
+  treats `CLK_50M` as an asynchronous clock group, so clocking `hps_io` from it
+  would leave the crossing unsynchronised and untimed.)
 - **Test program.** `testing/blockdevtest.asm` (read tests, then optional
   write/read-back tests on the 100 sectors at the top of the image, which
-  are backed up and restored; verified on hardware with a 128 MiB image).
+  are backed up and restored).
   Simulated end to end in GHDL by `sim/run_blockdev_prog.sh`; unit testbench `sim/tb_hps_blockdev.vhd`
   (`sim/run_blockdev.sh`).
 
@@ -509,7 +524,7 @@ most of them (the chip supplies the mode and buttons).
 | Switch | Function in the framework (no MCP23009) | Setting for this core |
 |--------|------------------------------------------|-----------------------|
 | `SW[0]` | Audio output pins on the I/O board (`AUDIO_L`, `AUDIO_R`, `AUDIO_SPDIF`): on = digital audio (HDMI I2S/SCLK/LRCLK), off = analog audio and S/PDIF. | Not used by the SD card or the serial ports. Leave off. |
-| `SW[1]` | User port (USB 3.0 connector) pins `USER_IO[2]`, `[4]`, `[5]`: on = they carry HDMI I2S digital audio (for an I2S DAC on the user port) and the core's `USER_IN[2]`, `[4]`, `[5]` read 1; off = normal user I/O. | **Leave off** — the core now uses `USER_IO[5]` as its 500 kHz front-panel clock output and `USER_IO[4]` as the front-panel switch-shift-register input (`SW[1]` on would hijack both, and the `USER_IN[4]` read would be stuck at 1); the user-port serial on `[0]`, `[1]`, `[3]` is unaffected either way. |
+| `SW[1]` | User port (USB 3.0 connector) pins `USER_IO[2]`, `[4]`, `[5]`: on = they carry HDMI I2S digital audio (for an I2S DAC on the user port) and the core's `USER_IN[2]`, `[4]`, `[5]` read 1; off = normal user I/O. | **Leave off** — the core uses `USER_IO[5]` as its 500 kHz front-panel clock output and `USER_IO[4]` as the front-panel switch-shift-register input (`SW[1]` on would hijack both, and the `USER_IN[4]` read would be stuck at 1). It would also take over serial RTS (`USER_IO[2]`), so RTS/CTS flow control on the user port would not work. Serial TX, RX and CTS (`[1]`, `[0]`, `[3]`) are unaffected. |
 | `SW[2]` | SD socket routing: when the card-detect pin (`SDCD_SPDIF`) is high (no card seen), on forces the SD signals onto the `SDIO_*` pins (otherwise those pins carry analog video). A manual override for boards whose card-detect does not work. | **Ignored** with `MRZ80_SD_FORCE`. Without it, turn on if the card-detect is not wired. |
 | `SW[3]` | I/O board type: off = analog I/O board (its analog video, audio and LED pins are driven and its `BTN_RESET`/`BTN_OSD`/`BTN_USER` buttons are used); on = digital I/O board (analog pins tri-stated, buttons expected from the MCP23009, so none work on a board without it). | Leave **off** on an I/O board without an MCP23009. With `MRZ80_SD_FORCE` it does not affect the SD socket. |
 
@@ -517,7 +532,7 @@ The five small DIP switches on the QMTech clone are not read by the framework or
 by this core; consult the board documentation (they are normally FPGA/HPS
 configuration or boot-select switches) before changing them.
 
-#### Verified configuration
+#### A configuration known to work
 
 QMTech DE10-Nano clone with 128 MB SDRAM and its I/O board (no MCP23009,
 micro SD socket card-detect pin not connected, socket wired to `SDIO_CLK`
@@ -526,6 +541,26 @@ micro SD socket card-detect pin not connected, socket wired to `SDIO_CLK`
 card (SDHC) initialised with `STATUS` `80h`, and `testing/sdcardtest.asm`
 passed the read tests and the write tests (backup, two write patterns, restore)
 on two consecutive runs.
+
+### USER port pins
+
+The core's use of the USER connector (USB 3.1-A style). `USER.md` §6.3 has the
+connector pin numbers and cable wiring. All signals are 3.3 V: the FPGA is not
+5 V tolerant. The outputs are open-drain, so a 1 is a released pin held up by the
+FPGA's weak internal pull-up (about 30 kΩ); fit a stiffer pull-up for long cables.
+
+| Pin | Direction | Use |
+|-----|-----------|-----|
+| `USER_IO[0]` | input | serial RX |
+| `USER_IO[1]` | output | serial TX |
+| `USER_IO[2]` | output | serial RTS |
+| `USER_IO[3]` | input | serial CTS |
+| `USER_IO[4]` | input | switch data from a front-panel board. Ignored while `FP_LIVE` = 0. A frame counts only if it carries the board's signature bits (frame bits 71:68 = 0101) and no lever reads both ways, so a missing board reads as no panel |
+| `USER_IO[5]` | output | 500 kHz clock for a front-panel board. A free-running square wave with `FP_LIVE` = 0; bursts of 72 pulses, each followed by a 40 µs gap, with `FP_LIVE` = 1 |
+| `USER_IO[6]` | output | WS2812 LED string |
+
+Slide switch `SW[1]` must be off for pins 2, 4 and 5 to work (see above). The OSD
+item **User Port ESP Link** borrows pins 2 and 3 for a loopback test.
 
 ### Serial-like devices
 
@@ -659,8 +694,7 @@ be truncated or lost — as on a real 6850.
 
 Received characters are buffered in a RAM `RX_BUFFER_SIZE` bytes deep.
 `bufferedUART`'s own default is 64; `MicrocomputerZ80CPM` overrides it to
-**128**, which is the depth this machine is built with (and hardware
-verified). One slot is always kept empty to tell full from empty, so the
+**128**. One slot is always kept empty to tell full from empty, so the
 usable capacity is `RX_BUFFER_SIZE`-1 bytes and a further character arriving
 when full is dropped (no overrun is reported, as elsewhere in this core).
 
@@ -1011,20 +1045,24 @@ mixer output that is held off for those first 200 ms.
   and `AY_CLK 1789772`. The stock `ay.asm` driver finds device 1 at
   `0x50`/`0x51` (it probes by writing R2 and reading it back from `0x51`) and
   the boot banner shows `AY: MODE=COLECO IO=0x50`. RomWBW drives only one AY.
-  Verified on hardware (2026-11-04): `TUNE.COM` plays PT3 tunes, both through
-  the sound driver (`--hbios`) and driving the ports itself (`-coleco`).
-  `TUNE.COM` has one more wrinkle when neither switch is given: it does its own
-  chip detection, writing R2 and reading it back from the third column (RIN) of
-  its config table, and every Coleco row in that table uses `0x52` - the RC
-  Sound Module's read port, which this core does not decode. The platform-29
-  row added for the MrZ80 reads back at `0x51` instead, like `ay.asm`, so plain
-  `TUNE file.pt3` detects the chip itself - confirmed on hardware (2026-11-04),
-  where it prints `MrZ80 YM2149 PSG (50H/51H), timer mode` and plays.
+  `TUNE.COM` plays PT3 tunes: plain `TUNE file.pt3` finds the chip itself and
+  prints `MrZ80 YM2149 PSG (50H/51H), timer mode`. It can also use the sound
+  driver (`--hbios`) or be told which ports to use (`-coleco`). Its automatic
+  detection depends on the MrZ80 entry in its table, so use the copy that comes
+  with this machine's RomWBW: the standard Coleco entries read the chip back at
+  `0x52`, which this core does not decode.
+- **`MZINFO.COM`**: `MZINFO PSG` shows every register of both chips and the
+  mixers. With arguments it plays tones (`PSG TONE`), sets the chip mixer
+  (`PSG MIX`), panning (`PSG PAN`) and master volume (`PSG MASTER`), and silences
+  the chips (`PSG OFF`). See `USER.md` §9.2.
+- **`RTTTL.COM`** plays ringtones in Nokia's RTTTL text format on any channel of
+  either chip, with up to three voices. 38 sample `.RTX` tunes are supplied. It
+  drives the ports directly, or uses only the HBIOS sound driver with `/H`.
 - **vibetune** (`VTUNE.COM`, [jduraes/vibetune](https://github.com/jduraes/vibetune)):
   takes device 1 from the HBIOS sound driver automatically. For two-chip
   TurboSound tunes, run `VTUNECFG` and set the TurboSound hardware to
   dual-card and the second AY card to **EB**, which is `0x68`/`0x60` on a
-  Z-80. Do not use the `-coleco` switch: vibetune's forced Coleco
+  Z-80 (the copy on the MrZ80 utilities disk is already set up this way). Do not use the `-coleco` switch: vibetune's forced Coleco
   configuration swaps the SELECT and DATA ports (it uses `0x51`/`0x50`),
   unlike its own card-2 table, its README and RomWBW. The automatic (HBIOS)
   path is correct.
@@ -1032,7 +1070,7 @@ mixer output that is held off for those first 200 ms.
   the OSD mode, and plays the opening motif of *Close Encounters of the
   Third Kind* (G4 A4 F4 F3 C4) on device 1 channel A, then device 2
   channel C. Under ABC the first pass is heard on the left and the second
-  on the right. Passes on hardware (2026-11-04).
+  on the right.
 
 #### Implementation notes
 
@@ -1080,13 +1118,11 @@ shift accordingly.
 ## System Support Processor (SSP) monitor
 
 An embedded RISC-V core (FemtoRV32) running Mecrisp-Quintus Forth gives the
-machine a debug console.  It claims **no Z80 I/O ports** today: it reaches the
+machine a debug console.  It claims **no Z80 I/O ports**: it reaches the
 Z80 side only through the CPU's bus-request path (parking the T80 on an
 instruction boundary) and, for physical memory, by borrowing the SDRAM client
 wiring while the Z80 is parked.  With the OSD **SSP Monitor** item off it is
-electrically transparent.  (An earlier plan to reserve `0xD0`-`0xD3` for an
-SSP mailbox is withdrawn: that window belongs to the interval timer.)  The
-panel's sense ports `0xFB`-`0xFF` are served by the switch interface,
+electrically transparent.  The panel's sense ports `0xFB`-`0xFF` are served by the switch interface,
 not by the SSP firmware.
 
 * **Breakpoints:** monitor `B` / `BC`; four slots compared by hardware
@@ -1156,8 +1192,10 @@ not by the SSP firmware.
   `LOAD` (refused until the park is settled) loads `WR_REG`, with `UNHALT`
   also leaving HALT.  The `NOP` fetch makes no history entry and matches no
   breakpoint.
-* **Reference:** user tour `doc/OVERVIEW.md` §6; design `doc/SSP_DESIGN.md`;
-  live state `doc/SSP_STATUS.md`; register map `doc/SSP_REGS.md`.
+* **Loading Forth source:** the OSD's **SSP Source File** puts a text file in
+  SDRAM at `0x7000000`, from where the monitor compiles it (`USER.md` §12.5).
+* **Reference:** user guide `USER.md` §12; tour `doc/OVERVIEW.md` §6; register map
+  `doc/SSP_REGS.md`; design, for developers, `doc/SSP_DESIGN.md`.
 
 ## Undocumented Z-80 instructions
 
@@ -1219,8 +1257,8 @@ the `DD`/`FD CB` forms, the block instructions including port input, and the
 
 The T80 Z-80 core (`Components/Z80/T80_MCode.vhd`, `T80.vhd`) implements
 the following non-standard instructions, all in previously undefined slots
-of the `ED`-prefixed page.  On a stock Z-80 (and on earlier versions of this
-core) these opcodes execute as 2-byte NOPs.  None of them affect the flags.
+of the `ED`-prefixed page.  On a stock Z-80 these opcodes execute as 2-byte
+NOPs.  None of them affect the flags.
 
 | Mnemonic    | Encoding | Operation                                              | T-states | Replaces (stock Z-80)                                   |
 |-------------|----------|--------------------------------------------------------|---------:|---------------------------------------------------------|

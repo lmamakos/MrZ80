@@ -131,7 +131,7 @@
 <title>sio</title>
 <path fill="#fdecd8" stroke="#78909c" stroke-width="1.2" d="M513,-80.8C513,-80.8 357,-80.8 357,-80.8 351,-80.8 345,-74.8 345,-68.8 345,-68.8 345,-28 345,-28 345,-22 351,-16 357,-16 357,-16 513,-16 513,-16 519,-16 525,-22 525,-28 525,-28 525,-68.8 525,-68.8 525,-74.8 519,-80.8 513,-80.8"/>
 <text xml:space="preserve" text-anchor="middle" x="435" y="-60.98" font-family="Helvetica,sans-Serif" font-size="14.00">Serial port</text>
-<text xml:space="preserve" text-anchor="middle" x="435" y="-43.73" font-family="Helvetica,sans-Serif" font-size="14.00">baud set by software</text>
+<text xml:space="preserve" text-anchor="middle" x="435" y="-43.73" font-family="Helvetica,sans-Serif" font-size="14.00">baud set in the menu</text>
 <text xml:space="preserve" text-anchor="middle" x="435" y="-26.48" font-family="Helvetica,sans-Serif" font-size="14.00">$82&#45;$83</text>
 </g>
 <!-- bus&#45;&gt;sio -->
@@ -158,7 +158,7 @@
 <path fill="#e2f0dd" stroke="#78909c" stroke-width="1.2" d="M917,-80.8C917,-80.8 761,-80.8 761,-80.8 755,-80.8 749,-74.8 749,-68.8 749,-68.8 749,-28 749,-28 749,-22 755,-16 761,-16 761,-16 917,-16 917,-16 923,-16 929,-22 929,-28 929,-28 929,-68.8 929,-68.8 929,-74.8 923,-80.8 917,-80.8"/>
 <text xml:space="preserve" text-anchor="middle" x="839" y="-60.98" font-family="Helvetica,sans-Serif" font-size="14.00">Timers</text>
 <text xml:space="preserve" text-anchor="middle" x="839" y="-43.73" font-family="Helvetica,sans-Serif" font-size="14.00">1 ms and 1 us</text>
-<text xml:space="preserve" text-anchor="middle" x="839" y="-26.48" font-family="Helvetica,sans-Serif" font-size="14.00">$C0&#45;$CF, $D0&#45;$D3</text>
+<text xml:space="preserve" text-anchor="middle" x="839" y="-26.48" font-family="Helvetica,sans-Serif" font-size="14.00">$C0&#45;$CF, $D0&#45;$D7</text>
 </g>
 <!-- bus&#45;&gt;tim -->
 <g id="edge9" class="edge">

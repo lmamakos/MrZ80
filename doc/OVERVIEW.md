@@ -37,9 +37,9 @@ millisecond-resolution counters, a programmable interval timer and interrupt
 source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
 page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
 running Forth that gives the machine a PDP-11-ODT-style debug console with
-breakpoints, single-step, an instruction history and a virtual front panel. And none of this comes close to filling the
-chip: the current build occupies about 41% of the FPGA's logic, which
-matters when we talk about room to grow (§8).  The whole thing on one page is
+breakpoints, single-step, an instruction history and a virtual front panel. And
+none of this comes close to filling the chip: it occupies about 43 % of the
+FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### The CPU and memory in one paragraph
@@ -84,7 +84,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
-| `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that never reset — monotonic across CPU resets, core reloads, everything. Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
+| `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that run from the moment the core is loaded and carry on through every CPU reset. (Loading the core again starts them from zero.) Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel; `OUT ($FF),A` and the lights show your byte. |
 
@@ -147,7 +147,7 @@ The MrZ80 OSD menu, and what it means:
 * **"Sticky" selections** — the file you chose is remembered and auto-loaded
   on every core start, so the machine boots into your OS like a real computer.
   (If a sticky image ever hangs the system, open the file picker and press
-  **Backspace** — MiSTer's undocumented little hatch — to clear the saved
+  **Backspace** — a little hatch MiSTer doesn't advertise — to clear the saved
   selection.)
 * **8MB Disk Image** (`.RAM` or `.DSK`) — streams an image into the top 8 MB of SDRAM,
   where it becomes a RAM disk (also used for Forth blocks, §5).
@@ -166,6 +166,12 @@ The MrZ80 OSD menu, and what it means:
   SSP** — enable and use the embedded debug console (§6), on the serial port or
   on its own screen with the keyboard. **SSP Monitor ROM** (`.MRZ`) loads a new
   monitor firmware image without touching the running Z80.
+* **SSP Source File / SSP Autoload** — a file of your own Forth words for the
+  monitor, compiled on demand or every time the monitor starts (§6).
+* **PSG Stereo** (Mono / ABC / ACB) — how the six sound channels are spread between
+  left and right.
+* **User Port ESP Link** — a loopback test for a future expansion board. Leave it
+  Off.
 * **Reset** — restarts the loaded image (SDRAM contents survive). A **hard**
   reset (the framework Reset) discards the loaded boot image; OSD Reset
   doesn't. Rule of thumb: *OSD Reset restarts the software; hard reset removes
@@ -183,24 +189,16 @@ serial port is unit 0, the screen and keyboard unit 1, and a key pressed on
 either at the boot loader prompt takes the console there. The arrow, Home/End,
 Page and function keys send the usual VT100/xterm sequences.
 
-### Booting, honestly
+### Booting
 
-The MrZ80 boot path today is: core loads → pick (or auto-load) a Boot Rom
-Image → the Z80 runs it. CP/M and the standalone CamelFORTH kernel boot this
-way, and the **RomWBW port exists as an MVP — a minimum viable product**:
-HBIOS and the multi-boot environment come up on the banked-memory MMU and the
-block devices and run. What "viable, not yet luxurious" means today: the
-banked paths RomWBW leans on need measuring and tuning under a real workload
-(the MrZ80 HBIOS platform and its drivers now exist; §9 records them). The first
-of them is done: HBIOS's inter-bank copy, which CP/M 3 uses for every disk
-buffer and memory move, now streams through the MMU direct-access port instead
-of a 64-byte bounce buffer and runs **2.09× faster** on hardware (1992 against
-4160 µs per KB; §9, "Memory"). The memory
-underneath them is not the problem — SDRAM runs within 0.7% of block RAM (§8),
-and RomWBW's hot banks can be placed in block RAM by programming the MMU. One
-RomWBW ROM multi-boots the family — CP/M 2.2 and 3.0, ZSDOS, Z-System,
-CamelFORTH, N8DOS, and the other HBIOS-aware guests.
-See §9 for the RomWBW port and §7 for the status snapshot.
+The boot path is short: the core loads, the Boot Rom Image streams in (the one it
+remembers, or the one you pick), the core waits three seconds in case more files are
+coming, and the Z80 starts running it.
+
+With `MRZ80_std.rom` that means **RomWBW**: one ROM that starts CP/M 2.2 and 3.0,
+ZSDOS, the Z-System, CamelFORTH and others from its loader menu (§9). Or pick
+something simpler: the CamelFORTH kernel, the BASIC/monitor, or a program of your
+own.
 
 ---
 
@@ -242,9 +240,8 @@ Lamps**:
   filament. Lamps warm up over a few tens of milliseconds, fade out more
   slowly, and barely glow at low power, the look of a vintage panel with
   bulbs.
-* **Snapshot**: each lamp is fully on or off from one sample per frame, which
-  is the crisp register-dump look and what the panel showed before
-  continuous sampling.
+* **Snapshot**: each lamp is fully on or off from one sample per frame, for a
+  crisp register-dump look.
 
 Bus strobes last microseconds, too brief to register even as a duty cycle.
 So the capture hardware
@@ -281,9 +278,8 @@ readable by your Z80 code at `$FC`–`$FF`), two-way function levers for
 EXAMINE/DEPOSIT/RUN/STOP/STEP and the rest, a rotary encoder, and a hardware
 **panel engine** that executes Reset, Step, Examine and Deposit *in the FPGA
 itself*, so the panel works even if the monitor firmware (§6) is absent or
-hung. What does not exist yet is the **board**: the switch interface has a
-schematic, and the PCB that connects it and the LED string to the MiSTer's USER
-header is upcoming hardware work (§8). Until then the SSP's **virtual front
+hung. What does not exist yet is the **board** that connects it all to the
+MiSTer's USER header (§8). Until then the SSP's **virtual front
 panel** (the monitor's `PANEL` command, §6) stands in for the board and is
 scanned by the real switch interface, so you can flick levers and set toggles
 from the console and watch the engine and your Z80 programs react.
@@ -296,8 +292,8 @@ MrZ80 ships a port of the classic **CamelFORTH** for the Z-80, and treats it
 as a first-class citizen of the system rather than just another program. It
 runs two ways, from the same dictionary:
 
-* **Under CP/M** — a normal `.COM` application using BDOS for console and
-  files.
+* **Under CP/M** — a normal `.COM` application, with its blocks in an ordinary
+  CP/M file.
 * **Standalone, on bare metal** — a bootable `.BIN` with no OS at all: direct
   ACIA I/O, direct memory, and *you* own the machine. This is where it stops
   being merely a programming environment and becomes the **diagnostic and
@@ -316,21 +312,26 @@ diagnostics are one line long:
   **1 KB Forth blocks straight out of the OSD-loaded 8 MB RAM disk** — code,
   saved state, and a screen editor live in a block device you can refill from
   your PC in seconds.
-* The blocks that ship with the image include a line-oriented **screen
-  editor**, `DUMP`/`DUMPW` hex dumps, double-number utilities, a benchmark
-  suite (`timed`, `utimed`, `times`, `bench`) that measures the machine with
-  its own hardware timers, and **`DISASM`** — a full Z-80 disassembler
-  (`HEX 100 10 DISASM`) that even decodes the custom instructions below. It is
-  the same source the SSP monitor's `U` command uses (see §6).
+* The library that ships in those blocks has line and full-screen **editors**,
+  `DUMP`/`DUMPW` hex dumps, a benchmark suite (`timed`, `utimed`, `times`,
+  `bench`) that measures the machine with its own hardware timers, Conway's
+  **Life**, and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
+  even decodes the custom instructions below. It is the same source the SSP
+  monitor's `U` command uses (see §6).
 
-Kernels and library: `make -C forth install` copies `camel80.bin` (the stock
-kernel), `camelf.bin` (custom-instruction kernel), `camel80cpm.com` for CP/M, and
-`forth.blk` (as `forth.ram`) — the library you load as **8MB Disk Image**. Typing `blocks`
-loads the block package and screen editor, and three words then cover "what is
-this machine doing": `SEE` reads a Forth definition back as source, `DISASM`
-disassembles the machine code underneath it, and the SSP's `U` (§6) does the
-same from *outside*. What to load, and what each word does: `forth/README.md`
-and `doc/FORTH-GLOSSARY.md`.
+The `MrZ80-CamelFORTH` launcher sets all this up. Type `0 LOAD 1 LOAD blocks` for
+the utilities and block system, then `disasm`, `see` or `screen` to load the
+disassembler, the decompiler or the full-screen editor. Three tools then cover
+"what is this machine doing": `SEE` reads a Forth definition back as source,
+`DISASM` disassembles the machine code underneath it, and the SSP's `U` (§6) does
+the same from *outside*.
+
+**Somewhere to keep your work.** Forth has its own disks. A Forth disk can be the
+RAM disk, an image file mounted from the OSD (the launcher mounts an empty one,
+`forth.img`) or a real SD card, divided into volumes of 8 MB. It holds classic
+1 KB blocks and ordinary text files side by side, and `forthdisk.py` moves files
+between it and your PC. The [user guide](../USER.md) §9.3 shows how, and
+[`doc/FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) lists every word.
 
 ### Custom Z-80 instructions, forged for Forth
 
@@ -356,11 +357,9 @@ CPU does not read the byte `xx`), so entering a word no longer costs a `CALL`
 whose return address is popped straight back off. None of them disturb the
 flags.
 
-About **30% faster, in hardware, for a handful of two-byte opcodes**: the
-T-state counts above are architectural, and on the board a CamelFORTH loop ran
-that much faster on the custom kernel. (Those wall-clock figures predate the
-memory work in §8; re-recording them on the current core is an open item in
-`REQUIREMENTS.md`.) The CP/M application and the standalone kernel are the same
+What does it buy? On the board, `F_NEXT` and the `IX` stack instructions made a
+simple CamelFORTH loop about **30 % faster**, and `F_ENTER` and `F_DOVAR` then took a
+further 12–13 % off the time of a Game of Life benchmark. The CP/M application and the standalone kernel are the same
 dictionary: CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so
 one source builds for a stock Z-80 or for this core, and a kernel built with
 them verifies at startup that the CPU really implements them. No *assembler*
@@ -421,7 +420,7 @@ The command set is deliberately tiny and classic:
 | `MAP` | **MMU decode** — the four logical frames and the physical pages they point at |
 | `S [n]` | **Single-step** — one line per instruction: `PC`, its bytes, the registers after the step and the **disassembled next instruction**; CR repeats; any key breaks out. `HALTED` when the CPU halts. |
 | `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z80 executed, oldest first: back-count, logical and physical address, bytes and mnemonic; an instruction that repeats in place is one line with its count (`X1023`). `R` adds the registers `A F BC DE HL SP IX IY` at the start of each of the newest 1024 entries. `T CLEAR` / `T OFF` / `T ON`. Recorded in hardware (`ssp_hist`, 4096 entries), so nothing runs slower and the history is there after a crash or `RESET CPU` |
-| `U [aaaa [n]]` | **Unassemble** — address, instruction bytes and Z-80 mnemonic, `n` instructions (default 16; a bare `U` carries on); `JR`/`DJNZ` show the target address; understands `F_NEXT`/`PUSHIX`/`POPIX`; any key breaks out. The decoder is the same source CamelFORTH uses (`forth/disasm/`) |
+| `U [aaaa [n]]` | **Unassemble** — address, instruction bytes and Z-80 mnemonic, `n` instructions (default 16; a bare `U` carries on); `JR`/`DJNZ` show the target address; understands the custom instructions; any key breaks out. The decoder is the same source CamelFORTH uses (`forth/disasm/`) |
 | `PHY` / `LOG` | Switch examine/deposit between the **28-bit physical** SDRAM view (up to 7-digit addresses, `0000000`–`7FFFFFF`) and the Z80's logical, MMU-translated view |
 | `B [n aaaa [t] [word]]` / `BC [n]` | **Breakpoints** — four hardware slots. `B` lists them; `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read or wrote it). The hardware compares physical addresses, so the same logical address in another bank never matches. A hit parks the Z80 and hands you the console with `BREAK n T @ppppppp PC=aaaa`; `G` steps off the breakpoint and carries on. Name a Forth **hook word** last and a hit no longer stops you: the word is called with the slot, the access type (`BP-X`/`BP-R`/`BP-W`), the physical address, the PC and the address of the instruction that made the access, then the Z80 carries on with its console untouched. Count hits, log them, or call `BP-STOP` to drop into the monitor. `BC` clears one slot or all four |
 | `PANEL ...` | **Virtual front panel** — a stand-in for the panel board. `PANEL ON`/`OFF` plugs it in; `PANEL SW xxxxxxxx` sets the 32 toggles; levers by name (`PANEL EXAMINE`, `EXNEXT`, `DEPOSIT`, `DEPNEXT`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+`, `F8-` …), each followed by the engine's result line; `PANEL ENC`, `PUSH` and `ESC` work the encoder and the escape toggle |
@@ -520,8 +519,7 @@ costs about 0.2 %; on a tight loop it is a slowdown of whatever that loop's
 period is plus 33 µs per pass, so a hook on an address hit tens of thousands of
 times a second is no longer invisible. A heavier word costs more in proportion
 (the monitor's Forth runs on a small RISC-V core), and a word that runs longer
-than about 0.4 s trips the park watchdog. These figures come from simulation,
-not yet from hardware.
+than about 0.4 s trips the park watchdog.
 
 Limits: hooks run only while the monitor sits at its idle wait, not at the `F`
 prompt; `^]` is not recognised while the Z80 is parked, so on an address that
@@ -551,7 +549,7 @@ output format, so a fix or a new instruction made once appears in both.
 
 It knows the undocumented corners too (`IXH`/`IXL`, the `DDCB` register-copy
 forms, the mirror encodings of `NEG`/`RETN`/`IM`) — and it knows this core's
-three custom instructions *by name*, which no stock disassembler can do. Here
+custom instructions *by name*, which no stock disassembler can do. Here
 is CamelFORTH's own `>R` on a custom-instruction kernel, as the monitor's `U`
 shows it:
 
@@ -575,86 +573,25 @@ blocks) *and* in Mecrisp (under QEMU). Each line of output is then fed back to
 a Z-80 assembler and must reproduce the original bytes, and the two Forths
 must print **byte-for-byte identical text**. Deliberately breaking either the
 decoder or the 16/32-bit portability makes the check fail, which is the point.
-(It also found a handful of bugs in an earlier, hand-written version — the
-sort of thing that only shows when you assemble the output back.) It is not
-free: the decoder took the monitor's dictionary from 11.7 KB to 22.4 KB — which
-is why the monitor's ROM has since doubled to 128 KB, leaving a 108 KB
-dictionary window with room to grow.
 
-### Building your own monitor
+### Adding your own tools
 
-The monitor is a ROM image, and making a new one takes one command:
+The monitor is itself a Forth program, and you can add to it in two ways:
 
-```sh
-make -C ssp/fw image               # check, then build  ->  ssp/fw/build/mrz80-ssp.mrz
-make -C ssp/fw check               # just the quick compile check (about 2 seconds)
-make -C ssp/fw install             # build if needed, then scp it to the MiSTer
-make -C ssp/fw                     # the image plus the factory ROM (below)
-```
-
-The Makefile rebuilds only when an input changed, so running it again after
-an edit is always safe. It drives `tools/ssp_image.py`, which you can also run
-directly (`-o FILE` to put the image elsewhere, `--dest user@host:/path` for
-`--install`).
-
-Copy the `.mrz` to the MiSTer (`install` puts it at
-`/media/fat/games/MrZ80/mrz80-ssp.mrz`; `make -C ssp/fw install
-MISTER_DEST=user@host:/path` changes that), pick it with the OSD's **SSP Monitor ROM** item and **Reset SSP**. The
-Z80 side keeps running throughout, and no FPGA rebuild is involved.
-
-**What goes in.**
-
-| Input | What it is |
-|-------|-----------|
-| `ssp/fw/apps/monitor.fs` | The monitor itself: every command, the banner, the prompt loop. This is the file you edit. Its `\ @include <file>` lines splice in shared source such as the Z-80 disassembler, `forth/disasm/z80dis.fth` |
-| `ssp/regs/ssp_regs.csv` | The bridge's register file, the one source for both RTL and firmware. It is generated into `ssp/fw/ssp-regs.fs`; the build picks out the `SSP_*` constants that `monitor.fs` mentions *by name*, so a register you add to the CSV is usable in Forth by its name |
-| `ssp/fw/*.s` + Mecrisp-Quintus | The Forth kernel for the RV32 core: our three board-specific assembly files plus the Mecrisp-Quintus source tree, which is referenced in place (`~/mecrisp-quintus/mecrisp-quintus-source`, or set `MECRISP`) |
-
-The tools needed are the `riscv64-unknown-elf-` binutils, `qemu-system-riscv32`,
-Verilator and Python 3.
-
-**What the build does.** First comes the **compile check**: the same kernel
-built for qemu is fed `compiletoflash` and `monitor.fs`, and any line that
-doesn't answer `ok.` (an unknown word, a stack error) stops the run in a couple
-of seconds, before the slow step. The check can't exercise the SSP registers, and
-its dictionary can't be loaded on the board, because that image is linked at qemu's
-addresses. Then the **image build** (3 to 4 minutes) types the monitor into the *actual
-SSP RTL* running in a Verilator model, at the board's real addresses. It dumps the
-ROM, checks that the kernel bytes are untouched, and boots the result once to
-prove the monitor's words are resident from power-on.
-
-**What comes out** (all under `ssp/fw/build/`, which git ignores):
-
-| Output | What it is |
-|--------|-----------|
-| `mrz80-ssp.mrz` | **The image to mount**: 128 KiB, kernel plus compiled dictionary (`-o` changes the name) |
-| `mecrisp-ssp-app.bin` / `.hex` | The same image as the build leaves it: the `.bin` is what `mrz80-ssp.mrz` is copied from, the `.hex` is what the simulator lanes load |
-| `dict.bin` / `.hex` | Just the dictionary part, from `0x5000` up, handy for diffing two builds |
-| `mecrisp-ssp.hex` / `.bin` / `.elf` | The bare kernel with an empty dictionary |
-
-The log of the slow step is `/tmp/opencode/ssp_image.log`. The image baked into
-the FPGA bitstream, `ssp/fw/forth_rom.mif`, is a separate, committed artifact:
-`make -C ssp/fw rom` regenerates it from the same image (plain `make -C ssp/fw`
-does both), and it only reaches the board with the next FPGA build, so everyday
-testing never needs it.
-
-**Why this belongs in a tour.** A new monitor command is a Forth word in one
-text file. It is compiled and tested in seconds, built into a ROM image in
-minutes, and mounted from a menu while the machine it observes carries on. The
-same pipeline carries whatever else you teach the SSP, whether that is a new
-register in the CSV, a shared piece of Forth or a different monitor altogether.
-That is the sense in which the SSP is extensible: the hardware only provides the
-bridge and the kernel runs whatever dictionary is in the ROM.
+* **Load source from a file.** Write your words in a text file, pick it with the
+  OSD's **SSP Source File**, then type `F` and `0 LOADT`. Turn on **SSP Autoload** to
+  have it loaded every time. [`USER.md`](../USER.md) §12.5 has the details.
+* **Build a new monitor.** The whole monitor is one Forth source file. A few minutes
+  of building gives you a `.mrz` image to load with **SSP Monitor ROM**; the monitor
+  restarts on it by itself, and the machine it is watching carries on throughout. No
+  FPGA rebuild is needed. See [`doc/BUILDING.md`](BUILDING.md).
 
 ### Engineering underneath (because you'll appreciate it)
 
-* **Sovereignty and watchdogs.** The Z80 owns the console at power, and the
-  hardware escape works even with the monitor firmware dead. Transient monitor
-  holds of the Z80 are capped at ~4 ms by a hardware watchdog. A *parked* Z80
-  waiting at a hung monitor prompt is not yet released automatically: the way
-  out is the OSD's **Reset SSP**, which restarts the monitor and leaves the Z80
-  and its memory untouched. (Replacing this with a watchdog task inside the
-  monitor's own Forth, once it can multitask, is the planned direction.)
+* **You are always in charge.** The way into the monitor is built in hardware, and
+  works even if the monitor's software has crashed. If the monitor hangs with the
+  Z80 stopped, the OSD's **Reset SSP** restarts it without touching the Z80 or its
+  memory. Brief internal holds of the Z80 are cut off by a hardware watchdog.
 * **Transparency by default.** Without the OSD's **SSP Serial Escape**
   (`OM`), no byte value on the wire has special meaning — WordStar `^K`
   sequences and binary uploads are safe. Only an enabled, single configurable
@@ -669,96 +606,53 @@ bridge and the kernel runs whatever dictionary is in the ROM.
   (`A F BC DE HL SP IX IY`) as they were when it started. After a stop, a
   breakpoint or a crash you can see how the program got there, and `RESET CPU`
   does not erase it. It costs the CPU nothing: it is a passive copy of what the
-  Z80's bus already shows. It replaces the earlier plan for a 16-entry
-  jump-history ring. Built and simulation-tested; not yet on hardware.
+  Z80's bus already shows.
 * **Breakpoints (`B`):** four hardware slots comparing *physical* addresses, so
   banking cannot fool them. An execute breakpoint stops *before* the
   instruction runs: the hardware injects a self-loop at the matched opcode so
   `PC` is exactly the breakpoint. Read and write breakpoints stop just after
-  the access. Built and simulation-tested; not yet on hardware.
+  the access.
 * **Virtual front panel (`PANEL`):** the SSP writes switch positions into the
   same scanner the real board will use, so the panel engine, the Z80's sense
   ports and the `EXAMINE`/`DEPOSIT`/`STEP` behaviour can be exercised and
   demonstrated before the board exists.
-* **Roadmap:** lamp pages for the monitor's own state (profile 7 is reserved by
-  design for them) and the rest of the panel's modifiers (BP-ARM, FREEZE). The
-  once-planned Z80-to-monitor mailbox at `$D0`–`$D3` was withdrawn when those
-  ports became the interval timer; any future HBIOS cooperation — the RomWBW
-  world talking to the Forth world deliberately, not just observingly — would
-  need a new port window.
-
-**Status today:** the full escape → park → examine/deposit → resume cycle has
-been proven on hardware, as has transparency with the SSP disabled. The later
-commands — `I`/`O`, `MAP`, single-step `S`, the `U` unassembler (and the
-mnemonic on each `S` line), and physical
-examine/deposit under `PHY` — each passed a simulation campaign (including
-mutation testing, and checks against the real T80 and the real SDRAM fabric)
-and then a check on the bench. Newest of all, the two reset commands —
-`RESET CPU` (the Z80 on its own) and `RESET SYSTEM` (the whole core, monitor
-included) — together with the rule that every command answers to any unique prefix
-of its name, are built, went through a full simulation campaign,
-and were **confirmed on the bench (2026-11-06)**. Since then the monitor
-has grown breakpoints (`B`/`BC`), the virtual front panel (`PANEL`) and the
-instruction history (`T`). Each has been through a simulation campaign, the history
-against the real T80 as well, and each is **waiting for its first run on
-hardware**. It's a live development, and §7 says how to follow it.
 
 ---
 
-## 7. Status at a glance
+## 7. What works, and what to watch for
 
-*As of 2026-12-02.*
+Nearly everything in this tour has been run on real hardware: RomWBW and its
+family of operating systems, both consoles, every storage device, the clock and
+timers, the sound chips, the Dazzler, the LED panel, CamelFORTH, and the SSP monitor
+with its breakpoints, instruction history and virtual panel.
 
-| Area | State |
-|------|-------|
-| Z80 + MMU + SDRAM/BRAM memory system | Shipping and exercised on hardware |
-| Memory speed — SDRAM within 0.7% of block RAM | Working on hardware |
-| ANSI video terminal (HDMI), serial console, RTC, timers, SD + image block devices | Working |
-| Front panel: 256-LED panel, profiles, OSD override | Shipping |
-| Front panel: duty-cycle sampling with Snapshot / LED / Incandescent lamp models | Shipping (verified on hardware 2026-12-04) |
-| Front panel: hardware panel engine, switch interface and sense ports `$F8`–`$FF` | Built, simulation-green; idle until a board is present (`FP_LIVE` = 0). The 500 kHz scan clock on the USER header is verified on hardware (2026-11-13) |
-| Front panel: switch panel + LED-driver PCB | Switch-interface schematic done; board not built |
-| SSP: virtual front panel, monitor `PANEL` | Simulation-green; not yet on hardware |
-| CamelFORTH standalone & CP/M, custom instructions, RAM-disk blocks | Working |
-| CP/M 2.2/3.0 boot images | Working |
-| RomWBW (HBIOS + multi-boot) | **MVP** — the MrZ80 HBIOS platform (MMU, consoles, ROM/RAM disks, HPS and SD disks, RTC, front-panel LEDs) comes up and runs; the 50 Hz interval-timer tick driver runs on hardware, and tuning under a real workload remains (§9). Inter-bank copy through the MMU direct-access port: 2.09× faster, verified on hardware with CP/M 2.2, CP/M 3, Z-System and Z3PLUS (2026-11-24) |
-| AY-3-8910 / YM2149 PSG audio: two chips at `$50`/`$51` and `$68`/`$60`, stereo mixers with OSD Mono/ABC/ACB panning | Working on hardware (2026-11-04: `psgtest`, RomWBW `TUNE.COM`); simulation lane `make -C sim psg` |
-| Programmable millisecond interval timer and Z80 `INT` source, ports `$D0`-`$D7`; `$D4` reads a 32-bit tick count (added 2026-11-28) | Interval and interrupt working on hardware (2026-11-02); RomWBW 50 Hz tick driver `itim.asm` working on hardware (§9); tick counter working on hardware |
-| Cromemco Dazzler colour graphics page: ports `$0E`/`$0F`, write-snooped picture window, `doc/DAZZLER.md` | RTL done; synthesis clean; simulation lane `make -C sim dazzler` passes; demo `testing/dazzldemo.bin`; **hardware-verified 2026-11-06** (orientation V-1/V-2 closed; page scroll fixed by mirroring the terminal's 526-line frame) |
-| SSP monitor: escape/park/E/D/G/R | Proven on hardware |
-| SSP: `I`/`O`, `MAP`, `S` (single-step), `PHY`/`LOG` (physical SDRAM examine/deposit) | Working — verified in simulation and on hardware |
-| SSP: `U` (unassemble, shared with CamelFORTH's `DISASM`); `S` shows the next instruction | Working on hardware (2026-11-01 and 2026-11-02) |
-| SSP: `RESET CPU` / `RESET SYSTEM`, and unique-prefix command matching | Working on hardware (2026-11-06); simulation-green 189-check smoke + mutation campaign behind it |
-| SSP: instruction history `T` (every executed instruction's address, registers for the newest 1024) | Simulation-green, including against the real T80; not yet on hardware |
-| SSP: breakpoints `B`/`BC` (execute, read and write; physical-address compare) and breakpoint hooks | Working on hardware (2026-12-02) |
-| SSP: BRAM-page physical access, lamp pages for the monitor, panel BP-ARM and FREEZE | Roadmap |
-| MuxLink: four extra ACIA ports and GPIO to an ESP32-S3 over two USER-port pins (`doc/MUXLINK_DESIGN.md`) | Design; phase-1 loopback link test only |
-| SSP: T-state/machine-cycle stepping | Shelved: no schedule |
-| SSP: monitor ROM (128 KB) loaded from the OSD, no FPGA rebuild; words compiled into it survive Reset SSP | Working on hardware (2026-11-01). Forth source packs from the OSD: not planned for now |
-| SSP on its own screen + keyboard; OSD "Enter SSP Monitor" | Working on hardware (2026-11-02) |
-| SSP monitor colours: your input bright green, the monitor's output bright blue | Working in simulation; hardware check pending |
-| RomWBW with two consoles (serial + screen/keyboard) via the stock ACIA driver | Working on hardware (2026-11-02) |
-| Legacy Grant Searle BASIC/monitor (`basmon`) | Still available as a bootable `.BIN` |
+A few things to know:
+
+* **RomWBW support is new.** All the MrZ80's devices have drivers, but it has seen
+  less use than the stand-alone CP/M images.
+* **The switch panel is not a thing you can hold yet.** The LED strip works today;
+  the board with the toggles, levers and encoder has not been built. The monitor's
+  virtual panel stands in for it.
+* **SSP Autoload** has so far been tested in simulation only. If it does something
+  odd, we would like to know. Loading a source file by hand works on hardware.
+* **No analog video.** The SD socket shares its pins; use HDMI.
+* **User Port ESP Link** in the OSD is a test for a future expansion. Leave it off.
+
+[`USER.md`](../USER.md) §16 and §17 have the troubleshooting guide and the full list
+of limitations.
 
 ## 8. Room to grow
 
-Headroom *is* a feature. The latest fit report puts the entire machine — CPU,
-MMU, SDRAM controller, terminal, UARTs, front-panel engine, the whole
-SSP, with its 4096-entry instruction history — at **17,338 of 41,910 ALMs:
-about 41% of the FPGA's logic elements**, with just over half the block-RAM
-bits (381 of 553 M10K blocks) in use. Well under half the logic spoken for is
-not a finish line; it's real estate. (The history is the largest recent
-consumer of memory: 28 of those blocks, and its depth is a build parameter.) Another serial port, new peripherals, whatever gets dreamed up next:
-there's a place for it.
+Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
+UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
+history — uses **18,193 of 41,910 ALMs, about 43 % of the FPGA's logic**, and 387 of
+its 553 block-RAM units. Another serial port, new peripherals, whatever gets dreamed up
+next: there's a place for it.
 
-* **The memory penalty, designed out instead of cached over.** SDRAM used to
-  cost about half again as much time as block RAM. A series of timing and
-  protocol fixes — a clock-enabled CPU, waits released the cycle the data
-  arrives, speculative reads and posted writes — brought that to **0.7%**: the
-  CamelFORTH benchmark now runs at effectively the same speed from either. The
-  block-RAM cache designed to fix the problem is shelved, and the fast RAM is
-  free for other uses. How, and what was deliberately not done:
-  `doc/SDRAM_REWORK_PLAN.md`.
+* **Memory at full speed.** A clock-enabled CPU, waits released the cycle the data
+  arrives, speculative reads and posted writes bring SDRAM to within **0.7 %** of
+  on-chip block RAM: the CamelFORTH benchmark runs at effectively the same speed from
+  either.
 * **A real front-panel PCB.** Upcoming hardware design: a board that
   interfaces to the MiSTer's USER header, drives the 256-WS2812 light strip,
   and carries the toggle bank, function levers and encoder from §4's panel
@@ -767,26 +661,10 @@ there's a place for it.
   to an ESP32-S3 over two USER-port pins at 1 Mbaud: four more 6850-style serial
   ports for RomWBW's ACIA driver, a block of GPIO, and a browser terminal and
   Wi-Fi management on the ESP32 side, with the Z80 machine unaffected when the
-  ESP32 is absent. Only the phase-1 loopback link test exists
-  (`doc/MUXLINK_DESIGN.md`).
-* **PSG audio, now in.** The General Instrument **AY-3-8910** — the
-  three-voice programmable sound generator (three square waves, noise,
-  envelopes) that sang in the ZX Spectrum 128K, the Amstrad CPC, the Atari ST
-  and countless arcade cabinets — and *two* of them, in stereo, as a YM2149
-  pair with programmable mixers. RomWBW's stock AY driver finds the first chip
-  and `TUNE.COM` plays on hardware; the second chip is mapped for two-chip
-  TurboSound players such as vibetune. Authentic 1980s sound for a 1970s CPU,
-  inside a 2010s FPGA (`HARDWARE.md`, "PSG sound").
-* **The SSP will keep evolving — because it's just software.** The monitor is
-  not etched anywhere: it is Forth source assembled into a ROM image that ships
-  in the core, and even the bridge's register file is generated from one CSV so
-  hardware and firmware grow together. A new monitor is a file, not an FPGA
-  build: rebuild the ROM image (`tools/ssp_image.py`, see §6) and load it from the
-  OSD, and the Z80 never notices. Words can even be compiled straight into the ROM's dictionary
-  window on the running board. The pace so far — from no monitor at all to
-  escape, park, examine, deposit, step, physical memory and disassembly in a
-  few dozen development rounds — suggests the command set will keep getting
-  taller.
+  ESP32 is absent. Only a loopback test of the link exists so
+  far.
+* **The monitor is just software.** It is Forth source built into a ROM image. A new
+  one is a file, not an FPGA build: load it from the OSD, and the Z80 never notices.
 * **Customization is the design idiom.** ANSI terminal emulation you can
   extend in the fabric, panel maps that are YAML data files, boot behavior and
   serial routing chosen in the OSD, the debugger written in an interactive
@@ -795,146 +673,39 @@ there's a place for it.
 
 ## 9. RomWBW on the MrZ80
 
-RomWBW is the reason the MrZ80 has an MMU, so it deserves a section of its own.
-The port lives in a fork of the RomWBW tree (`~/RomWBW`, platform id
-`PLT_MRZ80`). This section is the one place that records what is MrZ80-specific
-in that fork: how it is built, how it maps onto the hardware, which drivers it
-uses, and the decisions and gotchas that came out of bringing it up. (The RomWBW
-tree's own `AGENTS.md` carries the same facts from the RomWBW side.)
+RomWBW is the reason the MrZ80 has an MMU, so it deserves a section of its own. It
+is Wayne Warthen's firmware for Z-80 machines: a hardware layer (HBIOS), a boot
+loader, and a shelf full of operating systems that all run on top.
 
-### Building and loading it
+`MRZ80_std.rom` is a 512 KB image that you load with **Boot Rom Image** like any
+other. It holds the HBIOS, the loader, some utilities and a 384 KB ROM disk. Above it
+in SDRAM, RomWBW has 2 MB of banked RAM, most of which is a RAM disk.
 
-```
-cd ~/RomWBW/Source/HBIOS
-ROM_PLATFORM=MRZ80 ROM_CONFIG=std bash Build.sh      # -> Binary/MRZ80_std.rom (+ .upd, .com)
-```
+What RomWBW does with the hardware:
 
-`MRZ80_std.rom` **is** the `.BIN` the core loads: pick it as the **Boot Rom
-Image** in the OSD and the machine boots RomWBW. It is 512 KB: four 32 KB HBIOS
-banks (HBIOS, loader/OS, apps, utilities) followed by a 384 KB ROM disk. There
-is also an `MRZ80_debug` configuration that turns HBIOS diagnostics and driver
-tracing up and waits five seconds before booting, for bring-up.
+| Device | Under RomWBW |
+|--------|--------------|
+| Serial port | Console unit 0, where it boots |
+| Screen and keyboard | Console unit 1. Press a key on either one at the loader prompt and the console moves there |
+| Mounted disk image | `MRZ80SD0`, a hard disk of up to 8 GB |
+| SD card in the socket | `MRZ80SD1`. The controller cannot report the card's size, so RomWBW assumes 32 GB; on a smaller card, stay within its real size |
+| ROM and RAM disks | Two small drives that are always there |
+| Clock | Date and time, set from the MiSTer |
+| Interval timer | The 50 Hz system tick |
+| First sound chip | RomWBW's sound driver; `TUNE.COM` plays music on it |
+| LED latch at `$FF` | Shows boot progress and disk activity |
 
-Configuration is RomWBW's usual cascade: `cfg_MASTER.asm` defines every setting,
-`cfg_MRZ80.asm` holds the MrZ80 defaults, and `Config/MRZ80_std.asm` /
-`MRZ80_debug.asm` are the builds. Override with `.SET` in a config file, never
-by editing the master.
+Memory moves between banks, which CP/M 3 does constantly, go through the MMU's
+direct-access port and take less than half the time of RomWBW's standard method
+(1992 against 4160 µs per KB).
 
-### Memory
+### Programs written for this machine
 
-| | |
-|--|--|
-| **MMU** | RomWBW's stock `MM_Z2` memory manager, unmodified. Frame registers `MPGSEL_0..3` are ports `$B0`–`$B3`. The Z2 "MMU enable" write is skipped for this platform because the MrZ80 MMU is always on, and `MPGENA` is pointed at `$BD`, a reserved write-ignored port, as belt and braces. |
-| **ROM** | `ROMSIZE=512`: the `.BIN` the core preloads into SDRAM at physical address 0. The core starts the Z80 at `$0000` with the boot ROM already disabled, so RomWBW never writes the `$38` ROM-disable port. |
-| **RAM** | `RAMSIZE=2048`: the SDRAM directly above the ROM image. |
-| **Banks** | 16 ROM banks (12 are the 384 KB ROM disk), 64 RAM banks (48 are the 1536 KB RAM disk), 11 application banks. The common top 32 KB is the last two pages of RAM. |
-| **CPU** | `CPUOSC=10000000`, fixed speed (50 MHz ÷ 5). |
-| **Bank copy, peek, poke** | `MRZ80DAENABLE` (on in `cfg_MRZ80.asm`, off for every other platform): `HB_BNKCPY` maps the destination bank and pulls the source through the MMU direct-access port with `INIR`, with no bounce buffer; `HBX_PEEK`/`HBX_POKE` are one pointer load and one `IN`/`OUT`. The copy returns like `LDIR` (HL/DE past the data, BC = 0), which CP/M 3's `?MOVE` depends on. Measured on hardware (2026-11-24, `testing/bnktest.asm`): 1992 µs/KB against 4160 for the bounce copy (2.09×); a peek through HBIOS 108 µs against 119. |
+A disk slice of MrZ80 programs comes with the distribution. [`USER.md`](../USER.md)
+§9.2 explains how to mount it and lists every command. The short version:
 
-### Drivers and ports
-
-Everything is a stock RomWBW driver except the block device and the timer.
-
-| Function | Ports | RomWBW driver and notes |
-|----------|-------|-------------------------|
-| Console 0, serial | `$82`/`$83` | Stock **ACIA** (6850) driver, unit 0, the boot console (`BOOTCON=0`). The `bufferedUART` follows the 6850 master-reset semantics the driver's detection relies on. The baud rate is set in the OSD, so `DEFSERCFG` is report-only. |
-| Console 1, screen and keyboard | `$80`/`$81` | Stock **ACIA** driver, unit 1 (the VGA terminal). `AUTOCON` lets a key pressed on either console at the loader prompt take the console. |
-| ROM and RAM disks | MMU | Stock **MD** driver. |
-| Disk, HPS image | `$90`–`$97` | **`mrz80sd.asm`** (`MRZ80SDENABLE`), unit 1 of that driver: the mounted image, with size registers. 512-byte blocks moved with `INIR`/`OTIR`. |
-| Disk, SPI SD card | `$88`–`$8F` | `mrz80sd.asm`, unit 2 (`MRZ80SDCNT=2`). It has no size registers, so the capacity comes from `MRZ80SD1BLKS` (default `$FFFFFF`, 8 GB). **Set it no larger than the real card**: a read past the end of the card hangs the controller until reset. Status bit 4 is "init busy" and stays set with no card; the driver times out and reports no media. |
-| Clock/calendar | `$70`/`$71` | Stock **DS12RTC** driver for the DS12887 (`DS12RTC_BASE=$70`), seeded from the MiSTer Linux host at power-up. |
-| Front panel LEDs | `$FF` | Stock **FP** driver on the output latch (`FPLED_IO=$FF`): HBIOS progress codes and disk activity show on the LEDs. |
-| System tick | `$D0`–`$D3` | **`itim.asm`** (`ITIMENABLE`, `ITIMIO`), described next. |
-| Sound | `$50`/`$51` | Stock **AY** driver (`ay.asm`), `AYENABLE=TRUE`, `AYMODE=AYMODE_COLECO`, `AY_CLK=1789772`: PSG device 1's ports are exactly the Coleco layout. Boot banner `AY: MODE=COLECO IO=0x50`, verified on hardware (2026-11-04). RomWBW drives one AY; device 2 (`$68`/`$60`) is for software such as vibetune. |
-
-### The system tick: `itim.asm`
-
-HBIOS keeps time with a periodic interrupt that increments `HB_TICKS`, rolls
-into `HB_SECS`, and feeds SYSGET TIMER, the boot timeout and the drivers that
-check `SYSTIM`. On the MrZ80 that interrupt comes from the **IntervalTimer**
-(`Components/TIMER/IntervalTimer.vhd`, §2 and `HARDWARE.md`). It shares the Z80
-`INT` pin with the two ACIAs' interrupt outputs (the three active-low requests
-are ANDed); each handler checks its own device, as described below.
-
-**Why a separate file.** Every RomWBW tick source (`sctim.asm`, `ctc.asm`,
-`ez80tmr.asm`) is its own HBIOS module with PREINIT and INIT phases, and
-`hbios.asm` only includes it under a config switch. `itim.asm` follows that
-pattern, so the register spec, probe code and handler stay out of the 9,700-line
-`hbios.asm`. The hook-up is one `#IF (ITIMENABLE) #INCLUDE "itim.asm"` block in
-`hbios.asm`, a `TM_ITIM` system-timer type in `std.asm`, and the
-`ITIMENABLE`/`ITIMIO` settings in `cfg_MASTER.asm`, `cfg_TEMPLATE.asm` and
-`cfg_MRZ80.asm`.
-
-**How it works.**
-
-* **PREINIT** stops the timer and acknowledges anything pending first, because a
-  Z80 reset clears the timer but an HBIOS restart in place does not. It then
-  probes the device by writing different patterns to the two INTERVAL bytes and
-  reading them back (an empty bus cannot return both). If the timer is there it
-  adds `ITIM_INT` to HBIOS's interrupt-mode-1 call list.
-* **INIT** programs INTERVAL = `1000 / TICKFREQ` ms and starts the timer
-  **periodic** (RUN + IE + AUTO), so ticks do not drift. It prints
-  `ITIM: IO=0xD0 INTERVAL=20MS`, or `NOT PRESENT` with no hardware.
-* **`ITIM_INT`** checks STATUS bit 3 (INTREQ). If it is not set the interrupt is
-  somebody else's and the handler returns "not handled" so the next entry in the
-  list gets its turn. Otherwise it writes ACK (COMMAND bit 1), which releases the
-  level request before the return, and chains to `HB_TIMINT`.
-
-**Settings.** `INTMODE=1`, `TICKFREQ=50` (20 ms), `ITIMIO=$D0`. `TICKFREQ` must
-divide 1000 because the interval is a whole number of milliseconds (10, 20, 25,
-40, 50, 100 …); 60 Hz is not possible. The module refuses to assemble with
-`INTMODE` other than 1 or with a `TICKFREQ` that does not divide 1000.
-
-**Limits.** If interrupts stay masked for more than one interval the timer sets
-its sticky OVERFLOW status bit, but the missed tick is not made up, so
-`HB_TICKS` would lag a little. While the SSP single-step sequencer is armed `INT`
-is masked at the CPU, so ticks are not delivered during a trace; the timer keeps
-counting and the next interrupt arrives when stepping ends.
-
-### `ACIAINTS`: interrupt-driven or polled ACIA receive
-
-Turning on `INTMODE=1` for the timer has a side effect that is easy to miss.
-RomWBW's ACIA driver ties **interrupt-driven receive** to `INTMODE`: with
-`INTMODE=1` it reads characters only from its interrupt handler, into a ring
-buffer, and its "character waiting?" test looks only at that buffer. When the
-timer tick was added, the ACIAs' interrupt outputs were not yet connected to
-`INT`, so receive interrupts would never have come and the console would have
-printed but never received.
-
-The fix was a new setting, **`ACIAINTS`**, in `acia.asm`: interrupt-driven
-receive is used only when `ACIAINTS` is TRUE *and* `INTMODE` is 1. It defaults
-to TRUE in `cfg_MASTER.asm`, so every other platform builds exactly as before
-(RC2014's ROM is byte-identical with and without the change), and
-`cfg_MRZ80.asm` set it FALSE, polling the ACIAs exactly as under `INTMODE=0`.
-
-The ACIA interrupt outputs are now wired to `INT` (MrZ80 commit `6dc802c`), and
-`cfg_MRZ80.asm` sets `ACIAINTS` TRUE (RomWBW commit `9f384430`): the build
-reports `ACIA: … INTERRUPTS ENABLED` for both consoles. The three sources share
-the level interrupt because every handler in the interrupt-mode-1 call list
-checks its own device's status and returns "not handled" otherwise, so the next
-entry gets its turn. Set `ACIAINTS` FALSE to go back to polling, for example
-with an older core that lacks the ACIA wiring.
-
-Related and worth knowing: with `INTMODE=1`, HBIOS and CP/M applications run with
-interrupts enabled, so page zero needs the RST 38h vector in every bank.
-RomWBW's boot loader and CBIOS already arrange that; bare-metal code you load as
-a `.BIN` is not affected unless it executes `EI`.
-
-### The MrZ80 utilities disk: `MZINFO` and VibeTune
-
-A separate 8 MB RomWBW disk slice, `hd1k_mrz80.img`, carries programs that are
-specific to the MrZ80. It is the Z3PLUS slice (bootable Z-System on CP/M 3, with
-the usual RomWBW utilities in user areas 0, 10 and 15) with our files added in
-**user area 5**: `MZINFO.COM`, the MrZ80 build of VibeTune (`VTUNE.COM`,
-`VTUNECFG.COM`, a `VTUNE.CFG` preset), some PT3 tunes and a ReadMe. Mount it, give
-it a drive letter, `USER 5` and run the programs.
-
-**`MZINFO`** exists because of a trap in the SSP monitor. Breakpoints compare
-*physical* addresses, but a logical address typed at the monitor is translated
-through whatever map the Z80 is parked in, and under RomWBW that is usually the
-HBIOS bank, not the program's. `MZINFO` reads the MMU's frame registers
-(read-only) and the HBIOS bank information and tells you the physical address of
-the program itself:
+**`MZINFO`** is the machine's own guided tour. By itself it shows the memory map and
+where your program sits in physical memory:
 
 ```
 A>MZINFO
@@ -955,73 +726,28 @@ To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
   B 0 0270100 X
 ```
 
-The other commands: `ADDR hhhh` (physical address of any logical address),
-`BANK bb oooo` (physical address of RomWBW bank `bb`, for example a breakpoint in
-the HBIOS bank), `PANEL` (the front-panel switches S31..S0 from the sense ports,
-the encoder, the panel controller's brightness, mode, lamp model and profile; `PANEL BRIGHTNESS
-n|+|-` sets the brightness, 0-255 with `+`/`-` stepping by 20, and `PANEL PROFILE
-n|+|-` the profile, 0-7 with `+`/`-` stepping by one, both clipped at the ends; `PANEL LAMP
-SNAPSHOT|LED|INCANDESCENT` (any prefix, or 0-2, or `+`/`-`) picks the lamp model (§4) in
-port `$A4` without touching its other bits; each one alone reports the current value. The OSD
-item **Front Panel Lamps**, when not set to Software, overrides the model the LEDs show and
-is invisible to the Z80), `SYS` (HBIOS
-version, platform, CPU clock, ROM and RAM bank counts, bank IDs), `PSG` (all
-registers of both YM2149s plus the stereo mixer registers; with arguments it plays and
-mixes: `PSG TONE d ch hz [vol]` plays a tone, `PSG OFF [d [ch]]` silences, `PSG MIX d ch
-TONE|NOISE|BOTH|OFF` sets the chip's tone/noise mixer, `PSG PAN d ch LEFT|CENTRE|RIGHT`
-or two gains places the channel in the stereo image, `PSG MASTER n [n]` sets the stereo
-master volume, `PSG PLAY [d] [ch] [/vol] source` plays an RTTTL ringtone; `d` is chip 1 or 2, `ch` is A, B or C), `TIMER` (the uptime
-counter and the interval timer's state), `RTC` (the DS12887 clock) and `ALL`.
-Keywords can be shortened to a prefix. It refuses to run on any other RomWBW
-platform and only reads the hardware (the PSG select latch, the RTC index and the
-interval timer's tick latch are touched, with interrupts off). Source and a
-test that runs it in an emulator against a model of the hardware are in
-`utils/`.
+This solves a real puzzle. Breakpoints compare *physical* addresses, but the SSP
+monitor translates a logical address through whatever map the Z80 happens to be
+parked in, and under RomWBW that is often the HBIOS bank and not your program.
+`MZINFO` prints the right address, and even the commands to type.
 
-**`RTTTL.COM`** plays Nokia **RTTTL** ringtones (`name:d=4,o=5,b=225:8e6,8d6,f#,...`)
-on one channel of one of the two YM2149s: `RTTTL [d] [ch] [/vol] source`, where the
-source is a file (type `.RTX`; the first line is the tune) or the tune itself on the
-command line (`RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a`).
-A file of up to three lines (or text with `|` between tunes) plays as up to three
-voices on channels `ch`, `ch+1`, `ch+2`, each with its own tempo, kept in step by a
-scheduler on one shared timeline; this is an extension, as RTTTL itself is monophonic.
-Pitch comes from a period table scaled for accuracy at every octave, and the note
-lengths from the free-running millisecond counter (ports `C0h`-`C3h`), so the tempo
-does not depend on the CPU clock or the interrupt tick. Each note sounds for 7/8 of
-its length so repeated notes stay separate, and any key stops the tune. With `/H`
-(`RTTTL /H [d] [ch] [/vol] source`) the player uses **only HBIOS**: no port is touched,
-time comes from the HBIOS tick counter (`SYSGET TIMER`, normally 50 Hz; the whole tune is
-kept on an absolute tick timeline with the sub-tick remainder carried, so it does not drift)
-and notes go through the sound API (`SNDPRD`, `SNDVOL`, `SNDPLAY`); `d` is then the HBIOS
-sound unit, the platform check is dropped (any RomWBW with an AY driver will do) and the
-chip mixer is left to the driver. Pitch is exact; timing is quantized to 20 ms. The same
-player is the `PSG PLAY` subcommand of `MZINFO`: it is one module, `utils/rtttl.inc`,
-included by both programs along with the shared library `utils/mzlib.inc`. The disk
-has twenty-three sample tunes (`NOKIA`, `MARIO`, `SMOKE`, `ENTRTNR`, `SIMPSONS`, `STARWARS`,
-`SCALE`, written from memory, plus `MISSION`, `TAKEONME`, `YESTERDA`, `SWEETCHI`, `WEARETHE`, `DANCEOFT`, `MEXICANH`, `ODE2JOY`, `FURELISE`, `HAPPYBDA`, the three-voice round `FRERE` (Frère Jacques), `CANOND` (Pachelbel's Canon in D, three voices) and the test tones `TWOSHORT`, `LONG`, `SIREN`, `SCALEUP`).
+Its other commands report on the system (`SYS`), timers (`TIMER`), clock (`RTC`),
+front panel (`PANEL`) and sound chips (`PSG`), or everything at once (`ALL`). It can
+change things too: `PANEL BRIGHTNESS`, `PANEL PROFILE` and `PANEL LAMP` adjust the
+LEDs, and `PSG TONE`, `MIX`, `PAN`, `MASTER` and `OFF` turn the prompt into a small
+synthesizer.
 
-**VibeTune** is the PT2/PT3 player from the VibeTune project, with one
-MrZ80-specific change: on platform 29 it names the second YM2149 (ports
-`$68`/`$60`) as the second TurboSound chip by itself, because RomWBW enumerates
-only the first (`$50`/`$51`). The preset `VTUNE.CFG` selects an ANSI colour
-80x25 display, the primary chip as RomWBW reports it and the second chip as the
-"EB" card (`$68`/`$60`); run `VTUNECFG` to change it, but never pick the Coleco
-card, whose forced ports swap select and data.
+**`RTTTL`** plays Nokia ringtones. `RTTTL MARIO` plays a file, and you can type a
+tune straight onto the command line. A file can hold up to three voices, which play
+in step on three channels. Timing comes from the hardware's millisecond counter, so
+the tempo is right whatever else the machine is doing. **38 sample tunes** are
+included, from the Nokia tune by way of *Star Wars* to Pachelbel's Canon.
 
-To build the slice: `make -C utils slice` (assembles `MZINFO`, copies it into
-RomWBW's `Binary/Apps`, builds `Source/Images/hd1k_mrz80.img` from
-`hd_mrz80.txt` and `d_mrz80/`, and copies it to `Binary/`). VibeTune comes from
-`make` in its own repository. Mount the result as an SD card image, or append it
-to a combined disk image.
+**VibeTune** plays PT2 and PT3 chip music on both sound chips, and is already set up
+for this machine.
 
-### Status and what is next
-
-| Item | State |
-|------|-------|
-| HBIOS platform: MMU, two ACIA consoles, ROM/RAM disks, HPS and SPI-SD disks, DS12887 clock, front-panel LEDs | Working on hardware (the two-console boot, 2026-11-02) |
-| Interval-timer tick (`itim.asm`) | Working on hardware: the 50 Hz system tick drives HBIOS with interrupts enabled |
-| ACIA interrupt outputs wired to `INT`, `ACIAINTS=TRUE` | Done: HDL in MrZ80 `6dc802c`, RomWBW `9f384430`; the ROM builds with `ACIA: … INTERRUPTS ENABLED` on both consoles |
-| Sound device driver (stock `ay.asm`, `AYMODE_COLECO`) | **Verified on hardware** (2026-11-04): the `AY: MODE=COLECO IO=0x50` line at boot, and `TUNE.COM` playing PT3 tunes with `-coleco` and with `--hbios`. `TUNE.COM` has its own chip probe as well, reading back at the RIN column of its config table; the MrZ80 row uses `$51` (the core does not decode the `$52` the RC Sound Module rows use), and the no-switch path is confirmed working on hardware: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer mode` and plays (`HARDWARE.md`, "PSG sound"). Vibetune single- and dual-chip play still to check |
+If you want to know how the port is put together, or change it, see
+[`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md).
 
 ## 10. Where to read more
 
@@ -1029,18 +755,16 @@ to a combined disk image.
 |----------|----------|
 | [`doc/ARCHITECTURE.md`](ARCHITECTURE.md) | A one-page block diagram of the machine — the functional blocks, their I/O ports and memory ranges — with the port map and the on-screen file-load targets in text |
 | [`USER.md`](../USER.md) | The user guide: installing, every OSD item, consoles, storage, software, troubleshooting |
-| [`README.md`](../README.md) | Project overview, credits, console wiring, build |
+| [`README.md`](../README.md) | Project overview, credits, build |
 | [`HARDWARE.md`](../HARDWARE.md) | Authoritative memory map, full I/O port maps, boot/reset semantics, custom instructions |
 | [`Components/FRONTPANEL/README.md`](../Components/FRONTPANEL/README.md) | Front-panel datasheet, profile file format, capture chain |
 | [`forth/README.md`](../forth/README.md) + [`doc/FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | CamelFORTH port notes and tooling, and the kernel word glossary |
 | [`forth/disasm/README.md`](../forth/disasm/README.md) | The Z-80 disassembler shared by CamelFORTH and the SSP monitor |
-| [`doc/SSP_DESIGN.md`](SSP_DESIGN.md) / [`doc/SSP_STATUS.md`](SSP_STATUS.md) | SSP architecture and decisions / live milestone status |
 | [`doc/SSP_REGS.md`](SSP_REGS.md) | SSP bridge register map (generated from `ssp/regs/ssp_regs.csv`) |
-| [`doc/SSP_PANEL_UX.md`](SSP_PANEL_UX.md) | The classic switch-panel user-experience spec |
-| [`doc/DAZZLER.md`](DAZZLER.md) / [`doc/MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | The Cromemco Dazzler page, and the proposed ESP32 serial-expansion link |
-| [`HISTORY.md`](../HISTORY.md) / [`REQUIREMENTS.md`](../REQUIREMENTS.md) | Design rationale, development log, requirements and roadmap |
+| [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler colour graphics |
 | [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
-| `~/RomWBW/AGENTS.md`, `~/RomWBW/Source/HBIOS/itim.asm`, `mrz80sd.asm`, `cfg_MRZ80.asm` | The RomWBW side of §9: port status, drivers, configuration |
+| [`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md) | For developers: how RomWBW is fitted to this machine |
+| [`doc/README.md`](README.md) | Index of everything in `doc/`, including the design documents |
 
 *Stop-hazards are for 1978. On MrZ80 the machine glows, the Forth answers,
 and the `.` prompt is waiting.*

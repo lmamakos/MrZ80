@@ -20,10 +20,10 @@ needs.
 | Text screen and keyboard | `$80-$81` | 80 × 25 colour text on HDMI, with the USB keyboard as its input. |
 | Colour graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 colour cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
-| Serial port | `$82-$83` | Console serial, baud set by software. |
+| Serial port | `$82-$83` | Console serial. The baud rate is set in the on-screen menu. |
 | Real-time clock | `$70-$71` | Clock and calendar; the time of day comes from the MiSTer board. |
-| Timers | `$C0-$CF`, `$D0-$D3` | Free-running counters at 1 ms and 1 µs, plus the programmable interrupt timer RomWBW uses as its system tick. |
-| Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: colour and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FB-$FF`, levers run by the SSP's panel engine) -- not connected until the board exists. |
+| Timers | `$C0-$CF`, `$D0-$D7` | Free-running counters at 1 ms and 1 µs, plus the programmable interrupt timer RomWBW uses as its system tick. |
+| Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: colour and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FC-$FF`, encoder at `$FB`, levers run by the SSP's panel engine) -- not connected until the board exists. |
 | SD card | `$88-$8F` | The physical SD card socket, addressed directly. |
 | Disk images | `$90-$97` | The same register layout, but the transfer is done by the MiSTer board on an image mounted from the on-screen menu. |
 
@@ -50,14 +50,14 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$50`, `$51` | PSG 1 select / data | the mapping RomWBW calls `AYMODE_COLECO`; both ports read back the selected register |
 | `$60`, `$68` | PSG 2 data / select | the second chip, so dual-PSG players work |
 | `$70`, `$71` | real-time clock index / data | |
-| `$80`, `$81` | screen data / status-control | |
-| `$82`, `$83` | serial data / status-control | |
+| `$80`, `$81` | screen and keyboard: status-control / data | |
+| `$82`, `$83` | serial port: status-control / data | |
 | `$88`–`$8F` | SD card | raw card access |
 | `$90`–`$97` | disk image drive | mounted images |
 | `$A0`–`$A7` | front panel | |
 | `$B0`–`$BF` | memory management | page mapping, direct physical window |
 | `$C0`–`$CF` | free-running counters | |
-| `$D0`–`$D3` | interval timer | interrupting |
+| `$D0`–`$D7` | interval timer | can interrupt the CPU; tick count at `$D4` |
 | `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
 | `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |
 | `$FF` | front-panel latch (write) | 8 bits of CPU state |
@@ -70,6 +70,7 @@ Files loaded from the on-screen menu:
 | `.RAM`/`.DSK` RAM-disk images | a RAM-disk slot near the top of the 128 MB |
 | `.FPP` front-panel profiles | the panel's own RAM |
 | `.MRZ` monitor firmware | the service monitor's memory; the Z-80 keeps running |
+| Forth source for the monitor (any extension) | SDRAM at `0x7000000`; the monitor compiles it from there |
 
 On-screen options that change machine behaviour: *Reset* (restarts the loaded
 image), *Boot Load Target*, *Flow Control* (serial handshake), *Front Panel
@@ -78,7 +79,7 @@ Profile*, *SSP Monitor* and its friends (the service monitor), and *PSG Stereo*
 
 `HARDWARE.md` remains authoritative for every port bit, the page-mapping rules,
 boot and reset behaviour, the exact clock frequencies and the build macros that
-select them, and the two custom Z-80 instructions this core adds. The clocking, in
+select them, and the custom Z-80 instructions this core adds. The clocking, in
 outline: one PLL, 50 MHz for the whole computer and a second, faster tap for the
 SDRAM controller alone, with the Z-80 enabled one cycle in five to give a 10 MHz
 core.

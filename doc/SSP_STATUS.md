@@ -1,6 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-20** (the source loader's core moved to the shared
+Updated: **2026-12-22** (the Life bench moved out of the monitor into a source
+file, `forth_rom.mif` rebuilt; `T`, `PANEL`, `R name value` and SSP Source File
+run on hardware, owner) · **2026-12-20** (the source loader's core moved to the shared
 `forth/storage/loader.fth`; monitor behaviour unchanged — §4.7) · **2026-12-10** (**Forth source loader** (R53): OSD "SSP Source File" / "SSP
 Autoload", `ssp_filedl.v`, `ssp/fw/apps/loader.fs`, `tools/mkforthlib.py`;
 simulation only, not on hardware — §4.7) · **2026-12-09** (Life benchmark, SSP leg rewritten: 32 board cells per
@@ -77,11 +79,11 @@ Planning documents are not kept outside `doc/`.
 | R45 monitor colours; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colours **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
 | R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `reset_from_mount` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
-| R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); not on hardware; committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
-| Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); not on hardware; not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
+| R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
+| Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
-| R53 Forth source loader (D-47) | **Built; simulation only; not on hardware.** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
-| R54 Z80 register write, monitor `R name value` (D-48) | **Built, simulation-green, Quartus-clean (18,093 ALMs, all slacks positive); not on hardware; not committed.** T80 `DIRSet`/`DIRUnhalt`/`DIR` port (after Sorgelig's MiSTer T80 in the Amstrad PCW core, with the EXX permutation, write-back drop and NOP-end state added); bridge `WR_REG0..6` + `REG_CTL` with a hardware settle (one injected NOP step, PC/R restored); `ssp_bp` `nop_inj`; monitor `R name value`, `*HALT*` in `R`. Benches: `make -C sim regwrite` (real T80, 8 cases, 6 mutants killed), smoke Part R; every other lane green. Factory ROM regenerated. §4.8 |
+| R53 Forth source loader (D-47) | **Built; SSP Source File works on hardware (owner, reported 2026-12-22); autoload simulation only.** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
+| R54 Z80 register write, monitor `R name value` (D-48) | **Built, simulation-green, Quartus-clean (18,093 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** T80 `DIRSet`/`DIRUnhalt`/`DIR` port (after Sorgelig's MiSTer T80 in the Amstrad PCW core, with the EXX permutation, write-back drop and NOP-end state added); bridge `WR_REG0..6` + `REG_CTL` with a hardware settle (one injected NOP step, PC/R restored); `ssp_bp` `nop_inj`; monitor `R name value`, `*HALT*` in `R`. Benches: `make -C sim regwrite` (real T80, 8 cases, 6 mutants killed), smoke Part R; every other lane green. Factory ROM regenerated. §4.8 |
 | R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
 
 ### 1.2 What is on hardware
@@ -136,8 +138,9 @@ with post-fit runs).
   since R50, `PANEL` since R51, `T` instruction history since D-45).
   monitor.fs may
   contain `\ @include <repo-relative file>` lines, expanded by
-  `sim/ssp/dictbuild.sh` (the shared disassembler core and, since 2026-12-09,
-  the Life bench `bench/life/ssp/lifebench.fs`).
+  `sim/ssp/dictbuild.sh` (the shared disassembler core, the multitasker and
+  the source loader). The Life bench `bench/life/ssp/lifebench.fs` is a separate
+  source file since 2026-12-22, loaded with OSD "SSP Source File".
 - Verification: Verilator lanes in `sim/ssp/`, GHDL lanes in `sim/`
   (commands in §7).
 
@@ -672,7 +675,7 @@ bench proves it on the T80 at the production 1-in-5 enable), and that no `T` lin
 `(NOT MAPPED NOW)` or `RD ERR` for code in SDRAM.
 
 
-### 4.7 Forth source loader (R53, D-47): built, simulation only
+### 4.7 Forth source loader (R53, D-47): works on hardware (owner, reported 2026-12-22); autoload not yet confirmed
 
 OSD index 7 → `ssp/rtl/ssp_filedl.v` → SDRAM `0x7000000` (8 MB). The download
 asserts BUSRQ (core `ext_busrq`/`ext_grant`), holds the SSP bus engine
@@ -684,7 +687,8 @@ fits it to the downloaded file and `ssp/fw/apps/loader.fs` adds `block`,
 autoload hook are in `monitor.fs`. Behaviour is unchanged by the split
 (2026-12-20; `sim/ssp/loader_test.py` green).
 
-Hardware check, with CP/M running: load a file and see CP/M carry on and
+Hardware checklist (the owner has confirmed SSP Source File as a whole, not each
+item), with CP/M running: load a file and see CP/M carry on and
 earlier SSP words survive; reload a changed file; core restart with the file
 and **SSP Autoload** remembered; `*` file filter in the OSD; a large file.
 
@@ -692,10 +696,15 @@ Limits: needs a boot image loaded (`ssp_mem_client` is in reset without one);
 no autoload at the `F` prompt; read only. Next, if wanted: a TAR member as an
 extent (`ld-extent`), and the same words for CamelFORTH.
 
-The Life bench is to move out of the monitor into a loadable file once this has
-been tested on hardware (owner).
+The Life bench moved out of the monitor into a loadable file on 2026-12-22
+(`bench/life/ssp/lifebench.fs`, shipped as `games/MrZ80/ssp/lifebench.fs`).
+The monitor dictionary is now 57,384 of 110,592 bytes (was 65,719). Simulation
+green: p1a smoke parts A-R and `lifebench_check.py`, same timings as before.
+Not yet run in that form on hardware. `tools/mkforthlib.py` now also makes
+libraries for CamelFORTH (disk image, or after `forth.ram`) and ships in `dist/`;
+test: `forth/storage/test/lib_check.py`.
 
-### 4.8 Z80 register write (R54, D-48): built, simulation only
+### 4.8 Z80 register write (R54, D-48): built, run on hardware (owner, reported 2026-12-22)
 
 `R name value` in the monitor.  The T80's direct register load (`DIRSet`, the
 write side of `REG`, `doc/t80_reg_debug_vector.md` §5) is driven by the bridge
@@ -868,8 +877,7 @@ make -C sim bp                    # R50 breakpoints vs the real T80 + MMU + late
 make -C sim panel                 # R50 fp_capture (production params, + R51 virtual board) + every lever, RV in reset (Verilator, ~1 min)
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms
 # Conway's Game of Life bench (SSP leg, bench/life/ssp/): rebuilds the monitor
-# dictionary if stale (~12 min), then escape -> F -> the four cases on the p1a
-# lane, checked against bench/life/lifecommon.py.
+# image if stale, then escape -> F -> 0 LOADT -> the four cases on the p1a lane, checked against bench/life/lifecommon.py.
 python3 bench/life/ssp/lifebench_check.py
 
 # P1a interactive run (escape = ^] = 0x1d)

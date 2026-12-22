@@ -25,15 +25,18 @@ contract a platform file meets is in the comment above the include.
 `make` builds all three.  Each platform's `DEVICES` table lists its
 storage units, unit 0 being the one blocks 0 and 1 are loaded from.
 
-Start-up is the same everywhere: `0 LOAD 1 LOAD` loads the bootstrap
-words, then `blocks` loads the rest, including the block system
-(`forth/storage`).
+Start-up is the same everywhere: `0 LOAD 1 LOAD` (or `INIT`) loads the
+bootstrap words, then `blocks` loads the block system (`forth/storage`)
+and a simple line editor.  The larger tools load when you ask for them:
+`screen` (full-screen editor), `see` (decompiler) and `disasm`
+(disassembler).  The user guide, `../USER.md` section 9.3, has the details.
 
 
 ## Storage
 
 The block system, the source loader and the disk words are shared with
-the SSP's Mecrisp monitor; see `storage/README.md`.  They become blocks
+the SSP's Mecrisp monitor.  How to use them: `../doc/FORTH-STORAGE.md`;
+the disk layout and the source: `storage/README.md`.  They become blocks
 64-98 of `forth.blk` (generated; do not edit `blocks/*-storage.fth`).
 
 
@@ -47,7 +50,7 @@ the SSP monitor's `U` command uses. Do not edit the generated block files; see
 ## Some notes, tools and snippets used for standalone environment
 
 The FPGA core that implements the Z-80 system has an MMU (as
-implemented in the `../Components/alancox/MMU.vhd` HDL) that allows
+implemented in the `../Components/MMU/MMU.vhd` HDL) that allows
 access to a 256MB sized address space, using 4 pages, each 16KB in
 size.  Additionally, direct I/O anywhere in that space can be done
 using I/O ports to specify the physical address and to read or write
@@ -87,30 +90,3 @@ Make blocks file:
 ```
 cat start.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f blank.f|sh mkblk.sh> forthmon.blk
 ```
-
-Previous bootstrap loading words
-```
-
-( *************** Bootstrapping ***************)
-DECIMAL
-: load-block ( blockaddr -- ) 
-    16 0 DO DUP I 64 * +  64 2DUP
-      CR I . 62 EMIT TYPE 
-      EVALUATE LOOP DROP ;
-
-HEX 
-: LOAD open-file 8000 read-file 
-  10 0 DO 8000 I 40 * + 40 2DUP CR BASE @ DECIMAL I . BASE ! 3E EMIT
-  SPACE TYPE EVALUATE LOOP ;
-
-: init-block-file 
-  S" block number)"
-   40 1 DO
-    2DUP
-     [CHAR] ( dmabuf C!
-     BL    dmabuf 1+ C!
-     I 0 <# # # #> 
-   LOOP
-;
-```
-

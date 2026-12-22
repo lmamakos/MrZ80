@@ -20,7 +20,7 @@ The repository started as a port of Grant Searle's "MultiComp" project
 platform). The goal of this project is to host the RomWBW Z-80/Z-180
 software platform (CP/M 2.2, CP/M 3.0, and related 8-bit OSes) on MiSTer
 hardware (Cyclone V + XSDS 128 MB SDRAM module). RomWBW now runs on the
-machine, with its own HBIOS platform and drivers (`doc/OVERVIEW.md` §9);
+machine, with its own HBIOS platform and drivers (`doc/ROMWBW_PORT.md`);
 further changes to the port come with new features, as items below.
 
 Only the Z-80 CPU core is in scope; the other CPU cores inherited from the

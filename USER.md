@@ -87,10 +87,12 @@ games/MrZ80/
     forth.ram               the Forth block library, loaded into the RAM disk (§9.3)
     forth.img               an empty disk image with a Forth partition (§9.3)
     forthdisk.py            the Forth partition tool, for a PC or the MiSTer (§9.3)
-    mrz80-ssp.mrz           SSP monitor ROM (§12.5)
+    mkforthlib.py           packs Forth text files into one library (§12.5)
+    mrz80-ssp.mrz           SSP monitor ROM (§12.6)
     profile.fpp             front-panel profiles (§11)
     example_profiles.fpp    front-panel profiles, the annotated example set
     cpm/                    CP/M programs to copy onto a disk image (§9.5)
+    ssp/                    Forth source files for the SSP monitor (§12.5)
     diags/                  test and diagnostic boot images (§9.5)
 ```
 
@@ -119,7 +121,12 @@ Two ways, both from the MiSTer main menu:
   the menu. Each starts the core with its files already loaded: `MrZ80` boots
   RomWBW with `hd1k_all.img` mounted, the block library in the RAM disk, the
   front-panel profiles and the SSP monitor ROM; `MrZ80-CamelFORTH` boots the
-  CamelFORTH kernel instead, with no disk image mounted.
+  CamelFORTH kernel `camelf.bin` instead, with the block library in the RAM
+  disk and `forth.img`, an empty Forth disk, mounted and ready for your work
+  (§9.3).
+
+  A launcher takes a few seconds: the Z80 waits until every file is in place,
+  and then starts once.
 - **The bare core.** Open the **Computers** category and select **MrZ80**. The
   core loads with **no software running**: the OSD prints the line *CPU Held
   in Reset until ROM image loaded*, and that is normal — there is no boot ROM,
@@ -137,9 +144,16 @@ The OSD file pickers browse the SD card; the distribution keeps everything in
 | `hd1k_all.img`, `hd_mrz80.img` (`.IMG`) | **SD card image** | a disk image mounted as the image "drive" (CP/M disks, RomWBW's combined image, the MrZ80 utilities disk; §9.2) |
 | `profile.fpp`, `example_profiles.fpp` (`.FPP`) | **Front Panel Profiles** | the 8 blinkenlights LED profiles (§11) |
 | `mrz80-ssp.mrz` (`.MRZ`) | **SSP Monitor ROM** | replacement debug-monitor firmware; loaded without disturbing the running Z80 (§12) |
+| your own Forth source (any extension) | **SSP Source File** | tools for the debug monitor, written in Forth (§12.5) |
 
-> **Note:** the pickers filter by extension (`.BIN`/`.ROM`, `.DSK`, `.IMG`,
-> `.FPP`, `.MRZ`). A file of your own with another extension has to be
+**Which RomWBW disk?** Both contain bootable CP/M 2.2, ZSDOS, NZ-COM, CP/M 3 and
+ZPM3 slices, plus WordStar. `hd1k_combo.img` (49 MB) stops there, and is the
+standard RomWBW disk. `hd1k_all.img` (185 MB) adds languages (Turbo Pascal, C,
+COBOL, Fortran, BASIC and more), games, Infocom adventures and the MrZ80 utilities
+(§9.2). If you are not sure, take `hd1k_all.img`; it is the one the launcher uses.
+
+> **Note:** the pickers filter by extension (`.BIN`/`.ROM`, `.RAM`/`.DSK`,
+> `.IMG`, `.FPP`, `.MRZ`). A file of your own with another extension has to be
 > renamed to a matching one first.
 
 ## 4. First boot — quick start
@@ -156,9 +170,10 @@ The OSD file pickers browse the SD card; the distribution keeps everything in
 3. **Pick a boot image.** Open the OSD (F12 / the OSD button on a gamepad),
    choose **Boot Rom Image**, navigate to your file (e.g.
    `games/MrZ80/CPMBOOT.BIN`, the bundled BASIC/monitor, or a RomWBW
-   `MRZ80_std.rom`) and select it. The file streams into memory and the Z80 is
-   released — within a second or two you should see output on the console you
-   are connected to (and on the video terminal for anything that drives it).
+   `MRZ80_std.rom`) and select it. The file streams into memory, the core waits three seconds
+   in case more files are on their way, and then the Z80 starts. You should see
+   output on the console you are connected to (and on the video terminal for
+   anything that drives it).
 4. **It is now "sticky".** The chosen file is remembered and auto-loaded every
    time the core starts, so the machine boots into your software like a real
    computer. To un-stick it (for example a bad image that hangs the machine):
@@ -187,7 +202,7 @@ OSD button). This is the complete menu of the current build:
 | OSD item | Options | What it does |
 |----------|---------|--------------|
 | **Boot Rom Image** | file picker (`.BIN`/`.ROM`) | The machine's "ROM": streamed into memory and run from address 0. Remembered ("sticky") and auto-loaded at core start. **Backspace** in the picker clears the saved choice. |
-| **8MB Disk Image** | file picker (`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
+| **8MB Disk Image** | file picker (`.RAM`/`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
 | **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
 | **Front Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Front Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
@@ -312,8 +327,9 @@ With an FT232-style USB-serial cable:
 
 > **I/O board slide switch `SW[1]` must be OFF.** On, it re-purposes
 > `USER_IO[2]`/`[4]`/`[5]` for HDMI audio, which would break the front-panel
-> lines and the ESP-link pins. (The user-port serial on pins 2/3/7/8 is
-> unaffected either way.) See `HARDWARE.md`, "The slide switches".
+> lines, the ESP-link pins and serial **RTS** (pin 8). Plain serial without flow
+> control, on pins 2 and 3, works either way. See `HARDWARE.md`, "The slide
+> switches".
 
 For the official MiSTer console-connection methods, see the
 [MiSTer Console Connection Guide](https://MiSTer-devel.github.io/MkDocs_MiSTer/advanced/console/)
@@ -362,7 +378,7 @@ Forth block package) reads in 1 KB blocks.
 |--------|-----------|---------------|----------------|
 | SPI SD card | `$88`–`$8F` | a physical SD/SDHC card in the socket | insert a card; software talks to it directly |
 | HPS block device | `$90`–`$97` | an image file on the MiSTer (`SD card image` mount) | mount a `.IMG` from the OSD; hot-swappable |
-| RAM disk | (memory, not ports) | top 8 MB of SDRAM at physical `0x7800000` | **8MB Disk Image** (`.DSK`) mount; used for Forth blocks |
+| RAM disk | (memory, not ports) | top 8 MB of SDRAM at physical `0x7800000` | load a `.RAM` or `.DSK` with **8MB Disk Image**; used for Forth blocks |
 
 Neither block device can disturb the other's hardware. The mounted image can
 be swapped at any time — an in-flight transfer simply aborts. With no image
@@ -424,16 +440,17 @@ a QMTech DE10-Nano clone. If the card is not seen:
 
 One software caveat: a read past the end of a real card hangs the SPI
 controller until reset — disk drivers should never ask for blocks beyond the
-card's capacity (RomWBW's driver is configured for this; its default assumes up
-to 8 GB, so set it no larger than the real card).
+card's capacity. The controller cannot tell software how big the card is, so
+RomWBW's driver assumes a 32 GB card. With a smaller one, stay within its real
+size, or rebuild RomWBW with `MRZ80SD1BLKS` set to match it.
 
 ### 8.3 RAM disk (8MB Disk Image)
 
 A `.RAM` or `.DSK` file is streamed into the top 8 MB of SDRAM (physical
 `0x7800000`), out of the way of program memory. Its main use is the **Forth
-block library**: load `forth.ram` (§9.3), boot CamelFORTH, and the block device, screen editor
-and disassembler all come from it. It survives OSD Resets; like the boot image
-it is sticky.
+block library**: load `forth.ram`, boot CamelFORTH, and the block system, screen
+editor and disassembler are all in there, ready to load (§9.3). It survives OSD
+Resets; like the boot image it is sticky.
 
 ## 9. Software
 
@@ -442,8 +459,7 @@ it is sticky.
 **RomWBW** (Wayne Warthen's ROM firmware + HBIOS driver layer) is the
 machine's primary target: one firmware image multi-boots a family of Z-80
 operating systems — **CP/M 2.2 and CP/M 3.0**, ZSDOS, the Z-System/ZPM3
-environment, bundled CamelFORTH, and other HBIOS-bootable systems (N8DOS and
-friends).
+environment, a bundled CamelFORTH, and others such as QP/M.
 
 - The MrZ80 image is `MRZ80_std.rom` (512 KB: HBIOS banks plus a 384 KB ROM
   disk). Pick it with **Boot Rom Image**, or start the `MrZ80` launcher (§3.2).
@@ -476,66 +492,160 @@ Once an OS is up, RomWBW's `ASSIGN` command (no arguments) shows which drive
 letter is which disk unit and slice. `ASSIGN D:=MRZ80SD0:2` maps drive `D:`
 to slice 2 of the mounted image.
 
-### 9.2 The MrZ80 utilities disk: MZINFO, VibeTune, RTTTL
+### 9.2 The MrZ80 utilities disk: MZINFO, ringtones and music
 
-A separate 8 MB RomWBW disk slice (bootable Z-System on CP/M 3, with the
-usual RomWBW utilities) carries MrZ80-specific programs in **user area 5**.
-It comes two ways:
+RomWBW brings plenty of software of its own. On top of that, there is a disk of
+programs written for (or tuned to) this machine. The highlights:
 
-- **`hd_mrz80.img`** — the MrZ80 slice on its own (9 MB: RomWBW's 1 MB
-  partition-table prefix and the 8 MB slice). Mount it with **SD card
-  image**. The utilities are slice 0 of `MRZ80SD0`: boot with `<unit>` (or
-  `<unit>.0`) at the loader prompt, or, from a running OS, map the slice with
-  `ASSIGN D:=MRZ80SD0:0`.
-- **`hd1k_all.img`** — RomWBW's combined image, already prefixed: every
-  stock slice (CP/M 2.2, ZSDOS, NZCOM, CP/M 3, ZPM3, the language and game
-  slices, …) followed by the MrZ80 slice as the **last, 23rd slice
-  (slice 22)**. Mount it the same way and reach the utilities with
-  `ASSIGN D:=MRZ80SD0:22`.
+- **`MZINFO`** shows you what the hardware is doing, and lets you play with the
+  front panel and the sound chips from the CP/M prompt;
+- **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
+- **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
-Then `D:`, `USER 5`, and run:
+#### Getting to the disk
 
-- **`MZINFO`** — reads the hardware and tells you about it: the MMU frames and
-  RomWBW bank IDs, the physical address of the program itself (exactly what the
-  SSP monitor's breakpoints need — they compare *physical* addresses), HBIOS
-  version, uptime, the RTC, and both sound chips. Subcommands: `ADDR hhhh`
-  (physical address of a logical address), `BANK bb oooo`, `PANEL` (front-panel
-  switches/encoder/brightness/profile; `PANEL BRIGHTNESS n|+|-`, `PANEL PROFILE
-  n|+|-`, `PANEL LAMP SNAPSHOT|LED|INCANDESCENT`), `SYS`, `PSG` (dump both
-  chips and the mixers, or play: `PSG TONE d ch hz [vol]`, `PSG OFF`,
-  `PSG MIX`, `PSG PAN`, `PSG MASTER`, `PSG PLAY … source`), `TIMER`, `RTC`,
-  `ALL`; `WHERE` is the same as no argument, and `HELP` lists everything.
-  Keywords can be abbreviated. Example of what it tells you, for
-  breaking on a CP/M program from the SSP monitor:
+Everything is in **user area 5** of an 8 MB RomWBW disk slice. The slice is a
+bootable Z-System on CP/M 3 in its own right, with the usual RomWBW utilities. It
+comes two ways:
 
-  ```
-  A>MZINFO
-  ...
-  This program runs at 0100h in frame 0:
-    physical 0270100  RAM bank BEh +0100h  (user bank)
-  To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
-    PHY
-    B 0 0270100 X
-  ```
+- **On `hd1k_all.img`**, as the last slice, number 22. The `MrZ80` launcher
+  mounts this image for you.
+- **On its own, as `hd_mrz80.img`**, as slice 0. Mount it with **SD card image**.
 
-- **`RTTTL`** — plays Nokia RTTTL ringtones on either PSG:
-  `RTTTL [d] [ch] [/vol] source`, where the source is a `.RTX` file (first
-  line is the tune) or the tune on the command line, e.g.
-  `RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a`.
-  A file of up to three lines plays as up to three voices; any key stops the
-  tune; tempo comes from the hardware millisecond counter, so it is exact.
-  With `/H` the player uses only HBIOS (no direct port access). The disk
-  carries thirty-eight sample tunes (`NOKIA`, `MARIO`, `SMOKE`, `STARWARS`,
-  the three-voice round `FRERE`, Pachelbel's Canon `CANOND`, …).
-- **VibeTune** (`VTUNE.COM`, `VTUNECFG.COM`, `VTUNE.CFG`) — the PT2/PT3 music
-  player, configured for the machine's *second* PSG: run `VTUNECFG`, select
-  dual-card TurboSound with the second AY card as **EB** (`$68`/`$60`). Do
-  **not** use its `-coleco` switch — that configuration swaps the select and
-  data ports. The shipped preset already picks the ANSI colour display and the
-  right chips.
-- **`TUNE.COM`** (from the standard RomWBW utilities) plays PT3 tunes on the
-  first PSG: `TUNE VICTORY.PT3` prints `MrZ80 YM2149 PSG (50H/51H), timer
-  mode` and plays, with or without switches.
+Give the slice a drive letter, then go to user area 5:
+
+```
+A>ASSIGN D:=MRZ80SD0:22        (hd1k_all.img; use :0 for hd_mrz80.img)
+A>D:
+D>USER 5
+D>DIR
+```
+
+The slice's `README.TXT` has the same information as this section, handy when the
+manual is on another screen. `MZINFO.COM` and `RTTTL.COM` are also in the
+distribution's `cpm/` directory, if you would like to copy them to a disk of your
+own. The tunes are on the disk images only.
+
+#### `MZINFO`: what is this machine doing?
+
+Type `MZINFO` by itself and it tells you where it is running:
+
+```
+A>MZINFO
+...
+This program runs at 0100h in frame 0:
+  physical 0270100  RAM bank BEh +0100h  (user bank)
+To break on it from the SSP monitor (^] or OSD Enter SSP Monitor):
+  PHY
+  B 0 0270100 X
+```
+
+That is worth more than it looks. The SSP monitor's breakpoints (§12) compare
+*physical* addresses, and `MZINFO` works out the right one and even writes the
+commands for you.
+
+There is much more to it:
+
+| Command | What it does |
+|---------|--------------|
+| `MZINFO` (or `WHERE`) | The MMU's four frames, RomWBW's bank numbers, and this program's physical address |
+| `MZINFO ADDR hhhh` | The physical address of any logical address |
+| `MZINFO BANK bb oooo` | The physical address of offset `oooo` in RomWBW bank `bb` |
+| `MZINFO SYS` | HBIOS version, platform, CPU clock, memory and bank counts |
+| `MZINFO TIMER` | Time since the core was loaded, and the interval timer's state |
+| `MZINFO RTC` | The real-time clock |
+| `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
+| `MZINFO PSG` | Every register of both sound chips and the stereo mixers |
+| `MZINFO ALL` | Everything above in one go |
+| `MZINFO HELP` | The command summary |
+
+You can shorten the words: `S` is `SYS`, `P` is `PANEL`, `PS` is `PSG`. Addresses
+are in hex.
+
+**Adjusting the front panel.** Each of these shows the current setting if you
+leave the value off, and takes `+` or `-` to nudge it:
+
+| Command | What it does |
+|---------|--------------|
+| `MZINFO PANEL BRIGHTNESS n` | LED brightness, 0–255 (`+`/`-` step by 20). Your eyes will thank you |
+| `MZINFO PANEL PROFILE n` | Which profile the LEDs show, 0–7 |
+| `MZINFO PANEL LAMP m` | The lamp model: `SNAPSHOT`, `LED` or `INCANDESCENT` (§11) |
+
+**Making noise.** `d` is the sound chip, 1 or 2, and `ch` is its channel, `A`,
+`B` or `C`:
+
+| Command | What it does |
+|---------|--------------|
+| `MZINFO PSG TONE d ch hz [vol]` | Play a tone, 28–20000 Hz; volume 0–15, normally 12 |
+| `MZINFO PSG OFF [d [ch]]` | Silence everything, one chip, or one channel |
+| `MZINFO PSG MIX d ch mode` | Make the channel a `TONE`, `NOISE`, `BOTH` or `OFF` |
+| `MZINFO PSG PAN d ch pos` | Place it `LEFT`, `CENTRE` or `RIGHT`, or give two gains, 0–255 |
+| `MZINFO PSG MASTER n [n]` | Master volume, 0–255 (128 is 100 %), for both sides or left and right |
+| `MZINFO PSG PLAY …` | Play a ringtone, with the same arguments as `RTTTL` below |
+| `MZINFO PSG ?` | A reminder of all this |
+
+For example, `MZINFO PSG TONE 1 A 440` sounds a concert A until you type
+`MZINFO PSG OFF`.
+
+`MZINFO` runs only on the MrZ80. Apart from the `PANEL` and `PSG` settings you ask
+it to change, it only looks.
+
+#### `RTTTL`: ringtones!
+
+Remember when choosing a ringtone was a serious matter? `RTTTL` plays the same
+text format those phones used, on the machine's own sound chips. Give it the name
+of a tune:
+
+```
+D>RTTTL NOKIA
+D>RTTTL 2 C /9 MARIO
+```
+
+Any key stops the music. The full form is `RTTTL [d] [ch] [/vol] [/H] source`:
+
+| Part | Meaning |
+|------|---------|
+| `d` | sound chip 1 or 2 (normally 1) |
+| `ch` | channel `A`, `B` or `C` (normally `A`) |
+| `/vol` | volume 0–15 (normally 12) |
+| `/H` | play through RomWBW's sound driver and clock instead of the hardware directly. It then works on any RomWBW machine with an AY sound driver, and `d` is the sound unit |
+| `source` | a file (`.RTX` unless you say otherwise), or the tune itself |
+
+**38 sample tunes are included**, next to the program in user area 5:
+
+| Kind | Files |
+|------|-------|
+| Phones | `NOKIA` `PHONE` `PAGER` |
+| Film, TV and games | `AIRWOLF` `BOND` `CE3K` (*Close Encounters*) `MARIO` `MISSION` `SIMPSONS` `STARWARS` |
+| Pop and rock | `DANCEOFT` `FUNKY` `MORNING` `POPCORN` `SMOKE` `SWEETCHI` `TAKEONME` `WEARETHE` `YESTERDA` |
+| Classical and traditional | `BOLERO` `CANOND` `CIRCUS` `ENTRTNR` `FRERE` `FURELISE` `MEXICANH` `NUTCRAKR` `ODE2JOY` `VALKRS` |
+| Holidays and birthdays | `AULD` `HAPPYBDA` `SILENTN` `XMASTRE` |
+| Test sounds | `LONG` `SCALE` `SCALEUP` `SIREN` `TWOSHORT` |
+
+Try `RTTTL FRERE` and `RTTTL CANOND` (Pachelbel's Canon, about three minutes long):
+they are in three parts, played on three channels at once.
+
+**Adding your own.** A `.RTX` file is just a line of text in RTTTL format, and the
+web is full of them. You can also type one straight in:
+
+```
+D>RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a
+```
+
+The three parts, separated by colons, are the name, the defaults (note length
+`d`, octave `o`, beats per minute `b`) and the notes. A file of two or three lines
+plays them together as separate voices; when typing tunes in, put `|` between them.
+
+#### VibeTune and `TUNE.COM`: chip music
+
+- **VibeTune** (`VTUNE.COM`) plays PT2 and PT3 music files, and the disk has a
+  selection. `VTUNE -list` plays everything on the drive, with a display; `VTUNE
+  VICTORY.PT3` plays one file. Space pauses, `N` and `P` move through the list and
+  Escape quits. It is already set up to use both sound chips. If you change the
+  settings with `VTUNECFG`, keep the second AY card set to **EB**, and avoid the
+  Coleco card and the `-coleco` switch: they swap the chip's two ports.
+- **`TUNE.COM`**, one of the standard RomWBW utilities, plays PT3 files on the
+  first sound chip: `TUNE VICTORY.PT3`.
 
 ### 9.3 CamelFORTH (standalone and under CP/M)
 
@@ -546,32 +656,49 @@ ways from the same dictionary:
   I/O, direct memory, and *you* own the machine. Two kernels:
   - `camel80.bin` — stock-Z80 kernel;
   - `camelf.bin` — the same kernel using this core's custom CPU instructions
-    (§15) for a measured ~30 % faster Forth loop. It verifies at startup that
-    the CPU implements them.
+    (§15), which make Forth a good deal faster. It checks at startup that the
+    CPU has them.
+
+  > **Upgrading?** Take `camelf.bin` and the core from the same distribution. The
+  > kernel and the CPU have to agree about the custom instructions; if they don't,
+  > the kernel says so and stops.
 - **Under CP/M** — `camel80cpm.com` (in the distribution's `cpm/`), a normal
   CP/M 2.2 or CP/M 3 program. Its blocks are a file:
   `CAMEL80CPM B:WORK.BLK` uses `WORK.BLK` on drive B, and with no name it
   opens `FORTH.BLK` on the current drive. `bye` returns to CP/M.
 
-Boot a standalone kernel from **Boot Rom Image** and you have a full ANS Forth
-prompt at the console within a blink. Mount the block library with **8MB Disk
-Image** (`forth.ram`), boot the kernel, and type `0 LOAD 1 LOAD blocks`:
-that loads the block package and a line-oriented **screen editor**. What
-ships in the blocks:
+The easy way in is the `MrZ80-CamelFORTH` launcher, which loads everything. To do
+it by hand, load the block library, `forth.ram`, with **8MB Disk Image**, then pick
+a kernel with **Boot Rom Image**. Either way you land at a Forth prompt. Type:
 
-- a **screen editor** and `SEE` (read a definition back as source),
-- `DUMP` / `DUMPW` hex dumps,
-- **`DISASM`** — a full Z-80 disassembler: `HEX 0 2 DISASM` decodes the boot
-  vector; it knows the custom instructions by name and the undocumented
-  corners (`IXH`/`IXL`, `DDCB` forms, mirror encodings). The same source runs
-  inside the SSP monitor's `U` command (§12),
-- hardware-exploration words: `PC@`/`PC!` (raw port I/O — poke the RTC, write
-  the LED latch at `$FF`), `MS@`/`US@` (the monotonic hardware ms/µs
-  counters as 32-bit doubles), MMU access words to walk all 128 MB,
-- a benchmark suite (`timed`, `utimed`, `times`, `bench`) that measures the
-  machine with its own hardware timers, and Conway's **LIFE** game.
+```forth
+0 LOAD 1 LOAD blocks
+```
+
+That loads the basic utilities, the block system and a simple line editor. The
+bigger tools load only when you ask for them, so they don't take up memory you may
+want for yourself:
+
+| Type | To get |
+|------|--------|
+| `disasm` | **`DISASM`**, a full Z-80 disassembler: `HEX 0 2 DISASM` decodes the first two instructions in memory. It knows the custom instructions and the undocumented ones, and is the same program as the SSP monitor's `U` command (§12) |
+| `see` | **`SEE`**, which turns a compiled word back into source: `SEE SQUARE` |
+| `screen` | the full-screen **block editor**: `n EDIT` |
+| `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
+| `50 55 THRU` | Conway's Game of **LIFE** |
+
+These names are lowercase, and CamelFORTH cares: `disasm` loads the tool, `DISASM`
+uses it.
+
+A few words worth knowing from the start: `DUMP` and `DUMPW` show memory in hex;
+`PC@` and `PC!` read and write I/O ports (try writing to `$FF` and watch the LEDs);
+`MS@` and `US@` read the hardware's millisecond and microsecond counters.
 
 #### Keeping your work: blocks on disk
+
+> This section is the short version. [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md)
+> explains blocks, text files, slices, volumes and partitions step by step, with
+> examples for every version of Forth on the machine.
 
 After `blocks`, `BLOCK`, `LOAD`, `LIST` and the editor work on the current
 **volume**, and `FLUSH` writes changed blocks back. On the standalone kernel
@@ -606,6 +733,9 @@ slot, type in hex (2E RomWBW, C FAT, 2F Forth), start sector and size.
 `.SLICES` lists the slices of the disk the current volume is on, and
 `S" PROJECT" 0 LABEL! FLUSH` names slice 0 of that disk.
 
+The library's own tools (`screen`, `see`, `disasm`) load from the RAM disk, so load
+them before you change volume, or type `0 0 VOLUME` first.
+
 Blocks 3 and 4 of the RAM disk are a quick reference to these words: `3 LIST`
 and `4 LIST`.
 
@@ -613,28 +743,34 @@ Besides 16 × 64 screens, `LOADT` loads ordinary text: lines of any length up
 to 255 characters, ending at the first NUL byte. `n LOADT` starts at block n
 and carries on through the following blocks.
 
-On a PC, `tools/forthdisk.py` creates images, partitions and formats cards and
+On a PC or on the MiSTer itself, `forthdisk.py` (it comes with the distribution,
+and needs Python 3) creates images, partitions and formats cards and
 images, labels slices, and copies text files and blocks in and out:
 
 ```sh
-tools/forthdisk.py create forth.img --slices 4
-tools/forthdisk.py put forth.img 0 0 mycode.fth --text   # then: 0 1 VOLUME 0 LOADT
-tools/forthdisk.py list forth.img
+python3 forthdisk.py create forth.img --slices 4
+python3 forthdisk.py put forth.img 0 0 mycode.fth --text   # then: 0 1 VOLUME 0 LOADT
+python3 forthdisk.py list forth.img
 ```
+
+For a whole set of text files, `mkforthlib.py` packs them into one library with an
+index you can read from Forth
+([`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md#a-library-many-files-in-one)).
 
 The full word list is [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md). For
 the language itself,
 *Starting Forth* is the classic introduction: <https://www.forth.com/starting-forth/>.
 
-A first session looks like this:
+With the blocks loaded as described above, a first session looks like this:
 
 ```forth
 5 3 2 .S        \ print the stack:  5 3 2
 DUP . SWAP .    \ stack manipulation
 : SQUARE ( n -- n^2 ) DUP * ;
 5 SQUARE .      \ 25
-VARIABLE COUNT  0 COUNT !
-COUNT @ .       \ 0
+VARIABLE HITS  0 HITS !
+HITS @ .        \ 0
+disasm          \ load the disassembler
 HEX 0 4 DISASM  \ disassemble four instructions from 0
 ```
 
@@ -668,7 +804,8 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
 | `forth.ram` | the Forth block library — load with **8MB Disk Image** (§9.3) |
 | `cpm/camel80cpm.com` | CamelFORTH for CP/M |
-| `cpm/mzinfo.com`, `cpm/rtttl.com` | the MrZ80 utilities (§9.2); also already on `hd_mrz80.img` and `hd1k_all.img` |
+| `cpm/mzinfo.com` | `MZINFO`: hardware information, front-panel and sound control (§9.2); already on `hd_mrz80.img` and `hd1k_all.img` |
+| `cpm/rtttl.com` | `RTTTL`: the ringtone player (§9.2); already on the same two images, along with 38 sample tunes |
 | `diags/psgtest.bin` | probes both PSGs, prints the mixer settings and OSD mode, plays the *Close Encounters* motif on each chip (under ABC panning: left, then right) |
 | `diags/timertest.bin` | benchmark-timer snapshot channels and the interval timer, including interrupt modes 0 and 1 |
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
@@ -702,8 +839,8 @@ run at the MSX clock (1.789772 MHz), so pitch does not depend on CPU speed.
 - Both chips start **silent** after any reset: the core holds the mixers muted
   for 200 ms (to let the DC filter settle), then applies the OSD panning.
   Software may write the PSG registers at any time.
-- `MZINFO PSG` dumps every register of both chips and the mixers, and plays
-  tones/noise/RTTTL from the command line; `RTTTL` is the standalone player.
+- From CP/M, `MZINFO PSG` shows every register of both chips and plays tones and
+  noise, and `RTTTL` plays ringtones, with 38 supplied to get you started (§9.2).
 - Bit-level register and mixer detail: `HARDWARE.md`, "PSG sound".
 
 ## 11. Front panel — Maximum Blinkenlights
@@ -902,7 +1039,7 @@ hands you the monitor with a normal `BREAK` line. `F` and `hits @ .` read the
 count while the machine runs; `B` lists the slot as `HOOK tally`.
 
 Costs and limits: a hit parks the Z80 for the monitor's service time — about
-**35 µs** per hit for an empty counting word (the Z80 is simply not clocked; a
+**33 µs** per hit for an empty counting word (the Z80 is simply not clocked; a
 pending interrupt stays pending). That is ~0.2 % on code that runs once per
 20 ms RomWBW tick, but a hook on an address hit tens of thousands of times a
 second is no longer invisible; a heavier word costs more in proportion, and one
@@ -970,16 +1107,37 @@ there are two ways to lay text out from there:
 | `n BLOCK ( -- addr )` | The block's 1 KB in memory, read only. |
 | `FILE-INFO` | Size, block count and load count of the current file. |
 
+[`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) compares the two layouts, and shows how
+to write a file that also loads in CamelFORTH.
+
 Loaded text may itself use these words (four levels deep). An error stops the
 load and says where: `STOPPED IN BLOCK 2 LINE 14`. A comment `( … )` or a
 string cannot cross a line, and a block number is read in the current number
 base like any other number.
 
-**Several tools in one file.** `tools/mkforthlib.py` packs source files into a
-library: each starts on a block boundary, and block 0 is an index in comments.
+**Try it: the Life benchmark.** The distribution has a ready-made file,
+`ssp/lifebench.fs`: Conway's Game of Life, computed by the monitor's own processor
+and drawn on the Dazzler screen and the front-panel LEDs. Pick it with **SSP Source
+File**, enter the monitor, and type:
+
+```
+F
+0 loadt
+lb-all
+```
+
+It runs four boards and prints the time per generation for each. The words
+`lb-dzsoup`, `lb-dzrp`, `lb-fpsoup` and `lb-fprp` run them one at a time. It draws by
+writing to the Dazzler's window at `$A200` in the Z80's memory and changes the panel's
+colours, so expect to restart whatever the Z80 was running.
+
+**Several tools in one file.** `mkforthlib.py`, in the distribution, packs source
+files into a library: each starts on a block boundary, and block 0 is an index in
+comments. It makes libraries for CamelFORTH too
+([`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md#a-library-many-files-in-one)).
 
 ```sh
-tools/mkforthlib.py -o tools.fth --load util.fs  util.fs probes.fs
+python3 mkforthlib.py -o tools.fth --load util.fs  util.fs probes.fs
 ```
 
 `0 LISTT` shows the index, `n LOADT` loads the file starting at block `n`, and
@@ -1103,8 +1261,10 @@ read the byte `xx`) — so every colon definition and VARIABLE starts with one
 instruction instead of a `CALL` to a routine.
 CamelFORTH wraps them in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so one source builds
 for a stock Z-80 or for this core, and the custom kernels verify at startup
-that the CPU really implements them. Measured on the board, a CamelFORTH loop
-ran ~30 % faster on the custom kernel. Details and cycle-level comparison:
+that the CPU really implements them. The gain depends on the program: `F_NEXT` and
+the `IX` stack instructions made a simple Forth loop about 30 % faster on the
+board, and `F_ENTER` and `F_DOVAR` took a further 12–13 % off the time of a Game
+of Life benchmark. Details and cycle-level comparison:
 `HARDWARE.md`, "Custom CPU instructions", and
 `doc/custom-forth-instructions.md`.
 
@@ -1184,9 +1344,8 @@ it afterwards.
 - **The physical front-panel board** (switches, levers, encoder) is not
   available yet. The LED strip works today; the SSP monitor's `PANEL` command
   stands in for the switches (§11).
-- **Newest monitor features.** The instruction history (`T`) and the virtual
-  front panel (`PANEL`) have so far been tested in simulation only; report
-  anything odd.
+- **SSP Autoload** (§12.5) has so far been tested in simulation only; report
+  anything odd. Loading a source file by hand works on hardware.
 - **User Port ESP Link** does nothing useful yet: leave it Off (§5).
 
 ## 18. License and credits
@@ -1220,6 +1379,7 @@ must be made available free of charge.
 | [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | front-panel datasheet: registers, profile file format, capture chain |
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | the capture-chain bit map (which LED is which signal) |
 | [`Components/FRONTPANEL/tools/fpprofile.md`](Components/FRONTPANEL/tools/fpprofile.md) | authoring front-panel profiles (YAML → `.FPP`) |
+| [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth source and data: blocks, text files, slices, volumes and partitions, in CamelFORTH and the monitor |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | the CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | the custom Z-80 instructions and what they do for Forth |
 | [`doc/BASIC.md`](doc/BASIC.md) | legacy BASIC keyword reference and example programs |

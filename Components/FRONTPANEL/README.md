@@ -7,8 +7,7 @@ IX/IY, and interrupt state.
 
 This document is the user guide and datasheet: what the hardware does,
 the I/O map, the profile file format, and the current signal chain.
-Development history lives in `../../HISTORY.md`; the wish-list the
-feature grew from is in `FEATURE.md`; the CPU-side signal source is
+The CPU-side signal source is
 documented in `../../doc/t80_reg_debug_vector.md`.
 
 ## Where it connects (current build)
@@ -114,8 +113,8 @@ the refresh addresses through (a real panel wired to the bus would show
 them blended in). The setting is global, not per profile, and resets to
 enabled. Mind bits 3:2 when writing the register: `OUT $A4,0x06`
 (hold-off on, LED model, the reset value) or `OUT $A4,0x04` (hold-off
-off, LED model); `0x02`/`0x00`, the values earlier builds used, also
-select the snapshot lamp model. The SSP monitor reaches the same register
+off, LED model); `0x02` and `0x00` select the Snapshot lamp model
+instead. The SSP monitor reaches the same register
 with its `O` (output) command, e.g. `O A4 06`.
 
 ## Duty-cycle display and lamp models
@@ -148,7 +147,7 @@ so an LED fades from its OFF colour to its ON colour, not from black.
 
 | `+4` bits 3:2 | Model | Light level |
 |---|---|---|
-| `00` | Snapshot | 1 or 0: the signal's value in the window's **last** pass. This is the instant on/off look of earlier builds, which sampled once per frame. |
+| `00` | Snapshot | 1 or 0: the signal's value in the window's **last** pass. The lamps switch on and off instantly, with no in-between. |
 | `01` | **LED** (reset default) | *L = d*. An LED wired to the signal switches in microseconds; the eye averages its light, so it looks *d* bright. The WS2812's own PWM is linear, so no gamma correction is applied. |
 | `10` | Incandescent | A per-LED thermal state *T* follows *d* with a first-order lag: each frame it moves ½ of the way to a higher *d* (generic `K_UP` = 1) and ⅛ of the way to a lower one (`K_DN` = 3); *L = T²*. At 75 Hz a lamp reaches 90 % light ≈ 60 ms after switch-on and drops to 10 % ≈ 115 ms after switch-off, and a lamp at 30 % power glows at 9 %. |
 | `11` | reserved | behaves as LED |
@@ -288,7 +287,7 @@ matching the signal chain below. Unit tests:
 > — update that table whenever the chain changes. Summary below.
 
 Chain positions below are also the LED numbers under the identity
-profile, MSB-first throughout. The chain is built from six daisy-chained
+profile, MSB-first throughout. The chain is built from seven daisy-chained
 segments, in order toward the LED controller: `fpChainStrobe` →
 `fpChainEnd` →
 `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
@@ -302,11 +301,13 @@ in [`doc/t80_reg_debug_vector.md`](../../doc/t80_reg_debug_vector.md).
 | 24–31 | data bus `D7..D0` (bus contents; CPU-driven during writes) |
 | 32–223 | CPU registers (exact order in the next table) |
 | 224–251 | `mmu_phys_addr[27:0]` — MMU physical address, bit 27 first |
-| 252–259 | CPU control, active-high: `/WR` `/RD` `/INT` `/NMI` `/BUSRQ` `/M1` `/HALT` `/BUSAK` (`/INT` is the IntervalTimer's request, unmasked and unstretched; `/NMI` and `/BUSRQ` currently tied inactive) |
-| 260–271 | reserved, tied 0 |
+| 252–259 | CPU control, active-high: `/WR` `/RD` `/INT` `/NMI` `/BUSRQ` `/M1` `/HALT` `/BUSAK` (`/INT` is the combined request from the interval timer and both ACIAs, unmasked and unstretched; `/NMI` and `/BUSRQ` currently tied inactive) |
+| 260–267 | reserved, tied 0 |
+| 268–269 | `IFF1`, `IFF2` — the interrupt-enable flip-flops |
+| 270–271 | `IM` — the interrupt mode (0, 1 or 2) |
 | 272–273 | `/MREQ` `/IORQ`, active-high — transparent raw samples (the stretched copies are 282–283) |
 | 274–275 | reserved, tied 0 |
-| 276–279 | Interrupts — **stretched**: `INT_TMR` (IntervalTimer request), `INT_IO1` (video-terminal ACIA INT output), `INT_IO2` (serial ACIA INT output), `INT_CPU` (`INT` at the T80, after the SSP single-step mask). The two ACIA outputs are not wired to the CPU, so this is the only place they show |
+| 276–279 | Interrupts — **stretched**: `INT_TMR` (IntervalTimer request), `INT_IO1` (video-terminal ACIA INT output), `INT_IO2` (serial ACIA INT output), `INT_CPU` (`INT` at the T80, after the SSP single-step mask). All three requests drive the CPU's `INT` pin; these lamps show which one is asking |
 | 280–283 | `/WR` `/RD` `/MREQ` `/IORQ` — **stretched** (glow ≈ 50 ms per pulse) |
 | 284–291 | `fpLatch` again (bit 7 first) |
 | 292–299 | Edge-strobe copies of 276–283, same order: `INT_TMR` `INT_IO1` `INT_IO2` `INT_CPU` `/WR` `/RD` `/MREQ` `/IORQ` — `fpChainStrobe`, a `Strobe_Capture_Chain` with every bit strobed |
@@ -350,9 +351,7 @@ Notes:
   gives one flash per event. Under the duty-cycle display both kinds show
   the duty of their *stretched* signal: a 20 ms hold per 20 ms RomWBW tick
   makes `INT_TMR` and `INT_CPU` look steadily on, while the transparent
-  `/INT` at 254 is the raw level and too brief to see. (Reworking the
-  stretch and strobe segments to suit the duty display is left for a later
-  phase.)
+  `/INT` at 254 is the raw level and too brief to see.
 
 ## Capture-chain components
 

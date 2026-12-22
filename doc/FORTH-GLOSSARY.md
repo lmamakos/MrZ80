@@ -94,7 +94,7 @@ Optional words specified by the ANS Forth document.
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
 | `<>` | `x1 x2 -- flag` | Test not equal |
-| `BYE` | `i*x --` | Return to CP/M |
+| `bye` | `i*x --` | Return to CP/M (standalone: restart). Note the lower case |
 | `CMOVE` | `c-addr1 c-addr2 u --` | Move from bottom |
 | `CMOVE>` | `c-addr1 c-addr2 u --` | Move from top |
 | `KEY?` | `-- flag` | Return true if char waiting |
@@ -282,7 +282,7 @@ are not specified by the ANS document; others are useful functions.
 | `BOOTLINE` | `addr row blk --` | Read 64 bytes, row 0-15 of block blk of the boot unit (platform) |
 | `DEVICES` | `-- addr n` | The platform's storage units: n entries of read xt, write xt, size xt, kind |
 | `HANDLER` | `-- a-addr` | The latest `CATCH` frame |
-| `INIT` | `--` | `0 LOAD 1 LOAD` |
+| `INIT` | `--` | Short for `0 LOAD 1 LOAD` |
 | `?DNEGATE` | `d1 n -- d2` | Negate d1 if n negative |
 | `?NEGATE` | `n1 n2 -- n3` | Negate n1 if n2 negative |
 | `?NUMBER` | `c-addr -- n -1` | Convert string->number |
@@ -335,11 +335,93 @@ these are the storage drivers each provides. A sector driver moves one
 
 # Words Loaded from Blocks
 
+The kernel is small; the rest comes from the block library when you ask for it.
+CamelFORTH is case-sensitive, and the loaders are lowercase: `disasm` *loads* the
+disassembler, `DISASM` *runs* it.
+
+| Type | What you get | Blocks |
+|------|--------------|--------|
+| `0 LOAD 1 LOAD` (or `INIT`) | `DUMP` and other basics; do this first | 0, 1 |
+| `blocks` | the block system, the line editor and `CASE` | 64–98, 2, 5–8 |
+| `screen` | the full-screen editor, `EDIT` | 9–20 |
+| `see` | the decompiler, `SEE` | 21–24 |
+| `disasm` | the disassembler, `DISASM` | 30–49 |
+| `25 LOAD` | MMU utilities | 25 |
+| `27 LOAD` | benchmarks | 27 |
+| `50 55 THRU` | Conway's Life on the Dazzler | 50–55 |
+| `50 63 THRU` | Life with its benchmark | 50–63 |
+
+## Basics (`0 LOAD 1 LOAD`)
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `DUMP` | `addr u --` | Show memory as hex bytes and characters |
+| `DUMPW` | `addr u --` | The same, as 16-bit words |
+| `\` | `--` | Comment to the end of the line |
+| `.(` | `--` | Print text up to `)` while loading |
+| `ERASE` `BLANK` | `addr u --` | Fill memory with zeros, or spaces |
+| `ON` `OFF` | `a-addr --` | Store true or false in a variable |
+| `.R` `U.R` | `n1 n2 --` | Print n1 right-aligned in n2 columns, signed or unsigned |
+| `UD.R` | `ud n --` | The same for an unsigned double |
+| `-TRAILING` | `addr u1 -- addr u2` | Drop trailing spaces |
+| `.BASE` | `--` | Show the number base, in decimal |
+
+## `CASE` and stack words (`blocks`)
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `CASE` `OF` `ENDOF` `ENDCASE` | | The usual multi-way branch |
+| `?OF` | `flag --` | As `OF`, but takes any flag instead of comparing |
+| `PICK` | `xu ... x0 u -- xu ... x0 xu` | Copy the u-th item |
+| `ROLL` | `xu ... x0 u -- ... x0 xu` | Move the u-th item to the top |
+
+## Looking at code (`see`, `disasm`)
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `SEE` | `"name" --` | Show a word's definition as source |
+| `SEEA` | `"name" --` | The same, with addresses |
+| `DISASM` | `addr n --` | Disassemble n Z-80 instructions from addr |
+
+## Editors
+
+The line editor (`blocks`) works on the block last shown:
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `LIST` | `n --` | Show block n |
+| `L` `>>` `<<` | `--` | Show the current, next or previous block |
+| `P` | `row "text" --` | Replace a row with the rest of the line |
+| `DL` | `row --` | Blank a row |
+| `CP` `MV` | `row1 row2 --` | Copy or move a row |
+| `EB` | `n --` | Blank block n |
+| `COPY` | `n1 n2 --` | Copy block n1 to n2 |
+| `INDEX` | `n1 n2 --` | List the first row of each block |
+| `UNDO` | `--` | Forget changes not yet written |
+
+The full-screen editor (`screen`) has one word, `EDIT` (`n --`).
+
+## Timing (`27 LOAD`)
+
+`MS@` and `US@` ( `-- ud` ) are in the kernel, and read the hardware's millisecond
+and microsecond counters. The benchmark block adds:
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `timed` `utimed` | `xt -- ud` | Run a word; return the milliseconds or microseconds it took |
+| `times` | `xt n --` | Run a word n times, printing each time and the total |
+| `UD.` | `ud --` | Print an unsigned double |
+| `bench` | `--` | Run a standard benchmark 50 times |
+
+For example, `' WORDS utimed UD.`
+
+## The block system
+
 `blocks` loads the block system (blocks 64-98), shared with the SSP monitor.
 See [`forth/storage/README.md`](../forth/storage/README.md) for the units,
 volumes and the disk layout.
 
-## Blocks and volumes
+### Blocks and volumes
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
@@ -355,7 +437,7 @@ volumes and the disk layout.
 | `UNIT!` | `rd wr sz kind u --` | Register a unit (kind 1 fixed, 2 MBR disk) |
 | `BLK-INIT` | `--` | Register the platform's units, use unit 0 |
 
-## Loading source
+### Loading source
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
@@ -366,7 +448,7 @@ volumes and the disk layout.
 | `LOAD-UNTIL` | `i*x n c -- j*x` | As `LOADT`, also ending at character c |
 | `LISTT` `LIST-UNTIL` | `n --` `n c --` | Show such text |
 
-## The Forth partition
+### The Forth partition
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|

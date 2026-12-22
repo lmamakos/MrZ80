@@ -11,6 +11,9 @@ Mecrisp-Quintus monitor:
 | `camel-port.fth` | CamelFORTH's port: the words the shared source needs, and `BLK-INIT` |
 | `test/` | the test that runs the shared source in both Forths (below) |
 
+This file is for people working on that source; the user's guide is
+[`doc/FORTH-STORAGE.md`](../../doc/FORTH-STORAGE.md).
+
 The SSP monitor takes only `loader.fth`, through its own port
 `ssp/fw/apps/loader-port.fs`.
 
@@ -113,3 +116,11 @@ on the 90h device and a blank file as the SD card) and in Mecrisp
 RAM disks in guest memory). The two transcripts must agree line for
 line, and `forthdisk.py` must read back what the Z-80 wrote. It needs
 `make -C forth/blocks` and `make -C ssp/fw qemu`.
+
+```sh
+python3 forth/storage/test/lib_check.py
+```
+
+packs text files with `tools/mkforthlib.py` and loads them by the numbers in the
+index in CamelFORTH (mounted image, RAM disk, CP/M block file) and through the
+SSP's loader. It also needs `make -C forth`.

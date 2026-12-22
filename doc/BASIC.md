@@ -1,23 +1,18 @@
 # BASIC Reference (Legacy)
 
-Reference material for the BASIC interpreters associated with this core,
-archived out of the top-level `README.md`.
+Keywords and examples for the classic BASICs that came with Grant Searle's
+MultiComp, the design this machine grew from.
 
-## Status
+## Running it
 
-* **Z-80 BASIC / monitor (`basmon`).** The Grant Searle boot monitor with its
-  BASIC interpreter is **no longer the built-in boot ROM** — the FPGA core now
-  boots only from a `.BIN` image the HPS loads (see `HARDWARE.md`, "Boot, reset
-  and image loading"). The monitor/BASIC is still fully usable: build `intMon.hex`
-  into a `.BIN` and select it with the OSD **Boot Rom Image** item, i.e. it is
-  now just another bootable "ROM" alternative picked from the OSD. Its sources
-  remain in `ROMS/Z80/` and `Z80 CPM and bootloader (basmon)/`.
-* **BASIC under RomWBW.** A BASIC interpreter is also available as part of the
-  RomWBW software environment, which is the project's current primary target.
-* **6502 / 6809 BASIC.** These variants belonged to the original Grant Searle
-  MultiComp multi-CPU design. The 6502 and 6809 CPUs have been **removed from
-  the FPGA core** (the core is now Z-80 only, for RomWBW compatibility), so the
-  6502/6809 columns below are kept for historical reference only.
+* **On its own.** Choose `CPMBOOT.BIN` with the OSD **Boot Rom Image** item. That
+  starts Grant Searle's monitor, which contains the Z-80 BASIC described here. See
+  [`USER.md`](../USER.md) §9.4. The sources are in `ROMS/Z80/` and
+  `Z80 CPM and bootloader (basmon)/`.
+* **Under RomWBW.** RomWBW comes with BASICs of its own.
+
+This core has only a Z-80. The 6502 and 6809 columns below are for the other
+versions of the MultiComp, and are here for comparison.
 
 ## Z80 BASIC keywords
 

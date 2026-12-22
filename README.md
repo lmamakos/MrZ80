@@ -2,7 +2,7 @@ MrZ80 — a Z-80 MiSTer core for RomWBW
 ================
 
 A Z-80 based system for the [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
-FPGA platform, originally a port of Grant Searle's MultiComp and now being
+FPGA platform. It began as a port of Grant Searle's MultiComp and has been
 rebuilt around two goals:
 
 1. **Host the [RomWBW](https://github.com/wwarthen/RomWBW) system software** —
@@ -112,8 +112,9 @@ terms before reusing it.
 | Intel/Altera generated IP | PLL and block-RAM/ROM wrappers produced by Quartus MegaWizard under Intel's licence. | `rtl/`, `Components/INTERNALRAM/`, `Components/TERMINAL/` |
 | YM2149 / AY-3-8910 PSG system | **epsilon537** ([YM2149_PSG_system](https://github.com/epsilon537/YM2149_PSG_system)), with enhancements by **BrianHG** and **nockieboy**; built on **Jose Tejada**'s [jt49](https://github.com/jotego/jt49) core (GPLv3). Dual PSG, programmable stereo mixer with bass/treble, DC filter, 8-10-bit exponential DAC and I2S transmitter. Full provenance in `Components/YM2149/README.md`. Vendored unmodified; wrapped by `Components/PSG/` (with a generated Quartus 17 replacement for `BHG_jt49_exp.sv`). | `Components/YM2149/`, `Components/PSG/` |
 
-**System Support Processor cores** (vendored verbatim; hashes and pinned
-revisions are in `Components/RISCV/PROVENANCE.md`)
+**System Support Processor cores** (the upstream files are kept unmodified, with
+hashes and pinned revisions in `Components/RISCV/PROVENANCE.md`; the build uses a
+lightly modified copy of gracilis, `femtorv32_gracilis_mrz80.v`)
 
 | Component | Author / source | Licence |
 |---|---|---|
@@ -171,10 +172,21 @@ The authoritative **memory map and full I/O port map** live in
 
 ### Custom Z-80 instructions
 
-The T80 core implements a few extra instructions in previously-undefined `ED`
-slots — `F_NEXT` and the `PUSHIX`/`POPIX` family — sized to speed up the
-CamelFORTH `next` primitive and return-stack push/pop. Details in
-`HARDWARE.md` ("Custom CPU instructions").
+The CPU has a few extra instructions, in `ED` opcodes a stock Z-80 leaves
+undefined. They speed up what a Forth system does all day: moving to the next word
+(`F_NEXT`), entering a definition (`F_ENTER`), fetching a variable's address
+(`F_DOVAR`) and using the return stack (`PUSHIX`, `POPIX`). Details in
+[`HARDWARE.md`](HARDWARE.md), "Custom CPU instructions".
+
+### Programs written for this machine
+
+A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
+
+* **`MZINFO`** reports what the hardware is doing: memory map, clock, timers, front
+  panel, sound chips. It also adjusts the front panel and plays tones.
+* **`RTTTL`** plays Nokia-style ringtones on the sound chips. **38 sample tunes**
+  are included, from the Nokia tune to Pachelbel's Canon in three parts.
+* **VibeTune**, a PT2/PT3 chip-music player, is set up for both sound chips.
 
 ## Booting & boot "ROM" images
 
@@ -182,16 +194,15 @@ The FPGA core contains **no built-in boot ROM**. Everything the Z-80 runs comes
 from a bootable `.BIN` image that the MiSTer HPS (the ARM side) streams into
 memory; you pick it with the OSD **Boot Rom Image** item. Until one is loaded the
 Z-80 is held in reset. The last image chosen is remembered and auto-loaded at
-core start ("sticky" `FC` items) — press Backspace in the file picker to clear
-one.
+core start — press Backspace in the file picker to make it forget.
 
 This makes any `.BIN` a bootable "ROM" alternative, including:
 
 * a **RomWBW** ROM image (the target boot path),
 * a **CP/M** boot image,
 * the standalone **CamelFORTH** kernel (`forth/`),
-* the classic Grant Searle **BASIC/monitor** (`basmon`), built from
-  `intMon.hex` — see [Legacy BASIC](#legacy-basic) below.
+* the classic Grant Searle **BASIC/monitor**, supplied as `CPMBOOT.BIN` — see
+  [Legacy BASIC](#legacy-basic) below.
 
 The exact reset / auto-load / sticky behaviour (what survives OSD Reset vs. a
 hard reset, block-RAM vs. SDRAM load targets) is fully specified in
@@ -200,20 +211,18 @@ hard reset, block-RAM vs. SDRAM load targets) is fully specified in
 ## RomWBW & supported operating systems
 
 RomWBW's HBIOS presents a uniform driver layer, so a single firmware image can
-multi-boot a range of Z-80 operating systems. The port's target is to boot these
-through the `.BIN` loader with the MMU providing banked RAM:
+multi-boot a range of Z-80 operating systems, with the MMU providing its banked
+RAM:
 
 * **CP/M-80** family — CP/M 2.2 and CP/M 3.0, plus DOS variants such as **ZSDOS**
   and the **Z-System/ZPM3** environment,
 * **CamelFORTH** (bundled with RomWBW; also runnable standalone — see below),
-* other HBIOS-bootable systems RomWBW supports (e.g. N8DOS, and, on capable
-  configurations, Fuzoss, Nut/OS and µClinux).
+* others that RomWBW carries, such as **QP/M**, the **UCSD p-System** and
+  **FUZIX**. These have had little or no testing on this machine.
 
-**Current status:** RomWBW boots and runs on the MrZ80 HBIOS platform (MMU,
-both consoles, ROM/RAM disks, the mounted image and the SD socket, clock,
-front-panel LEDs, sound, interval-timer tick). Support is new and has seen
-less use than the stand-alone CP/M boot images; the RomWBW side of the port is
-described in [`doc/OVERVIEW.md`](doc/OVERVIEW.md) §9.
+RomWBW has drivers for the whole machine: both consoles, ROM and RAM disks, the
+mounted image and the SD socket, the clock, the front-panel LEDs, sound and the
+timer tick. [`doc/OVERVIEW.md`](doc/OVERVIEW.md) §9 describes them.
 
 ## Front Panel — Maximum Blinkenlights
 
@@ -224,7 +233,7 @@ data buses **and every T80 register**, including the shadow banks, `IX`/`IY`,
 conclusion: with the CPU in the fabric, there is no reason to show only a few
 lamps, so it shows the entire machine.
 
-Highlights of the current build:
+Highlights:
 
 * A **384-bit capture chain** feeds the panel; brief pulses (the bus strobes
   `/RD`, `/WR`, `/MREQ`, `/IORQ` and the four interrupt lines — timer request,
@@ -239,26 +248,21 @@ Highlights of the current build:
   the running software).
 * Profiles are authored in YAML and built with
   [`Components/FRONTPANEL/tools/fpprofile.py`](Components/FRONTPANEL/tools/fpprofile.py)
-  into a `.FPP` file, mounted from the OSD.
+  into a `.FPP` file, loaded from the OSD.
 * Global brightness control, 75 Hz refresh (physical ceiling ~129 Hz).
 
 The subsystem is decoded at `$A0`–`$A7` with the `$FF` latch port. The full user
 guide, register map and profile-file format are in
 [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md); the
-CPU-side signal source is in [`doc/t80_reg_debug_vector.md`](doc/t80_reg_debug_vector.md);
-the wish-list it grew from is in `Components/FRONTPANEL/FEATURE.md`.
+CPU-side signal source is in [`doc/t80_reg_debug_vector.md`](doc/t80_reg_debug_vector.md).
 
 ## SSP debug monitor
 
-The **System Support Processor** is a small RV32 soft CPU (FemtoRV32) running
-Mecrisp-Quintus Forth inside the FPGA. It never changes what the Z80 does while
-you aren't using it: with the OSD **SSP Monitor** item Off it is electrically
-absent, and it claims no Z80 I/O ports. Turn **SSP Monitor** and **SSP Serial
-Escape** On, and while any software runs, typing the escape character
-(**`^]`**) on the serial console parks the Z80 at an instruction boundary and
-brings up a `.` prompt. The OSD item **Enter SSP Monitor** does the same
-without the escape byte, on the serial port or, with **SSP Console** = Video,
-on the monitor's own screen and the keyboard:
+The **System Support Processor** (SSP) is a small RISC-V CPU, tucked into the same
+FPGA and running Mecrisp-Quintus Forth. Think of it as a very patient engineer
+with a logic analyser. Press **`^]`** on the serial console, or choose **Enter SSP
+Monitor** in the OSD, and it stops the Z80 between two instructions and gives you
+a prompt:
 
 ```
 MrZ80 SSP MONITOR  ? = HELP
@@ -266,48 +270,39 @@ MrZ80 SSP MONITOR  ? = HELP
 PC=00E9 SP=FFFE AF=0044 BC=0000 DE=0000 HL=00C3
 ```
 
-| Command | Function |
-|---------|----------|
-| `E [aaaa [n]]` / `D [aaaa]` | Examine (hex + ASCII) / deposit memory |
-| `R` | Registers, including the shadow bank, I, R, IM and IFF |
-| `G [aaaa]` | Resume the Z80, or restart it at `aaaa` |
-| `S [n]` | Single-step `n` instructions, one line each: the next instruction (PC, bytes, mnemonic) and the registers after the step (interrupts held off) |
-| `U [aaaa [n]]` | Unassemble `n` instructions (default 16): address, bytes, Z-80 mnemonic; knows the custom CPU instructions |
-| `T [n] [R]` | **Instruction history**: the last `n` (hex, default 10) instructions the Z80 executed, oldest first, newest last: back-count, logical and physical address, bytes, mnemonic. A loop that repeats in place (`JR $`, `DJNZ $`, `LDIR`) is one line with its count (`X1023`). `R` adds a line per entry with `A F BC DE HL SP IX IY` as they were when that instruction started, for the newest 1024 entries. `T CLEAR` / `T OFF` / `T ON` empty the history / stop / resume recording and show the fill. Needs the Z80 parked; the history survives `RESET CPU` |
-| `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port |
-| `MAP` | The four MMU frames and the physical pages they map |
-| `PHY` / `LOG` | Examine/deposit by **28-bit physical** SDRAM address (`0000000`–`7FFFFFF`, bypassing the MMU) or by the Z80's logical address |
-| `RESET CPU` | Reset the **Z80 only** (the CPU's own `/RESET`: it restarts at `$0000`; the MMU map, peripherals and memory keep their state) |
-| `RESET SYSTEM` | Reset the **whole core** for ~1.3 ms, monitor included (the same depth as the OSD **Reset** item): peripherals, MMU and the Z80 start over, and the front-panel profile returns to its default; the loaded boot image and the SDRAM contents survive, so the boot image restarts. Type `^]` again afterwards to re-enter the monitor |
-| `F` | Leave to the raw Forth the monitor is written in |
+From there you can:
 
-The one-letter forms above are the short names; every command also answers to
-any unique prefix of its full name (`EXAMINE`, `STEP`, `PHYSICAL`, ...). An
-ambiguous word lists the candidates instead of guessing. The two `RESET`
-commands are deliberately long: `RESET` must be spelled out and always takes a
-target (`RESET C` / `RESET S` are the shortest forms), and there is no default.
+* examine and change memory (`E`, `D`), registers (`R`), I/O ports (`I`, `O`) and
+  the MMU map (`MAP`), by logical or physical address (`LOG`, `PHY`);
+* disassemble (`U`), single-step (`S`) and restart anywhere (`G`);
+* set **hardware breakpoints** on execution, reads or writes (`B`, `BC`), and even
+  attach a Forth word that runs on every hit while the Z80 carries on;
+* look back at the **instruction history** (`T`): what the Z80 did just before you
+  stopped it;
+* work a **virtual front panel** (`PANEL`), and reset the Z80 or the whole machine
+  (`RESET CPU`, `RESET SYSTEM`);
+* **load your own tools**, written in Forth, from the OSD.
 
-Physical access covers the SDRAM only; the block-RAM page at `0x8000000` is
-reached through the logical view. The OSD also has **Reset SSP** to restart the
-monitor processor without touching the Z80. A hardware watchdog keeps a hung
-monitor from holding the Z80. The monitor firmware is a Forth ROM image built
-in `ssp/fw/` and baked into the core; a newer image can be loaded from the OSD
-(**SSP Monitor ROM**, built by `make -C ssp/fw image`, copied over by
-`make -C ssp/fw install`) without rebuilding the core. Its register interface
-is generated from `ssp/regs/ssp_regs.csv`. See [`doc/OVERVIEW.md`](doc/OVERVIEW.md) §6 for a
-tour, [`doc/SSP_DESIGN.md`](doc/SSP_DESIGN.md) for the design and
-[`doc/SSP_STATUS.md`](doc/SSP_STATUS.md) for current status.
+Your Z80 software needs no changes for any of this. The monitor uses no Z80 I/O
+ports or memory, and with the OSD's **SSP Monitor** item off it stays out of the
+way completely.
+[`USER.md`](USER.md) §12 shows you how to use it, and
+[`doc/OVERVIEW.md`](doc/OVERVIEW.md) §6 takes a longer tour.
 
 ## CamelFORTH
 
 There is a port of **CamelFORTH** for the Z-80 (`forth/`). It runs both as a
 CP/M application and standalone on bare metal (direct console I/O, no OS), where
-it doubles as a monitor for exploring the hardware. It can be booted directly
-from the OSD, and an up-to-8 MB disk image loaded into the top of SDRAM serves
-as a Forth **block device** (RAM disk) for loading, listing and editing code.
-The custom `F_NEXT`/`PUSHIX`/`POPIX` instructions exist to speed up its `NEXT`
-primitive.
+it doubles as a monitor for exploring the hardware. The easiest way in is the
+`MrZ80-CamelFORTH` launcher, which starts the kernel that uses the custom
+instructions.
 
+A library of Forth source comes with it: a disassembler, a decompiler, block
+editors, benchmarks and Conway's Life. Your own work goes on a **Forth disk**,
+which can be the RAM disk, an image file on the MiSTer or a real SD card, and
+holds both classic 1 KB blocks and ordinary text files.
+
+* Getting started: [`USER.md`](USER.md) §9.3
 * Port background, I/O modules and tooling: [`forth/README.md`](forth/README.md)
 * Full word glossary: [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md)
 * Build: `cd forth && make` (uses the um80/ul80 toolchain — see
@@ -336,22 +331,20 @@ CR       \ newline
 3 CUBE .     \ 27
 
 \ A counter variable
-VARIABLE COUNT
-0 COUNT !
-: INC-COUNT ( -- ) 1 COUNT +! ;
-: SHOW-COUNT ( -- ) ." Counter: " COUNT @ . CR ;
-SHOW-COUNT     \ Counter: 0
-INC-COUNT SHOW-COUNT   \ Counter: 1
+VARIABLE HITS
+0 HITS !
+: INC-HITS ( -- ) 1 HITS +! ;
+: SHOW-HITS ( -- ) ." Hits: " HITS @ . CR ;
+SHOW-HITS     \ Hits: 0
+INC-HITS SHOW-HITS   \ Hits: 1
 ```
 
 ## Legacy BASIC
 
-The classic **Grant Searle BASIC/monitor (`basmon`)** that used to live in the
-built-in boot ROM is still available — it is now just another bootable `.BIN`
-image you select with the OSD **Boot Rom Image** item (see
-[Booting](#booting--boot-rom-images)). Its sources remain in `ROMS/Z80/` and
-`Z80 CPM and bootloader (basmon)/`, and `intMon.hex` can be built into a `.BIN`.
-BASIC is also reachable through the RomWBW environment.
+The classic **Grant Searle BASIC/monitor** is here too: choose `CPMBOOT.BIN` with
+the OSD **Boot Rom Image** item (see [Booting](#booting--boot-rom-images)). Its
+sources are in `ROMS/Z80/` and `Z80 CPM and bootloader (basmon)/`. You can also
+run BASIC from RomWBW.
 
 The 6502 and 6809 BASIC variants belonged to the original MultiComp multi-CPU
 design; those CPUs have been removed from the core.
@@ -360,90 +353,13 @@ The full keyword reference and BASIC program examples (including the
 6502/6809 comparisons, kept for historical reference) are archived in
 [`doc/BASIC.md`](doc/BASIC.md).
 
-## Using the MiSTer serial terminal/console
+## Connecting a terminal
 
-### Connection methods
-
-1. **USB:** connect the MiSTer's console port to your computer with a USB cable.
-2. **Network:** SSH into the MiSTer over Ethernet or Wi-Fi.
-3. **USB/serial cable** to the USER port — see the pinouts below (and the
-   Serial Port section of the Altair8800_MiSTer repository:
-   <https://github.com/MiSTer-devel/Altair8800_MiSTer>).
-
-### Setting up the connection
-
-#### UART/serial with PuTTY
-
-Connect at 115200 baud, 8 bits, no parity to the COM port.
-
-#### SSH with PuTTY
-
-Connect to the IP address of your MiSTer FPGA.
-
-#### USER port — extra USB 3.1-A style connector on MiSTer
-
-| USB | P7 | Name |   | MiSTer | emu wire |
-|---|---|---|---|---|---|
-| 1 | +5V | +5V | | | |
-| 2 | 2 | TX | SDA | AH9 | `USER_IO[1]` |
-| 3 | 1 | RX | SCL | AG11 | `USER_IO[0]` |
-| 4 | GND | GND | | | |
-| 5 | 8 | DSR | IO10 | AF15 | `USER_IO[5]` |
-| 6 | 7 | DTR | IO11 | AG16 | `USER_IO[4]` |
-| 7 | 6 | CTS | IO12 | AH11 | `USER_IO[3]` |
-| 8 | 5 | RTS | IO13 | AH12 | `USER_IO[2]` |
-| 9 | 10 | IO6 | IO8 | AF17 | `USER_IO[6]` |
-| 10 | Shield | Shield | | | |
-
-> The USER-port signals are **3.3 V TTL** — the FPGA is not 5 V tolerant.
-
-Current use of the four spare lines (the serial trio `USER_IO[0]/[1]/[3]` is
-above):
-
-| Pin | MiSTer | Direction | Use |
-|---|---|---|---|
-| `USER_IO[5]` | IO10 / DSR (AF15) | output | **500 kHz clock out** for the future front-panel board: `clk_sys`/100 square wave while `FP_LIVE` = 0 (today); with `FP_LIVE` = 1 the panel switch interface (`ssp/rtl/fp_capture.v`) sends framed bursts instead (72 pulses at 500 kHz, then 40 µs released, for the board's latch one-shot). The port is open-drain in the framework (`sys_top.v`): fabric 0 drives low, fabric 1 releases the pin — the high half-cycle is held by the FPGA's weak internal pull-up (~30 kΩ), so a stiff pull-up on the target board is recommended for long cables. Requires board DIP **SW[1] OFF** (on = the pin carries HDMI LRCLK). |
-| `USER_IO[4]` | IO11 / DTR (AG16) | input | Switch-shift-register serial data **in** from the front-panel board (sync'd into `clk_sys` in `MrZ80.sv` as `user_sw_sr_in`), read by `fp_capture` -- ignored while `FP_LIVE` = 0, and while the SSP's virtual panel (monitor `PANEL ON`) stands in for the board. A frame counts only with the board's signature bits (frame bits 71:68 = 0101) and no lever reading both ways, so a missing board (the line floats high) reads as no panel. Also requires SW[1] OFF. |
-| `USER_IO[2]` | IO13 / RTS (AH12) | output | serial RTS (flow control) |
-| `USER_IO[6]` | IO8 / IO6 (AF17) | output | front-panel WS2812 LED string |
-
-#### FT232 USB-to-serial cable
-
-| Wire | Name | MiSTer USB IO |
-|---|---|---|
-| Red | 5V | N/C |
-| Black | GND | GND |
-| White | RXD | 2 |
-| Green | TXD | 3 |
-| Yellow | RTS | 7 |
-| Blue | CTS | 8 |
-
-#### Linux command line
-
-1. Identify the UART device (usually `/dev/ttyS1` or `/dev/ttyUSB0`):
-
-   ``` bash
-   dmesg | grep tty
-   ```
-
-2. Access the serial terminal with `screen` or `minicom`:
-
-   ``` bash
-   screen /dev/ttyS1 115200
-   ```
-
-   Replace `/dev/ttyS1` with the correct device and adjust the baud rate.
-
-3. Enable hardware flow control before `screen`:
-
-   ``` bash
-   stty -F /dev/ttyS1 crtscts
-   ```
-
-### Additional information
-
-For more on console connections, see the official
-[MiSTer Console Connection Guide](https://MiSTer-devel.github.io/MkDocs_MiSTer/advanced/console/).
+You can use the machine with a screen and USB keyboard, over the network through
+the MiSTer's Linux side, or from a serial cable on the USER port. The serial
+settings are 115200 baud, 8 data bits, no parity. [`USER.md`](USER.md) §6 covers
+each way, with the pinout, cable wiring and terminal commands. **The USER port is
+3.3 V only**: a 5 V adapter can damage the FPGA.
 
 ## OSD configuration
 
@@ -484,7 +400,9 @@ For people using the machine:
 | [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | Front-panel subsystem user guide / datasheet |
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | Which front-panel LED shows which signal |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | The Cromemco Dazzler colour-graphics page |
+| [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth blocks, text files, slices, volumes and partitions, for both Forths |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | CamelFORTH word glossary |
+| [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | The extra Z-80 instructions and what they do for Forth |
 | [`doc/BASIC.md`](doc/BASIC.md) | Legacy BASIC keyword reference and examples |
 
 For people working on it:
@@ -493,6 +411,7 @@ For people working on it:
 |-------|----------|
 | [`doc/BUILDING.md`](doc/BUILDING.md) | Building the distribution and deploying it to a MiSTer |
 | [`AGENTS.md`](AGENTS.md) | Contributor guide (structure, build, toolchain, repository rules) |
+| [`doc/ROMWBW_PORT.md`](doc/ROMWBW_PORT.md) | How RomWBW is fitted to this machine |
 | [`forth/README.md`](forth/README.md) | CamelFORTH Z-80 port notes and tooling |
 | [`doc/SSP_DESIGN.md`](doc/SSP_DESIGN.md) / [`doc/SSP_STATUS.md`](doc/SSP_STATUS.md) | SSP architecture and decisions / live status (start with `SSP_STATUS.md`) |
 | [`HISTORY.md`](HISTORY.md) | Development history and design rationale |

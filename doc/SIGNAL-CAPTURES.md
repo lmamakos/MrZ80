@@ -21,15 +21,15 @@ chain bit (e.g. `cpuAddress(15)` is chain bit 8). Multi-bit buses are
 listed as one row; individual control signals each get their own row.
 
 Segments, in daisy-chain order toward the output:
-`fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
+`fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain` → `FrontPanel_Subsystem`.
 
 ## Refresh hold-off (freeze)
 
 The Z-80 replaces the address bus with the refresh address (I:R) during
 M1 T3/T4 and HALT retries (`RFSH_n`). Because the chain samples the bus
-freely, samples landing in that window used to paint refresh
-addresses on the address LEDs. While the T80 asserts `RFSH_n` and the
+freely, samples landing in that window would paint refresh
+addresses on the address LEDs. To prevent that, while the T80 asserts `RFSH_n` and the
 hold-off enable is set — **mode port `$A4` bit 1, which resets to 1** —
 `FrontPanel_Subsystem` drives `capture_freeze` and the capture registers
 of **every segment** hold their previous value, so every sample reports the
@@ -71,7 +71,7 @@ ms-granular interrupt sources. See
 | 192 | 207 | 16 | `PC` | T80 `REG` | `fpChainRegs` | |
 | 208 | 223 | 16 | `SP` | T80 `REG` | `fpChainRegs` | |
 | 224 | 251 | 28 | `mmu_phys_addr[27:0]` | MMU physical address output | `fpChainPhysAddrBus` | Translated physical address; bit 27 = bit 224. Bit 27 set ⇒ block-RAM page, clear ⇒ SDRAM. |
-| 252 | 252 | 1 | `/WR` (active-high) | `not n_WR` from T80 | `fpChainCPUctl` | Transparent: lights only if the refresh happens to sample the strobe. Stretched copy at 280. |
+| 252 | 252 | 1 | `/WR` (active-high) | `not n_WR` from T80 | `fpChainCPUctl` | Transparent: glows in proportion to how often the strobe is active. Stretched copy at 280. |
 | 253 | 253 | 1 | `/RD` (active-high) | `not n_RD` from T80 | `fpChainCPUctl` | Transparent. Stretched copy at 281. |
 | 254 | 254 | 1 | `/INT` (active-high) | `not n_INT` | `fpChainCPUctl` | The CPU interrupt request (`n_INT <= n_int_itimer and n_int1 and n_int2`: IntervalTimer, video terminal, serial UART), before the SSP single-step mask (see 279). Transparent, so a 20 ms tick is too brief to see; 276-278 are the stretched copies of the individual requests. |
 | 255 | 255 | 1 | `/NMI` (active-high) | `not n_NMI` | `fpChainCPUctl` | Currently tied inactive. |
@@ -83,10 +83,10 @@ ms-granular interrupt sources. See
 | 268 | 268 | 1 | `IFF1`              | `dbgReg_IFF1`  | `fpChainEnd` | Z80 IFF1 state |
 | 269 | 269 | 1 | `IFF2`              | `dbgReg_IFF2`  | `fpChainEnd` | Z80 IFF2 state |
 | 270 | 271 | 2 | `IM`                | `dbgReg_IM`  | `fpChainEnd` | Z80 Interrupt mode (0, 1, 2) |
-| 272 | 272 | 1 | `/MREQ` (active-high) | `not n_MREQ` (post-`z80_bus_mux` net) | `fpChainEnd` | Transparent — not in `STRETCH_MASK`, so this is the raw strobe as the 75 Hz refresh samples it. Stretched copy at 282. |
+| 272 | 272 | 1 | `/MREQ` (active-high) | `not n_MREQ` (post-`z80_bus_mux` net) | `fpChainEnd` | Transparent — not in `STRETCH_MASK`, so this is the raw strobe, shown by its duty cycle. Stretched copy at 282. |
 | 273 | 273 | 1 | `/IORQ` (active-high) | `not n_IORQ` (post-`z80_bus_mux` net) | `fpChainEnd` | Transparent. Stretched copy at 283. |
 | 274 | 275 | 2 | reserved (tied `0`) | `b"00"` | `fpChainEnd` | Unused filler. |
-| 276 | 276 | 1 | `INT_TMR` (stretched) | `not n_int_itimer` | `fpChainEnd` | IntervalTimer (`$D0`-`$D3`) interrupt request. Pulse-stretched. At RomWBW's 50 Hz tick it looks permanently lit (see below). |
+| 276 | 276 | 1 | `INT_TMR` (stretched) | `not n_int_itimer` | `fpChainEnd` | IntervalTimer (`$D0`-`$D7`) interrupt request. Pulse-stretched. At RomWBW's 50 Hz tick it looks permanently lit (see below). |
 | 277 | 277 | 1 | `INT_IO1` (stretched) | `not n_int1` | `fpChainEnd` | ACIA interrupt output of the video terminal (`$80`/`$81`). ANDed into the CPU `INT` pin with the other sources (see 254/279). Dark unless software enables the terminal's receive interrupt. |
 | 278 | 278 | 1 | `INT_IO2` (stretched) | `not n_int2` | `fpChainEnd` | ACIA interrupt output of the serial `bufferedUART` (`$82`/`$83`). ANDed into the CPU `INT` pin with the other sources. Dark unless software enables its receive interrupt. |
 | 279 | 279 | 1 | `INT_CPU` (stretched) | `not n_INT_ssp` | `fpChainEnd` | `INT` as the T80 sees it: the combined request (timer + both ACIAs) after the SSP single-step mask (`ssp_int_hold`). Stays dark during a single-step trace even though 276 keeps lighting. |
@@ -130,16 +130,18 @@ Total: **300 bits** (0–299). Positions 276–283 are level-stretched (`Univers
   (`/WR` 252 and 280, `/RD` 253 and 281, `/MREQ` 272 and 282, `/IORQ` 273
   and 283 — raw first). `INT` likewise: the raw pre-mask request at 254, and
   the post-mask `INT_CPU` at 279 stretched. Mapping the raw and stretched copy
-  side by side shows directly whether the refresh is missing pulses.
+  side by side shows how busy a signal is next to whether it is active at all.
 - **Interrupt sources.** Three sources are ANDed onto the CPU `INT` pin:
   the IntervalTimer (`INT_TMR`) and the two ACIAs — `INT_IO1` (video
   terminal) and `INT_IO2` (serial). The ACIAs assert only if software turns
-  on a receive or transmit interrupt in the 6850 control register (RomWBW
-  does not: `ACIAINTS=FALSE`).
+  on a receive or transmit interrupt in the 6850 control register. RomWBW turns
+  on the receive interrupts, so under RomWBW these lamps flicker as you type.
 - **Polarity.** Active-low Z-80 control signals are inverted before capture,
   so throughout the chain a **logic 1 = the signal is asserted**.
-- **Sampling rate.** The chain is latched on the `FrontPanel_Subsystem`
-  refresh tick generated from `fpRefreshCount` (50 MHz / 666,666 = 75 Hz).
+- **Sampling rate.** Every bit is sampled about 130,000 times a second. The LEDs
+  are refreshed 75 times a second, each time showing what the samples since the
+  last refresh added up to. In the Snapshot lamp model only the last sample
+  counts.
 - **LED reach.** `FrontPanel_Subsystem` is instantiated with
   `NUM_LEDS => 256`, so an identity profile map exposes bits 0–255 only;
   bits 256–299 (upper CPU control signals, the four interrupt bits, the
