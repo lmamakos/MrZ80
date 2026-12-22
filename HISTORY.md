@@ -5232,3 +5232,7 @@ first bit and sent the next command at once. It now gives the card a block's
 worth of clocks after any refused command or error token before reporting the
 error, which is what the card had received when the token was taken for data
 (hardware, owner: `sdcardtest` passes, and block 0 reads back after the error).
+
+RomWBW with the new driver also runs on the board (owner): it reports the card
+as `0x03B72400` blocks (30436 MB) and boots CP/M from a slice on the card and
+from the mounted image. CamelFORTH's `SDSIZE` and `MKPART` room check work.

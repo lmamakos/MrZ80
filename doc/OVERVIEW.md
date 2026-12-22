@@ -633,8 +633,6 @@ A few things to know:
 * **The switch panel is not a thing you can hold yet.** The LED strip works today;
   the board with the toggles, levers and encoder has not been built. The monitor's
   virtual panel stands in for it.
-* **SSP Autoload** has so far been tested in simulation only. If it does something
-  odd, we would like to know. Loading a source file by hand works on hardware.
 * **No analog video.** The SD socket shares its pins; use HDMI.
 * **User Port ESP Link** in the OSD is a test for a future expansion. Leave it off.
 

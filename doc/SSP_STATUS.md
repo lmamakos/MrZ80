@@ -82,7 +82,7 @@ Planning documents are not kept outside `doc/`.
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
-| R53 Forth source loader (D-47) | **Built; SSP Source File works on hardware (owner, reported 2026-12-22); autoload simulation only.** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
+| R53 Forth source loader (D-47) | **Built; works on hardware, autoload included (owner, 2026-12-22).** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
 | R54 Z80 register write, monitor `R name value` (D-48) | **Built, simulation-green, Quartus-clean (18,093 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** T80 `DIRSet`/`DIRUnhalt`/`DIR` port (after Sorgelig's MiSTer T80 in the Amstrad PCW core, with the EXX permutation, write-back drop and NOP-end state added); bridge `WR_REG0..6` + `REG_CTL` with a hardware settle (one injected NOP step, PC/R restored); `ssp_bp` `nop_inj`; monitor `R name value`, `*HALT*` in `R`. Benches: `make -C sim regwrite` (real T80, 8 cases, 6 mutants killed), smoke Part R; every other lane green. Factory ROM regenerated. §4.8 |
 | R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
 
@@ -675,7 +675,7 @@ bench proves it on the T80 at the production 1-in-5 enable), and that no `T` lin
 `(NOT MAPPED NOW)` or `RD ERR` for code in SDRAM.
 
 
-### 4.7 Forth source loader (R53, D-47): works on hardware (owner, reported 2026-12-22); autoload not yet confirmed
+### 4.7 Forth source loader (R53, D-47): works on hardware, autoload included (owner, 2026-12-22)
 
 OSD index 7 → `ssp/rtl/ssp_filedl.v` → SDRAM `0x7000000` (8 MB). The download
 asserts BUSRQ (core `ext_busrq`/`ext_grant`), holds the SSP bus engine
@@ -687,8 +687,11 @@ fits it to the downloaded file and `ssp/fw/apps/loader.fs` adds `block`,
 autoload hook are in `monitor.fs`. Behaviour is unchanged by the split
 (2026-12-20; `sim/ssp/loader_test.py` green).
 
-Hardware checklist (the owner has confirmed SSP Source File as a whole, not each
-item), with CP/M running: load a file and see CP/M carry on and
+Run on hardware by the owner on 2026-12-22: a `mkforthlib.py` library loaded
+by hand and by autoload after **Reset SSP**, the `AUTOLOAD FAILED` banner, and
+the loadable Life bench at its simulated speeds.
+
+Hardware checklist, items not reported one by one, with CP/M running: load a file and see CP/M carry on and
 earlier SSP words survive; reload a changed file; core restart with the file
 and **SSP Autoload** remembered; `*` file filter in the OSD; a large file.
 

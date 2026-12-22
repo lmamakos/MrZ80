@@ -1343,8 +1343,6 @@ it afterwards.
 - **The physical front-panel board** (switches, levers, encoder) is not
   available yet. The LED strip works today; the SSP monitor's `PANEL` command
   stands in for the switches (§11).
-- **SSP Autoload** (§12.5) has so far been tested in simulation only; report
-  anything odd. Loading a source file by hand works on hardware.
 - **User Port ESP Link** does nothing useful yet: leave it Off (§5).
 
 ## 18. License and credits
