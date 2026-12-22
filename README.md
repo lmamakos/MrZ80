@@ -284,7 +284,7 @@ From there you can:
 * **load your own tools**, written in Forth, from the OSD.
 
 Your Z80 software needs no changes for any of this. The monitor uses no Z80 I/O
-ports or memory, and with the OSD's **SSP Monitor** item off it stays out of the
+ports or memory, and with the OSD's **SSP Enable** item off it stays out of the
 way completely.
 [`USER.md`](USER.md) §12 shows you how to use it, and
 [`doc/OVERVIEW.md`](doc/OVERVIEW.md) §6 takes a longer tour.

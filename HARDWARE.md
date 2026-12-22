@@ -212,7 +212,6 @@ return to the "nothing loaded" state.
 | **Power-up / core (re)load** | FPGA configured, core loaded from the MiSTer menu | Held in reset until a `.BIN` has loaded | Starts clear | Every `FC` item with a saved file name is auto-loaded. A saved Boot Rom Image therefore boots by itself; with none saved, the CPU stays in reset |
 | **Hard reset** | Framework `RESET` from the HPS; rising edge (the user button, `buttons[1]`, only resets the CPU, like OSD Reset: image and SDRAM kept) | Reset | **Cleared**: the image is discarded and the CPU is held in reset | **Not reloaded.** You must pick the Boot Rom Image in the OSD again. The front-panel profile (`.FPP`) is also cleared |
 | **OSD Reset** | OSD item *Reset* (`R0`, `status[0]`) | Reset while asserted | **Kept**: the loaded image is restarted from `0x0000`. SDRAM is not re-initialised, so the image is intact | None |
-| **Reset after Mount** | OSD option *Reset after Mount = Yes*, then mounting an `*.IMG` | Reset for 65536 `clk_sys` cycles | Kept (image restarted) | None. CPU-only reset like OSD Reset: the SDRAM controller is not re-initialised and the image is untouched |
 | **Manual file load** | You pick a file in the OSD | Reset during the download and for 3 s after. An SSP Monitor ROM or SSP Source File does not reset it | `.BIN` sets it, `.RAM`/`.DSK`/`.FPP` leave it unchanged | The picked file only |
 | **Post-download restart** | Automatic, end of a `.BIN`, `.RAM`/`.DSK` or `.FPP` download | Reset until nothing has been loaded or mounted for 3 s | Unchanged (a `.BIN` sets it) | None |
 
@@ -222,7 +221,7 @@ Rules of thumb:
   to restart a loaded image, and re-select the Boot Rom Image after a hard reset
   (or after a core reload with no saved Boot Rom Image).
 - The SDRAM controller is initialised at power-up and on a hard reset
-  (core reload), but never by OSD Reset, the user button, Reset after Mount or while a download is in
+  (core reload), but never by OSD Reset, the user button or while a download is in
   progress (that would stall the HPS in the middle of a transfer).
 - There is no ROM to switch off, so writes to port `0x38` are ignored.
 
@@ -460,8 +459,7 @@ command wait for `0xE0`/`0xA0` *or* for bit 2 to get set; do not wait for
   read-only flag and the size across a CPU reset or an OSD Reset, and
   forgets them only if the image is un-mounted (size 0) or the core is
   reloaded. A mount (or un-mount) aborts a transfer that is in progress.
-  With the OSD option *Reset after Mount* set to *Yes* the core is reset
-  after every mount.
+  Mounting never resets the Z80.
 - **Writes.** STATUS returns to idle only after the HPS has taken the block
   from the device's buffer, so a following read of the same block sees the
   new data.
@@ -598,7 +596,7 @@ FPGA's weak internal pull-up (about 30 kΩ); fit a stiffer pull-up for long cabl
 | `USER_IO[6]` | output | WS2812 LED string |
 
 Slide switch `SW[1]` must be off for pins 2, 4 and 5 to work (see above). The OSD
-item **User Port ESP Link** borrows pins 2 and 3 for a loopback test.
+item **ESP Link** borrows pins 2 and 3 for a loopback test.
 
 ### Serial-like devices
 
@@ -1147,10 +1145,10 @@ shift accordingly.
 | `0xA1`| R/W | Map high: write sets map bits 9:8 for later `0xA5` writes (chain longer than 256 bits); read returns map bits 9:8 of the entry at the global pointer (read before `0xA5`). Replaces the former inert fade-rate register -- see `Components/FRONTPANEL/README.md`. |
 | `0xA2`| R/W | Global pointer (LED index used by `0xA3`, `0xA5`, `0xA6`). Auto-advance on `0xA3`/`0xA5`/`0xA6` wraps at `NUM_LEDS` back to 0. |
 | `0xA3`| W   | Colour stream, R,G,B order (not the LEDs' native GRB -- reordered internally, hidden from software). Six bytes per LED: on-R, on-G, on-B, off-R, off-G, off-B. The sixth byte auto-advances the global pointer. While `0xA4` bit 0 is 1 the colours go to the framebuffer's own colour map (yellow on, black off after reset); otherwise to the active profile.|
-| `0xA4`| R/W | Mode register, resets to `0x06`. Bit 0: 0 = mirror capture chain, 1 = framebuffer (set it before writing the framebuffer's colours). Bit 1: refresh hold-off (resets to 1) -- while the T80's RFSH_n is low (M1 T3/T4 / HALT, I:R on the address bus) the capture chain's input registers freeze, so no sample is taken of refresh state. Bits 3:2: lamp model -- `00` snapshot (on/off, the window's last sample), `01` LED (brightness = duty cycle, reset default), `10` incandescent (lagged warm-up/cool-down), `11` as LED; the OSD item "Front Panel Lamps" can override it without affecting this register. Bits 7:4 read 0. See `Components/FRONTPANEL/README.md`. |
+| `0xA4`| R/W | Mode register, resets to `0x06`. Bit 0: 0 = mirror capture chain, 1 = framebuffer (set it before writing the framebuffer's colours). Bit 1: refresh hold-off (resets to 1) -- while the T80's RFSH_n is low (M1 T3/T4 / HALT, I:R on the address bus) the capture chain's input registers freeze, so no sample is taken of refresh state. Bits 3:2: lamp model -- `00` snapshot (on/off, the window's last sample), `01` LED (brightness = duty cycle, reset default), `10` incandescent (lagged warm-up/cool-down), `11` as LED; the OSD item "Panel Lamps" can override it without affecting this register. Bits 7:4 read 0. See `Components/FRONTPANEL/README.md`. |
 | `0xA5`| R/W | Mapping-table entry at the global pointer. Both reads and writes auto-advance the pointer.|
 | `0xA6`| R/W | Framebuffer bit at the global pointer. Both reads and writes auto-advance the pointer.    |
-| `0xA7`| R/W | Active profile number (low 3 bits, 0 at reset). Selects the profile whose map/colours `0xA3`/`0xA5` access (`0xA3` only outside framebuffer mode) and that drives the LEDs (latched per refresh frame). The OSD item "Front Panel Profile" can override the displayed profile without affecting this register. See `Components/FRONTPANEL/README.md`. |
+| `0xA7`| R/W | Active profile number (low 3 bits, 0 at reset). Selects the profile whose map/colours `0xA3`/`0xA5` access (`0xA3` only outside framebuffer mode) and that drives the LEDs (latched per refresh frame). The OSD item "Panel Profile" can override the displayed profile without affecting this register. See `Components/FRONTPANEL/README.md`. |
 
 
 ## System Support Processor (SSP) monitor
@@ -1159,7 +1157,7 @@ An embedded RISC-V core (FemtoRV32) running Mecrisp-Quintus Forth gives the
 machine a debug console.  It claims **no Z80 I/O ports**: it reaches the
 Z80 side only through the CPU's bus-request path (parking the T80 on an
 instruction boundary) and, for physical memory, by borrowing the SDRAM client
-wiring while the Z80 is parked.  With the OSD **SSP Monitor** item off it is
+wiring while the Z80 is parked.  With the OSD **SSP Enable** item off it is
 electrically transparent.  The panel's sense ports `0xFB`-`0xFF` are served by the switch interface,
 not by the SSP firmware.
 
@@ -1186,12 +1184,12 @@ not by the SSP firmware.
   `PANEL PUSH`, `PANEL ESC` -- see the `PANEL` notes in `ssp/fw/apps/monitor.fs`.
 
 * **Entry from the OSD:** **Enter SSP Monitor** parks the Z80 and enters the
-  monitor without needing **SSP Serial Escape**; **SSP Console** chooses where:
+  monitor without needing **Serial Escape**; **SSP Console** chooses where:
   *Serial*, or *Video* -- the monitor's own 80x25 terminal (green text), which
   replaces the Z80's screen on HDMI/VGA and takes the keyboard until `G`
   resumes the Z80.  The Z80's terminal is untouched (screen, cursor, unread
   keys), and with the monitor on video the serial port stays the Z80's.
-* **Entry:** the escape character (`^]` by default; OSD **SSP Serial Escape**
+* **Entry:** the escape character (`^]` by default; OSD **Serial Escape**
   on) typed on the active serial port parks the Z80 and hands that serial
   console to the monitor (whatever **SSP Console** says).  `G` hands it back.
 * **Commands:** `E`/`D` examine/deposit, `R [name value]` registers (show / set

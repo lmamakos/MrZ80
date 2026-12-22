@@ -5263,3 +5263,29 @@ Hardware (owner, 2026-12-22): `sdcardtest` passes, a CP/M file copy to the card
 works, and CamelFORTH writes blocks to the card that read back after a restart.
 A write just past the end of the card is reported as failed, and the next good
 write works. A card that fails while programming a block was only simulated.
+
+---
+
+## The OSD menu in three pages (2026-12-22)
+
+The menu had grown to 27 lines; the OSD shows 15 and the Exit line. It is now a main
+page (files and disk images, Reset) with the pages **SSP Monitor** and **Settings**
+(`P1` and `P2` in `CONF_STR`). Every item keeps its status bits and file index, so saved
+settings, remembered files and the `.mgl` launchers are unaffected. Labels that did not
+fit in 28 characters are shorter: Baud Rate, ESP Link, Panel Profile, Panel Lamps, Serial
+Escape, and SSP Enable for the old SSP Monitor switch.
+
+*Reset after Mount* is gone (owner: unused). `status[15]` is ignored, and may still be
+set in saved settings. The reset stretch it shared with the SSP's RESET SYSTEM remains,
+renamed `ssp_sys_reset`. The line about the CPU being held in reset was always shown; it
+is now *Load a Boot ROM to start*, hidden through `status_menumask[0]` once a boot image
+is loaded.
+
+The first version had the file items *Front Panel Profiles*, *SSP Monitor ROM* and *SSP
+Source File* on the pages, and on the board the launchers no longer started the machine
+(owner). MiSTer releases before 20261203 look for a launcher's items on the main page
+only. For one they do not find they use the first menu item, so `profile.fpp` and then
+`mrz80-ssp.mrz` were loaded, and remembered, as the boot ROM. All file items are now on
+the main page, and `sim/check_osd.py` (`make -C sim osd-check`) requires it.
+
+The corrected core works on the board (owner, 2026-12-22).

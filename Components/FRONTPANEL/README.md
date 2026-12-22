@@ -156,9 +156,9 @@ In framebuffer mode each LED's bit is fed through the same model as a
 duty of 0 or 100 %, so the incandescent fade works there too. A settled
 lamp always lands exactly on its ON or OFF colour.
 
-**OSD.** The OSD item **Front Panel Lamps** (`Software`, `Snapshot`,
-`LED`, `Incandescent`) overrides the lamp model on the fly, like **Front
-Panel Profile**: `Software` (default) lets `+4` bits 3:2 decide; the
+**OSD.** The OSD item **Panel Lamps** (`Software`, `Snapshot`,
+`LED`, `Incandescent`) overrides the lamp model on the fly, like **Panel
+Profile**: `Software` (default) lets `+4` bits 3:2 decide; the
 others force a model without touching what `+4` reads back. It is
 sampled once per frame and saved in the MiSTer settings.
 
@@ -177,7 +177,7 @@ framebuffer colour map are global, not per profile.
 * **Selecting (software):** write the profile number to `+7`. The choice
   is latched at the start of each refresh frame, so a switch never shows
   a frame that mixes two profiles.
-* **Selecting (OSD):** the OSD item **Front Panel Profile**
+* **Selecting (OSD):** the OSD item **Panel Profile**
   (`Software`, `0`..`7`) overrides which profile the LEDs show, on the
   fly, without resetting or stalling the CPU — and invisibly to
   software: `+7` still reads back what the Z-80 wrote, and `+3`/`+5`

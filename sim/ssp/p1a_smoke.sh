@@ -656,7 +656,7 @@ if want J; then
 # Routine commands keep their one letter; every command also answers to any unique
 # prefix of its name.  RESET (CPU / SYSTEM) is the only serious class: spelled out,
 # a target word, never defaulted.  The whole-core reset is the harness's twin of the
-# MrZ80.sv reset_from_mount latch (p1a_sim_top.v); check_seam.py guards the real wiring.
+# MrZ80.sv ssp_sys_reset latch (p1a_sim_top.v); check_seam.py guards the real wiring.
 TAG=J
 {
   printf '\x1d'

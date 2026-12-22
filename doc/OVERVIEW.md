@@ -151,18 +151,18 @@ The MrZ80 OSD menu, and what it means:
   selection.)
 * **8MB Disk Image** (`.RAM` or `.DSK`) — streams an image into the top 8 MB of SDRAM,
   where it becomes a RAM disk (also used for Forth blocks, §5).
-* **SD card image** (`.IMG`) + **Reset after Mount** — mounts a disk image on
+* **SD card image** (`.IMG`) — mounts a disk image on
   the HPS block device (`$90`); you can swap images at any time — an in-flight
   transfer simply aborts.
 * **Serial Port / Baud Rate / Flow Control** — console port (`/dev/ttyS0` over
   USB or SSH) versus the USER-connector hardware UART; 2400–115200; optional
   RTS/CTS. *Remember the USER port is 3.3 V TTL — the FPGA is not 5 V
   tolerant.*
-* **Front Panel Profiles** (`.FPP`) and **Front Panel Profile** — load and
+* **Front Panel Profiles** (`.FPP`) and **Panel Profile** — load and
   live-select the blinkenlights maps (§4).
-* **Front Panel Lamps** — Software (the Z80's choice at `$A4`), Snapshot, LED
+* **Panel Lamps** — Software (the Z80's choice at `$A4`), Snapshot, LED
   or Incandescent: how the blinkenlights render signal activity (§4).
-* **SSP Monitor / SSP Serial Escape / SSP Console / Enter SSP Monitor / Reset
+* **SSP Enable / Serial Escape / SSP Console / Enter SSP Monitor / Reset
   SSP** — enable and use the embedded debug console (§6), on the serial port or
   on its own screen with the keyboard. **SSP Monitor ROM** (`.MRZ`) loads a new
   monitor firmware image without touching the running Z80.
@@ -170,7 +170,7 @@ The MrZ80 OSD menu, and what it means:
   monitor, compiled on demand or every time the monitor starts (§6).
 * **PSG Stereo** (Mono / ABC / ACB) — how the six sound channels are spread between
   left and right.
-* **User Port ESP Link** — a loopback test for a future expansion board. Leave it
+* **ESP Link** — a loopback test for a future expansion board. Leave it
   Off.
 * **Reset** — restarts the loaded image (SDRAM contents survive). A **hard**
   reset (the framework Reset) discards the loaded boot image; OSD Reset
@@ -385,9 +385,9 @@ experience, *improved in every dimension the FPGA makes possible*.
 
 ### Using it
 
-1. Turn on **SSP Monitor** in the OSD (with it off, the subsystem is
+1. Turn on **SSP Enable** on the OSD's **SSP Monitor** page (with it off, the subsystem is
    electrically indistinguishable from absent — the Z80 machine is untouched).
-   Turn on **SSP Serial Escape** if you want the keyboard hatch.
+   Turn on **Serial Escape** if you want the keyboard hatch.
 2. While CP/M (or anything else) runs, type **`^]`** on the serial console.
    The escape is recognized **in hardware** in the RX stream and consumed —
    the running software never sees the byte. (Or pick **Enter SSP Monitor** in
@@ -592,7 +592,7 @@ The monitor is itself a Forth program, and you can add to it in two ways:
   works even if the monitor's software has crashed. If the monitor hangs with the
   Z80 stopped, the OSD's **Reset SSP** restarts it without touching the Z80 or its
   memory. Brief internal holds of the Z80 are cut off by a hardware watchdog.
-* **Transparency by default.** Without the OSD's **SSP Serial Escape**
+* **Transparency by default.** Without the OSD's **Serial Escape**
   (`OM`), no byte value on the wire has special meaning — WordStar `^K`
   sequences and binary uploads are safe. Only an enabled, single configurable
   escape character (`ESC_CHAR`, default `^]`) triggers a hand-over; with `OM`
@@ -634,7 +634,7 @@ A few things to know:
   the board with the toggles, levers and encoder has not been built. The monitor's
   virtual panel stands in for it.
 * **No analog video.** The SD socket shares its pins; use HDMI.
-* **User Port ESP Link** in the OSD is a test for a future expansion. Leave it off.
+* **ESP Link** in the OSD is a test for a future expansion. Leave it off.
 
 [`USER.md`](../USER.md) §16 and §17 have the troubleshooting guide and the full list
 of limitations.

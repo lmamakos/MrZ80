@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -22,6 +22,10 @@ sync:
 # top-level wiring of the SSP seam in MrZ80.sv (invisible to every bench)
 seam-check:
 	python3 $(ROOT)/sim/check_seam.py
+
+# the OSD menu: page and line lengths, and items the launchers can find
+osd-check:
+	python3 $(ROOT)/sim/check_osd.py
 
 # R43: one SSP memory map -- MROM size and dictionary window agree across the
 # RTL (ssp_top, MrZ80.sv), the firmware (.s equates, linker maps) and the

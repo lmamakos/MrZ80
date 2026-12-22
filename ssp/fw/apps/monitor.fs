@@ -743,7 +743,7 @@ SSP_CTRL_ESC_BREAK_EN
 \                MMU map, peripherals and SDRAM keep their state (it is the CPU's
 \                /RESET pin, not the front-panel reset).  Needs the Z-80 parked.
 \  RESET SYSTEM  the whole core for ~65 ms (CTRL.SYS_RST_REQ -> MrZ80.sv
-\                reset_from_mount latch): Z-80, peripherals, MMU, front panel,
+\                ssp_sys_reset latch): Z-80, peripherals, MMU, front panel,
 \                terminals AND this monitor.  Boot image, mounts and SDRAM contents
 \                survive, so the loaded image restarts.  Print and drain FIRST --
 \                the monitor is in the reset domain.  If the request is ignored

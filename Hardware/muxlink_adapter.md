@@ -75,7 +75,7 @@ each with a meter against the FPGA pin function before connecting.
 
 ## Loopback test
 
-1. Build the core and set OSD **User Port ESP Link** to **Loopback Test**.
+1. Build the core and set OSD **ESP Link** (**Settings** page) to **Loopback Test**.
    No boot ROM needs to be loaded. The FPGA now echoes every byte.
 2. Flash `esp32/linktest` and open its USB console. It prints totals once a
    second.

@@ -128,8 +128,8 @@ Two ways, both from the MiSTer main menu:
   A launcher takes a few seconds: the Z80 waits until every file is in place,
   and then starts once.
 - **The bare core.** Open the **Computers** category and select **MrZ80**. The
-  core loads with **no software running**: the OSD prints the line *CPU Held
-  in Reset until ROM image loaded*, and that is normal — there is no boot ROM,
+  core loads with **no software running**: the OSD shows the line *Load a Boot
+  ROM to start*, and that is normal — there is no boot ROM,
   so the Z80 stays in reset until you pick a boot image (§4).
 
 ### 3.3 The files the core loads
@@ -158,8 +158,7 @@ COBOL, Fortran, BASIC and more), games, Infocom adventures and the MrZ80 utiliti
 
 ## 4. First boot — quick start
 
-1. **Load the core** (§3.2). The OSD note *CPU Held in Reset until ROM image
-   loaded* appears; nothing runs yet. (Started from the `MrZ80` launcher
+1. **Load the core** (§3.2). The OSD line *Load a Boot ROM to start* appears; nothing runs yet. (Started from the `MrZ80` launcher
    instead, the machine boots RomWBW straight away: connect a console and
    carry on at *What to try first* below.)
 2. **Connect a console.** The easiest is SSH into the MiSTer and run
@@ -197,34 +196,49 @@ What to try first, depending on the image you picked:
 The OSD is drawn by the MiSTer (the board's Linux side), not the core: it is
 where boot, storage, serial and debug options live, it remembers your choices
 between sessions, and it re-applies them at power-up. Open it with F12 (or the
-OSD button). This is the complete menu of the current build:
+OSD button). The menu has a main page and two further pages, **SSP Monitor** and
+**Settings**; select one to open it, and **Back** at the bottom to return.
 
-| OSD item | Options | What it does |
-|----------|---------|--------------|
+**Main page**
+
+| Item | Options | What it does |
+|------|---------|--------------|
 | **Boot Rom Image** | file picker (`.BIN`/`.ROM`) | The machine's "ROM": streamed into memory and run from address 0. Remembered ("sticky") and auto-loaded at core start. **Backspace** in the picker clears the saved choice. |
 | **8MB Disk Image** | file picker (`.RAM`/`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
-| **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
-| **Front Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
-| **Front Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
-| **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 | **SD card image** | mount (`.IMG`) | Mounts a disk-image file as the HPS block device at ports `$90`–`$97` (§8). Independent of the physical SD socket; both can be in use at once. Hot-swappable: mounting a new image aborts any transfer in progress. |
-| **Reset after Mount** | No, Yes | Reset the machine after every image mount. |
-| **Serial Port** | Console Port, User IO (SNAC) Port | Which physical port the ACIA console is wired to (§6.2). |
-| **Baud Rate tty** | 115200 … 2400 | Console baud rate. |
-| **Flow Control** | None, RTS/CTS | Hardware flow control on the USER-port serial. |
-| **User Port ESP Link** | Off, Loopback Test | Reserved for a future ESP32 serial-expansion adapter. *Loopback Test* is an electrical test in which the FPGA echoes every byte on `USER_IO[2]`/`[3]`. Leave at **Off**. |
-| **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
-| **SSP Monitor** | Off, On | Enables the debug subsystem. Off = it is electrically indistinguishable from absent and claims no resources (§12). |
-| **SSP Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
-| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
-| **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
+| **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
 | **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; with no file chosen, the built-in monitor runs. |
 | **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
-| **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
-| **Reset SSP** | (action) | Restarts the monitor processor only (~1 ms pulse); the Z80 and its memory are untouched. The way out of a hung monitor. |
+| **SSP Monitor** | (page) | Opens the page for the debug monitor, below. |
+| **Settings** | (page) | Opens the page for the serial port, sound and front panel, below. |
 | **Reset** | (action) | Restarts the loaded boot image (SDRAM contents survive); the peripherals and the SSP monitor are reset with it (§7). |
 
-The OSD also shows a status line: *CPU Held in Reset until ROM image loaded*.
+While no boot image is loaded, the main page also shows the line *Load a Boot ROM
+to start*: the Z80 is held in reset until you pick one.
+
+**SSP Monitor page**
+
+| Item | Options | What it does |
+|------|---------|--------------|
+| **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
+| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
+| **SSP Enable** | Off, On | Enables the debug subsystem. Off = it is electrically indistinguishable from absent and claims no resources (§12). |
+| **Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
+| **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
+| **Reset SSP** | (action) | Restarts the monitor processor only (~1 ms pulse); the Z80 and its memory are untouched. The way out of a hung monitor. |
+
+**Settings page**
+
+| Item | Options | What it does |
+|------|---------|--------------|
+| **Serial Port** | Console, User Port | Which physical port the ACIA console is wired to: the console port or the USER (SNAC) connector (§6.2). |
+| **Baud Rate** | 115200 … 2400 | Console baud rate. |
+| **Flow Control** | None, RTS/CTS | Hardware flow control on the USER-port serial. |
+| **ESP Link** | Off, Loopback Test | Reserved for a future ESP32 serial-expansion adapter. *Loopback Test* is an electrical test in which the FPGA echoes every byte on `USER_IO[2]`/`[3]`. Leave at **Off**. |
+| **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
+| **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
+| **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
+| **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
 ## 6. Consoles: screen, keyboard and serial
 
@@ -309,8 +323,8 @@ TTL equipment to these pins.
 | 4 | GND | | ground |
 | 5 | DSR (IO10) | `USER_IO[5]` | front-panel 500 kHz scan clock (for the future panel board) |
 | 6 | DTR (IO11) | `USER_IO[4]` | front-panel switch data in (future panel board) |
-| 7 | CTS (IO12) | `USER_IO[3]` | serial CTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **User Port ESP Link** is on |
-| 8 | RTS (IO13) | `USER_IO[2]` | serial RTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **User Port ESP Link** is on |
+| 7 | CTS (IO12) | `USER_IO[3]` | serial CTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **ESP Link** is on |
+| 8 | RTS (IO13) | `USER_IO[2]` | serial RTS — used when OSD **Flow Control** = RTS/CTS; taken over by the loopback test when **ESP Link** is on |
 | 9 | IO8 (USB-IO6) | `USER_IO[6]` | front-panel WS2812/SK6812 LED data string |
 | 10 | Shield | | |
 
@@ -351,7 +365,6 @@ image, the CamelFORTH kernel, the BASIC/monitor, or your own program.
 | **Hard reset** | a reset request from the MiSTer's own software (the framework `RESET`); there is no OSD item for it | **discarded** — CPU stays in reset until you pick a boot image again; sticky files are *not* re-loaded (reload the core for that) | SDRAM is re-initialised; the front-panel profile file is also cleared |
 | **OSD Reset** | OSD item **Reset** | **kept** — the loaded image restarts from `$0000` | resets the Z80, its peripherals and the SSP monitor; SDRAM is not re-initialised |
 | **User button** | the MiSTer's user button | kept (restarted) | same depth as OSD Reset |
-| **Reset after Mount** | mounting a `.IMG` with that option = Yes | kept (restarted) | same depth as OSD Reset |
 | **File download** | picking any file in the OSD | the machine is held in reset during the download and until 3 seconds have passed without another load, then restarts | same depth as OSD Reset, and a menu launcher that loads several files starts the Z80 only once; the monitor's two files are the exception: with a `.MRZ` the Z80 keeps running, and an **SSP Source File** only pauses it and resets nothing |
 
 Only two things ride through every reset: SDRAM contents (except after a hard
@@ -873,7 +886,7 @@ flickers or shows wrong colours, add a 3.3 V → 5 V level shifter (e.g. a
 
 How signal activity becomes light is selectable — from software (port `$A4`
 bits 3:2; from CP/M, `MZINFO PANEL LAMP LED|INCANDESCENT|SNAPSHOT`, §9.2) or
-live from the OSD item **Front Panel Lamps**. Any OSD setting other than
+live from the OSD item **Panel Lamps**. Any OSD setting other than
 *Software* overrides what the software chose, and the override is invisible
 to the Z80: `MZINFO PANEL LAMP` still reports the software's choice.
 
@@ -901,7 +914,7 @@ profile can paint the registers, another the buses, another your telemetry.
   [`fpprofile.md`](Components/FRONTPANEL/tools/fpprofile.md) and the YAML
   source of the examples, `example_profiles.yaml`, are in
   `Components/FRONTPANEL/tools/`.
-- **Switch live:** **Front Panel Profile** (Software/0–7) overrides the
+- **Switch live:** **Panel Profile** (Software/0–7) overrides the
   displayed profile instantly, without resetting or stalling the CPU — and
   invisibly: software still reads back its own selection.
 - **Defaults:** with no profile file loaded, all 8 profiles are the identity
@@ -941,19 +954,19 @@ whose whole job is to know everything the Z-80 is doing and let you
 interrogate it. It is the PDP-11/ODT experience: type a letter and an address,
 the machine shows you memory; poke bytes; land the CPU wherever you like.
 
-It never disturbs the machine when you are not using it: with **SSP Monitor**
+It never disturbs the machine when you are not using it: with **SSP Enable**
 Off it is electrically indistinguishable from absent and claims no Z80 I/O
 ports; while it watches you, the Z80's state, ports and MMU come back
 bit-identical when you type `G`.
 
 ### 12.1 Enabling and entering
 
-1. OSD → **SSP Monitor: On**. (Optionally **SSP Serial Escape: On** for the
+1. OSD → **SSP Monitor** page → **SSP Enable: On**. (Optionally **Serial Escape: On** for the
    keyboard hatch below.)
 2. While any software runs, enter the monitor either:
    - by typing the escape character **`^]`** on the serial console — the
      escape is recognised in hardware and consumed, so the running software
-     never sees the byte (with **SSP Serial Escape** Off, no byte value has
+     never sees the byte (with **Serial Escape** Off, no byte value has
      any special meaning — WordStar `^K` sequences and binary uploads are
      safe); or
    - by choosing **Enter SSP Monitor** in the OSD (no escape needed). With
@@ -1273,8 +1286,8 @@ of Life benchmark. Details and cycle-level comparison:
 
 **The machine looks dead — no video activity, no serial output.**
 Normal on a cold start: there is no boot ROM, so the Z-80 is held in reset
-until a Boot Rom Image is loaded (the OSD says *CPU Held in Reset until ROM
-image loaded*). Pick one (§4).
+until a Boot Rom Image is loaded (the OSD says *Load a Boot ROM to
+start*). Pick one (§4).
 
 **It boots into a bad image / hangs at power-up.**
 The sticky selection auto-loads before anything else. Open **Boot Rom Image**
@@ -1308,14 +1321,14 @@ Known `DOWNLOAD.COM` limitation at high baud (§6.2): use 2400 or 9600, which
 have proven reliable.
 
 **`^]` does not enter the SSP monitor.**
-Check **SSP Monitor** and **SSP Serial Escape** are On. Note `^]` is *not*
+Check **SSP Enable** and **Serial Escape** are On. Note `^]` is *not*
 recognised while the Z80 is already parked; use the OSD **Enter SSP Monitor**
 item instead (it needs no escape). If the monitor itself seems hung, **Reset
 SSP**.
 
 **The front-panel LEDs are dark.**
 Check global brightness (port `$A0`; `MZINFO PANEL BRIGHTNESS +`), the OSD
-**Front Panel Profile** (must be Software or a profile that maps LEDs) and
+**Panel Profile** (must be Software or a profile that maps LEDs) and
 that a `.FPP` file with a valid header is loaded. The LED data line is
 `USER_IO[6]` (USER pin 9); the strip needs its own 5 V supply and a common
 ground, and some strips need a level shifter on the 3.3 V data line (§11).
@@ -1345,7 +1358,7 @@ it afterwards.
 - **The physical front-panel board** (switches, levers, encoder) is not
   available yet. The LED strip works today; the SSP monitor's `PANEL` command
   stands in for the switches (§11).
-- **User Port ESP Link** does nothing useful yet: leave it Off (§5).
+- **ESP Link** does nothing useful yet: leave it Off (§5).
 
 ## 18. License and credits
 

@@ -52,7 +52,7 @@ connection or a browser terminal.
 - The LED string shares the ESP32's 5 V supply; give the ESP32 board its own
   bulk and high-frequency decoupling.
 
-OSD: a new option, **User Port ESP Link**, alongside the existing *Flow
+OSD: a new option, **ESP Link**, alongside the existing *Flow
 Control*. When it is on, the link owns `USER_IO[2]`/`[3]` and the user-port
 console runs without hardware flow control whatever *Flow Control* says. In
 phase 1 its only other setting is *Loopback Test*.

@@ -128,6 +128,13 @@ the RISC-V core, the SSP memories, the kernel or the emulator, run
 the RTL and requires the same image. `make -C ssp/fw boot-check` boots the image
 on the RTL in seconds.
 
+### OSD menu
+
+After changing `CONF_STR` in `MrZ80.sv`, run `make -C sim osd-check` (page and line
+lengths, status bits, launchers). File and mount items must stay on the main page:
+older MiSTer releases load a launcher's file as the boot ROM if its item is on a
+sub-page.
+
 ### Build ID stamp (`build_id.v`)
 
 Every Quartus run rewrites `build_id.v` — `sys/build_id.tcl`, registered as

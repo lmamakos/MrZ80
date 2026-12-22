@@ -1,7 +1,7 @@
 /*
  * MuxLink phase 1 electrical test (doc/MUXLINK_DESIGN.md section 7, step 1).
  *
- * The FPGA core, with OSD "User Port ESP Link" set to "Loopback Test",
+ * The FPGA core, with OSD "ESP Link" set to "Loopback Test",
  * echoes every byte it receives.  This program sends bursts of pseudo-random
  * bytes at the link baud rate, compares the echo and prints running totals
  * once a second on the USB console.

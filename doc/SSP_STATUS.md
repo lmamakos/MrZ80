@@ -79,7 +79,7 @@ Planning documents are not kept outside `doc/`.
 | R44 video console + OSD entry; terminal + ACIA work for RomWBW | **Done**, owner-checked on hardware (2026-11-02). Simulation: `vdu`, `terminal` (14 mutants killed); Quartus build reviewed (§17 R44) |
 | R46 cooperative multitasker (vendored Mecrisp `multitask.txt`) | **Done**, owner-checked on hardware (2026-11-02): `F`, `task:`, `multitask` echo fine, and a 500 ms port-`FF` blink task leaves terminal output smooth. Simulation: `smoke-p1a` Part I; qemu. The watchdog task is next (§4.2) |
 | R45 monitor colours; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colours **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
-| R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `reset_from_mount` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
+| R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `ssp_sys_reset` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
@@ -220,7 +220,7 @@ with post-fit runs).
   UX for it (modal PHY/LOG vs per-command verbs) is deliberately still open
   (OQ-24).
 - **R47 `RESET SYSTEM` is proven against a behavioural twin of the reset latch,
-  not the real one.** `sim/ssp/p1a_sim_top.v` models the `reset_from_mount`
+  not the real one.** `sim/ssp/p1a_sim_top.v` models the `ssp_sys_reset`
   stretch; `sim/check_seam.py` guards statically that the real net sets that
   latch, that `reset_sys` contains it and that `ssp_top.rst_n = ~reset_sys`.
   The ~1.3 ms stretch on the board (65,535 `clk_sys`) and the auto-restart of the
@@ -527,7 +527,7 @@ data (confirm in the R-41 bench). Rules to fold into the design **before** RTL:
 ### 4.4 Monitor resets (R47): built, and owner-checked on hardware (2026-11-06)
 
 `RESET CPU` (Z80 only, reuses the `G 0` vent — no new RTL) and `RESET SYSTEM`
-(`CTRL.SYS_RST_REQ` → `MrZ80.sv`'s `reset_from_mount` stretch ≈ 1.3 ms, the OSD
+(`CTRL.SYS_RST_REQ` → `MrZ80.sv`'s `ssp_sys_reset` stretch ≈ 1.3 ms, the OSD
 **Reset** depth) are built, along with unique-prefix matching for every command
 (`SSP_DESIGN.md` §10.2b, log §17 R47). Simulation is green and mutation-tested,
 and **the owner ran the checklist below on hardware on 2026-11-06 with the new
@@ -943,7 +943,7 @@ FIFO push/pop, TXDATA writes). The `[p1a] done:` line counts whole-core resets a
   the wait (Part J4 uses `+QUIET=5500000`), or the 128-byte RX FIFO overruns and
   later lines vanish without an error. First occurrence of a plusarg wins.
 - **p1a whole-core reset twin (R47).** `p1a_sim_top.v` models `MrZ80.sv`'s
-  self-clearing `reset_from_mount` stretch, drives `ssp_top` and the BFM reset
+  self-clearing `ssp_sys_reset` stretch, drives `ssp_top` and the BFM reset
   from it and counts the events (`sysrst=n` on the `[p1a] done:` line);
   `+NOSYSRST` makes it ignore the request. The real top-level wiring is guarded
   statically by `sim/check_seam.py`, because this lane has no `MrZ80.sv`.
@@ -1017,7 +1017,7 @@ overrun), CTRL `+0x12C`.
 
 - `MrZ80.sv`: `module emu`; OSD config string ~line 380–400; status bits in
   use: 0 (reset), 9–11 (baud O9B), 12 (serial port select), 13 (boot-load
-  target), 14 (flow control), 15 (reset after mount), 16–19 (panel
+  target), 14 (flow control), 15 (retired: may be set in saved settings), 16–19 (panel
   profile). Serial routing ~lines 698–749. `MicrocomputerZ80CPM` instance
   ~line 987.
 - `MicrocomputerZ80CPM.vhd`: T80s instance `cpu1` ~line 384; FREEZE tie-off

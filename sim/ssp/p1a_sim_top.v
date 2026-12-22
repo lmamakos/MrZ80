@@ -145,9 +145,9 @@ module ssp_p1a_top (
     wire [7:0]  guest_rx_last, io_wr_port, io_wr_data;
     wire        parked_dbg;
 
-    // ---- R47: behavioural twin of the MrZ80.sv reset_from_mount latch --------
+    // ---- R47: behavioural twin of the MrZ80.sv ssp_sys_reset latch --------
     // ssp_top.sys_rst_req (monitor RESET SYSTEM) sets the same self-clearing
-    // 65535-clock stretch Reset-after-Mount uses; it holds the SSP (ssp_top
+    // 65535-clock stretch; it holds the SSP (ssp_top
     // rst_n = ~reset_sys) and the Z80 BFM in reset.  The latch itself is NOT
     // cleared by the stretch -- only by the board-level rst_n -- exactly as in
     // MrZ80.sv (sim/check_seam.py guards the real wiring).  The harness's own

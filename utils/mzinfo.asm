@@ -701,7 +701,7 @@ ps_bad:	call	print
 ; PANEL LAMP model | n | + | -   lamp model in A4h bits 3:2 (0 SNAPSHOT,
 ; 1 LED, 2 INCANDESCENT; 3 is reserved and shown, and stepped, as LED).
 ; A read-modify-write: the mirror/framebuffer and refresh hold-off bits
-; (1:0) are kept.  The OSD item Front Panel Lamps, unless set to Software,
+; (1:0) are kept.  The OSD item Panel Lamps, unless set to Software,
 ; overrides what the LEDs show without changing A4h.
 pnl_lamp:
 	ld	c,FPA0+4

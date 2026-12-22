@@ -387,34 +387,46 @@ assign AUDIO_MIX = 0;
 `include "build_id.v"
 parameter CONF_STR = {
 	"MrZ80;;",
+	// Three pages: the main page, P1 and P2.  A page holds 15 lines and a line 28
+	// characters ("Label:value" at most 27); a longer label is cut off.  An item
+	// keeps its status bits and file index wherever it is placed.
+	// File and mount items MUST be on the main page: older MiSTer releases do not
+	// find a launcher's (.mgl) items elsewhere, and load the file as the first
+	// item, the boot ROM.  sim/check_osd.py checks all of this.
 	"FC1,BINROM,Boot Rom Image;",                     // index 1: boot ROM image -> SDRAM @ 0x000000 (or block RAM if OD set). No built-in ROM: CPU is held in reset until one is loaded
 	"FC2,DSKRAM,8MB Disk Image;",                     // index 2: RAM-disk image (.DSK or .RAM) -> SDRAM, top 8 MB first
 	                                                  // indices 3,4: reserved for larger RAM-disk images (SDRAM, DSK-style slots)
-	"FC5,FPP,Front Panel Profiles;",                  // index 5: front-panel LED profiles -> FrontPanel_Subsystem (not SDRAM)
-	"OGJ,Front Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
-	"OST,Front Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
-	"OD,Boot Load Target,SDRAM,Block RAM;",          // status[13]: 0=BIN->SDRAM (default), 1=BIN->block RAM (debug, manual load only; NOT valid with "FC" auto-load)
-	"-;",
 	"S,IMG,SD card image;",
-	"OF,Reset after Mount,No,Yes;", 
+	"FC5,FPP,Front Panel Profiles;",                // index 5: front-panel LED profiles -> FrontPanel_Subsystem (not SDRAM)
+	"FC6,MRZ,SSP Monitor ROM;",                     // index 6: SSP monitor ROM image -> ssp_top MROM (128 KiB; never SDRAM, never resets the Z-80)
+	"FC7,*,SSP Source File;",                       // index 7: any file -> SDRAM window for SSP Forth (resets nothing)
 	"-;",
-	"OC,Serial Port,Console Port,User IO (SNAC) Port;",
-	"O9B,Baud Rate tty,115200,38400,19200,9600,4800,2400;",
-	"OE,Flow Control,None,RTS/CTS;",  // New flow control option
-	"OR,User Port ESP Link,Off,Loopback Test;",      // status[27]: MuxLink on USER_IO[2]/[3] (doc/MUXLINK_DESIGN.md); phase 1 = byte echo for the electrical test
+	"P1,SSP Monitor;",
+	"P2,Settings;",
 	"-;",
-	"OPQ,PSG Stereo,Mono,ABC,ACB;",                  // status[26:25]: YM2149 pan: Mono / A-left B-centre C-right / A-left C-centre B-right
-	"-;",
-	"OK,SSP Monitor,Off,On;",                        // status[20]: SSP (System Support Processor) enable (osd_ok); Off = indistinguishable from absent
-	"OM,SSP Serial Escape,Off,On;",                  // status[22]: escape byte on the selected serial port enters the SSP monitor (OM)
-	"OO,SSP Console,Serial,Video;",                  // status[24]: where "Enter SSP Monitor" puts the monitor console (R44)
-	"RL,Enter SSP Monitor;",                         // status[21]: trigger (closes the OSD): park the Z80 and enter the monitor, OM not needed (R44)
-	"FC6,MRZ,SSP Monitor ROM;",                       // index 6: SSP monitor ROM image -> ssp_top MROM (128 KiB; never SDRAM, never resets the Z-80)
-	"FC7,*,SSP Source File;",                         // index 7: any file -> SDRAM window for SSP Forth (resets nothing)
-	"OU,SSP Autoload,Off,On;",                       // status[30]: the SSP monitor loads block 0 of each new source file
-	"TN,Reset SSP;",                                 // status[23]: pulse -> ~1 ms RV core reset (host hatch)
-	"-,CPU Held in Reset until ROM image loaded;",
+	"H0-,Load a Boot ROM to start;",                  // status_menumask[0]: hidden once a boot image is loaded
 	"R0,Reset;",                                     // status[0]: OSD Reset (CPU reset only; keeps loaded image)
+
+	"P1RL,Enter SSP Monitor;",                       // status[21]: trigger (closes the OSD): park the Z80 and enter the monitor, OM not needed
+	"P1OO,SSP Console,Serial,Video;",                // status[24]: where "Enter SSP Monitor" puts the monitor console
+	"P1-;",
+	"P1OK,SSP Enable,Off,On;",                       // status[20]: SSP (System Support Processor) enable (osd_ok); Off = indistinguishable from absent
+	"P1OM,Serial Escape,Off,On;",                    // status[22]: escape byte on the selected serial port enters the SSP monitor
+	"P1OU,SSP Autoload,Off,On;",                     // status[30]: the SSP monitor loads block 0 of each new source file
+	"P1-;",
+	"P1TN,Reset SSP;",                               // status[23]: pulse -> ~1 ms RV core reset (host hatch)
+
+	"P2OC,Serial Port,Console,User Port;",           // status[12]
+	"P2O9B,Baud Rate,115200,38400,19200,9600,4800,2400;", // status[11:9]
+	"P2OE,Flow Control,None,RTS/CTS;",               // status[14]
+	"P2OR,ESP Link,Off,Loopback Test;",              // status[27]: MuxLink on USER_IO[2]/[3] (doc/MUXLINK_DESIGN.md); byte echo for the electrical test
+	"P2-;",
+	"P2OPQ,PSG Stereo,Mono,ABC,ACB;",                // status[26:25]: YM2149 pan: Mono / A-left B-centre C-right / A-left C-centre B-right
+	"P2-;",
+	"P2OGJ,Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
+	"P2OST,Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
+	"P2-;",
+	"P2OD,Boot Load Target,SDRAM,Block RAM;",        // status[13]: 0=BIN->SDRAM (default), 1=BIN->block RAM (debug, manual load only; NOT valid with "FC" auto-load)
 	"V,v",`BUILD_DATE
 };
 
@@ -423,13 +435,14 @@ parameter CONF_STR = {
 // 0         1         2         3          4         5         6   
 // 01234567890123456789012345678901 23456789012345678901234567890123
 // 0123456789ABCDEFGHIJKLMNOPQRSTUV 0123456789ABCDEFGHIJKLMNOPQRSTUV
-// X     XXXXXXX XX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 = Reset after Mount)
-// bits 16-19 = Front Panel Profile ("OGJ"): 0 = Software, 1..8 = profile 0..7
-// bit 20 = SSP Monitor enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = SSP Serial Escape ("OM"),
+// X     XXXXXXX XX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
+//                       a saved configuration from an earlier core: do not reuse it without a new default)
+// bits 16-19 = Panel Profile ("OGJ"): 0 = Software, 1..8 = profile 0..7
+// bit 20 = SSP Enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = Serial Escape ("OM"),
 // bit 23 = Reset SSP (trigger "TN"), bit 24 = SSP Console Serial/Video ("OO")
 // bits 25-26 = PSG Stereo ("OPQ"): 0 = Mono, 1 = ABC, 2 = ACB (3 unused, treated as Mono)
-// bit 27 = User Port ESP Link ("OR")
-// bits 28-29 = Front Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
+// bit 27 = ESP Link ("OR")
+// bits 28-29 = Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -449,6 +462,7 @@ wire  [7:0] sd_buff_dout;
 wire  [7:0] sd_buff_din[1];
 wire        sd_buff_wr;
 wire        img_mounted;
+wire        boot_image_loaded;  // hides the OSD line "Load a Boot ROM to start"
 wire        img_readonly;
 wire [63:0] img_size;
 
@@ -493,6 +507,8 @@ hps_io #(
 	.sd_buff_dout(sd_buff_dout),
 	.sd_buff_din(sd_buff_din),
 	.sd_buff_wr(sd_buff_wr),
+
+	.status_menumask({15'd0, boot_image_loaded}),
 
 	.img_mounted(img_mounted),
 	.img_readonly(img_readonly),
@@ -567,9 +583,9 @@ reg  [1:0] reset_s = 2'b11;
 always @(posedge clk_sys) reset_s <= {reset_s[0], RESET};
 wire       RESET_sync = reset_s[1];
 
-// R47: the SSP monitor's RESET SYSTEM (ssp_top.sys_rst_req, from CTRL.SYS_RST_REQ)
-// shares this self-clearing ~65 ms stretch with Reset-after-Mount.  The stretch
-// is deliberately NOT cleared by reset_sys (which it itself raises), so a
+// The SSP monitor's RESET SYSTEM (ssp_top.sys_rst_req, from CTRL.SYS_RST_REQ)
+// starts this self-clearing stretch of 65536 clocks (about 1.3 ms).  It is
+// deliberately NOT cleared by reset_sys (which it itself raises), so a
 // one-clock request holds the whole core in reset for the full count; the SSP
 // is reset by it too (ssp_top.rst_n = ~reset_sys), which drops the request, so it
 // cannot re-fire.  Boot image, mounts and SDRAM contents survive (bin_loaded and
@@ -577,18 +593,18 @@ wire       RESET_sync = reset_s[1];
 // the same request.
 wire ssp_sys_rst_req;
 
-reg reset_from_mount = 0;
+reg ssp_sys_reset = 0;
 reg [15:0] reset_counter = 0;
 
 always @(posedge clk_sys) begin
-    if((img_mounted & status[15]) | ssp_sys_rst_req) begin
-        reset_from_mount <= 1;
+    if(ssp_sys_rst_req) begin
+        ssp_sys_reset <= 1;
         reset_counter <= 0;
-    end else if(reset_from_mount) begin
+    end else if(ssp_sys_reset) begin
         if(reset_counter < 16'hffff)
             reset_counter <= reset_counter + 1;
         else
-            reset_from_mount <= 0;
+            ssp_sys_reset <= 0;
     end
 end
 
@@ -609,6 +625,7 @@ end
 // so a hard reset that is still held when a download completes cannot wipe
 // the freshly set flag.
 reg        bin_loaded = 1'b0;
+assign     boot_image_loaded = bin_loaded;
 reg        ioctl_download_d = 1'b0;
 reg        hard_reset_d = 1'b0;
 reg        dl_reset_stretch = 1'b0;
@@ -651,7 +668,7 @@ end
 // runs whether or not a Z-80 boot image has been loaded.
 // (buttons[1], the user button, resets the CPU only, like OSD Reset.)
 wire dl_guest  = ioctl_download & ~dl_is_mrom & ~dl_is_file;   // downloads that own the Z-80 side
-wire reset_sys = RESET_sync | status[0] | buttons[1] | reset_from_mount
+wire reset_sys = RESET_sync | status[0] | buttons[1] | ssp_sys_reset
                | dl_guest | dl_reset_stretch;
 
 // A menu launcher (.mgl) loads several files in a row.  Hold the Z-80 (not
@@ -682,7 +699,7 @@ wire reset     = reset_sys | ~bin_loaded | boot_hold;
 // first download byte would never complete, ioctl_wait would stay asserted
 // and the HPS would hang in its first transfer. The controller still
 // initializes itself at configuration (power-up) and on a genuine hard
-// RESET (core reload); OSD Reset, the user button and Reset after Mount only
+// RESET (core reload); OSD Reset, the user button and the SSP's system reset only
 // reset the CPU.
 wire sdram_init_reset = RESET_sync;
 
@@ -1392,7 +1409,7 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
 // D-40: the SSP console follows the OSD serial-port selection, so ssp_top sits
 // AFTER the port-select mux: snac_rxd is the selected port's RX pin, snac_txd
 // is the selected port's TX (monitor output, or the Z80's TX passed through),
-// and the Z80 ACIA hangs off z80_rxd/z80_txd. With "SSP Monitor" Off
+// and the Z80 ACIA hangs off z80_rxd/z80_txd. With "SSP Enable" Off
 // (status[20]=0) ssp_top is a bit-transparent wire in both directions (P-B,
 // R-43). RTS/CTS flow control stays Z80-only (the SSP UART has none, R4).
 // "Reset SSP" (status[23], a trigger item): stretch the pulse to ~1.3 ms so the
