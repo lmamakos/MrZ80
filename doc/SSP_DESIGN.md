@@ -1067,7 +1067,7 @@ existing vent + `JP $0000` (the `G 0` machinery, no new RTL): the T80 only; the
 MMU map, peripherals, SDRAM and the SSP itself keep their state. *Reset System*
 is `CTRL.SYS_RST_REQ` (bit 10; `STATUS.SYS_RST`, bit 22, reads it back) ->
 `ssp_top.sys_rst_req` -> one more set-condition of the self-clearing
-`reset_from_mount` stretch in `MrZ80.sv` (65,535 clk ~ 65 ms; the same latch
+`reset_from_mount` stretch in `MrZ80.sv` (65,536 clk ~ 1.3 ms at 50 MHz; the same latch
 Reset-after-Mount uses, deliberately not cleared by the reset it raises). It
 feeds `reset_sys`, so the T80, peripherals, MMU, SDRAM client FSM, front panel,
 terminals **and `ssp_top` itself** restart; `bin_loaded`, mounts, the SDRAM
@@ -3032,7 +3032,8 @@ needs the Z80 parked, **no RTL change**; `G aaaa`'s launch tail is factored into
 `ctr`/`ctr_eff` to 11 bits (write lane 1 takes `w1[2:0]`) and drives
 `sys_rst_req = ctr_eff[SYS_RST_REQ]`, passed through `ssp_top`; `MrZ80.sv` ORs the
 new `ssp_sys_rst_req` net into the set condition of the existing self-clearing
-`reset_from_mount` latch (65,535 `clk_sys` ≈ 65 ms — the same stretch
+`reset_from_mount` latch (65,535 `clk_sys` ≈ 65 ms [R47 erratum: 1.3 ms at 50 MHz,
+here and wherever this log says 65 ms] — the same stretch
 Reset-after-Mount uses), which feeds `reset_sys`: the T80, peripherals, MMU, SDRAM
 client FSM, front panel, terminals **and `ssp_top` itself** restart. `bin_loaded`,
 the mounts, the SDRAM controller and the SDRAM contents survive, so the loaded boot

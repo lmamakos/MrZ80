@@ -1126,7 +1126,7 @@ not by the SSP firmware.
   off during the sequence), `U [aaaa [n]]` unassemble, `T [n] [R]` instruction history
   (see below), `PHY`/`LOG` address mode,
   `RESET CPU` (Z80 only: the vent + `JP $0000`; MMU and peripherals untouched) and
-  `RESET SYSTEM` (whole core ~65 ms, the SSP too, boot image and SDRAM kept: the
+  `RESET SYSTEM` (whole core ~1.3 ms, the SSP too, boot image and SDRAM kept: the
   OSD **Reset** depth), `F` raw Forth, `?` help.  Every command also answers to a
   unique prefix of its name; `RESET` must be spelled out and takes a target.
 * **Addressing:** logical (the Z80's MMU-translated 64 KB view, the default) or,

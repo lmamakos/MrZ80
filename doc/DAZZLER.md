@@ -433,7 +433,7 @@ Both modes use exactly 16 bytes per quadrant row, which is what makes the
 
 Reset wiring gives the intended semantics for free: `N_RESET` is
 `~(reset_sys | ~bin_loaded)` — the **system** domain. OSD Reset /
-`RESET SYSTEM` (~65 ms, R47) therefore clears enable, registers and the FB
+`RESET SYSTEM` (~1.3 ms) therefore clears enable, registers and the FB
 RAM; the monitor's `RESET CPU` (vent + trampoline) does not touch the
 Dazzler, so the picture survives a CPU reset exactly as it survived a
 CPU-reset on the original board.

@@ -859,7 +859,7 @@ but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
 | `BC [n]` | Clear breakpoint slot `n`, or all four. |
 | `PANEL …` | **Virtual front panel** — a stand-in for the (not-yet-built) panel board: `PANEL ON`/`OFF`, `PANEL SW xxxxxxxx` (32 toggles), levers by name (`PANEL EXAMINE`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+` … `F9-`), `PANEL ENC` / `PUSH` / `ESC` (encoder and escape toggle). Each lever shows the panel engine's result line. |
 | `RESET CPU` | Reset the **Z80 only** (its own `/RESET`: restarts at `$0000`; the MMU map, peripherals and memory keep their state). |
-| `RESET SYSTEM` | Reset the **whole core** for ~65 ms, monitor included — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts; type the escape again to get the monitor back. |
+| `RESET SYSTEM` | Reset the **whole core** for ~1.3 ms, monitor included — the same depth as the OSD **Reset** item. The boot image and SDRAM contents survive, so the loaded image restarts; type the escape again to get the monitor back. |
 | `F` | Leave to the raw Mecrisp **Forth** the monitor is written in (`mon` re-enters the monitor). |
 | `?` / `H` | Help. |
 

@@ -278,7 +278,7 @@ PC=00E9 SP=FFFE AF=0044 BC=0000 DE=0000 HL=00C3
 | `MAP` | The four MMU frames and the physical pages they map |
 | `PHY` / `LOG` | Examine/deposit by **28-bit physical** SDRAM address (`0000000`–`7FFFFFF`, bypassing the MMU) or by the Z80's logical address |
 | `RESET CPU` | Reset the **Z80 only** (the CPU's own `/RESET`: it restarts at `$0000`; the MMU map, peripherals and memory keep their state) |
-| `RESET SYSTEM` | Reset the **whole core** for ~65 ms, monitor included (the same depth as the OSD **Reset** item): peripherals, MMU and the Z80 start over, and the front-panel profile returns to its default; the loaded boot image and the SDRAM contents survive, so the boot image restarts. Type `^]` again afterwards to re-enter the monitor |
+| `RESET SYSTEM` | Reset the **whole core** for ~1.3 ms, monitor included (the same depth as the OSD **Reset** item): peripherals, MMU and the Z80 start over, and the front-panel profile returns to its default; the loaded boot image and the SDRAM contents survive, so the boot image restarts. Type `^]` again afterwards to re-enter the monitor |
 | `F` | Leave to the raw Forth the monitor is written in |
 
 The one-letter forms above are the short names; every command also answers to

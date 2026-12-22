@@ -218,7 +218,7 @@ with post-fit runs).
   not the real one.** `sim/ssp/p1a_sim_top.v` models the `reset_from_mount`
   stretch; `sim/check_seam.py` guards statically that the real net sets that
   latch, that `reset_sys` contains it and that `ssp_top.rst_n = ~reset_sys`.
-  The ~65 ms stretch on the board (65,535 `clk_sys`) and the auto-restart of the
+  The ~1.3 ms stretch on the board (65,535 `clk_sys`) and the auto-restart of the
   loaded image are hardware-only until the owner runs them.
 - **R47 `RESET SYSTEM`'s failure path deafens the monitor for 100 ms** (a
   `TICK_US` busy wait, because there is no timer/IRQ for it). On the p1a lane the
@@ -350,7 +350,7 @@ Owner priorities from P1a first light (R35), with status:
   green (`ESC[1;32m`), everything the monitor prints bright blue (`ESC[1;34m`),
   `ESC[0m` before the console is handed back.
 - **(h)** Reset controls from the monitor → **built, simulation-green (R47)**:
-  `RESET CPU` (Z80 only, no new RTL) and `RESET SYSTEM` (whole core, ~65 ms,
+  `RESET CPU` (Z80 only, no new RTL) and `RESET SYSTEM` (whole core, ~1.3 ms,
   via `CTRL.SYS_RST_REQ`), plus unique-prefix matching for every command.
   Awaiting the owner's hardware check. The front-panel F6 pair gets the same two
   functions later (P2) — contract in `SSP_DESIGN.md` §7.3, switch map §11.2.
@@ -522,7 +522,7 @@ data (confirm in the R-41 bench). Rules to fold into the design **before** RTL:
 ### 4.4 Monitor resets (R47): built, and owner-checked on hardware (2026-11-06)
 
 `RESET CPU` (Z80 only, reuses the `G 0` vent — no new RTL) and `RESET SYSTEM`
-(`CTRL.SYS_RST_REQ` → `MrZ80.sv`'s `reset_from_mount` stretch ≈ 65 ms, the OSD
+(`CTRL.SYS_RST_REQ` → `MrZ80.sv`'s `reset_from_mount` stretch ≈ 1.3 ms, the OSD
 **Reset** depth) are built, along with unique-prefix matching for every command
 (`SSP_DESIGN.md` §10.2b, log §17 R47). Simulation is green and mutation-tested,
 and **the owner ran the checklist below on hardware on 2026-11-06 with the new
@@ -537,11 +537,11 @@ the `RESET CPU` half):
    the boot code; MMU map still there (`MAP`), ports still answer (`I`), memory
    contents unchanged. `^]` gets the monitor back.
 3. `RESET CPU` again, same result.
-4. `RESET SYSTEM` → `SYSTEM RESET`, output stops ~65 ms, the boot image runs again on
+4. `RESET SYSTEM` → `SYSTEM RESET`, output stops for the reset (~1.3 ms), the boot image runs again on
    its own (no re-mount); `^]` re-enters the monitor; `MAP`/`I`/`E` still work.
    Expect the front-panel profile to be back at its default (the panel RAM
    re-initialises on any reset, as it does after OSD **Reset**), and the image's
-   own start-up clean after the 65 ms stretch.
+   own start-up clean after the 1.3 ms stretch.
 5. Refusals: `RESET` → `? RESET: CPU SYSTEM`; `RES` → `? RES: RESET`;
    `RE` → `? RE: REGISTERS RESET`; `RESET X`, `RESET CPUX`, `RESET S 5`, `RXYZ`,
    `B` → `?`; nothing restarts.
