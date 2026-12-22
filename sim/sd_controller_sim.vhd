@@ -63,14 +63,27 @@
 --    b5     Block Busy
 --    b4     Init Busy
 --    b3     Unused. Read 0
---    b2     Unused. Read 0
+--    b2     Last command failed: the card rejected it, or did not answer in
+--           time (the card is then initialised again, so b4 is set until a
+--           card is ready).  Cleared by the next command.
 --    b1     Unused. Read 0
 --    b0     Unused. Read 0
 --
 -- SDCONTROL (WO)
 --    b7:0   0x00 Read block
 --           0x01 Write block
+--           0x02 Read capacity: 4 bytes, the number of 512-byte blocks,
+--                least significant byte first
 --
+-- The capacity comes from the card's CSD register (CMD9), decoded here for
+-- SDSC and SDHC/SDXC cards.  hps_blockdev has the same command.
+--
+-- To read the capacity:
+-- Wait until SDSTATUS=0x80 (mask 0xF0)
+-- Write 2 to SDCONTROL
+-- Loop 4 times:
+--     Wait until SDSTATUS=0xE0 (mask 0xE0), read byte from SDDATA
+-- A controller without this command ignores it and SDSTATUS stays 0x80.
 --
 -- To read a 512-byte block from the SDCARD:
 -- Wait until SDSTATUS=0x80 (ensures previous cmd has completed)
@@ -110,7 +123,11 @@ generic (
         -- through the FPGA pins and the board wiring (clock out, data back)
         -- has to fit in half a clock period.  At 25 MHz (20 ns) that does not
         -- work on a MiSTer I/O board: reads returned corrupt data.
-        constant HS_DIVIDER : integer := 4
+        constant HS_DIVIDER : integer := 4;
+        -- Longest wait for the card after initialisation, in FSM steps of
+        -- HS_DIVIDER clocks: 1 s (a card may take 100 ms to start a read and
+        -- 500 ms to finish a write).
+        constant DATA_TIMEOUT : integer := 12500000
 );
 port (
 	sdCS : out std_logic;
@@ -145,6 +162,8 @@ type states is (
 	read_block_cmd,
 	read_block_wait,
 	read_block_data,
+	capacity_data,
+	error_clocks,
 	send_cmd,
 	send_regreq,
 	receive_ocr_wait,
@@ -178,6 +197,13 @@ signal status : std_logic_vector(7 downto 0) := x"00";
 
 signal block_read : std_logic := '0';
 signal block_write : std_logic := '0';
+signal block_capacity : std_logic := '0';	-- "read capacity" requested
+signal cap_xfer : std_logic := '0';		-- the read in progress is of the CSD
+signal csd_bl_len : unsigned(3 downto 0) := (others => '0');	-- READ_BL_LEN
+signal capacity : unsigned(31 downto 0) := (others => '0');
+signal cmd_error : std_logic := '0';
+signal token_bit : unsigned(2 downto 0) := (others => '0');	-- bit of the byte being waited for
+signal data_to : unsigned(23 downto 0) := (others => '0');
 signal block_start_ack : std_logic := '0';
 
 signal cmd_mode : std_logic := '1';
@@ -241,6 +267,8 @@ begin
 		when write_block_data => return x"14";
 		when write_block_byte => return x"15";
 		when write_block_wait => return x"16";
+		when capacity_data => return x"17";
+		when error_clocks => return x"18";
 		when others => return x"FF";
 	end case;
 end function;
@@ -342,12 +370,16 @@ begin
 		if init_busy='1' or block_start_ack='1' then
 			block_read <= '0';
 			block_write <= '0';
+			block_capacity <= '0';
 		elsif rising_edge(n_wr) then
 			if regAddr = "001" and dataIn = "00000000" then
 				block_read <= '1';
 			end if;
 			if regAddr = "001" and dataIn = "00000001" then
 				block_write <= '1';
+			end if;
+			if regAddr = "001" and dataIn = "00000010" then
+				block_capacity <= '1';
 			end if;
 		end if;
 	end process;
@@ -363,6 +395,9 @@ begin
 			HighSpeed <= '0';
 			rsp_to <= (others => '0');
 			retries <= (others => '0');
+			cmd_error <= '0';
+			block_busy <= '0';
+			data_to <= (others => '0');
 		elsif rising_edge(clk) and clkEn = '1' then
 
 			-- time how long a response takes while initialising
@@ -370,6 +405,13 @@ begin
 				rsp_to <= rsp_to + 1;
 			else
 				rsp_to <= (others => '0');
+			end if;
+
+			-- count the bits after R1, modulo 8
+			if state /= read_block_wait then
+				token_bit <= (others => '0');
+			elsif sclk_sig = '0' then
+				token_bit <= token_bit + 1;
 			end if;
 
 			case state is
@@ -460,7 +502,12 @@ begin
 					init_busy <= '0';
 					dout <= (others => '0');
 
-					if (block_read = '1') then
+					cap_xfer <= block_capacity;
+					if (block_read = '1' or block_write = '1' or block_capacity = '1') then
+						cmd_error <= '0';
+					end if;
+
+					if (block_read = '1' or block_capacity = '1') then
 						state <= read_block_cmd;
 						block_start_ack <= '1';
 					elsif (block_write='1') then
@@ -473,22 +520,51 @@ begin
 				when read_block_cmd =>
 					block_busy <= '1';
 					block_start_ack <= '0';
-					cmd_out <= x"ff" & x"51" & address & x"ff";     -- CMD17 read single block
+					if (cap_xfer = '1') then
+						cmd_out <= x"ff4900000000af";	-- CMD9 SEND_CSD
+					else
+						cmd_out <= x"ff" & x"51" & address & x"ff";     -- CMD17 read single block
+					end if;
 					bit_counter := 55;
 					return_state <= read_block_wait;
 					state <= send_cmd;
 
-				-- wait until data token read (= 11111110)
+				-- wait until data token read (= 11111110).  A card that cannot
+				-- deliver the data (a block past its end, or an unreadable one)
+				-- sends an error token (= 0000xxxx) instead.  Bytes follow R1
+				-- without a gap, so the position of the first 0 tells which.
 				when read_block_wait =>
-					if (sclk_sig='0' and sdMISO='0') then
+					if (recv_data(6 downto 0) /= "0000000") or	-- R1: command rejected
+					   (sclk_sig='0' and sdMISO='0' and token_bit = 0) then	-- error token
+						byte_counter := write_data_size;
+						bit_counter := 7;
+						state <= error_clocks;
+					elsif (sclk_sig='0' and sdMISO='0') then
 						state <= receive_byte;
-						byte_counter := 513; -- data plus crc
+						if (cap_xfer = '1') then
+							byte_counter := 17; -- CSD plus crc
+						else
+							byte_counter := 513; -- data plus crc
+						end if;
 						bit_counter := 8; -- ???????????????????????????????
 						return_state <= read_block_data;
 					end if;
 					sclk_sig <= not sclk_sig;
 
 				when read_block_data =>
+					-- CSD byte n has just arrived when byte_counter = 17 - n.
+					-- recv_data is one bit ahead: the byte is in bits 8..1,
+					-- the ones before it above that.
+					if (cap_xfer = '1' and byte_counter = 12) then	-- byte 5
+						csd_bl_len <= unsigned(recv_data(4 downto 1));
+					elsif (cap_xfer = '1' and byte_counter = 7) then	-- bytes 6..10
+						if (sdhc = '1') then	-- (C_SIZE + 1) * 1024
+							capacity <= shift_left(resize(unsigned(recv_data(30 downto 9)), 32) + 1, 10);
+						else	-- (C_SIZE + 1) * 2^(C_SIZE_MULT + 2 + READ_BL_LEN - 9)
+							capacity <= shift_left(resize(unsigned(recv_data(34 downto 23)), 32) + 1,
+								to_integer(resize(unsigned(recv_data(10 downto 8)), 4) + csd_bl_len - 7));
+						end if;
+					end if;
 					if (byte_counter = 1) then -- crc byte 1 - ignore
 						byte_counter := byte_counter - 1;
 						return_state <= read_block_data;
@@ -496,7 +572,11 @@ begin
 						state <= receive_byte;
 					elsif (byte_counter = 0) then -- crc byte 2 - ignore
 						bit_counter := 7;
-						return_state <= idle;
+						if (cap_xfer = '1') then
+							return_state <= capacity_data;
+						else
+							return_state <= idle;
+						end if;
 						state <= receive_byte;
 					elsif (sd_read_flag /= host_read_flag) then
 						state <= read_block_data; -- stay here until previous byte read
@@ -505,6 +585,37 @@ begin
 						return_state <= read_block_data;
 						bit_counter := 7;
 						state <= receive_byte;
+					end if;
+
+				-- After an error the card needs clocks to finish its response
+				-- and get ready: a command sent straight after an error token
+				-- fails.  Give it as many as a whole block takes, with MOSI
+				-- high, and only then report the error.
+				when error_clocks =>
+					if (sclk_sig = '1') then
+						if (bit_counter /= 0) then
+							bit_counter := bit_counter - 1;
+						elsif (byte_counter /= 0) then
+							byte_counter := byte_counter - 1;
+							bit_counter := 7;
+						else
+							cmd_error <= '1';
+							state <= idle;
+						end if;
+					end if;
+					sclk_sig <= not sclk_sig;
+
+				-- hand over the capacity, a byte each time the last was read
+				when capacity_data =>
+					if (sd_read_flag = host_read_flag) then
+						if (byte_counter = 4) then
+							state <= idle;
+						else
+							dout <= std_logic_vector(capacity(7 downto 0));
+							capacity <= x"00" & capacity(31 downto 8);
+							sd_read_flag <= not sd_read_flag;
+							byte_counter := byte_counter + 1;
+						end if;
 					end if;
 
 				when send_cmd =>
@@ -560,7 +671,7 @@ begin
 						if (bit_counter = 0) then
 							state <= return_state;
 							-- if real data received then flag it (byte counter = 0 for both crc bytes)
-							if return_state= read_block_data and byte_counter > 0 then
+							if return_state= read_block_data and byte_counter > 0 and cap_xfer = '0' then
 								sd_read_flag <= not sd_read_flag;
 								dout <= recv_data(7 downto 0);
 							end if;
@@ -580,9 +691,15 @@ begin
 					state <= send_cmd;
 
 				when write_block_init =>
-					cmd_mode <= '0';
-					byte_counter := write_data_size;
-					state <= write_block_data;
+					if (recv_data(6 downto 0) /= "0000000") then	-- R1: command rejected
+						byte_counter := write_data_size;
+						bit_counter := 7;
+						state <= error_clocks;
+					else
+						cmd_mode <= '0';
+						byte_counter := write_data_size;
+						state <= write_block_data;
+					end if;
 
 				when write_block_data =>
 					if byte_counter = 0 then
@@ -634,6 +751,22 @@ begin
 					state <= idle;
 			end case;
 
+			-- waited too long for the card after initialisation (it was removed,
+			-- say): report an error and look for a card again
+			if init_busy = '0' and (state = receive_byte_wait or
+			   state = read_block_wait or state = write_block_wait) then
+				data_to <= data_to + 1;
+				if data_to = DATA_TIMEOUT then
+					cmd_error <= '1';
+					block_busy <= '0';
+					init_busy <= '1';
+					HighSpeed <= '0';
+					state <= rst;
+				end if;
+			else
+				data_to <= (others => '0');
+			end if;
+
 			-- no response while initialising: start the init sequence over
 			if (state = receive_byte_wait or state = receive_ocr_wait)
 			   and init_busy = '1' and rsp_to = "111111111111111" then
@@ -652,6 +785,7 @@ begin
 	status(6) <= '0' when host_read_flag=sd_read_flag else '1'; -- rx byte ready when not equal
 	status(5) <= block_busy;
 	status(4) <= init_busy;
+	status(2) <= cmd_error;
 
 	-- Make sure the drive LED is on for a visible amount of time
 	ctl_led: process (clk, block_busy,init_busy)

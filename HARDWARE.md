@@ -337,7 +337,7 @@ physical card inserted `sd_controller` stays in its initialisation state
 | Offset | Read | Write | Notes |
 |--------|------|-------|-------|
 | 0 | DATA | DATA | Sequential byte stream of the current block |
-| 1 | STATUS | CONTROL | Control: `0x00` = read block, `0x01` = write block |
+| 1 | STATUS | CONTROL | Control: `0x00` = read block, `0x01` = write block, `0x02` = read capacity |
 | 2 | - | LBA0 | block number bits 7:0 |
 | 3 | - | LBA1 | block number bits 15:8 |
 | 4 | - | LBA2 | block number bits 23:16 |
@@ -345,7 +345,8 @@ physical card inserted `sd_controller` stays in its initialisation state
 | 6 | SIZE1 | - | bits 15:8 |
 | 7 | SIZE2 | - | bits 23:16 |
 
-The SPI controller has no size registers. Its registers 5-7 are read-only
+The SPI controller has no size registers; use the read-capacity command,
+which works the same on both devices. Its registers 5-7 are read-only
 diagnostics that show where an initialisation that does not finish is stuck:
 
 | Offset | Read (SPI SD card only) |
@@ -376,7 +377,7 @@ STATUS bits:
 | 5 | block busy | block busy (command in progress / waiting for the HPS) |
 | 4 | **init busy** (card being initialised, or absent) | **no image mounted** |
 | 3 | 0 | image is **read-only** |
-| 2 | 0 | last command was **rejected** (no image, LBA >= size, which includes any nonzero LBA3, or a write to a read-only image); cleared by the next accepted command |
+| 2 | last command **failed**: the card rejected it, sent an error code instead of the data, or did not answer within a second; cleared by the next command | last command was **rejected** (no image, LBA >= size, which includes any nonzero LBA3, or a write to a read-only image); cleared by the next accepted command |
 | 1:0 | 0 | 0 |
 
 Typical HPS block device status values: `0x90` no image, `0x80` idle (`0x88`
@@ -406,12 +407,38 @@ write block N:   wait STATUS = 0x80 (mask 0xF0)
                  512 times: wait STATUS = 0xA0 ; OUT DATA
                  (the device then writes the block; STATUS = 0x20 until it
                   has finished, then 0x80 again)
+read capacity:   wait STATUS = 0x80 (mask 0xF0)
+                 OUT CONTROL, 0x02
+                 4 times: wait STATUS = 0xE0 (mask 0xE0) ; IN DATA
 ```
+
+**Read capacity** returns the number of 512-byte blocks as four bytes, least
+significant first. The SPI controller works it out from the card's CSD
+register, for SDSC and SDHC/SDXC cards alike. The HPS block device returns the
+size of the mounted image, which saturates at `0xFFFFFF` blocks like
+`SIZE0..2`. Read all four bytes: the device stays busy until the last one is
+taken. FPGA builds without this command ignore it and stay at STATUS `0x80`,
+so software that sees bit 5 clear and bit 2 clear right after the command
+should treat the size as unknown.
+
+**A card that stops answering.** If the card gives no response, no data, or
+never finishes a write within one second, the SPI controller sets STATUS bit 2
+and initialises the card again. STATUS is `0x94` until a card is ready and
+`0x84` after that, so a card that was pulled out and put back is picked up
+without a reset.
+
+**Blocks the card cannot deliver.** A card can refuse a read or write command
+outright, or accept a read and then send an error code instead of the data,
+for an unreadable block or one past the end of the card. Either way the
+controller stops and sets STATUS bit 2 (`0x84`). The controller does not check
+block numbers itself, and what a card does past its end varies, so drivers
+must check the block number against the capacity. A failure the card reports
+after receiving the data of a write is not detected.
 
 The HPS block device keeps the STATUS read/write-ready bits set for the
 whole block, so after the first status check the 512 bytes can be moved
-with `INIR` / `OTIR` (the SPI controller needs a status check per byte). A
-rejected command leaves the device idle with bit 2 set, so after issuing a
+with `INIR` / `OTIR` (the SPI controller needs a status check per byte). On
+either device a rejected command leaves the device idle with bit 2 set, so after issuing a
 command wait for `0xE0`/`0xA0` *or* for bit 2 to get set; do not wait for
 `0xE0` alone. Completed transfers with bit 2 clear show STATUS `0x80`.
 
@@ -451,7 +478,7 @@ the board's SD socket is wired and on how the MiSTer framework (`sys/sys_top.v`)
 routes it, which differs between I/O boards. The options below are set when the
 FPGA image is built (`MrZ80.qsf`, `sys/sys_top.v`, `Components/SDCARD/sd_controller.vhd`);
 rebuild with `tools/build.sh` after changing them. `testing/sdcardtest.asm` prints
-the controller's diagnostics (`MISO`, `CS`, `SCLK`, `SDHC`, `CD`, init restarts)
+the card's capacity and the controller's diagnostics (`MISO`, `CS`, `SCLK`, `SDHC`, `CD`, init restarts)
 and is the way to check a configuration.
 
 #### Which configuration do I need?

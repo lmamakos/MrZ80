@@ -192,6 +192,20 @@ begin
 
 		variable d : integer;
 		variable e : integer;
+
+		-- the capacity command; idle is the STATUS expected before and after
+		procedure capacity(idle : integer; exp : integer; what : string) is
+			variable v : unsigned(31 downto 0);
+		begin
+			io_write(1, 2);
+			for i in 0 to 3 loop
+				expect_status(idle + 16#60#, what & ": capacity byte ready");
+				io_read(0, d);
+				v(8*i+7 downto 8*i) := to_unsigned(d, 8);
+			end loop;
+			expect_status(idle, what & ": idle after capacity");
+			assert v = to_unsigned(exp, 32) report what & ": capacity" severity failure;
+		end procedure;
 	begin
 		tick(5);
 		n_reset <= '1';
@@ -206,12 +220,18 @@ begin
 		expect_status(16#94#, "unmounted cmd rejected");
 		assert hps_reads = 0 report "HPS read with no image" severity failure;
 
+		io_write(1, 2);
+		tick(10);
+		expect_status(16#94#, "unmounted capacity cmd rejected");
+
 		-- 2. mount a 4-block image
 		mount(to_unsigned(NBLK*512, 64), '0');
 		expect_status(16#80#, "mounted idle");
 		io_read(5, d);  assert d = NBLK mod 256 report "size0" severity failure;
 		io_read(6, d);  assert d = 0 report "size1" severity failure;
 		io_read(7, d);  assert d = 0 report "size2" severity failure;
+
+		capacity(16#80#, NBLK, "small image");
 
 		-- 3. read block 2
 		set_lba(2);
@@ -309,9 +329,19 @@ begin
 		assert last_lba = x"00000002" report "LBA3 not cleared by reset" severity failure;
 		tick(200);
 
+		-- 6b. capacity: after transfers, abandoned by a CPU reset, floppy size
+		capacity(16#80#, NBLK, "after transfers");
+		io_write(1, 2);
+		io_read(0, d);
+		n_reset <= '0';  tick(4);  n_reset <= '1';  tick(4);
+		expect_status(16#80#, "idle after reset in capacity cmd");
+		mount(to_unsigned(1474560, 64), '0');
+		capacity(16#80#, 2880, "1.44 MB image");
+
 		-- 7. read-only image: writes rejected, reads ok
 		mount(to_unsigned(NBLK*512, 64), '1');
 		expect_status(16#88#, "read-only mounted");
+		capacity(16#88#, NBLK, "read-only image");
 		set_lba(1);
 		io_write(1, 1);
 		tick(10);
@@ -323,6 +353,8 @@ begin
 		io_read(5, d);  assert d = 255 report "sat size0" severity failure;
 		io_read(6, d);  assert d = 255 report "sat size1" severity failure;
 		io_read(7, d);  assert d = 255 report "sat size2" severity failure;
+
+		capacity(16#80#, 16#FFFFFF#, "over 8 GB");
 
 		-- 9. exact 2 GB image: 4M blocks = $400000
 		mount(shift_left(to_unsigned(1, 64), 31), '0');

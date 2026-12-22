@@ -328,8 +328,8 @@ these are the storage drivers each provides. A sector driver moves one
 | `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone | sector of the mounted disk image (ports 90h-97h) |
 | `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone | sector of the SD card (ports 88h-8Fh) |
 | `IMGSIZE` | `-- ud` | standalone | sectors in the mounted image, 0 if none |
+| `SDSIZE` | `-- ud` | standalone | sectors on the SD card, 0 if there is no card or its size is unknown |
 | `RDSIZE` | `-- ud` | standalone | sectors in the RAM disk |
-| `NOSIZE` | `-- 0 0` | standalone | the size of a device that cannot report it |
 | `CPMSEC@` `CPMSEC!` | `ud addr -- ior` | CP/M | sector of the block file |
 | `CPMSIZE` | `-- ud` | CP/M | sectors in the block file |
 

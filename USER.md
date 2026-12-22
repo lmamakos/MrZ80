@@ -426,7 +426,7 @@ card-detect and forces the SD routing); the configuration tested on hardware is
 a QMTech DE10-Nano clone. If the card is not seen:
 
 - run **`diags/sdcardtest.bin`** as a boot image — it prints the
-  controller's diagnostics (MISO/CS/SCLK levels, SDHC flag, card-detect, init
+  card's capacity and the controller's diagnostics (MISO/CS/SCLK levels, SDHC flag, card-detect, init
   restarts);
 - consult `HARDWARE.md`, "FPGA build options for the SPI SD card socket", for
   the board table and the slide-switch rules.
@@ -438,11 +438,10 @@ a QMTech DE10-Nano clone. If the card is not seen:
 > than the SD socket, that takes a differently configured build of the core
 > (`HARDWARE.md` has the board table).
 
-One software caveat: a read past the end of a real card hangs the SPI
-controller until reset — disk drivers should never ask for blocks beyond the
-card's capacity. The controller cannot tell software how big the card is, so
-RomWBW's driver assumes a 32 GB card. With a smaller one, stay within its real
-size, or rebuild RomWBW with `MRZ80SD1BLKS` set to match it.
+Software can ask how big the card is, and RomWBW and CamelFORTH both do, so you
+don't need to configure its size. If you pull the card out while the machine is
+running, disk accesses report an error; put a card back in and it is picked up
+again without a reset. Finish any writing before you pull it.
 
 ### 8.3 RAM disk (8MB Disk Image)
 

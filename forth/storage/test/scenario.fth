@@ -4,7 +4,7 @@
 \ Units: 0 fixed (RAM disk); 1 a disk image made by forthdisk.py
 \ (3 slices; slice 1 holds text.fth from block 0, slice 2 two blocks
 \ written by check.py: block 0 loads block 1, which has an error);
-\ 2 a blank 20 MB disk whose size the driver does not know.
+\ 2 a blank 20 MB disk: room for 2 slices, not 3.
 DECIMAL
 DEPTH .
 .UNITS
@@ -39,6 +39,7 @@ VOL.
 3 2 MKPART
 2 NEWMBR
 2 NEWMBR
+3 2 MKPART
 2 2 MKPART
 .UNITS
 2 2 MKPART

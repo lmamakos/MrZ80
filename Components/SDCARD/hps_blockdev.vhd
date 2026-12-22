@@ -12,7 +12,7 @@
 --
 --    0   DATA     R/W  sector data, sequential (auto-advancing)
 --    1   STATUS   R    see below
---    1   CONTROL  W    $00 = read block, $01 = write block
+--    1   CONTROL  W    $00 = read block, $01 = write block, $02 = read capacity
 --    2   LBA0     W    block number bits  7:0
 --    3   LBA1     W    block number bits 15:8
 --    4   LBA2     W    block number bits 23:16
@@ -42,6 +42,13 @@
 --    wait STATUS = $80; write LBA0..3; write $01 to CONTROL;
 --    512 times: wait STATUS = $A0, write DATA.  (device then writes the
 --    block to the image; STATUS = $20 while that completes, then $80)
+--
+-- To read the capacity (the same command as sd_controller):
+--    wait STATUS = $80 (mask $F0); write $02 to CONTROL;
+--    4 times: wait STATUS = $E0 (mask $E0), read DATA.
+--    The bytes are the image size in 512-byte blocks, least significant
+--    first; it saturates like SIZE0..2. Rejected if no image is mounted.
+--    A device without this command ignores it and STATUS stays $80.
 --
 -- Timing / clocking: everything runs on clk (clk_sys). The CPU strobes
 -- n_rd/n_wr are treated as ordinary synchronous signals (edge detected on
@@ -125,6 +132,8 @@ architecture rtl of hps_blockdev is
 	signal lba      : unsigned(31 downto 0) := (others => '0');
 	signal req_lba  : unsigned(31 downto 0) := (others => '0');
 	signal err      : std_logic := '0';
+	signal cap_xfer : std_logic := '0';      -- S_RD_DATA is handing over the capacity
+	signal data_q   : std_logic_vector(7 downto 0);
 
 	-- mounted image info (not cleared by CPU reset)
 	signal mounted  : std_logic := '0';
@@ -185,10 +194,16 @@ begin
 		status(2) <= err;
 	end process;
 
-	process(regAddr, ram_q, status, blocks, mounted)
+	data_q <= ram_q when cap_xfer = '0' else
+	          std_logic_vector(blocks(7 downto 0))   when ptr(1 downto 0) = 0 else
+	          std_logic_vector(blocks(15 downto 8))  when ptr(1 downto 0) = 1 else
+	          std_logic_vector(blocks(23 downto 16)) when ptr(1 downto 0) = 2 else
+	          x"00";
+
+	process(regAddr, data_q, status, blocks, mounted)
 	begin
 		case regAddr is
-			when "000" => dataOut <= ram_q;
+			when "000" => dataOut <= data_q;
 			when "001" => dataOut <= status;
 			when "101" => dataOut <= std_logic_vector(blocks(7 downto 0));
 			when "110" => dataOut <= std_logic_vector(blocks(15 downto 8));
@@ -251,7 +266,18 @@ begin
 				case state is
 
 					when S_IDLE =>
+						cap_xfer <= '0';
 						if wr_pulse = '1' and regAddr = "001" then
+							if dataIn = x"02" then
+								if mounted = '0' then
+									err <= '1';                -- rejected
+								else
+									err      <= '0';
+									ptr      <= (others => '0');
+									cap_xfer <= '1';
+									state    <= S_RD_DATA;
+								end if;
+							end if;
 							if dataIn = x"00" or dataIn = x"01" then
 								if mounted = '0' or lba >= (x"00" & blocks)
 								   or (dataIn = x"01" and readonly = '1') then
@@ -289,7 +315,7 @@ begin
 
 					when S_RD_DATA =>
 						if rd_end = '1' and rd_addr_q = "000" then
-							if ptr = 511 then
+							if ptr = 511 or (cap_xfer = '1' and ptr = 3) then
 								ptr   <= (others => '0');
 								state <= S_IDLE;
 							else

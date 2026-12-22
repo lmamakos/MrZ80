@@ -8,16 +8,15 @@
 ;   (the HPS image block device at 90h-97h) and is laid out the same way, but
 ;   it allows for the differences of the SPI controller:
 ;
-;     - There are NO size registers.  The card capacity cannot be read, so it
-;       is a build-time constant (CARD_MB, see below).
-;     - Reading or writing past the end of the card is NOT rejected: the
-;       controller waits forever for a data token and stays hung until the
-;       core is reset.  So the out-of-range test of blockdevtest is omitted
-;       and CARD_MB must not be larger than the real card.
+;     - There are no size registers; the capacity comes from command 02h.
+;       The tests stay within the first CARD_MB of the card (see below),
+;       except T8, which reads the card's last block.
+;     - FPGA builds without command 02h also hang, until the core is reset,
+;       on a read past the end of the card, so T8 is skipped on those.
 ;     - STATUS b4 is "init busy": the FPGA initialises the card after reset
 ;       and b4 stays set until that is done (forever if there is no card).
-;     - STATUS b3:b2 are always 0 (no read-only / rejected flags), so there
-;       is no error reporting at all: a card problem shows up as a timeout.
+;     - STATUS b3 (read-only) is always 0.  b2 is set if the card rejected
+;       the last command or did not answer it within a second.
 ;     - The read/write-ready bits are per BYTE.  The 512 bytes of a block
 ;       are normally moved with a status poll before each byte.  Writes are
 ;       ALWAYS polled here (the controller drops a byte written while b7 is
@@ -28,8 +27,9 @@
 ;         (80h).  If b4 stays set the program reports "no card", shows the
 ;         controller's diagnostic registers (where the init is stuck, the
 ;         live MISO level, the framework's card-detect) and stops.
-;     T2  states the capacity in use (from CARD_MB) and shows the controller's
-;         diagnostic registers +5..+7 (FSM state, SDHC flag, init restarts,
+;     T2  prints the card's capacity and how much of it is tested (at most
+;         CARD_MB), and shows the controller's diagnostic registers
+;         +5..+7 (FSM state, SDHC flag, init restarts,
 ;         card detect; FPGA builds before the diagnostics read 0 there)
 ;     T3  read block 0, one byte at a time, polling STATUS before each byte;
 ;         hex dump and MBR signature (55AAh) report
@@ -37,14 +37,17 @@
 ;         is informational: the Z-80 at 10 MHz is slower than the 25 MHz SPI
 ;         clock so it normally works.  If it does NOT match, the program
 ;         notes that and uses polled reads only for the rest of the run.
-;     T5  read the LAST block of CARD_MB (both ways if INIR is usable)
+;     T5  read the LAST block of the area being tested (both ways if INIR is usable)
 ;     T6  read blocks 1,2,4,8,... (each power of two below the capacity),
 ;         both ways if INIR is usable (exercises every LBA bit)
 ;     T7  block 0 read again after all of the above: must be unchanged
+;     T8  read the last block of the whole card (needs all 32 bits of the
+;         block number on a card over 8 GB), then the block after it, which
+;         the card should reject; block 0 must still read back after that
 ;   If everything passes the program asks whether to go on.
 ;
 ;   Phase 2 - WRITE tests (destructive, asks first):
-;     the NSECT (100) sectors at the top of CARD_MB are
+;     the NSECT (100) sectors at the end of the area being tested are
 ;       1. backed up to physical RAM at 400000h (read back and verified),
 ;       2. written with a per-sector pattern, then read back in the OPPOSITE
 ;          order and compared (catches cross-sector aliasing); done twice,
@@ -63,13 +66,10 @@
 ;   terminal (ports 80h/81h) and the serial console (82h/83h); answer the
 ;   prompt from either keyboard.
 ;
-; CARD CAPACITY (IMPORTANT)
-;   CARD_MB below is the card size in MiB (max 8191: the 24-bit block number
-;   reaches 8 GB).  The default is deliberately small (128 MiB) so the test
-;   is safe on any card.  Set it to the real size to test the whole card, or
-;   leave it small to confine the test to the start of the card.  If it is
-;   larger than the card the controller hangs; the program then reports a
-;   command timeout and the core must be reset.  Override it at build time:
+; AREA BEING TESTED
+;   CARD_MB below limits T5, T6 and the write test to the start of the card,
+;   in MiB (max 8191).  A smaller card is tested up to its real end.  The
+;   default is 128 MiB.  Override it at build time:
 ;       tools/z80asm.sh -D CARD_MB=7680 testing/sdcardtest.asm
 ;   Note a card holding a RomWBW image or DOS partitions has live data in
 ;   the area tested; the write test backs it up and restores it, but see the
@@ -85,7 +85,7 @@
 
 ; ---- configuration ---------------------------------------------------------
                 IFNDEF  CARD_MB
-CARD_MB         equ     128             ; card size in MiB (<= the real card!)
+CARD_MB         equ     128             ; test at most this much, in MiB
                 ENDIF
                 IF      CARD_MB GT 8191
                 CARD_MB_MUST_BE_AT_MOST_8191
@@ -113,6 +113,7 @@ SD_STAT         equ     089h            ;   read: status   write: command
 SD_LBA0         equ     08Ah
 SD_LBA1         equ     08Bh
 SD_LBA2         equ     08Ch
+SD_LBA3         equ     08Dh            ;   write only
 SD_DG5          equ     08Dh            ; diagnostics (read only): FSM state
 SD_DG6          equ     08Eh            ;   next step (identifies the command)
 SD_DG7          equ     08Fh            ;   pins / card detect / init retries
@@ -125,6 +126,7 @@ MMU_DAT         equ     0BCh            ; direct-access data port
 
 ; ---- sd_* error codes (V_ERRC) ---------------------------------------------
 E_BUSY          equ     1               ; device not idle at start
+E_REJ           equ     2               ; command failed (STATUS b2)
 E_CMDTMO        equ     3               ; no data ready after the command
 E_BYTETMO       equ     4               ; byte-ready timeout in poll mode
 E_END           equ     5               ; not idle after block
@@ -154,6 +156,7 @@ V_PRT           equ     3022h           ; 1  detailed mismatch lines printed
 V_FASTOK        equ     3023h           ; 1  1 = T4 showed INIR reads work
 V_SUM0          equ     3026h           ; 2  checksum of block 0 (T3)
 V_FMARK         equ     3028h           ; 2  failure count mark (pr_result)
+V_CAP           equ     302Ch           ; 4  card capacity, blocks (0 = unknown)
 
 ; ============================================================================
 start:
@@ -215,8 +218,31 @@ t1_ready:       in      a,(SD_STAT)
 t1_bad:         call    pr_fail
                 jp      p1_done
 
-; ---- T2: capacity (assumed) and FPGA diagnostics ---------------------------------
+; ---- T2: capacity and FPGA diagnostics --------------------------------------------
 t2:             ld      hl,msg_t2
+                call    puts
+                call    read_cap
+                jr      c,t2_nocap
+                ld      hl,V_CAP
+                call    putdec32
+                ld      hl,msg_blocks
+                call    puts
+                ld      hl,V_CAP
+                call    pr_mib
+                ld      hl,msg_mib
+                call    puts
+                ld      hl,V_CAP
+                call    iszero32
+                jr      nz,t2_have
+                call    pr_fail
+                jp      p1_done
+t2_nocap:       ld      hl,0                    ; unknown
+                ld      (V_CAP),hl
+                ld      (V_CAP+2),hl
+                ld      hl,msg_nocap
+                call    puts
+t2_have:        call    crlf
+                ld      hl,msg_part
                 call    puts
                 ld      hl,SIZE_LO              ; V_SIZE from CARD_MB
                 ld      (V_SIZE),hl
@@ -224,13 +250,28 @@ t2:             ld      hl,msg_t2
                 ld      (V_SIZE+2),a
                 xor     a
                 ld      (V_SIZE+3),a
+                ld      hl,V_CAP                ; the whole card, if smaller
+                call    iszero32
+                jr      z,t2_size
+                ld      hl,(V_CAP)
+                ld      de,(V_SIZE)
+                or      a
+                sbc     hl,de
+                ld      hl,(V_CAP+2)
+                ld      de,(V_SIZE+2)
+                sbc     hl,de
+                jr      nc,t2_size
+                ld      hl,V_CAP
+                ld      de,V_SIZE
+                ld      bc,4
+                ldir
+t2_size:        ld      hl,V_SIZE
+                call    pr_mib
+                ld      hl,msg_part2
+                call    puts
                 ld      hl,V_SIZE
                 call    putdec32
-                ld      hl,msg_blocks
-                call    puts
-                ld      hl,CARD_MB
-                call    putdec_hl
-                ld      hl,msg_mib
+                ld      hl,msg_blk
                 call    puts
                 call    pr_ok
                 call    pr_diag                 ; FPGA diagnostics (SDHC, retries)
@@ -351,12 +392,64 @@ t6_done:        ld      hl,msg_t6e
                 sbc     hl,de
                 jr      nz,t7_bad3
                 call    pr_ok
-                jr      p1_done
+                jr      t8
 t7_bad2:        call    pr_sderr
                 jr      p1_done
 t7_bad3:        ld      hl,msg_recbad
                 call    puts
                 call    pr_fail
+                jr      p1_done
+
+; ---- T8: the card's last block, and the one after it ----------------------------------
+t8:             ld      hl,V_CAP
+                call    iszero32
+                jr      z,p1_done               ; capacity unknown: skip
+                ld      hl,msg_t8
+                call    puts
+                ld      hl,(V_CAP)              ; LBA = capacity - 1
+                ld      de,1
+                or      a
+                sbc     hl,de
+                ld      (V_LBA),hl
+                ld      hl,(V_CAP+2)
+                ld      e,0
+                sbc     hl,de
+                ld      (V_LBA+2),hl
+                call    read_both
+                jr      c,p1_done
+                call    print_lba_sum
+                call    pr_ok
+                ld      hl,msg_t8b
+                call    puts
+                ld      hl,(V_CAP)              ; LBA = capacity
+                ld      (V_LBA),hl
+                ld      hl,(V_CAP+2)
+                ld      (V_LBA+2),hl
+                xor     a
+                ld      (V_FAST),a
+                ld      hl,BUFB
+                call    sd_read
+                ld      hl,msg_norej            ; data came back: only noted
+                jr      nc,t8_msg
+                ld      a,(V_ERRC)
+                cp      E_REJ
+                jr      nz,t7_bad2
+                ld      hl,msg_rej
+t8_msg:         call    puts
+                call    lba_zero                ; and still working?
+                ld      hl,BUFB
+                call    sd_read
+                jr      c,t7_bad2
+                ld      hl,BUFB
+                call    cksum512
+                ld      hl,(V_SUM)
+                ld      de,(V_SUM0)
+                or      a
+                sbc     hl,de
+                jr      nz,t7_bad3
+                ld      hl,msg_still
+                call    puts
+                call    pr_ok
 
 ; ---- end of phase 1 ----------------------------------------------------------------------
 p1_done:        call    crlf
@@ -573,7 +666,40 @@ wi_i:           in      a,(SD_STAT)
                 scf
                 ret
 
-; set_lba: write V_LBA (bits 23:0) to LBA0..2
+; read_cap: V_CAP (4 bytes) = capacity from command 02h. NC = ok, C = none
+; (this FPGA build does not have the command, or the card did not answer).
+read_cap:
+                call    wait_idle
+                ret     c
+                ld      a,2
+                out     (SD_STAT),a
+                ld      hl,V_CAP
+                ld      e,4
+rc_byte:        ld      d,WAITOUTER
+rc_o:           ld      bc,0
+rc_i:           in      a,(SD_STAT)
+                bit     5,a
+                scf
+                ret     z                       ; idle again: no answer
+                bit     6,a
+                jr      nz,rc_get
+                dec     bc
+                ld      a,b
+                or      c
+                jr      nz,rc_i
+                dec     d
+                jr      nz,rc_o
+                scf
+                ret
+rc_get:         in      a,(SD_DATA)
+                ld      (hl),a
+                inc     hl
+                dec     e
+                jr      nz,rc_byte
+                or      a                       ; NC
+                ret
+
+; set_lba: write V_LBA to LBA0..3
 set_lba:
                 ld      a,(V_LBA)
                 out     (SD_LBA0),a
@@ -581,6 +707,8 @@ set_lba:
                 out     (SD_LBA1),a
                 ld      a,(V_LBA+2)
                 out     (SD_LBA2),a
+                ld      a,(V_LBA+3)
+                out     (SD_LBA3),a
                 ret
 
 ; sd_read: read block V_LBA into the buffer at HL (V_FAST selects the mode).
@@ -596,6 +724,8 @@ sd_read:
                 ld      d,WAITOUTER
 sdr_o:          ld      bc,0
 sdr_i:          in      a,(SD_STAT)
+                bit     2,a
+                jr      nz,sdr_rej
                 and     0E0h
                 cp      0E0h                    ; read byte available
                 jr      z,sdr_data
@@ -644,6 +774,7 @@ sdr_end:        call    wait_idle               ; back to idle (CRC read)...
                 jr      nz,sdr_fail
                 or      a                       ; NC
                 ret
+sdr_rej:        ld      a,E_REJ
 sdr_fail:       ld      (V_ERRC),a
                 scf
                 ret
@@ -678,6 +809,8 @@ sdw_data:       ld      hl,(V_DEST)
                 ld      de,512
 sdw_pb:         ld      bc,0
 sdw_pw:         in      a,(SD_STAT)
+                bit     2,a
+                jr      nz,sdw_rej
                 and     0E0h
                 cp      0A0h
                 jr      z,sdw_pg
@@ -703,6 +836,7 @@ sdw_pg:         ld      a,(hl)
                 jr      nz,sdw_fail
                 or      a
                 ret
+sdw_rej:        ld      a,E_REJ
 sdw_fail:       ld      (V_ERRC),a
                 scf
                 ret
@@ -952,6 +1086,24 @@ dp_l:           ld      a,(hl)
                 ld      c,16
 dp_n:           djnz    dp_l
                 ret
+
+; pr_mib: print the block count at (HL), 4 bytes, in MiB
+pr_mib:
+                ld      de,V_TMP
+                ld      bc,4
+                ldir
+                ld      b,11                    ; MiB = blocks / 2048
+pm_shr:         ld      hl,V_TMP+3
+                srl     (hl)
+                dec     hl
+                rr      (hl)
+                dec     hl
+                rr      (hl)
+                dec     hl
+                rr      (hl)
+                djnz    pm_shr
+                ld      hl,V_TMP
+                jp      putdec32
 
 ; print_lba_sum: " LBA <n>  sum xxxx" (uses V_SUM)
 print_lba_sum:
@@ -1276,7 +1428,15 @@ msg_inited:     defm    'T1 card initialised, status = '
                 defb    0
 msg_nocard:     defm    'T1 NO CARD: init never finished, status = '
                 defb    0
-msg_t2:         defm    'T2 assumed capacity (CARD_MB, not detectable) = '
+msg_t2:         defm    'T2 card capacity = '
+                defb    0
+msg_nocap:      defm    'unknown (no capacity command: older FPGA build)'
+                defb    0
+msg_part:       defm    '   testing the first '
+                defb    0
+msg_part2:      defm    ' MiB of the card ('
+                defb    0
+msg_blk:        defm    ' blocks)'
                 defb    0
 msg_blocks:     defm    ' blocks ('
                 defb    0
@@ -1316,7 +1476,7 @@ msg_t4:         defm    'T4 read LBA 0 again, INIR back-to-back, same data?'
                 defb    0
 msg_nofast:     defm    '  INFO: INIR differs, so reads are polled only from here'
                 defb    0Dh,0Ah,0
-msg_t5:         defm    'T5 last block (polled, plus INIR if T4 passed)'
+msg_t5:         defm    'T5 last block of that area (polled, plus INIR if T4 passed)'
                 defb    0
 msg_t6:         defm    'T6 blocks 2^n (polled, plus INIR if T4 passed)'
                 defb    0
@@ -1330,6 +1490,16 @@ msg_t7:         defm    'T7 LBA 0 unchanged after all of the above'
                 defb    0
 msg_recbad:     defm    '  data differs from the first read of block 0'
                 defb    0
+msg_t8:         defm    'T8 last block of the card'
+                defb    0
+msg_t8b:        defm    'T8 the block after it: '
+                defb    0
+msg_rej:        defm    'rejected'
+                defb    0
+msg_still:      defm    ', LBA 0 still reads back'
+                defb    0
+msg_norej:      defm    'INFO: not rejected by this card'
+                defb    0
 msg_okc:        defm    '  ... OK'
                 defb    0Dh,0Ah,0
 msg_failc:      defm    '  ... FAIL'
@@ -1342,7 +1512,7 @@ msg_stat:       defm    ' status '
                 defb    0
 msg_lbaeq:      defm    ' LBA '
                 defb    0
-msg_hung:       defm    '  (the controller waits forever if the card does not answer, e.g.'
+msg_hung:       defm    '  (an older FPGA build waits forever if the card does not answer, e.g.'
                 defb    0Dh,0Ah
                 defm    '   LBA beyond the real card size: lower CARD_MB; reset the core to recover)'
                 defb    0Dh,0Ah,0
@@ -1358,7 +1528,7 @@ msg_p1ok:       defm    'READ TESTS PASSED'
                 defb    0Dh,0Ah,0
 msg_p1bad:      defm    'READ TESTS FAILED, failures: '
                 defb    0
-msg_ask1:       defm    'Phase 2: WRITE tests on the sectors at the top of CARD_MB,'
+msg_ask1:       defm    'Phase 2: WRITE tests on the last sectors of the area being tested,'
                 defb    0Dh,0Ah
                 defm    'LBA '
                 defb    0

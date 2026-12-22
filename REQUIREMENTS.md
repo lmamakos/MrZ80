@@ -362,10 +362,9 @@ This reverses part of D-32/D-35 and answers OQ-13: record it as a decision in
   partition between an image and a card. Add it and an empty S1 image to the
   `make dist` layout and `doc/BUILDING.md`.
 
-Open question: `sd_controller` does not report the card's capacity, so on `$88`
-`MKPART` cannot tell where the card ends. Either it places the partition after
-the last existing one and trusts the requested size, or the controller gains a
-way to read capacity from the card's CSD register.
+Card capacity: both `sd_controller` and `hps_blockdev` return the device's size in
+blocks for control command `$02` (`HARDWARE.md`, "Storage"), so `MKPART` checks that
+the partition fits on `$88` as it does on `$90`.
 
 Work plan (step 1 is independent; 3 and 4 build on 2; 5 on 4):
 

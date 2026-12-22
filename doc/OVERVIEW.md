@@ -80,7 +80,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
 | `$80`–`$81` | VGA text terminal | 80×25 ANSI terminal: color (SGR) attributes, cursor positioning, line erasure; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
-| `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing. |
+| `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
@@ -688,7 +688,7 @@ What RomWBW does with the hardware:
 | Serial port | Console unit 0, where it boots |
 | Screen and keyboard | Console unit 1. Press a key on either one at the loader prompt and the console moves there |
 | Mounted disk image | `MRZ80SD0`, a hard disk of up to 8 GB |
-| SD card in the socket | `MRZ80SD1`. The controller cannot report the card's size, so RomWBW assumes 32 GB; on a smaller card, stay within its real size |
+| SD card in the socket | `MRZ80SD1`. RomWBW reads the card's size and can use up to 1 TB of it |
 | ROM and RAM disks | Two small drives that are always there |
 | Clock | Date and time, set from the MiSTer |
 | Interval timer | The 50 Hz system tick |

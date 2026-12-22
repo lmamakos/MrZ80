@@ -5196,3 +5196,39 @@ Remaining:
   with `n_int_itimer`) once RomWBW's ACIA driver is checked against it. They are
   still unconnected.
 - RomWBW HBIOS: use the timer as the system tick (platform driver work).
+
+---
+
+## Reading the capacity of both storage devices (2026-12-22)
+
+`sd_controller` could not tell software how big the card is, so RomWBW assumed
+32 GB and `MKPART` could not check for room. Both devices now take control
+command `$02` and return their size in 512-byte blocks, four bytes, least
+significant first. The SD controller reads the card's CSD (CMD9) and decodes
+it. A block count was chosen over the raw CSD because an SDHC-style CSD counts
+in units of 1024 blocks and cannot describe a 2880-block floppy image.
+
+The SD controller also stopped waiting forever: a rejected command, or a card
+silent for 1 s after initialisation, sets STATUS bit 2, and silence restarts
+the card's initialisation. Not detected: a failure reported in the data
+response after a write.
+
+Users: CamelFORTH `SDSIZE` (new) and `IMGSIZE` (`NOSIZE` removed), RomWBW
+`mrz80sd.asm` (size registers and `MRZ80SD1BLKS` remain for older cores),
+`testing/sdcardtest.asm` (T2, T8), `testing/blockdevtest.asm` (T2).
+
+Verified in simulation (`sim/run_sd_controller.sh`, `sim/run_blockdev.sh`,
+`sim/run_blockdev_prog.sh`) and emulation.
+
+Hardware (owner): `sdcardtest` read a 32 GB SDHC card's capacity as 62333952
+blocks and read its last block; all read and write tests passed. T8 also
+showed the read of the block after the last one completing as if it had
+worked. The likely cause is that the card accepted the command and sent an
+error token, whose first 0 bit the controller took for the start of the data.
+The controller now tells the two tokens apart by the position of that bit in
+its byte, and reports the error. On the board that confirmed the error token,
+but the read after it failed: the controller stopped the clock on the token's
+first bit and sent the next command at once. It now gives the card a block's
+worth of clocks after any refused command or error token before reporting the
+error, which is what the card had received when the token was taken for data
+(hardware, owner: `sdcardtest` passes, and block 0 reads back after the error).

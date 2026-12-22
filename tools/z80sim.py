@@ -302,12 +302,14 @@ class Peripherals:
 class BlockDev:
     """The image block device (90h) or the SPI SD card (88h): the same
     registers (HARDWARE.md, "Storage").  +0 DATA, +1 STATUS/CONTROL,
-    +2..+5 LBA0..LBA3 (write).  Reads at +5..+7: the image device's size in
+    +2..+5 LBA0..LBA3 (write).  CONTROL 2 returns the size in sectors, 4
+    bytes.  capcmd=False models an FPGA build without that command.  Reads at +5..+7: the image device's size in
     sectors (24 bits, saturating); the SD card's diagnostics (idle state).
     With no file the image device reads 90h (no image) and the SD card
     stays in initialisation (90h), like a socket with no card."""
 
-    def __init__(self, path, sd=False, readonly=False):
+    def __init__(self, path, sd=False, readonly=False, capcmd=True):
+        self.capcmd = capcmd
         self.sd, self.readonly, self.path = sd, readonly, path
         self.data = bytearray(open(path, 'rb').read()) if path else None
         self.lba = [0, 0, 0, 0]
@@ -323,9 +325,9 @@ class BlockDev:
         if self.data is None:
             return 0x90
         st = {None: 0x80, 'r': 0xE0, 'w': 0xA0}[self.mode]
-        if not self.sd:
-            st |= (8 if self.readonly else 0) | (4 if self.err else 0)
-        return st
+        if not self.sd and self.readonly:
+            st |= 8
+        return st | (4 if self.err else 0)
 
     def read(self, off):
         if off == 0:
@@ -333,7 +335,7 @@ class BlockDev:
                 return 0xFF
             v = self.buf[self.pos]
             self.pos += 1
-            if self.pos == 512:
+            if self.pos == len(self.buf):
                 self.mode = None
             return v
         if off == 1:
@@ -353,10 +355,15 @@ class BlockDev:
                 if self.pos == 512:
                     self.mode = None
                     self._store()
+        elif off == 1 and v == 2:
+            if self.mode is None and self.data is not None and self.capcmd:
+                n = self.sectors() if self.sd else min(self.sectors(), 0xFFFFFF)
+                self.err, self.pos, self.mode = 0, 0, 'r'
+                self.buf = bytearray(n.to_bytes(4, 'little'))
         elif off == 1 and self.mode is None and self.data is not None and v in (0, 1):
             n = self.lba[0] | self.lba[1] << 8 | self.lba[2] << 16 | self.lba[3] << 24
             bad = n >= self.sectors() or (v == 1 and self.readonly)
-            if bad and not self.sd:
+            if bad:
                 self.err = 1
                 return
             self.err, self.cur, self.pos = 0, n, 0

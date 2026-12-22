@@ -2,8 +2,8 @@
 \ system: two RAM disks in qemu guest memory (qforth mem=64).
 \   unit 0  fixed, 16384 sectors (8 MB) at $80100000, like the RAM disk
 \   unit 1  MBR disk, 61440 sectors (30 MB) at $80A00000
-\   unit 2  MBR disk, 40960 sectors (20 MB) at $82800000, size unknown
-\           to the driver, like the SD card on the Z-80
+\   unit 2  MBR disk, 40960 sectors (20 MB) at $82800000, like the
+\           SD card on the Z-80
 \ Loaded with compiletoflash, as the SSP monitor would be.
 
 : VAR ( "name" -- )  0 variable ;
@@ -51,10 +51,10 @@ $82800000 constant D2BASE  40960 constant D2SECS
 : D2! ( ud addr -- ior )  D2BASE D2SECS DWR ;
 : D0SIZE ( -- ud )  D0SECS 0 ;
 : D1SIZE ( -- ud )  D1SECS 0 ;
-: NO-SIZE ( -- ud )  0 0 ;
+: D2SIZE ( -- ud )  D2SECS 0 ;
 : BLK-INIT ( -- )
   UNITS #UNITS U/REC * 0 fill  EMPTY-BUFFERS
   ['] D0@ ['] D0! ['] D0SIZE 1 0 UNIT!
   ['] D1@ ['] D1! ['] D1SIZE 2 1 UNIT!
-  ['] D2@ ['] D2! ['] NO-SIZE 2 2 UNIT!
+  ['] D2@ ['] D2! ['] D2SIZE 2 2 UNIT!
   0 0 VOLUME ;

@@ -331,9 +331,10 @@ and leaves the other partitions alone. The partition takes 1 MB plus 8 MB per sl
 
 Three things to watch:
 
-- **The machine cannot ask an SD card how big it is**, so `MKPART` cannot check that
-  the partition fits. Make sure yourself. A card in a PC's card reader can be prepared
-  with `forthdisk.py` instead, which does check.
+- `MKPART` says `NO ROOM` if the partition doesn't fit on the disk. To see how big the
+  card or image is, type `SDSIZE .UD` or `IMGSIZE .UD`: the answer is in 512-byte
+  sectors, so 2048 of them make 1 MB. An older FPGA core can't report a size and gives
+  0; `MKPART` then can't check, so make sure yourself.
 - `NO MBR` can also mean a card in some other format. `NEWMBR` writes its first sector,
   so use it only on a card with nothing you want to keep.
 - Adding a Forth partition to a **RomWBW image file** needs
@@ -591,7 +592,7 @@ of each.
 | `BLOCK OUTSIDE FILE` | the load starts past the end of the volume or file | check the number, the base and `VOL.` or `file-info` |
 | `BLOCK OUTSIDE VOLUME` | `BLOCK` or `BUFFER` past the end | the same |
 | `NO FILE` in `file-info` | no SSP source file is loaded | pick one in the OSD |
-| `DISK READ FAILED` | no image is mounted, no card is in the socket, or the read went past the card's end | mount the image or check the card. If a card stays silent after a read past its end, do an OSD **Reset** |
+| `DISK READ FAILED` | no image is mounted, no card is in the socket, or the read went past the card's end | mount the image or check the card. A card you have just put in takes a moment to be ready, so try again |
 | `NO MBR` | the disk has no partition table | see [Preparing a disk](#preparing-a-disk) |
 | `NO FORTH PARTITION` | there is a table, but nothing in it for Forth | `n u MKPART`, then `u FORMAT` |
 | `NOT FORMATTED` | the Forth partition is new | `u FORMAT` |

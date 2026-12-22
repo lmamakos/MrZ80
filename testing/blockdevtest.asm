@@ -9,7 +9,9 @@
 ;   Phase 1 - READ tests (non-destructive, always run):
 ;     T1  STATUS reads "idle" (80h/88h) once an image is mounted (waits if
 ;         none is mounted yet: STATUS b4 set = 90h)
-;     T2  SIZE registers (95h-97h) are non-zero and stable; prints the size
+;     T2  SIZE registers (95h-97h) are non-zero and stable; prints the size.
+;         The read-capacity command must give the same number (FPGA builds
+;         without the command ignore it, which is only noted)
 ;     T3  read block 0, one byte at a time, polling STATUS before each byte
 ;         (the way a driver written for sd_controller would); hex dump
 ;     T4  read block 0 again with INIR (block transfer) - must be identical
@@ -226,7 +228,23 @@ t2_cmp:         ld      a,(de)
                 inc     hl
                 inc     de
                 djnz    t2_cmp
-                call    pr_ok
+                call    read_cap                ; the capacity command: same?
+                jr      nc,t2_cap
+                ld      hl,msg_nocap
+                call    puts
+                jr      t2_done
+t2_cap:         ld      hl,V_SIZE
+                ld      de,V_TMP
+                ld      b,4
+t2_cmp2:        ld      a,(de)
+                cp      (hl)
+                jr      nz,t2_bad
+                inc     hl
+                inc     de
+                djnz    t2_cmp2
+                ld      hl,msg_capok
+                call    puts
+t2_done:        call    pr_ok
                 jr      t3
 t2_bad:         call    pr_fail
                 jp      p1_done
@@ -596,6 +614,27 @@ read_size:
                 ld      (V_SIZE+2),a
                 xor     a
                 ld      (V_SIZE+3),a
+                ret
+
+; read_cap: V_TMP (4 bytes) = capacity from command 02h. NC = ok, C = none
+; (the command was refused or this FPGA build does not have it).
+read_cap:
+                call    wait_idle
+                ret     c
+                ld      a,2
+                out     (BD_STAT),a
+                ld      hl,V_TMP
+                ld      b,4
+rc_byte:        in      a,(BD_STAT)
+                and     0E0h
+                cp      0E0h                    ; ready at once: no HPS access
+                scf
+                ret     nz
+                in      a,(BD_DATA)
+                ld      (hl),a
+                inc     hl
+                djnz    rc_byte
+                or      a                       ; NC
                 ret
 
 ; wait_idle: wait for STATUS = 8xh (b6,b5,b4 clear). NC when idle, C = timeout.
@@ -1261,6 +1300,10 @@ msg_blocks:     defm    ' blocks ('
 msg_mib:        defm    ' MiB)'
                 defb    0
 msg_sat:        defm    ' (size register saturated at FFFFFFh)'
+                defb    0
+msg_capok:      defm    ', capacity command agrees'
+                defb    0
+msg_nocap:      defm    ' (no capacity command: older FPGA build)'
                 defb    0
 msg_t3:         defm    'T3 read LBA 0, polled per byte'
                 defb    0Dh,0Ah,0

@@ -636,16 +636,64 @@ sdlate:	push de
 	ret
 
 ;Z IMGSIZE  -- ud    size of the mounted image in sectors, 0 if none
+;Z SDSIZE   -- ud    size of the SD card in sectors, 0 if none
+;   Control = 2 makes either device return its size: 4 bytes, low byte
+;   first.  An FPGA build without that command stays idle; the size is
+;   then unknown, which is also 0.
   head imgsize,7,'IMGSIZE',docode
-	push bc
-	in a,(95h)		; SIZE0
-	ld l,a
-	in a,(96h)		; SIZE1
-	ld h,a
+	ld a,90h
+	jr devsize
+  head sdsize,6,'SDSIZE',docode
+	ld a,88h
+devsize: push bc
+	exx
+	inc a
+	ld c,a			; c' = status port
+	call msnow
+	ld de,SDTMO
+	add hl,de
+	ld (sddead),hl
+dsidle:	in a,(c)		; wait until idle
+	and 0F0h
+	cp 80h
+	jr z,dsgo
+	and 10h
+	jr z,dsidl1
+	ld a,c
+	cp 91h
+	jr z,dsnone		; image device: nothing mounted
+dsidl1:	call sdlate
+	jr nc,dsidle
+	jr dsnone
+dsgo:	ld a,2
+	out (c),a
+	ld hl,sdlba		; collect the size here
+	ld e,4
+dsbyte:	in a,(c)
+	bit 5,a
+	jr z,dsnone		; idle again: refused, or no such command
+	bit 6,a
+	jr nz,dsget
+	call sdlate
+	jr nc,dsbyte
+dsnone:	ld hl,0
 	push hl
-	in a,(97h)		; SIZE2
-	ld c,a
-	ld b,0
+	exx
+	ld bc,0
+	next
+dsget:	dec c
+	in a,(c)
+	inc c
+	ld (hl),a
+	inc hl
+	dec e
+	jr nz,dsbyte
+	ld hl,(sdlba)
+	push hl
+	ld hl,(sdlba+2)
+	push hl
+	exx
+	pop bc
 	next
 
 ;Z RDSIZE  -- ud    size of the RAM disk in sectors
@@ -654,15 +702,6 @@ sdlate:	push de
 	ld hl,RDSECS
 	push hl
 	ld bc,0
-	next
-
-;Z NOSIZE  -- ud    a device that cannot report its size: 0
-  head nosize,6,'NOSIZE',docode
-	push bc
-	ld hl,0
-	push hl
-	ld b,h
-	ld c,l
 	next
 
 ;Z DEVICES  -- addr n   storage units: n entries of read xt,
@@ -676,6 +715,6 @@ sdlate:	push de
 	next
 devtab:	DW rdsecfetch,rdsecstore,rdsize,1
 	DW imgsecfetch,imgsecstore,imgsize,2
-	DW sdsecfetch,sdsecstore,nosize,2
+	DW sdsecfetch,sdsecstore,sdsize,2
 
  ENDIF ; PLATSECT 2

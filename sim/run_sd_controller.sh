@@ -37,10 +37,12 @@ run 1 "normal SDHC card"
 run 2 "slow card (response after 64 idle bits)"           -gNCR_BITS=64
 run 3 "fast card (response after 1 idle bit)"             -gNCR_BITS=1
 run 4 "card needs 200 ACMD41 polls"                       -gPOLLS=200
-run 5 "SDSC v1 card (CMD8 illegal)"                       -gV1=true
+run 5 "SDSC v1 card, 16 MB (CMD8 illegal)"                -gV1=true -gCSD=002600325F5980FA00018000924040DF -gCAPACITY=32032
 run 6 "card inserted 100 ms after reset (init retries)"   -gINSERT_US=100000 -gPROBE_US=90000
 run 7 "no card: stays in init, retries, diagnostics"      -gEXPECT_NOCARD=true -gINSERT_US=1000000000 -gPROBE_US=150000
+run 8 "SDSC 2 GB card: capacity"                          -gV1=true -gCSD=002600325F5A83A9FEFBCFFF924040DF -gCAPACITY=3842048
+run 9 "rejected commands, stalled write, card removed"    -gSTALL=true
 wait
 cat "$WORKDIR"/out.[0-9]
 echo
-grep -h "PASS: tb_sd_controller" "$WORKDIR"/out.[0-9] | wc -l | sed 's/$/ of 7 configurations PASS/'
+grep -h "PASS: tb_sd_controller" "$WORKDIR"/out.[0-9] | wc -l | sed 's/$/ of 9 configurations PASS/'

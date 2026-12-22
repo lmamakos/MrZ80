@@ -7,6 +7,7 @@
 -- CMD24 (write block with data response and busy).  The host process drives
 -- the register interface exactly like the Z-80 test programs do (poll STATUS
 -- before every byte).
+-- The capacity command is checked against the card's CSD (CMD9).
 --
 -- Generics (see sim/run_sd_controller.sh for the configurations run):
 --   NCR_BITS      idle bits before the response (card access time)
@@ -18,6 +19,10 @@
 --   MISO_NS       delay of the card output plus board wiring (round trip), in ns
 --   EXPECT_NOCARD the card never appears: check that the controller stays in
 --                 init, keeps retrying and reports where it waits
+--   CSD, CAPACITY the card's CSD register (hex) and the block count it means
+--   STALL         after the usual tests, check a rejected read and write, a
+--                 read answered with an error token, a
+--                 write the card never finishes, and a removed card
 --   DBG           print every command the card sees
 
 library ieee;
@@ -25,10 +30,18 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity tb_sd_controller is
-  generic (HS_DIV : integer := 4; MISO_NS : integer := 0; EXPECT_NOCARD : boolean := false; INSERT_US : integer := 0; PROBE_US : integer := 0; NCR_BITS : integer := 8; POLLS : integer := 4; V1 : boolean := false; DBG : boolean := true; HOLD_MISO_HIGH : boolean := false);
+  generic (HS_DIV : integer := 4; MISO_NS : integer := 0; EXPECT_NOCARD : boolean := false; INSERT_US : integer := 0; PROBE_US : integer := 0; NCR_BITS : integer := 8; POLLS : integer := 4; V1 : boolean := false; DBG : boolean := true; HOLD_MISO_HIGH : boolean := false;
+           CSD : string := "400E00325B590000EDC87F800A4040DF"; CAPACITY : integer := 62333952; STALL : boolean := false);
 end entity;
 
 architecture sim of tb_sd_controller is
+  signal gone     : boolean := false;   -- the card has been taken out
+  signal wr_stuck : boolean := false;   -- the card stays busy after a write
+  function hexval(c : character) return integer is
+  begin
+    if c <= '9' then return character'pos(c) - character'pos('0');
+    else return character'pos(c) - character'pos('A') + 10; end if;
+  end;
   signal clk      : std_logic := '0';
   signal n_reset  : std_logic := '0';
   signal n_rd, n_wr : std_logic := '1';
@@ -52,7 +65,7 @@ begin
   end process;
 
   dut: entity work.sd_controller
-    generic map (HS_DIVIDER => HS_DIV)
+    generic map (HS_DIVIDER => HS_DIV, DATA_TIMEOUT => 12500)   -- 1 ms at HS_DIV 4
     port map (sdCS=>sdCS, sdMOSI=>sdMOSI, sdMISO=>sdMISO, sdSCLK=>sdSCLK,
               n_reset=>n_reset, n_rd=>n_rd, n_wr=>n_wr, dataIn=>dataIn,
               dataOut=>dataOut, regAddr=>regAddr, clk=>clk, driveLED=>driveLED);
@@ -76,7 +89,9 @@ begin
     variable have_wr : boolean := false;
     variable init_ok : boolean := false;
     variable acmd : boolean := false;
+    variable deaf : integer := 0;         -- clocks until ready again after an error
     variable idle_polls : integer := 0;
+    variable too_soon : boolean := false;
     variable cmd : integer; variable arg : unsigned(31 downto 0);
     variable lba_addr : unsigned(31 downto 0);
     procedure push(b : std_logic) is begin q(qlen) := b; qlen := qlen+1; end;
@@ -86,7 +101,7 @@ begin
     procedure start_resp is
     begin qlen := 0; qpos := 0; for i in 1 to NCR_BITS loop push('1'); end loop; end;
   begin
-    if now < INSERT_US * 1 us then
+    if gone or now < INSERT_US * 1 us then
       sdMISO <= transport '1' after MISO_NS * 1 ns;
       cnt := 0; mode := 0; qlen := 0; qpos := 0;
     elsif sdCS = '1' then
@@ -94,9 +109,10 @@ begin
       sdMISO <= transport '1' after MISO_NS * 1 ns;
     elsif rising_edge(sdSCLK) then
       -- sample MOSI
+      if deaf > 0 then deaf := deaf - 1; end if;
       if mode = 0 then
         if cnt = 0 then
-          if sdMOSI = '0' then sh(47) := '0'; cnt := 1; end if;
+          if sdMOSI = '0' then sh(47) := '0'; cnt := 1; too_soon := deaf > 0; end if;
         elsif cnt = 1 then
           if sdMOSI = '1' then sh(46) := '1'; cnt := 2; else cnt := 1; end if;
         else
@@ -107,7 +123,9 @@ begin
             arg := unsigned(sh(39 downto 8));
             start_resp;
             if DBG then report "card: CMD" & integer'image(cmd) & " arg=" & integer'image(to_integer(arg(30 downto 0))); end if;
+            if too_soon then push_byte(16#04#); cmd := -1; end if;
             case cmd is
+              when -1 => null;
               when 0 => push_byte(16#01#); init_ok := false; acmd := false; idle_polls := 0;
               when 8 => if V1 then push_byte(16#05#); else push_byte(16#01#); push_byte(0); push_byte(0); push_byte(1); push_byte(16#AA#); end if;
               when 55 => if init_ok then push_byte(0); else push_byte(1); end if; acmd := true;
@@ -118,8 +136,21 @@ begin
                 else push_byte(16#05#); end if;
                 acmd := false;
               when 58 => push_byte(0); if V1 then push_byte(16#80#); else push_byte(16#C0#); end if; push_byte(16#FF#); push_byte(16#80#); push_byte(0);
+              when 9 =>
+                push_byte(0);
+                for i in 1 to 16 loop push('1'); end loop;
+                push_byte(16#FE#);
+                for i in 0 to 15 loop push_byte(hexval(CSD(2*i+1))*16 + hexval(CSD(2*i+2))); end loop;
+                push_byte(16#12#); push_byte(16#34#);
               when 17 =>
                 card_arg <= arg;
+                if arg = x"0000FFFF" then push_byte(16#40#);   -- refused in R1
+                elsif arg = x"0000FFFE" then                   -- accepted, then an error token
+                  push_byte(0);
+                  for i in 1 to 16 loop push('1'); end loop;
+                  push_byte(16#08#);
+                  deaf := qlen + 16;   -- not ready for a command until two bytes later
+                else
                 push_byte(0);
                 for i in 1 to 16 loop push('1'); end loop;
                 push_byte(16#FE#);
@@ -133,10 +164,14 @@ begin
                   end if;
                 end loop;
                 push_byte(16#FF#); push_byte(16#FF#);
+                end if;
               when 24 =>
+                if arg = x"0000FFFF" then push_byte(16#40#);
+                else
                 push_byte(0);
                 lba_addr := arg;
                 mode := 1; wcnt := 0;
+                end if;
               when others => push_byte(16#04#);
             end case;
             if cmd /= 55 then acmd := (cmd = 55); end if;
@@ -162,6 +197,7 @@ begin
       end if;
     elsif falling_edge(sdSCLK) then
       if HOLD_MISO_HIGH then sdMISO <= transport '1' after MISO_NS * 1 ns;
+      elsif wr_stuck and have_wr and wr_arg = x"0000000B" and qlen > 1000 and qlen < 3000 and qpos > 100 then sdMISO <= transport '0' after MISO_NS * 1 ns;
       elsif qpos < qlen then sdMISO <= transport q(qpos) after MISO_NS * 1 ns; qpos := qpos + 1;
       else sdMISO <= transport '1' after MISO_NS * 1 ns; end if;
     end if;
@@ -213,6 +249,28 @@ begin
     variable mism : integer;
     variable vi : integer := 0;
     variable tp : time;
+    procedure check_capacity is
+      variable v : unsigned(31 downto 0);
+    begin
+      wr(1, 2);
+      for i in 0 to 3 loop
+        wait_status(x"E0", x"E0", 1000, ok);
+        assert ok report "capacity byte timeout" severity failure;
+        rd(0, b); v(8*i+7 downto 8*i) := unsigned(b);
+      end loop;
+      wait_status(x"FF", x"80", 1000, ok);
+      assert ok report "capacity: not idle afterwards" severity failure;
+      assert v = to_unsigned(CAPACITY, 32) report "capacity mismatch: got " & to_hstring(v) severity failure;
+    end;
+    procedure recover(what : string) is
+    begin
+      wait_status(x"FF", x"94", 3000, ok);
+      assert ok report what & ": status should be 94h" severity failure;
+      gone <= false; wr_stuck <= false;
+      wait_status(x"FF", x"84", 200000, ok);
+      assert ok report what & ": card should be picked up again (84h)" severity failure;
+      check_capacity;
+    end;
   begin
     wait for 200 ns;
     n_reset <= '1';
@@ -244,6 +302,7 @@ begin
     rd(5,s); report "reg5 state=" & integer'image(to_integer(unsigned(s)));
     rd(6,s); report "reg6 step=" & integer'image(to_integer(unsigned(s)));
     rd(7,s); report "reg7 pins=0x" & to_hstring(s);
+    check_capacity;
     -- read block 5
     wr(2, 5); wr(3, 0); wr(4, 0); wr(1, 0);
     -- the SPI clock after init is 50 MHz / (2 * HS_DIV)
@@ -298,6 +357,29 @@ begin
       assert card_arg = to_unsigned(9 * 512, 32) report "SDSC address with LBA3 written" severity failure;
     else
       assert card_arg = x"02000009" report "SDHC address with LBA3" severity failure;
+    end if;
+    check_capacity;
+    if STALL then
+      wr(5, 0); wr(2, 255); wr(3, 255); wr(4, 0);
+      for c in 0 to 1 loop
+        wr(1, c);
+        wait_status(x"FF", x"84", 2000, ok);
+        assert ok report "rejected command: status should be 84h" severity failure;
+        check_capacity;                 -- works, and clears the flag
+      end loop;
+      wr(2, 254); wr(1, 0);
+      wait_status(x"FF", x"84", 2000, ok);
+      assert ok report "error token: status should be 84h" severity failure;
+      check_capacity;
+      wr_stuck <= true;
+      wr(2, 11); wr(3, 0); wr(1, 1);
+      for i in 0 to 511 loop
+        wait_status(x"E0", x"A0", 5000, ok);
+        wr(0, 0);
+      end loop;
+      recover("write never finished");
+      gone <= true; wr(1, 2);
+      recover("card removed");
     end if;
     report "PASS: tb_sd_controller";
     done <= true;
