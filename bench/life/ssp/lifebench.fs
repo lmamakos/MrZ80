@@ -2,9 +2,15 @@
 \
 \ Part of the Life benchmark series (bench/life/README.md): a 64x64 board on
 \ the Dazzler and a 32x8 board on the front panel LEDs, each from a random
-\ soup and from an R-pentomino, LBN generations timed per case.  Included by
-\ ssp/fw/apps/monitor.fs; from the monitor's FORTH REPL (F) run LB-ALL, or
-\ LB-DZSOUP, LB-DZRP, LB-FPSOUP, LB-FPRP.
+\ soup and from an R-pentomino, LBN generations timed per case.
+\
+\ To run it: pick this file with OSD "SSP Source File", enter the SSP monitor
+\ and type
+\     F
+\     0 LOADT
+\     LB-ALL
+\ or one case: LB-DZSOUP, LB-DZRP, LB-FPSOUP, LB-FPRP.  It uses the monitor's
+\ words for Z80 memory and ports (GC@, GC!, M-IO!, M-NEED-PARK).
 \
 \ Method: the SSP's 32-bit cells hold 32 board cells each, and the boards
 \ live in SSP memory.  For every row, the 2-bit sum of each cell with its
@@ -13,7 +19,7 @@
 \ 4 and it is alive now.  Only what changed crosses into Z80 space: Dazzler
 \ window bytes through gc! (x4 mode, 512 bytes at $A200, one byte per 4x2
 \ cells) and front panel LEDs through m-io!.  Both need the Z80 parked.
-DECIMAL
+BASE @ DECIMAL                    \ restored on the last line
 
 $A200 CONSTANT LB-WIN
 14 CONSTANT LB-DZCTRL             \ $0E
@@ -164,8 +170,6 @@ CREATE LB-PB 32 ALLOT  CREATE LB-PS 32 ALLOT  CREATE LB-PK 32 ALLOT
   17 5 LB-SET32 DROP 17 6 LB-SET32 DROP ;
 
 \ ---- timing and the four cases ------------------------------------------------
-\ the initial value must be given here: a later store in the source would not
-\ survive into the monitor image
 10 VARIABLE LBN                    \ generations per timed run
 : LB-.U ( u -- )                   \ decimal, no trailing space
   1000000000
@@ -198,3 +202,5 @@ CREATE LB-PB 32 ALLOT  CREATE LB-PS 32 ALLOT  CREATE LB-PK 32 ALLOT
 \ ---- inspection words for the regression checker ------------------------------
 : LB-WDUMP ( -- ) 512 0 DO LB-WIN I + GC@ DROP . LOOP CR ;
 : LB-PDUMP ( -- ) 8 0 DO I CELLS LB-PB + @ U. LOOP CR ;
+
+BASE !

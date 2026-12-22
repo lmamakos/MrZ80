@@ -79,4 +79,7 @@ read, so a run must stay under 4.6 hours).  The SSP reads its 1 MHz
 
 Each directory has a `lifebench_check.py` that runs the implementation
 under emulation and checks all four cases against `lifecommon.py`.
+The SSP one loads `lifebench.fs` through the monitor's source loader, as the
+OSD's **SSP Source File** does; how to run it on the board is at the top of that
+file.
 `cpmsim.py` is the small CP/M machine the assembly and MBASIC checks use.

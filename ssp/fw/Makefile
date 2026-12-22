@@ -16,7 +16,7 @@
 # `image` and `rom` rebuild only when their inputs change: apps/monitor.fs, the
 # files it @includes, ssp-regs.fs, the kernel sources and the build scripts.  The
 # image is built by tools/ssp_image.py (qemu compile check, then the dictionary
-# build on the Verilator model, sim/ssp/dictbuild.sh).  See doc/OVERVIEW.md s.6.
+# build on the Verilator model, sim/ssp/dictbuild.sh).  See doc/BUILDING.md.
 #
 # The Mecrisp-Quintus common core is NOT vendored: it is referenced in place
 # from its own repository (owner decision R17). MECRISP must point at a

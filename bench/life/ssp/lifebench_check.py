@@ -3,9 +3,10 @@
 
 Usage:  bench/life/ssp/lifebench_check.py            (rebuilds what is stale)
 
-Runs the four cases in the p1a Verilator model (real ssp_top + Z80 BFM) on
-the dictionary built from the current sources: escape -> F (FORTH REPL) ->
-the bench words, paced line-at-a-time (+LINEWAIT=1).  The console is rebuilt
+Runs the four cases in the p1a Verilator model (real ssp_top + Z80 BFM) with
+the current monitor image.  lifebench.fs arrives as an OSD "SSP Source File"
+does and is compiled by the monitor's own loader: escape -> F (FORTH REPL) ->
+0 LOADT -> the bench words, paced line-at-a-time (+LINEWAIT=1).  The console is rebuilt
 from the harness's own tx trace ("[tb-tx @n] byte hh", +DBG), so it is
 interleaving-proof.
 
@@ -15,8 +16,9 @@ device, so for the panel cases the board in SSP memory is compared, and the
 $A2/$A6 writes are only seen in the harness io trace.  The timing lines are
 model-true (1 MHz SSP_TICK_US).
 
-The dictionary is rebuilt (sim/ssp/dictbuild.sh, ~12 min) when a source is
-newer than ssp/fw/build/mecrisp-ssp-app.hex, like sim/ssp/p1a_smoke.sh.
+The monitor image is brought up to date first (make -C ssp/fw image, a few
+minutes when a monitor source changed).  A change to lifebench.fs needs no
+build.
 """
 import os
 import re
@@ -32,10 +34,7 @@ os.makedirs(WORK, exist_ok=True)
 sys.path.insert(0, os.path.dirname(_HERE))
 import lifecommon as lc      # noqa: E402
 
-# sources the dictionary bytes depend on (p1a_smoke.sh's set + the bench)
-SRCS = ['ssp/fw/apps/monitor.fs', 'bench/life/ssp/lifebench.fs',
-        'forth/disasm/z80dis.fth', 'ssp/fw/terminal.s',
-        'ssp/fw/mecrisp/multitask.fs']
+SRC = os.path.join(_HERE, 'lifebench.fs')
 
 LINETO = 500000000         # per-line release valve.  Bounds the one-time
                            # F->REPL stall (the REPL blocks in `query` and
@@ -64,26 +63,20 @@ def build():
         print('(building the p1a model: make -C sim p1a)')
         subprocess.run(['make', '-C', os.path.join(ROOT, 'sim'), 'p1a'],
                        check=True, stdout=subprocess.DEVNULL)
-    need = (not os.path.exists(APP)) or any(
-        os.path.exists(s) and os.path.getmtime(os.path.join(ROOT, s))
-        > os.path.getmtime(APP) for s in SRCS)
-    if need:
-        print('(building the monitor dictionary: sim/ssp/dictbuild.sh, ~12 min)')
-        log = os.path.join(WORK, 'dictbuild.log')
-        with open(log, 'w') as f:
-            rc = subprocess.run([os.path.join(ROOT, 'sim/ssp/dictbuild.sh')],
-                                cwd=ROOT, stdout=f,
-                                stderr=subprocess.STDOUT).returncode
-        if rc:
-            print('FAIL: dictionary build; tail of log:')
-            print('\n'.join(open(log, errors='replace').read()
-                            .splitlines()[-15:]))
-            sys.exit(1)
+    log = os.path.join(WORK, 'image.log')
+    with open(log, 'w') as f:
+        rc = subprocess.run(['make', '-C', os.path.join(ROOT, 'ssp/fw'), 'image'],
+                            stdout=f, stderr=subprocess.STDOUT).returncode
+    if rc:
+        print('FAIL: monitor image build; tail of log:')
+        print('\n'.join(open(log, errors='replace').read().splitlines()[-15:]))
+        sys.exit(1)
 
 
 # --- the session ---------------------------------------------------------------
 # (typed line, case it times, case whose result it dumps)
 SESSION = [
+    ('0 LOADT', 'load'),
     ('LB-DZSOUP', 'DZ SOUP'), ('LB-WDUMP', 'DZ SOUP'),
     ('LB-DZRP', 'DZ RPENT'), ('LB-WDUMP', 'DZ RPENT'),
     ('LB-FPSOUP', 'FP SOUP'), ('LB-PDUMP', 'FP SOUP'),
@@ -95,11 +88,16 @@ SESSION = [
 def run_session():
     lines = [line for line, _ in SESSION]
     stdin = b'\x1d' + b'F\r' + ''.join(l + '\r' for l in lines).encode()
+    data = open(SRC, 'rb').read()
+    filehex = os.path.join(WORK, 'lifebench.hex')
+    with open(filehex, 'w') as f:
+        f.write(''.join('%02x\n' % b for b in data))
     log = os.path.join(WORK, 'session.console.log')
     info = os.path.join(WORK, 'session.info.log')
     with open(log, 'wb') as out, open(info, 'wb') as err:
         rc = subprocess.run(
             [MODEL, '+ROM=' + APP, '+MAXCYCLES=%d' % MAXCYCLES,
+             '+FILE=' + filehex, '+FILE_LEN=%d' % len(data), '+FILE_AT=200000',
              '+IDLE=3000000', '+ECHO=0', '+PAUSE=600000', '+DBG',
              '+OM=1', '+LINEWAIT=1', '+QUIET=%d' % QUIET, '+LINETO=%d' % LINETO],
             cwd=ROOT, input=stdin, stdout=out, stderr=err,
@@ -130,6 +128,9 @@ def main():
         body = con[at:con.find('ok.', at)]
         if name is None:
             check('data stack clean', re.findall(r'\d+', body), ['0'])
+        elif name == 'load':
+            check('source file loads without an error',
+                  'STOPPED' in body or 'NO FILE' in body, False)
         elif line == 'LB-WDUMP':
             check(name + ': window == reference',
                   [int(v) for v in re.findall(r'\d+', body)],

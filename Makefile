@@ -122,7 +122,7 @@ dist: software
 	@[ "$$(cat $(RBF_STAMP) 2>/dev/null)" = "$$($(rbf_hash))" ] || \
 	  echo "warning: $(MRBF) is not built from the current FPGA inputs (or has no record of them); dist/ gets it anyway. Run make rbf to rebuild." >&2
 	rm -rf $(DIST)
-	mkdir -p $(DIST)/_Computer $(GAMES)/diags $(GAMES)/cpm
+	mkdir -p $(DIST)/_Computer $(GAMES)/diags $(GAMES)/cpm $(GAMES)/ssp
 	cp -p MrZ80.mgl MrZ80-CamelFORTH.mgl $(DIST)/
 	cp -p $(MRBF) $(DIST)/_Computer/MrZ80_$$(date -r $(MRBF) +%Y%m%d).rbf
 	cp -p testing/CPMBOOT.BIN forth/camel80.bin forth/camelf.bin \
@@ -131,9 +131,10 @@ dist: software
 	      Components/FRONTPANEL/tools/example_profiles.fpp $(GAMES)/
 	cp -p forth/blocks/forth.blk $(GAMES)/forth.ram
 	python3 tools/forthdisk.py create $(GAMES)/forth.img --slices 1 >/dev/null
-	cp -p tools/forthdisk.py $(GAMES)/
+	cp -p tools/forthdisk.py tools/mkforthlib.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
 	cp -p forth/camel80cpm.com utils/mzinfo.com utils/rtttl.com $(GAMES)/cpm/
+	cp -p bench/life/ssp/lifebench.fs $(GAMES)/ssp/
 	@for f in MRZ80_std.rom MRZ80_debug.rom hd1k_combo.img hd1k_all.img; do \
 	  src=$(ROMWBW)/Binary/$$f; \
 	  if [ -f $$src ]; then ln -f $$src $(GAMES)/$$f 2>/dev/null || cp -p $$src $(GAMES)/$$f; \

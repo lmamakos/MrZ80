@@ -532,11 +532,6 @@ SSP_CTRL_ESC_BREAK_EN
   m-dzbad @ if ." ??" then ;
 : m-dis-reg ( -- )  ['] m-sdis m-after-step ! ;   \ install it (init runs this at boot)
 
-\ ---- Conway's Game of Life benchmark (bench/life/ssp/lifebench.fs) --------------
-\ The SSP leg of the Life benchmark series (bench/life/README.md).  Run from the
-\ FORTH REPL: LB-ALL, or LB-DZSOUP, LB-DZRP, LB-FPSOUP, LB-FPRP.
-\ @include bench/life/ssp/lifebench.fs
-
 \ ---- cooperative multitasker (R46) --------------------------------------------------
 \ Mecrisp's own multitask.txt, vendored.  Single-task until `multitask` is run (it
 \ points hook-pause at the scheduler; hook-pause is a RAM vector, so every reset starts
@@ -1356,7 +1351,6 @@ $10 constant m-tdef                           \ entries shown by a bare T
   ."   RUN STOP STEP STEPCYC MMUEX MMUDEP  F7+ F7- F8+ F8- F9+ F9-" cr
   ." PANEL ENC [+|-][N] / PUSH / ESC  TURN / PRESS THE ENCODER, ESCAPE ~2 S" cr
   ." F             FORTH" cr
-  ."               FORTH: LIFE BENCH -- LB-ALL" cr
   ." ANY UNIQUE PREFIX OF A COMMAND NAME WORKS; RESET IS SPELLED OUT" cr ;
 : m-run ( code -- )
   dup 1 = if drop m-examine exit then
