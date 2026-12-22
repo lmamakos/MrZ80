@@ -2,8 +2,8 @@
 """ssp_appsrc.py -- turn the SSP monitor source into the lines that are typed
 into a Mecrisp REPL to build the dictionary.
 
-Shared by sim/ssp/dictbuild.sh (silicon-true build on the p1a model) and
-tools/ssp_image.py (qemu compile check), so both see the same input.
+Shared by tools/ssp_image.py (the build) and sim/ssp/dictbuild.sh (the check on
+the RTL), so both see the same input.
 
   1. `\\ @include <repo-relative file>` lines are expanded in place
   2. the SSP_* constants the source uses are picked out of ssp/fw/ssp-regs.fs

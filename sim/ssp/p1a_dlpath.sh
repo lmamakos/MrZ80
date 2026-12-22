@@ -14,7 +14,7 @@
 #         second escape the bare Mecrisp REPL answers (no monitor any more).
 # Part C  SSP Monitor Off (+OSD_OK=0): a mount still lands byte for byte.
 #
-# Needs the monitor image from dictbuild.sh (built here if missing).
+# Needs the monitor image from make -C ssp/fw image (built here if out of date).
 
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -30,11 +30,7 @@ ROM_LEN=131072
 
 [ -x "$MODEL" ] || { echo "FAIL: model missing -- run: make -C sim p1a"; exit 1; }
 make -C ssp/fw ssp >/dev/null || { echo "FAIL: fw build"; exit 1; }
-if [ ! -f "$APPBIN" ] || [ "$(stat -c %s "$APPBIN")" -ne $ROM_LEN ]; then
-  echo "(building the monitor dictionary: sim/ssp/dictbuild.sh)"
-  sim/ssp/dictbuild.sh > "$WORK/dictbuild.log" 2>&1 \
-    || { echo "FAIL: dictionary build"; tail -15 "$WORK/dictbuild.log"; exit 1; }
-fi
+make -C ssp/fw image >/dev/null || { echo "FAIL: monitor image (make -C ssp/fw image)"; exit 1; }
 
 # ---- mount images: one hex byte per line -----------------------------------------
 python3 - "$APPBIN" "$KBIN" "$WORK" <<'PYEOF' || exit 1

@@ -2,7 +2,7 @@
 \
 \ Fed to the REPL AFTER `compiletoflash` (D-35 pipeline), with the SSP_*
 \ register constants it uses (generated ssp/fw/ssp-regs.fs, filtered by
-\ sim/ssp/dictbuild.sh) loaded first.  `init` runs `mon` at boot.
+\ tools/ssp_appsrc.py) loaded first.  `init` runs `mon` at boot.
 \
 \ Design (recorded R30): a dedicated ODT-style command loop (prompt `.`,
 \ uppercase responses, SSP_DESIGN 10.1) rather than Forth words that parse
@@ -507,7 +507,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ The disassembler CORE is forth/disasm/z80dis.fth, the single source also loaded
 \ by CamelFORTH (see forth/disasm/README.md).  It reads Z-80 memory only through
 \ DZ@ and keeps its state in the four dz-* variables; both are the PORT, defined
-\ here, BEFORE the include (sim/ssp/dictbuild.sh expands the @include line).
+\ here, BEFORE the include (tools/ssp_appsrc.py expands the @include line).
 \ dz@ goes through gc@ (the D-30 sequencer), so it honours LOG/PHY and needs the
 \ Z-80 parked; a failed read sets m-dzbad and yields 0.
 0 variable dz-pc

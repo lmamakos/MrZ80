@@ -1,6 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-22** (the Life bench moved out of the monitor into a source
+Updated: **2026-12-22** (the monitor image is compiled in an emulator, in
+seconds, and no longer part of the FPGA build — §7.1, `SSP_DESIGN.md` §17 R55) ·
+**2026-12-22** (the Life bench moved out of the monitor into a source
 file, `forth_rom.mif` rebuilt; `T`, `PANEL`, `R name value` and SSP Source File
 run on hardware, owner) · **2026-12-20** (the source loader's core moved to the shared
 `forth/storage/loader.fth`; monitor behaviour unchanged — §4.7) · **2026-12-10** (**Forth source loader** (R53): OSD "SSP Source File" / "SSP
@@ -831,7 +833,7 @@ address-mode independence (R37). Full open-question list: `SSP_DESIGN.md` §14.
   larger dictionary exposed it. It now checks `R` against the last step line
   (relative). Do not reintroduce absolute PCs for a free-running loop.
 - **Forth definition order:** Mecrisp needs every word defined before it is
-  used. `dict-rtl` reports a forward reference as `not found` (R39 review B6).
+  used. `make ssp` reports a forward reference as `not found` (R39 review B6).
 - **Both simulation halves stub the seam:** a wiring or polarity bug at the
   `ssp_top` ↔ CPM boundary (R39 B1/B2) is invisible to the Verilator *and*
   GHDL lanes. Check top-level connectivity explicitly.
@@ -844,10 +846,10 @@ address-mode independence (R37). Full open-question list: `SSP_DESIGN.md` §14.
 
 ```sh
 # Firmware
-make -C ssp/fw                    # everything: kernel + monitor image + factory ROM (rebuilds only what changed)
-make -C ssp/fw image              # build/mrz80-ssp.mrz, the OSD-mountable monitor ROM (~3.5 min)
-make -C ssp/fw rom                # forth_rom.mif, the committed factory ROM, from that image
-make -C ssp/fw check install      # ~2 s qemu compile check of monitor.fs / scp the image to the MiSTer
+make ssp                          # = make -C ssp/fw: build/mrz80-ssp.mrz, the monitor the OSD loads (~4 s)
+make -C ssp/fw rom                # forth_rom.mif, the committed monitor built into the core; not a routine step
+make -C ssp/fw check install      # does monitor.fs compile / scp the image to the MiSTer
+make -C ssp/fw boot-check         # boot the image on the p1a model (seconds)
 make -C ssp/fw ssp                # kernel only -> build/mecrisp-ssp.hex (silicon map)
 make -C ssp/fw qemu run-qemu      # qemu smoke variant
 
@@ -867,12 +869,13 @@ make -C sim p1a-vcd               # traced twin, +VCD -> sim/ssp/p1a.vcd
 make -C sim tramp                 # G aaaa: ssp_tramp vs the REAL T80 (GHDL, 176 checks)
 make -C sim tramp-p1a             # G aaaa: FW-side handshake on the p1a lane
 make -C sim uart-fifo             # ssp_uart RX FIFO unit bench, depths 8 and 128 (iverilog)
-make -C sim dict-rtl smoke-p1a    # monitor dictionary build (~12 min since R51) + operator-session smoke (Parts A-M: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints, R51 virtual panel, M instruction history T)
+make -C sim dict-rtl              # compile the monitor on the RTL, require the same image (over 20 min)
+make -C sim smoke-p1a             # operator-session smoke (Parts A-M: session, transparency, escape, park, I/O+MAP+PHY, S, physical E/D, U, multitasker, R47 matcher + RESET CPU/SYSTEM, R50 breakpoints, R51 virtual panel, M instruction history T)
 make -C sim hist                   # ssp_hist unit bench (buffer layout, repeats, wrap, hold, clear, register ring; Verilator, seconds)
 make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
 make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset (GHDL, R44), ~5 s
-# (make -C sim dict-rtl / fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
+# (make -C sim fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)
 make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)
 make -C sim regwrite              # R54 T80 direct register load (DIRSet/DIR) vs the real T80s, 8 cases (GHDL, ~1 min)

@@ -218,7 +218,7 @@ OSD button). This is the complete menu of the current build:
 | **SSP Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
 | **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
 | **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
-| **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; reloading the core restores the built-in ROM. |
+| **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; with no file chosen, the built-in monitor runs. |
 | **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
 | **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
 | **Reset SSP** | (action) | Restarts the monitor processor only (~1 ms pulse); the Z80 and its memory are untouched. The way out of a hung monitor. |
@@ -1156,10 +1156,12 @@ for each line read.
 
 ### 12.6 Monitor firmware and housekeeping
 
-- The monitor is a 128 KB ROM image built into the core, and a `.MRZ` file
-  replaces it: pick `mrz80-ssp.mrz` (or a newer one) with **SSP Monitor ROM**.
-  The monitor restarts on the new ROM and the Z80 keeps running throughout.
-  The choice is sticky; reloading the core restores the built-in ROM.
+- The monitor is a file, `mrz80-ssp.mrz`. Pick it (or a newer one) once with
+  **SSP Monitor ROM**, and the MiSTer loads it every time the core starts; both
+  launchers load it as well. The monitor restarts on the new file and the Z80
+  keeps running throughout.
+- The core also has a monitor built in, which runs when no file is loaded. It may
+  be older than the file, so load the `mrz80-ssp.mrz` that came with your core.
 - **A hung monitor?** The OSD's **Reset SSP** restarts the monitor processor
   and leaves the Z80 and its memory untouched. A hardware watchdog also caps
   the monitor's *transient* holds of the Z80 at ~4 ms, but a Z80 parked at a

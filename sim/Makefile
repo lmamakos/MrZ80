@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -188,13 +188,13 @@ engine-golden: p1a
 uart-fifo:
 	$(ROOT)/sim/ssp/run_uart_fifo.sh
 
-# P1a dictionary build (monitor.fs into the p1a model; separate artifact
-# name space -- P0 goldens untouched)
-# The firmware artifacts are built from ssp/fw (make -C ssp/fw [image|rom|install]);
-# these are kept as aliases.  Unlike before they rebuild only when monitor.fs, its
-# includes, the register constants or the kernel changed.
-dict-rtl:
-	$(MAKE) -C $(ROOT)/ssp/fw image
+# Compile the monitor on the RTL and require the image make -C ssp/fw image
+# builds, byte for byte (more than 20 minutes).  dict-boot only boots that image.
+dict-rtl: p1a
+	$(ROOT)/sim/ssp/dictbuild.sh
+
+dict-boot: p1a
+	$(ROOT)/sim/ssp/dictbuild.sh boot
 
 smoke-p1a: p1a
 	$(ROOT)/sim/ssp/p1a_smoke.sh
@@ -213,8 +213,8 @@ terminal:
 dl-path: p1a
 	$(ROOT)/sim/ssp/p1a_dlpath.sh
 
-# Factory ROM (D-38): rebuild the monitor dictionary and regenerate the MIF
-# the MROM instance loads.  Recommit ssp/fw/forth_rom.mif when it changes.
+# Aliases of the ssp/fw targets.  fw-rom regenerates the monitor built into the
+# core; recommit ssp/fw/forth_rom.mif when it changes.
 fw-rom:
 	$(MAKE) -C $(ROOT)/ssp/fw rom
 

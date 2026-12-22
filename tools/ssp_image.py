@@ -1,128 +1,117 @@
 #!/usr/bin/env python3
-"""ssp_image.py -- build an SSP monitor ROM image that the OSD can mount.
+"""ssp_image.py -- build the SSP monitor image that the OSD can load (.MRZ).
 
-Builds the Mecrisp kernel + the monitor dictionary (ssp/fw/apps/monitor.fs)
-into the 128 KiB MROM image the OSD "SSP Monitor ROM" item loads (.MRZ).
+The image is the 128 KiB ROM of the SSP: the Mecrisp kernel and the monitor
+(ssp/fw/apps/monitor.fs) compiled into its dictionary.  It takes seconds.
 
-(`make -C ssp/fw image` runs this with dependency tracking; `make -C ssp/fw`
-also regenerates the factory ROM, forth_rom.mif.)
+(`make -C ssp/fw image` runs this with dependency tracking.)
 
-  tools/ssp_image.py                 check + build -> ssp/fw/build/mrz80-ssp.mrz
-  tools/ssp_image.py --check         only the quick qemu compile check (~5 s)
+  tools/ssp_image.py                 build -> ssp/fw/build/mrz80-ssp.mrz
+  tools/ssp_image.py --check         only see whether the source compiles
   tools/ssp_image.py -o /tmp/t.mrz   write the image somewhere else
   tools/ssp_image.py --install       also scp it to the MiSTer (see --dest)
 
-Two stages:
+The source is typed into the kernel, which runs in a small RISC-V emulator with
+the board's memory map (tools/ssp_emu.c).  Any line that does not end in `ok.`
+(unknown word, stack error, ...) fails the build, and so does source that needs
+the SSP's hardware while it is compiled.
 
-  1. Compile check (qemu, seconds).  The qemu variant of the firmware (the
-     same Mecrisp kernel, ns16550 console, `make -C ssp/fw qemu`) gets
-     `compiletoflash` and the monitor source through tools/qforth.py.  Any
-     line that does not end in `ok.` (unknown word, stack error, ...) stops
-     the run before the slow stage.  It cannot catch what depends on the SSP
-     registers or timing, and its dictionary is NOT usable on the board: it
-     is linked at the qemu addresses (0x8000_5000, DRAM at 0x8002_0000), the
-     board's are 0x5000 and 0x1000_0000, and absolute links and variable
-     addresses are baked into the dictionary.
+Two slower checks use the SSP's RTL (Verilator):
+  make -C ssp/fw boot-check   boot the image there (seconds)
+  make -C sim dict-rtl        compile the monitor there too, and require the same
+                              image, byte for byte (more than 20 minutes)
 
-  2. Image build (Verilator p1a model, ~3-4 minutes).  The same
-     sim/ssp/dictbuild.sh `make -C sim dict-rtl` runs: the monitor is
-     typed into the real ssp_top RTL at hardware addresses, the ROM is
-     dumped and merged with the kernel, and the result is booted once to
-     prove the words are resident.  That image is what is copied to -o.
-
-Exit status: 0 image built and verified; 1 failure; 3 image built but the
-final cold-boot check failed (the image is still written, marked unverified,
-useful when you have changed the banner or the E command).
+Exit status: 0 image built; 1 failure (no image is written).
 """
 import argparse
 import os
-import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from ssp_appsrc import build_lines                        # noqa: E402
 
 FW = os.path.join(ROOT, 'ssp/fw')
 APP = os.path.join(FW, 'apps/monitor.fs')
 REGS = os.path.join(FW, 'ssp-regs.fs')
-BUILT = os.path.join(FW, 'build/mecrisp-ssp-app.bin')    # dictbuild.sh output
-DEFAULT_OUT = os.path.join(FW, 'build/mrz80-ssp.mrz')
-DEFAULT_DEST = 'mister:/media/fat/games/MrZ80/mrz80-ssp.mrz'  # as `make -C sim mrom-install`
+BUILD = os.path.join(FW, 'build')
+KERNEL = os.path.join(BUILD, 'mecrisp-ssp.bin')
+EMU = os.path.join(BUILD, 'ssp_emu')
+EMU_SRC = os.path.join(ROOT, 'tools/ssp_emu.c')
+DEFAULT_OUT = os.path.join(BUILD, 'mrz80-ssp.mrz')
+DEFAULT_DEST = 'mister:/media/fat/games/MrZ80/mrz80-ssp.mrz'
 ROM_LEN = 0x20000
-LOG = '/tmp/opencode/ssp_image.log'
+DICT_OFF = 0x5000               # FlashDictionaryAnfang, ssp_top's DICT_BASE
 
 
 def say(msg):
     print(msg, flush=True)
 
 
+def fail(msg):
+    say('FAIL: ' + msg)
+    sys.exit(1)
+
+
 def run_quiet(cmd, what, tail=25):
-    """Run CMD, keeping its output; show the tail only on failure."""
+    """Run CMD, showing the tail of its output only on failure."""
     r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if r.returncode:
-        say('FAIL: %s' % what)
-        say('\n'.join(r.stdout.splitlines()[-tail:]))
-        sys.exit(1)
-    return r.stdout
+        fail('%s\n%s' % (what, '\n'.join(r.stdout.splitlines()[-tail:])))
 
 
-def compile_check():
-    from qforth import QForth
-    from ssp_appsrc import build_lines
+def compile_monitor():
+    """The ROM contents after the monitor has been compiled into them."""
     t0 = time.time()
-    say('[check] qemu compile check of %s' % os.path.relpath(APP, ROOT))
+    run_quiet(['make', '-C', FW, 'ssp'], 'kernel build (make -C ssp/fw ssp)')
+    if not os.path.exists(EMU) or os.path.getmtime(EMU) < os.path.getmtime(EMU_SRC):
+        run_quiet([os.environ.get('CC', 'cc'), '-O2', '-o', EMU, EMU_SRC], 'compiling tools/ssp_emu.c')
     lines, nconst = build_lines(REGS, APP)
-    run_quiet(['make', '-C', FW, 'qemu'], 'qemu firmware build (make -C ssp/fw qemu)')
-    q = QForth()
-    bad = []
-    try:
-        for l in ['compiletoflash'] + lines:
-            out, ok = q.line(l)
-            if not ok or re.search(r'not found|stack (under|over)flow', out, re.I):
-                bad.append((l, out.strip()))
-    finally:
-        q.close()
-    if bad:
-        say('FAIL: %d line(s) did not compile cleanly:' % len(bad))
-        for l, out in bad[:10]:
-            say('  line : %s' % (l if len(l) < 100 else l[:97] + '...'))
-            say('  reply: %s' % out.replace('\n', ' | ')[-200:])
-        sys.exit(1)
-    say('[check] ok: %d lines compiled (%.0f s)' % (len(lines), time.time() - t0))
+    lines = ['compiletoflash'] + lines
+    with tempfile.TemporaryDirectory() as tmp:
+        src, out = os.path.join(tmp, 'source'), os.path.join(tmp, 'rom.bin')
+        open(src, 'wb').write(''.join(l + '\r' for l in lines).encode('latin1'))
+        try:
+            r = subprocess.run([EMU, KERNEL, src, out], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=300)
+        except subprocess.TimeoutExpired:
+            fail('the emulator did not finish')
+        log = [l for l in r.stdout.decode('latin1').replace('\r', '').split('\n') if l.strip()]
+        # the first line is the kernel's banner; then every line typed is
+        # echoed and must end in the prompt
+        bad = [l for l in log[1:] if not l.endswith(' ok.')]
+        if r.returncode:
+            fail('%s\n  while compiling: %s' % (r.stderr.decode().strip(), log[-1] if log else ''))
+        if bad:
+            fail('%d line(s) did not compile cleanly:\n  %s' % (len(bad), '\n  '.join(bad[:10])))
+        if len(log) - 1 != len(lines):
+            fail('%d lines were typed but %d were answered; the last answer:\n  %s'
+                 % (len(lines), len(log) - 1, log[-1] if log else ''))
+        rom = open(out, 'rb').read()
+    kernel = open(KERNEL, 'rb').read().ljust(DICT_OFF, b'\0')
+    if len(rom) != ROM_LEN or rom[:DICT_OFF] != kernel[:DICT_OFF]:
+        fail('the kernel is not intact in the image')
+    used = len(rom.rstrip(b'\0')) - DICT_OFF
+    if used <= 0:
+        fail('the dictionary is empty')
+    say('monitor: %d lines compiled, %d of %d bytes of dictionary used (%.0f s)'
+        % (len(lines), used, ROM_LEN - DICT_OFF, time.time() - t0))
+    return rom
 
 
-def build_image():
-    t0 = time.time()
-    say('[build] Verilator p1a model (make -C sim p1a)')
-    run_quiet(['make', '-C', os.path.join(ROOT, 'sim'), 'p1a'], 'p1a model build')
-    say('[build] dictionary build on the model, typically 3-4 minutes ...')
-    start = time.time()
-    os.makedirs(os.path.dirname(LOG), exist_ok=True)
-    with open(LOG, 'w') as log:
-        rc = subprocess.run([os.path.join(ROOT, 'sim/ssp/dictbuild.sh')], cwd=ROOT,
-                            stdout=log, stderr=subprocess.STDOUT).returncode
-    text = open(LOG, errors='replace').read()
-    fresh = os.path.exists(BUILT) and os.path.getmtime(BUILT) >= start
-    for l in text.splitlines():
-        if re.match(r'(build input|dictionary window|kernel integrity)', l):
-            say('  ' + l)
-    if rc == 0:
-        say('[build] ok (%.0f s)' % (time.time() - t0))
-        return True
-    # the image is written before the cold-boot check; tell apart that failure
-    if fresh and 'kernel integrity: ok' in text and 'MISSING:' in text:
-        say('WARN: image built, but the cold-boot check failed:')
-        for l in text.splitlines():
-            if 'MISSING:' in l or 'FAIL' in l:
-                say('  ' + l.strip())
-        say('      (log: %s)' % LOG)
-        return False
-    say('FAIL: dictionary build (log: %s)' % LOG)
-    say('\n'.join(text.splitlines()[-25:]))
-    sys.exit(1)
+def write_sim_files(rom):
+    """The same image in the forms the simulator lanes load."""
+    app = os.path.join(BUILD, 'mecrisp-ssp-app')
+    dic = os.path.join(BUILD, 'dict')
+    open(app + '.bin', 'wb').write(rom)
+    open(dic + '.bin', 'wb').write(rom[DICT_OFF:])
+    tool = [sys.executable, os.path.join(ROOT, 'tools/bin2hex.py')]
+    run_quiet(tool + [app + '.bin', app + '.hex', hex(ROM_LEN)], 'bin2hex')
+    run_quiet(tool + [dic + '.bin', dic + '.hex', hex(ROM_LEN - DICT_OFF), hex(DICT_OFF)], 'bin2hex')
 
 
 def main():
@@ -130,28 +119,21 @@ def main():
                                  epilog='see the module docstring (head of this file) for details')
     ap.add_argument('-o', '--output', default=DEFAULT_OUT, metavar='FILE',
                     help='image file to write (default %s)' % os.path.relpath(DEFAULT_OUT, ROOT))
-    ap.add_argument('--check', action='store_true', help='only the quick qemu compile check')
-    ap.add_argument('--no-check', action='store_true', help='skip the qemu compile check')
+    ap.add_argument('--check', action='store_true', help='only see whether the source compiles')
     ap.add_argument('--install', action='store_true',
                     help='scp the image to the MiSTer after building')
     ap.add_argument('--dest', default=DEFAULT_DEST, metavar='HOST:PATH',
                     help='scp target for --install (default %s)' % DEFAULT_DEST)
     a = ap.parse_args()
 
-    if not a.no_check:
-        compile_check()
+    rom = compile_monitor()
     if a.check:
         return 0
-
-    verified = build_image()
-    data = open(BUILT, 'rb').read()
-    if len(data) != ROM_LEN:
-        say('FAIL: %s is %d bytes, expected %d' % (BUILT, len(data), ROM_LEN))
-        return 1
+    write_sim_files(rom)
     out = os.path.abspath(a.output)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out, 'wb').write(data)
-    say('image: %s (%d bytes)%s' % (out, len(data), '' if verified else '  ** UNVERIFIED **'))
+    open(out, 'wb').write(rom)
+    say('image: %s (%d bytes)' % (out, len(rom)))
 
     if a.install:
         say('[install] scp -> %s' % a.dest)
@@ -160,8 +142,8 @@ def main():
             say('FAIL: scp (%s)' % ' '.join(shlex.quote(x) for x in ['scp', out, a.dest]))
             return 1
     else:
-        say('mount it from the OSD "SSP Monitor ROM" item, or: %s --install' % os.path.relpath(__file__, ROOT))
-    return 0 if verified else 3
+        say('load it with the OSD "SSP Monitor ROM" item, or: %s --install' % os.path.relpath(__file__, ROOT))
+    return 0
 
 
 if __name__ == '__main__':

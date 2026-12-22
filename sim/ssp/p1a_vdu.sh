@@ -25,7 +25,7 @@ APP=ssp/fw/build/mecrisp-ssp-app.hex
 WORK=/tmp/opencode/p1a-vdu; mkdir -p "$WORK"
 
 [ -x "$MODEL" ] || { echo "FAIL: model missing -- run: make -C sim p1a"; exit 1; }
-[ -f "$APP" ] || { echo "FAIL: $APP missing -- run: make -C sim dict-rtl"; exit 1; }
+make -C ssp/fw image >/dev/null || { echo "FAIL: monitor image (make -C ssp/fw image)"; exit 1; }
 
 fail=0
 ok()   { echo "  ok: $1"; }

@@ -9,8 +9,9 @@ the first byte of the Mecrisp flash-dictionary window must agree between
                    and the hex padding in ssp/fw/Makefile;
   * the RTL        ssp/rtl/ssp_top.v (decode width, MROM DEPTH, DICT_BASE),
                    MrZ80.sv (DICT_BASE override, mount address guard);
-  * the tooling    sim/ssp/dictbuild.sh, sim/ssp/dictbuild_qemu.sh
-                   (ROM_LEN / DICT_OFF), the bin2mif depth in sim/Makefile.
+  * the tooling    tools/ssp_image.py, tools/ssp_emu.c, sim/ssp/dictbuild.sh,
+                   sim/ssp/dictbuild_qemu.sh, the bin2mif depth in
+                   ssp/fw/Makefile.
 
 A mismatch is silent elsewhere: a dictionary built against one window and
 write-protected against another, or an image padded to the wrong size.
@@ -122,9 +123,16 @@ for p in ('sim/ssp/dictbuild.sh', 'sim/ssp/dictbuild_qemu.sh'):
     doff = find(s, r'^DICT_OFF=(0x[0-9A-Fa-f]+)', p + ' DICT_OFF', re.M)
     need(num(rlen.group(1)) == ROM, '%s ROM_LEN %s != %#x' % (p, rlen.group(1), ROM))
     need(num(doff.group(1)) == DICT, '%s DICT_OFF %s != %#x' % (p, doff.group(1), DICT))
-mk = rd('sim/Makefile')
-for depth in re.findall(r'forth_rom\.mif (\d+)', mk):
-    need(int(depth) * 4 == ROM, 'sim/Makefile bin2mif depth %s != ROM words %d' % (depth, ROM // 4))
+s = rd('tools/ssp_image.py')
+for name, want in (('ROM_LEN', ROM), ('DICT_OFF', DICT)):
+    m = find(s, r'^%s = (0x[0-9A-Fa-f]+)' % name, 'ssp_image.py ' + name, re.M)
+    need(num(m.group(1)) == want, 'tools/ssp_image.py %s %s != %#x' % (name, m.group(1), want))
+s = rd('tools/ssp_emu.c')
+for name, want in (('ROM_LEN', ROM), ('RAM_LEN', RAM), ('RAM', eq['RamAnfang']), ('DICT', DICT)):
+    m = find(s, r'^#define %s (0x[0-9A-Fa-f]+)u' % name, 'ssp_emu.c ' + name, re.M)
+    need(num(m.group(1)) == want, 'tools/ssp_emu.c %s %s != %#x' % (name, m.group(1), want))
+m = find(rd('ssp/fw/Makefile'), r'^ROM_WORDS\s*:=\s*(\d+)', 'ssp/fw/Makefile ROM_WORDS', re.M)
+need(int(m.group(1)) * 4 == ROM, 'ssp/fw/Makefile ROM_WORDS %s != %d' % (m.group(1), ROM // 4))
 
 if bad:
     print('check_ssp_map: FAIL')

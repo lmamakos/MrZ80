@@ -96,5 +96,4 @@ physical mode) is tested on the Verilator lane: `PARTS=H sim/ssp/p1a_smoke.sh`.
    returns the same JSON shape (see `harness_camel.py`) and a line in the
    `Makefile`; `verify.py` and `compare.py` work unchanged.
 3. Camel: `make -C forth/blocks` regenerates blocks 30-49 and `forth.blk`
-   (redeploy it). SSP: `make -C sim fw-rom` rebuilds the dictionary and the
-   factory ROM image (`ssp/fw/forth_rom.mif`); recommit the MIF.
+   (redeploy it). SSP: `make ssp` rebuilds the monitor, `mrz80-ssp.mrz`.

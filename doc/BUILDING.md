@@ -9,7 +9,7 @@ the machine once the files are installed is covered in [`USER.md`](../USER.md).
 |----------|-------|
 | FPGA core `MrZ80.rbf` | Quartus Prime Lite 17.0. `tools/build.sh` runs it in the `ghcr.io/raetro/quartus:17.0` Docker image on a build host reached over SSH (`tycho` in `tools/quartus_build.sh`; edit it for yours) |
 | CamelFORTH, test programs, MZINFO/RTTTL | the `um80`/`ul80` MACRO-80-compatible assembler and linker (`pip install --user um80`); binutils `objcopy`; Python 3 |
-| SSP monitor image and factory ROM | a `riscv64-unknown-elf-` binutils, a Mecrisp-Quintus source tree (`MECRISP=`, default `~/mecrisp-quintus/mecrisp-quintus-source`), `qemu-system-riscv32`, Verilator |
+| SSP monitor | a `riscv64-unknown-elf-` binutils, a Mecrisp-Quintus source tree (`MECRISP=`, default `~/mecrisp-quintus/mecrisp-quintus-source`), a C compiler, Python 3 |
 | Front-panel profiles | Python ≥ 3.9 with PyYAML |
 | RomWBW ROM and disk images | a RomWBW tree with the MrZ80 platform (`ROMWBW=`, default `~/RomWBW`) and its own build tools |
 | Deploying | `rsync` and `ssh` on this machine, `rsync` on the MiSTer |
@@ -25,7 +25,7 @@ From the top of the tree:
 | `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/blocks/forth.blk` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | `utils/mzinfo.com`, `utils/rtttl.com` |
-| `make ssp` | `ssp/fw/build/mrz80-ssp.mrz` and the factory ROM `ssp/fw/forth_rom.mif` |
+| `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
 | `make fpga` | `output_files/MrZ80.rbf`, rebuilt unconditionally |
@@ -44,8 +44,10 @@ current. `make dist` and `make deploy` never start Quartus: they take the
 existing `MrZ80.rbf`, and warn when it is not built from the current inputs.
 Rebuild it with `make rbf` (or plain `make`) first when the core has changed.
 
-The SSP factory ROM is part of the bitstream: when `make ssp` changes
-`ssp/fw/forth_rom.mif`, the next `make rbf` rebuilds the core.
+The core has an SSP monitor built in, from the committed file
+`ssp/fw/forth_rom.mif`. `make rbf` takes that file as it is, so changing the
+monitor doesn't mean rebuilding the core: the MiSTer loads the current monitor
+from `mrz80-ssp.mrz` ([below](#building-your-own-ssp-monitor)).
 
 ## The distribution tree
 
@@ -113,20 +115,23 @@ with `scp` to the same places.
 
 - Every Quartus run rewrites `build_id.v` with the build date. Commit it when
   the core changed; otherwise `git checkout -- build_id.v`.
-- `ssp/fw/forth_rom.mif` is committed: recommit it whenever `make ssp`
-  changes it.
+- `ssp/fw/forth_rom.mif`, the monitor built into the core, is committed. Only
+  `make -C ssp/fw rom` changes it: run it, rebuild the core and commit both
+  when the built-in monitor should catch up. That is needed when the RTL
+  changes in a way the old monitor can't work with, such as an SSP register.
 - `dist/`, `output_files/` and the subdirectories' build outputs are not
   tracked.
 
 ## Building your own SSP monitor
 
-The monitor is a ROM image, and making a new one takes one command:
+The monitor is a file of its own, `mrz80-ssp.mrz`. Making a new one takes a few
+seconds and one command:
 
 ```sh
-make -C ssp/fw image               # check, then build  ->  ssp/fw/build/mrz80-ssp.mrz
-make -C ssp/fw check               # just the quick compile check (about 2 seconds)
+make -C ssp/fw                     # build  ->  ssp/fw/build/mrz80-ssp.mrz  (or: make ssp)
+make -C ssp/fw check               # only see whether the source compiles
 make -C ssp/fw install             # build if needed, then scp it to the MiSTer
-make -C ssp/fw                     # the image plus the factory ROM (below)
+make -C ssp/fw boot-check          # boot it on a simulation of the SSP (needs Verilator)
 ```
 
 The Makefile rebuilds only when an input changed, so running it again after
@@ -138,7 +143,9 @@ Copy the `.mrz` to the MiSTer (`install` puts it at
 `/media/fat/games/MrZ80/mrz80-ssp.mrz`; `make -C ssp/fw install
 MISTER_DEST=user@host:/path` changes that) and pick it with the OSD's **SSP Monitor
 ROM** item. The monitor restarts on the new image by itself. The Z80 keeps running
-throughout, and no FPGA rebuild is involved.
+throughout, and no FPGA rebuild is involved. The MiSTer remembers the choice and
+loads the file each time the core starts, and both launchers name it too. Without
+it, the core runs its built-in monitor.
 
 **What goes in.**
 
@@ -148,18 +155,21 @@ throughout, and no FPGA rebuild is involved.
 | `ssp/regs/ssp_regs.csv` | The bridge's register file, the one source for both RTL and firmware. It is generated into `ssp/fw/ssp-regs.fs`; the build picks out the `SSP_*` constants that `monitor.fs` mentions *by name*, so a register you add to the CSV is usable in Forth by its name |
 | `ssp/fw/*.s` + Mecrisp-Quintus | The Forth kernel for the RV32 core: our three board-specific assembly files plus the Mecrisp-Quintus source tree, which is referenced in place (`~/mecrisp-quintus/mecrisp-quintus-source`, or set `MECRISP`) |
 
-The tools needed are the `riscv64-unknown-elf-` binutils, `qemu-system-riscv32`,
-Verilator and Python 3.
+The tools needed are the `riscv64-unknown-elf-` binutils, a C compiler and
+Python 3.
 
-**What the build does.** First comes the **compile check**: the same kernel
-built for qemu is fed `compiletoflash` and `monitor.fs`, and any line that
-doesn't answer `ok.` (an unknown word, a stack error) stops the run in a couple
-of seconds, before the slow step. The check can't exercise the SSP registers, and
-its dictionary can't be loaded on the board, because that image is linked at qemu's
-addresses. Then the **image build** (3 to 4 minutes) types the monitor into the *actual
-SSP RTL* running in a Verilator model, at the board's real addresses. It dumps the
-ROM, checks that the kernel bytes are untouched, and boots the result once to
-prove the monitor's words are resident from power-on.
+**What the build does.** The monitor is Forth source, compiled by the Forth kernel
+it runs on. The build starts that kernel in a small RISC-V emulator,
+`tools/ssp_emu.c`, which has the SSP's memory at the board's own addresses, types
+`compiletoflash` and `monitor.fs` into it, and saves the ROM. A line that doesn't
+answer `ok.` (an unknown word, a stack error) stops the build and is shown. So does
+source that reads or writes the SSP's registers *while it is being compiled*: the
+emulator has only the console. Inside a definition that is fine.
+
+The emulator is checked against the real thing: `make -C sim dict-rtl` types the same
+source into a Verilator simulation of the SSP hardware and requires the same image,
+byte for byte. That takes more than 20 minutes, so it isn't part of the build. Run it
+after changing the RISC-V core, the SSP's memory, the kernel or the emulator.
 
 **What comes out** (all under `ssp/fw/build/`, which git ignores):
 
@@ -170,8 +180,7 @@ prove the monitor's words are resident from power-on.
 | `dict.bin` / `.hex` | Just the dictionary part, from `0x5000` up, handy for diffing two builds |
 | `mecrisp-ssp.hex` / `.bin` / `.elf` | The bare kernel with an empty dictionary |
 
-The image baked into
-the FPGA bitstream, `ssp/fw/forth_rom.mif`, is a separate, committed artifact:
-`make -C ssp/fw rom` regenerates it from the same image (plain `make -C ssp/fw`
-does both), and it only reaches the board with the next FPGA build, so everyday
-testing never needs it.
+The monitor built into the core is the same image in another format,
+`ssp/fw/forth_rom.mif`. `make -C ssp/fw rom` regenerates it, and `make -C ssp/fw
+rom-check` tells whether it is behind. It reaches the board only with the next FPGA
+build, so everyday work never needs it.

@@ -8,8 +8,8 @@
 #                     camel80cpm.com) and forth/blocks/forth.blk  [um80/ul80]
 #     make testing    the test and diagnostic programs            [um80/ul80]
 #     make utils      MZINFO.COM and RTTTL.COM                     [um80/ul80]
-#     make ssp        the SSP monitor image build/mrz80-ssp.mrz and the factory
-#                     ROM forth_rom.mif         [riscv64-elf, MECRISP, Verilator]
+#     make ssp        the SSP monitor, ssp/fw/build/mrz80-ssp.mrz
+#                                                    [riscv64-elf, MECRISP, cc]
 #     make profile    the front-panel profile files (.fpp)     [python3, PyYAML]
 #   make rbf        the FPGA core output_files/MrZ80.rbf, only if its inputs
 #                   (HDL, constraints, ROM init files) changed since it was built
@@ -80,17 +80,18 @@ testing:
 utils:
 	$(MAKE) -C utils
 
-# Recommit ssp/fw/forth_rom.mif whenever this changes it.
+# The monitor file the MiSTer loads into the SSP.  The core has a monitor built
+# in as well, ssp/fw/forth_rom.mif; `make -C ssp/fw rom` refreshes that one.
 ssp:
 	$(MAKE) -C ssp/fw
 
 profile:
 	$(MAKE) -C Components/FRONTPANEL/tools
 
-# The SSP factory ROM is baked into the bitstream, so it is brought up to date
-# first.  The comparison is on content, not timestamps: a git checkout touches
-# files without changing them.
-rbf: ssp
+# Built from the files as they are, the committed forth_rom.mif included.  The
+# comparison is on content, not timestamps: a git checkout touches files without
+# changing them.
+rbf:
 	@cur=$$($(rbf_hash)); \
 	if [ -f $(MRBF) ] && [ "$$(cat $(RBF_STAMP) 2>/dev/null)" = "$$cur" ]; then \
 	  echo "$(MRBF) is up to date."; \

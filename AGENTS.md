@@ -115,6 +115,19 @@ Output: `output_files/MrZ80.rbf`.
 **Note:** Building the HDL core typically happens via the wrapper scripts above, which invoke
 a containerized Quartus environment on `tycho` to avoid local tool dependencies.
 
+### SSP monitor image
+
+`make ssp` compiles the monitor into `ssp/fw/build/mrz80-ssp.mrz` in seconds
+(`tools/ssp_image.py`, in the emulator `tools/ssp_emu.c`); the MiSTer loads that
+file at core start. The monitor built into the bitstream,
+`ssp/fw/forth_rom.mif`, is separate: no routine target rebuilds it. After an RTL
+change that the built-in monitor cannot work with (an SSP register, say), run
+`make -C ssp/fw rom`, recommit the `.mif` and rebuild the core. After changing
+the RISC-V core, the SSP memories, the kernel or the emulator, run
+`make -C sim dict-rtl` (over 20 minutes, in the background): it compiles the monitor on
+the RTL and requires the same image. `make -C ssp/fw boot-check` boots the image
+on the RTL in seconds.
+
 ### Build ID stamp (`build_id.v`)
 
 Every Quartus run rewrites `build_id.v` — `sys/build_id.tcl`, registered as
@@ -266,22 +279,21 @@ tools/qforth.py --load /tmp/img.bin@0x80100000 -e '$80100000 c@ .'
 
 Limits: no SSP bridge registers (`SSP_*`), no Z-80, no real UART timing.
 Code that touches `SSP_*` or the monitor is tested on the Verilator lane:
-`make -C sim p1a dict-rtl smoke-p1a`. Input is paced byte-by-byte on the echo
+`make -C sim smoke-p1a`. Input is paced byte-by-byte on the echo
 (unpaced bursts silently lose characters); an error line has no `ok.`, which
 is how `--check` detects it.
 
 ### Shared Forth source: the Z-80 disassembler
 
 `forth/disasm/z80dis.fth` is loaded unchanged by both CamelFORTH (generated
-blocks 30-49) and the SSP monitor (spliced in by `sim/ssp/dictbuild.sh` at
+blocks 30-49) and the SSP monitor (spliced in by `tools/ssp_appsrc.py` at
 the `\ @include` line of `ssp/fw/apps/monitor.fs`). Edit only the shared core
 and the small per-environment ports; never the generated `3x-`/`4x-disasm.fth`.
 `make -C forth/disasm check` (~6 s) assembles every disassembled line back to
 bytes and requires byte-identical output from both environments. Rules, port
 contract and workflow: `forth/disasm/README.md`. The monitor's own port is
 tested by `PARTS=H sim/ssp/p1a_smoke.sh`. After changing the core, rebuild the
-Camel blocks (`make -C forth/blocks`) and the factory ROM (`make -C ssp/fw`,
-which rebuilds only what changed; recommit `ssp/fw/forth_rom.mif`).
+Camel blocks (`make -C forth/blocks`) and the monitor (`make ssp`).
 
 ### Shared Forth source: the block system and the loader
 
