@@ -405,8 +405,8 @@ write block N:   wait STATUS = 0x80 (mask 0xF0)
                  OUT LBA0, LBA1, LBA2 (, LBA3)
                  OUT CONTROL, 0x01
                  512 times: wait STATUS = 0xA0 ; OUT DATA
-                 (the device then writes the block; STATUS = 0x20 until it
-                  has finished, then 0x80 again)
+                 wait STATUS = 0x80 (mask 0xF0)    ; 0x20 while the block is written
+                 check STATUS bit 2                ; set = not written
 read capacity:   wait STATUS = 0x80 (mask 0xF0)
                  OUT CONTROL, 0x02
                  4 times: wait STATUS = 0xE0 (mask 0xE0) ; IN DATA
@@ -432,8 +432,19 @@ outright, or accept a read and then send an error code instead of the data,
 for an unreadable block or one past the end of the card. Either way the
 controller stops and sets STATUS bit 2 (`0x84`). The controller does not check
 block numbers itself, and what a card does past its end varies, so drivers
-must check the block number against the capacity. A failure the card reports
-after receiving the data of a write is not detected.
+must check the block number against the capacity.
+
+**Blocks the card cannot write.** The card only says whether it has stored a
+block after it has received all the data and finished programming, so a write
+is not over when the last byte is sent. Wait for the controller to be idle
+again, then check STATUS bit 2: `0x80` means the card has stored the block,
+`0x84` that it has not (it saw a data error, could not program the block, or
+the block is write protected). The controller checks both the card's response
+to the data and its status register (CMD13). FPGA builds that do not do this
+report `0x80` either way.
+
+The HPS block device waits for the MiSTer to take the block, but the MiSTer
+gives it no result to report.
 
 The HPS block device keeps the STATUS read/write-ready bits set for the
 whole block, so after the first status check the 512 bytes can be moved

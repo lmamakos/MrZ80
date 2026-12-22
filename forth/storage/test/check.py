@@ -8,7 +8,8 @@ Builds a disk image with tools/forthdisk.py, then runs scenario.fth:
   - in Mecrisp-Quintus under tools/qforth.py (the shared source through
     mecrisp-port.fs, the same image preloaded into guest RAM).
 The two transcripts must agree line for line, and forthdisk.py must read
-back what the Z-80 wrote to the SD card file.
+back what the Z-80 wrote to the SD card file.  Then CamelFORTH writes to
+sectors that fail, which must be reported.
 Needs: pip install --user z80; make -C forth/blocks; make -C ssp/fw qemu.
 Exit status 1 on any difference.  -v prints both transcripts.
 """
@@ -124,6 +125,31 @@ def check_sd(sd):
     return bad
 
 
+def check_wrfail(img, sd):
+    """A write the device reports as failed after taking the data."""
+    f = Z80Forth(build_kernel(), blk=os.path.join(ROOT, 'forth/blocks/forth.blk'),
+                 img=img, sd=sd)
+    for cmd in ('0 LOAD', '1 LOAD', 'blocks', '2 MOUNT', '0 2 VOLUME'):
+        f.send(cmd, limit=20000)
+    bad = []
+
+    def expect(line, want):
+        text, ok = f.send(line)
+        if not ok or normal(text, line) != want:
+            bad.append('%s: %r' % (line, text))
+    f.img.wrfail = f.sd.wrfail = {5000}
+    for w in ('IMGSEC!', 'SDSEC!'):
+        expect('5001 0 HERE %s .' % w, '0')
+        expect('5000 0 HERE %s .' % w, '-1')
+        expect('5001 0 HERE %s .' % w, '0')
+    f.sd.wrfail = set(range(f.sd.sectors()))
+    f.send('3 BUFFER DROP UPDATE')
+    expect('FLUSH', 'BLOCK WRITE FAILED')
+    f.sd.wrfail = set()
+    expect('FLUSH', '')                  # the block is still there to write
+    return bad
+
+
 def main():
     tmp = tempfile.mkdtemp()
     img, sd = os.path.join(tmp, 'd1.img'), os.path.join(tmp, 'd2.img')
@@ -139,9 +165,9 @@ def main():
         if VERBOSE or not same:
             print('%s %s\n    camel:   %s\n    mecrisp: %s' % ('  ' if same else '!!', l, camel[i], mec[i]))
         fails += not same
-    bad = check_sd(sd)
+    bad = check_sd(sd) + check_wrfail(img, sd)
     for b in bad:
-        print('!! SD card file: %s' % b)
+        print('!! disk: %s' % b)
     print('storage: %d lines, %d differ; SD card file %s' %
           (len(camel), fails, 'bad' if bad else 'ok'))
     sys.exit(1 if fails or bad else 0)

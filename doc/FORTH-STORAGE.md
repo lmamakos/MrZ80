@@ -593,6 +593,7 @@ of each.
 | `BLOCK OUTSIDE VOLUME` | `BLOCK` or `BUFFER` past the end | the same |
 | `NO FILE` in `file-info` | no SSP source file is loaded | pick one in the OSD |
 | `DISK READ FAILED` | no image is mounted, no card is in the socket, or the read went past the card's end | mount the image or check the card. A card you have just put in takes a moment to be ready, so try again |
+| `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the card or image did not take the block: nothing mounted, a read-only image, or a card that is failing or write protected | a changed block stays in its buffer, so fix the cause and `FLUSH` again. If a card keeps doing it, copy off what you need and replace the card |
 | `NO MBR` | the disk has no partition table | see [Preparing a disk](#preparing-a-disk) |
 | `NO FORTH PARTITION` | there is a table, but nothing in it for Forth | `n u MKPART`, then `u FORMAT` |
 | `NOT FORMATTED` | the Forth partition is new | `u FORMAT` |

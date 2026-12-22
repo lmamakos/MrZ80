@@ -5210,8 +5210,8 @@ in units of 1024 blocks and cannot describe a 2880-block floppy image.
 
 The SD controller also stopped waiting forever: a rejected command, or a card
 silent for 1 s after initialisation, sets STATUS bit 2, and silence restarts
-the card's initialisation. Not detected: a failure reported in the data
-response after a write.
+the card's initialisation. Failed writes were still not detected; see the next
+section.
 
 Users: CamelFORTH `SDSIZE` (new) and `IMGSIZE` (`NOSIZE` removed), RomWBW
 `mrz80sd.asm` (size registers and `MRZ80SD1BLKS` remain for older cores),
@@ -5236,3 +5236,30 @@ error, which is what the card had received when the token was taken for data
 RomWBW with the new driver also runs on the board (owner): it reports the card
 as `0x03B72400` blocks (30436 MB) and boots CP/M from a slice on the card and
 from the mounted image. CamelFORTH's `SDSIZE` and `MKPART` room check work.
+
+---
+
+## Failed SD card writes are reported (2026-12-22)
+
+`sd_controller` ignored the card's data response, so a block the card refused
+or could not program looked written. It now checks the response, waits until
+MISO has been high for a whole byte after the busy signal, and reads the card
+status (CMD13), the only place where a programming or write-protect error
+appears. Any of these errors sets STATUS bit 2, after the same recovery clocks
+as other errors. The card keeps errors until its status is read, so every write
+starts with a CMD13 whose answer is discarded; without it, an earlier read past
+the end of the card would make the next good write look failed.
+
+Software: CamelFORTH's `IMGSEC!` and `SDSEC!` returned success as soon as the
+last byte was sent; they now wait for the result. RomWBW's `mrz80sd.asm`
+already waited, and now returns an I/O error rather than a range error.
+`cbios128.asm`, the BIOS of the classic CP/M, compares STATUS with exactly
+`$80`, so any error makes it wait forever.
+
+Tests: `sim/run_sd_controller.sh` (failing writes of each kind, late busy
+signal), `forth/storage/test/check.py` (failed writes in CamelFORTH).
+
+Hardware (owner, 2026-12-22): `sdcardtest` passes, a CP/M file copy to the card
+works, and CamelFORTH writes blocks to the card that read back after a restart.
+A write just past the end of the card is reported as failed, and the next good
+write works. A card that fails while programming a block was only simulated.

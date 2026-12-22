@@ -63,9 +63,10 @@
 --    b5     Block Busy
 --    b4     Init Busy
 --    b3     Unused. Read 0
---    b2     Last command failed: the card rejected it, or did not answer in
---           time (the card is then initialised again, so b4 is set until a
---           card is ready).  Cleared by the next command.
+--    b2     Last command failed: the card rejected it, could not read or
+--           write the block, or did not answer in time (the card is then
+--           initialised again, so b4 is set until a card is ready).
+--           Cleared by the next command.
 --    b1     Unused. Read 0
 --    b0     Unused. Read 0
 --
@@ -100,6 +101,8 @@
 -- Loop 512 times:
 --     Wait until SDSTATUS=0xA0 (block busy)
 --     Write byte to SDDATA
+-- Wait until SDSTATUS=0x80 (mask 0xF0), then check b2: only now is it known
+-- whether the card has stored the block
 --
 -- At HW level each data transfer is 515 bytes: a start byte, 512 data bytes,
 -- 2 CRC bytes. CRC need not be valid in SPI mode, *except* for CMD0.
@@ -173,7 +176,10 @@ type states is (
 	write_block_init,		-- initialise write command
 	write_block_data,		-- loop through all data bytes
 	write_block_byte,		-- send one byte
-	write_block_wait		-- wait until not busy
+	write_block_wait,		-- wait until not busy
+	write_status,			-- ask for the card status (CMD13)
+	write_status_byte,		-- its second byte
+	write_status_check
 );
 
 
@@ -202,6 +208,8 @@ signal cap_xfer : std_logic := '0';		-- the read in progress is of the CSD
 signal csd_bl_len : unsigned(3 downto 0) := (others => '0');	-- READ_BL_LEN
 signal capacity : unsigned(31 downto 0) := (others => '0');
 signal cmd_error : std_logic := '0';
+signal write_sent : std_logic := '0';	-- the block has been sent: the status is the write's result
+signal write_refused : std_logic := '0';	-- the data response was not "accepted"
 signal token_bit : unsigned(2 downto 0) := (others => '0');	-- bit of the byte being waited for
 signal data_to : unsigned(23 downto 0) := (others => '0');
 signal block_start_ack : std_logic := '0';
@@ -269,6 +277,9 @@ begin
 		when write_block_wait => return x"16";
 		when capacity_data => return x"17";
 		when error_clocks => return x"18";
+		when write_status => return x"19";
+		when write_status_byte => return x"1A";
+		when write_status_check => return x"1B";
 		when others => return x"FF";
 	end case;
 end function;
@@ -511,7 +522,10 @@ begin
 						state <= read_block_cmd;
 						block_start_ack <= '1';
 					elsif (block_write='1') then
-						state <= write_block_cmd;
+						-- errors stay in the card status until it is read, so
+						-- clear out what earlier commands have left there
+						write_sent <= '0';
+						state <= write_status;
 						block_start_ack <= '1';
 					else
 						state <= idle;
@@ -652,7 +666,10 @@ begin
 
 				when receive_byte_wait =>
 					if (sclk_sig = '0') then
-						if (sdMISO = '0') then	-- wait for start bit
+						-- the data response is xxx0sss1: skip the undefined bits
+						if (response_mode = '0' and bit_counter /= 0) then
+							bit_counter := bit_counter - 1;
+						elsif (sdMISO = '0') then	-- wait for start bit
 							recv_data <= (others => '0');
 							if (response_mode='0') then	-- data mode
 								bit_counter := 3;	-- already read bits 7..4
@@ -682,8 +699,6 @@ begin
 					sclk_sig <= not sclk_sig;
 
 				when write_block_cmd =>
-					block_busy <= '1';
-					block_start_ack <= '0';
 					cmd_mode <= '1';
 					cmd_out <= x"ff" & x"58" & address & x"ff";	-- CMD24 write single block
 					bit_counter := 55;
@@ -706,6 +721,7 @@ begin
 						state <= receive_byte_wait;
 						return_state <= write_block_wait;
 						response_mode <= '0';
+						bit_counter := 3;	-- undefined bits before the start bit
 					else
 						if ((byte_counter = 2) or (byte_counter = 1)) then
 							data_sig <= x"ff"; -- two crc bytes
@@ -737,15 +753,54 @@ begin
 					end if;
 					sclk_sig <= not sclk_sig;
 
+				-- bit_counter is 0 here at first, after the data response.  The
+				-- card is ready when it has kept MISO high for a whole byte.
 				when write_block_wait =>
 					cmd_mode <= '1';
 					response_mode <= '1';
+					if (recv_data(3 downto 0) = "0101") then	-- data accepted
+						write_refused <= '0';
+					else	-- 1011 = CRC error, 1101 = write error
+						write_refused <= '1';
+					end if;
 					if sclk_sig='0' then
-						if sdMISO='1' then
-							state <= idle;
+						if sdMISO='0' then
+							bit_counter := 0;
+						elsif bit_counter = 7 then
+							write_sent <= '1';
+							state <= write_status;
+						else
+							bit_counter := bit_counter + 1;
 						end if;
 					end if;
 					sclk_sig <= not sclk_sig;
+
+				-- The response to CMD13 is R1 and a second byte with the errors
+				-- since the last CMD13.  A card that fails while programming the
+				-- block, or whose block is write protected, reports it only here.
+				when write_status =>
+					block_busy <= '1';
+					block_start_ack <= '0';
+					cmd_out <= x"ff4d000000000d";	-- CMD13 SEND_STATUS
+					bit_counter := 55;
+					return_state <= write_status_byte;
+					state <= send_cmd;
+
+				when write_status_byte =>
+					bit_counter := 7;
+					return_state <= write_status_check;
+					state <= receive_byte;
+
+				when write_status_check =>
+					if (write_sent = '0') then
+						state <= write_block_cmd;
+					elsif (write_refused = '1' or recv_data(14 downto 0) /= "000000000000000") then
+						byte_counter := write_data_size;
+						bit_counter := 7;
+						state <= error_clocks;
+					else
+						state <= idle;
+					end if;
 
 				when others =>
 					state <= idle;

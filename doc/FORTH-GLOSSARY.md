@@ -325,8 +325,8 @@ these are the storage drivers each provides. A sector driver moves one
 | Word | Stack Effect | Platform | Description |
 |------|--------------|----------|-------------|
 | `RDSEC@` `RDSEC!` | `ud addr -- ior` | standalone | RAM-disk sector |
-| `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone | sector of the mounted disk image (ports 90h-97h) |
-| `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone | sector of the SD card (ports 88h-8Fh) |
+| `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone | sector of the mounted disk image (ports 90h-97h); `ior` is 0 if it worked |
+| `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone | sector of the SD card (ports 88h-8Fh); `SDSEC!` waits until the card has stored it |
 | `IMGSIZE` | `-- ud` | standalone | sectors in the mounted image, 0 if none |
 | `SDSIZE` | `-- ud` | standalone | sectors on the SD card, 0 if there is no card or its size is unknown |
 | `RDSIZE` | `-- ud` | standalone | sectors in the RAM disk |

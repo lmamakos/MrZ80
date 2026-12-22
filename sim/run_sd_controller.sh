@@ -41,8 +41,9 @@ run 5 "SDSC v1 card, 16 MB (CMD8 illegal)"                -gV1=true -gCSD=002600
 run 6 "card inserted 100 ms after reset (init retries)"   -gINSERT_US=100000 -gPROBE_US=90000
 run 7 "no card: stays in init, retries, diagnostics"      -gEXPECT_NOCARD=true -gINSERT_US=1000000000 -gPROBE_US=150000
 run 8 "SDSC 2 GB card: capacity"                          -gV1=true -gCSD=002600325F5A83A9FEFBCFFF924040DF -gCAPACITY=3842048
-run 9 "rejected commands, stalled write, card removed"    -gSTALL=true
+run 9 "rejected commands, failed writes, card removed"    -gSTALL=true
+run 10 "busy signal starts 7 bits late"                 -gBUSY_LATE=7
 wait
-cat "$WORKDIR"/out.[0-9]
+cat "$WORKDIR"/out.{1..10}
 echo
-grep -h "PASS: tb_sd_controller" "$WORKDIR"/out.[0-9] | wc -l | sed 's/$/ of 9 configurations PASS/'
+grep -h "PASS: tb_sd_controller" "$WORKDIR"/out.* | wc -l | sed 's/$/ of 10 configurations PASS/'

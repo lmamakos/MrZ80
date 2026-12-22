@@ -16,7 +16,9 @@
 ;     - STATUS b4 is "init busy": the FPGA initialises the card after reset
 ;       and b4 stays set until that is done (forever if there is no card).
 ;     - STATUS b3 (read-only) is always 0.  b2 is set if the card rejected
-;       the last command or did not answer it within a second.
+;       the last command, could not read or write the block, or did not
+;       answer within a second.  For a write it is valid once the
+;       controller is idle again.
 ;     - The read/write-ready bits are per BYTE.  The 512 bytes of a block
 ;       are normally moved with a status poll before each byte.  Writes are
 ;       ALWAYS polled here (the controller drops a byte written while b7 is
@@ -831,6 +833,8 @@ sdw_pg:         ld      a,(hl)
                 ld      a,E_END
                 jr      c,sdw_fail
                 in      a,(SD_STAT)
+                bit     2,a                     ; the card could not write it
+                jr      nz,sdw_rej
                 cp      080h
                 ld      a,E_END
                 jr      nz,sdw_fail

@@ -499,7 +499,7 @@ rdsbad:	pop hl
 ; Image block device (90h) and SPI SD card (88h): the same registers.
 ;   +0 DATA  +1 STATUS/CONTROL  +2..+5 LBA0..LBA3 (write)
 ; STATUS: b7 write byte accepted, b6 read byte ready, b5 block busy,
-;   b4 no image (90h) / card initialising (88h), b2 command rejected.
+;   b4 no image (90h) / card initialising (88h), b2 command failed.
 ; Each byte is moved only when STATUS says it may be.  The whole
 ; transfer must finish within SDTMO ms of the call.
 
@@ -577,7 +577,7 @@ sdlb:	ld a,(hl)
 	ld de,512
 sdbyte:	in a,(c)
 	bit 2,a
-	jr nz,sdbad2		; command rejected
+	jr nz,sdbad2		; command failed
 	ld b,a
 	ld a,(sddir)
 	or a
@@ -601,7 +601,19 @@ sdnext:	inc c
 	ld a,d
 	or e
 	jr nz,sdbyte
-	exx
+	ld a,(sddir)		; a write is not over yet: only when the
+	or a			; device is idle again is its result known
+	jr z,sdok
+sdend:	in a,(c)
+	ld b,a
+	and 14h			; failed, or no longer there
+	jr nz,sdbad2
+	bit 5,b
+	jr z,sdok
+	call sdlate
+	jr nc,sdend
+	jr sdbad2
+sdok:	exx
 	ld bc,0			; ior
 	next
 sdnot:	call sdlate

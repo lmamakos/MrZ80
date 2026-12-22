@@ -303,7 +303,9 @@ class BlockDev:
     """The image block device (90h) or the SPI SD card (88h): the same
     registers (HARDWARE.md, "Storage").  +0 DATA, +1 STATUS/CONTROL,
     +2..+5 LBA0..LBA3 (write).  CONTROL 2 returns the size in sectors, 4
-    bytes.  capcmd=False models an FPGA build without that command.  Reads at +5..+7: the image device's size in
+    bytes.  capcmd=False models an FPGA build without that command.  After the
+    last byte of a write the device is busy for a few polls; a write to a
+    sector in `wrfail` then fails.  Reads at +5..+7: the image device's size in
     sectors (24 bits, saturating); the SD card's diagnostics (idle state).
     With no file the image device reads 90h (no image) and the SD card
     stays in initialisation (90h), like a socket with no card."""
@@ -314,6 +316,8 @@ class BlockDev:
         self.data = bytearray(open(path, 'rb').read()) if path else None
         self.lba = [0, 0, 0, 0]
         self.err = 0
+        self.wrfail = set()           # sectors that cannot be written
+        self.busy = 0                 # polls until a write has finished
         self.mode = None              # None idle, 'r' reading, 'w' writing
         self.buf = bytearray()
         self.pos = 0
@@ -324,6 +328,11 @@ class BlockDev:
     def status(self):
         if self.data is None:
             return 0x90
+        if self.busy:
+            self.busy -= 1
+            if not self.busy:
+                self._store()
+            return 0x20
         st = {None: 0x80, 'r': 0xE0, 'w': 0xA0}[self.mode]
         if not self.sd and self.readonly:
             st |= 8
@@ -354,7 +363,9 @@ class BlockDev:
                 self.pos += 1
                 if self.pos == 512:
                     self.mode = None
-                    self._store()
+                    self.busy = 3
+        elif off == 1 and self.busy:
+            pass                      # not idle: ignored
         elif off == 1 and v == 2:
             if self.mode is None and self.data is not None and self.capcmd:
                 n = self.sectors() if self.sd else min(self.sectors(), 0xFFFFFF)
@@ -380,6 +391,9 @@ class BlockDev:
         n = self.cur
         if n >= self.sectors():
             return                    # beyond the card: dropped
+        if n in self.wrfail:
+            self.err = 1
+            return
         self.data[n * 512:n * 512 + 512] = self.buf
         if self.path:
             with open(self.path, 'r+b') as f:

@@ -20,8 +20,10 @@
 --   EXPECT_NOCARD the card never appears: check that the controller stays in
 --                 init, keeps retrying and reports where it waits
 --   CSD, CAPACITY the card's CSD register (hex) and the block count it means
+--   BUSY_LATE     idle bits between the data response and the busy signal
 --   STALL         after the usual tests, check a rejected read and write, a
---                 read answered with an error token, a
+--                 read answered with an error token, writes that fail in each
+--                 way a card can report, a
 --                 write the card never finishes, and a removed card
 --   DBG           print every command the card sees
 
@@ -31,11 +33,14 @@ use ieee.numeric_std.all;
 
 entity tb_sd_controller is
   generic (HS_DIV : integer := 4; MISO_NS : integer := 0; EXPECT_NOCARD : boolean := false; INSERT_US : integer := 0; PROBE_US : integer := 0; NCR_BITS : integer := 8; POLLS : integer := 4; V1 : boolean := false; DBG : boolean := true; HOLD_MISO_HIGH : boolean := false;
-           CSD : string := "400E00325B590000EDC87F800A4040DF"; CAPACITY : integer := 62333952; STALL : boolean := false);
+           CSD : string := "400E00325B590000EDC87F800A4040DF"; CAPACITY : integer := 62333952; STALL : boolean := false; BUSY_LATE : integer := 0);
 end entity;
 
 architecture sim of tb_sd_controller is
   signal gone     : boolean := false;   -- the card has been taken out
+  signal wr_resp  : integer := 16#E5#;  -- the data response: accepted
+  signal wr_fault : integer := 0;       -- status byte left behind by a write
+  signal stored   : integer := 0;       -- blocks the card has stored
   signal wr_stuck : boolean := false;   -- the card stays busy after a write
   function hexval(c : character) return integer is
   begin
@@ -92,6 +97,7 @@ begin
     variable deaf : integer := 0;         -- clocks until ready again after an error
     variable idle_polls : integer := 0;
     variable too_soon : boolean := false;
+    variable r2 : integer := 0;           -- status byte: errors since the last CMD13
     variable cmd : integer; variable arg : unsigned(31 downto 0);
     variable lba_addr : unsigned(31 downto 0);
     procedure push(b : std_logic) is begin q(qlen) := b; qlen := qlen+1; end;
@@ -123,7 +129,7 @@ begin
             arg := unsigned(sh(39 downto 8));
             start_resp;
             if DBG then report "card: CMD" & integer'image(cmd) & " arg=" & integer'image(to_integer(arg(30 downto 0))); end if;
-            if too_soon then push_byte(16#04#); cmd := -1; end if;
+            if too_soon and cmd /= 13 then push_byte(16#04#); cmd := -1; end if;
             case cmd is
               when -1 => null;
               when 0 => push_byte(16#01#); init_ok := false; acmd := false; idle_polls := 0;
@@ -136,6 +142,7 @@ begin
                 else push_byte(16#05#); end if;
                 acmd := false;
               when 58 => push_byte(0); if V1 then push_byte(16#80#); else push_byte(16#C0#); end if; push_byte(16#FF#); push_byte(16#80#); push_byte(0);
+              when 13 => push_byte(0); push_byte(r2); r2 := 0;
               when 9 =>
                 push_byte(0);
                 for i in 1 to 16 loop push('1'); end loop;
@@ -148,7 +155,7 @@ begin
                 elsif arg = x"0000FFFE" then                   -- accepted, then an error token
                   push_byte(0);
                   for i in 1 to 16 loop push('1'); end loop;
-                  push_byte(16#08#);
+                  push_byte(16#08#); r2 := 16#80#;
                   deaf := qlen + 16;   -- not ready for a command until two bytes later
                 else
                 push_byte(0);
@@ -186,11 +193,15 @@ begin
           if wk mod 8 = 0 then wr_store(wk/8 - 1) := to_integer(unsigned(wdata)); end if;
         end if;
         if wk = 4096 + 16 then
+          if wr_resp mod 32 = 5 and wr_fault = 0 then stored <= stored + 1; end if;
           wr_arg := lba_addr; have_wr := true;
+          if wr_fault /= 0 then r2 := wr_fault; end if;
           -- data response then busy
           qlen := 0; qpos := 0;
-          push_byte(16#E5#);
+          push_byte(wr_resp);
+          for i in 1 to BUSY_LATE loop push('1'); end loop;
           for i in 1 to 2000 loop push('0'); end loop;
+          if wr_resp mod 32 /= 5 or wr_fault /= 0 then deaf := qlen + 40; end if;
           mode := 0; cnt := 0;
           if DBG then report "card: write data received"; end if;
         end if;
@@ -262,6 +273,27 @@ begin
       assert ok report "capacity: not idle afterwards" severity failure;
       assert v = to_unsigned(CAPACITY, 32) report "capacity mismatch: got " & to_hstring(v) severity failure;
     end;
+    -- write a block and check the final status, and the number stored
+    procedure try_write(what : string; resp, fault : integer; good : boolean) is
+      variable n : integer;
+    begin
+      n := stored; wr_resp <= resp; wr_fault <= fault;
+      wr(1, 1);
+      for i in 0 to 511 loop
+        wait_status(x"E4", x"A0", 5000, ok);
+        assert ok report what & ": write byte timeout" severity failure;
+        wr(0, i mod 256);
+      end loop;
+      wait_status(x"F0", x"80", 5000, ok);
+      rd(1, s);
+      if good then
+        assert ok and s = x"80" and stored = n + 1 report what & ": status should be 80h" severity failure;
+      else
+        assert ok and s = x"84" and stored = n report what & ": status should be 84h" severity failure;
+        check_capacity;
+      end if;
+      wr_resp <= 16#E5#; wr_fault <= 0;
+    end;
     procedure recover(what : string) is
     begin
       wait_status(x"FF", x"94", 3000, ok);
@@ -331,6 +363,7 @@ begin
     end loop;
     wait_status(x"F0", x"80", 5000, ok);
     report "write block done ok=" & boolean'image(ok);
+    rd(1, s); assert s = x"80" report "write: status should be 80h" severity failure;
     assert ok report "write did not return to idle" severity failure;
     -- read the written block back
     wr(2, 7); wr(3, 0); wr(4, 0); wr(1, 0);
@@ -371,6 +404,16 @@ begin
       wait_status(x"FF", x"84", 2000, ok);
       assert ok report "error token: status should be 84h" severity failure;
       check_capacity;
+      -- the error token has left an error in the card status: not this write's
+      wr(2, 9); wr(3, 0);
+      try_write("write after a failed read", 16#E5#, 0, true);
+      try_write("CRC error", 16#EB#, 0, false);
+      try_write("write error", 16#ED#, 0, false);
+      try_write("programming error", 16#E5#, 16#04#, false);
+      try_write("write protected", 16#E5#, 16#20#, false);
+      try_write("undefined bits 0, accepted", 16#05#, 0, true);
+      try_write("undefined bits 0, write error", 16#0D#, 0, false);
+      try_write("write after failed ones", 16#E5#, 0, true);
       wr_stuck <= true;
       wr(2, 11); wr(3, 0); wr(1, 1);
       for i in 0 to 511 loop
