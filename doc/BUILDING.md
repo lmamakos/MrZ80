@@ -29,7 +29,7 @@ From the top of the tree:
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
 | `make fpga` | `output_files/MrZ80.rbf`, rebuilt unconditionally |
-| `make romwbw` | `MRZ80_std.rom`, `hd1k_mrz80.img` and `hd1k_all.img` in the RomWBW tree (not part of `make`) |
+| `make romwbw` | `MRZ80_std.rom`, `MRZ80_debug.rom`, `hd1k_mrz80.img` and `hd1k_all.img` in the RomWBW tree (not part of `make`) |
 | `make dist` | `make software`, then assembles `dist/` (below) with the core as it is |
 | `make deploy` | `make dist`, then copies `dist/` to the MiSTer with `rsync`; unchanged files are not sent |
 | `make deploy-images` | also replaces the `.img` disk images on the MiSTer |
@@ -59,8 +59,10 @@ dist/
 │   └── MrZ80_YYYYMMDD.rbf    the core, dated by its build
 └── games/MrZ80/
     ├── MRZ80_std.rom         RomWBW            ┐ from the RomWBW tree, when
-    ├── hd1k_all.img          RomWBW disk image │ present (a warning names any
-    ├── hd_mrz80.img          utilities slice   ┘ that is missing)
+    ├── MRZ80_debug.rom       RomWBW, verbose   │ present (a warning names any
+    ├── hd1k_combo.img        RomWBW disk image │ that is missing)
+    ├── hd1k_all.img          RomWBW disk image │
+    ├── hd_mrz80.img          utilities slice   ┘
     ├── CPMBOOT.BIN           BASIC/monitor
     ├── camel80.bin           CamelFORTH, stock Z-80
     ├── camelf.bin            CamelFORTH, custom instructions

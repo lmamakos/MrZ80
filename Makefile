@@ -16,8 +16,9 @@
 #   make fpga       the FPGA core, unconditionally (`build` is an alias)
 #   make rbf-mark   record the existing MrZ80.rbf as built from the current
 #                   inputs (after running tools/build.sh by hand)
-#   make romwbw     rebuild MRZ80_std.rom and the hd1k disk images in the
-#                   separate RomWBW tree $(ROMWBW); not part of `all`
+#   make romwbw     rebuild MRZ80_std.rom, MRZ80_debug.rom and the hd1k disk
+#                   images in the separate RomWBW tree $(ROMWBW); not part of
+#                   `all`
 #
 # Distribution
 #   make dist       `make software`, then assemble dist/: every file the
@@ -110,6 +111,7 @@ rbf-mark:
 
 romwbw: utils
 	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=std bash Build.sh
+	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=debug bash Build.sh
 	$(MAKE) -C utils slice ROMWBW=$(ROMWBW)
 
 # dist/ mirrors the MiSTer's /media/fat.  It is rebuilt from scratch each
@@ -132,7 +134,7 @@ dist: software
 	cp -p tools/forthdisk.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
 	cp -p forth/camel80cpm.com utils/mzinfo.com utils/rtttl.com $(GAMES)/cpm/
-	@for f in MRZ80_std.rom hd1k_all.img; do \
+	@for f in MRZ80_std.rom MRZ80_debug.rom hd1k_combo.img hd1k_all.img; do \
 	  src=$(ROMWBW)/Binary/$$f; \
 	  if [ -f $$src ]; then ln -f $$src $(GAMES)/$$f 2>/dev/null || cp -p $$src $(GAMES)/$$f; \
 	  else echo "warning: $$src not found; $$f is not in $(DIST)/ (make romwbw)" >&2; fi; \

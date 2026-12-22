@@ -77,6 +77,8 @@ _Computer/
     MrZ80_YYYYMMDD.rbf      the core, dated by its build
 games/MrZ80/
     MRZ80_std.rom           RomWBW (§9.1)
+    MRZ80_debug.rom         RomWBW with verbose HBIOS and driver messages
+    hd1k_combo.img          RomWBW disk image: the standard combo set
     hd1k_all.img            RomWBW disk image: CP/M, Z-System, games, utilities
     hd_mrz80.img            the MrZ80 utilities disk on its own (§9.2)
     CPMBOOT.BIN             BASIC/monitor (§9.4)
