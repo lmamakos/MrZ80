@@ -47,9 +47,10 @@ everything under `sim/` is new.
 - `sdram_cdc_fake.vhd` -- a **faithful, byte-for-byte VHDL translation**
   of `MultiComp.sv:260-320`'s actual 2-FF request/done CDC synchroniser
   (the mechanism under suspicion), driving a small behavioral model of the
-  real `sdram_32r8w` controller's CPU-port handshake timing (~3 cycle ack,
-  ~7 cycle ready for reads / ~3 for writes -- see the header comment for
-  how those numbers were derived from `Components/SDRAM/sdram2.sv`). NOT
+  real `sdram_32r8w` controller's CPU-port handshake timing, state for state
+  (ack after 3 cycles, read data after 7, 8 cycles before the next access,
+  and no new access while ack is still high -- see the header comment and
+  `Components/SDRAM/sdram2.sv`). NOT
   sync-checked (it's a Verilog->VHDL translation, not a language-identical
   copy) -- re-verify by hand against `MultiComp.sv:260-320` if that file
   ever changes.

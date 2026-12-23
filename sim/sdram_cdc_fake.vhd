@@ -17,12 +17,13 @@
 -- language-identical copy, so no automated diff check is possible. Re-read
 -- MultiComp.sv:260-320 by hand after any change there and mirror it here.
 --
--- Fake controller timing (see the research behind this testbench): real
--- sdram_32r8w samples req in STATE_IDLE, asserts ack ~3 clk_ram cycles
--- later (held while req stays high), and for READS pulses ready/dout a
--- further ~4 cycles after that (~7 cycles total); for WRITES, ready pulses
--- in the same cycle as ack (~3 cycles total). Modelled with a simple
--- counter below.
+-- Controller timing, state for state as in sdram2.sv: a request is accepted
+-- in STATE_IDLE when ack is low (the adapter still holds req high in the
+-- cycle after ack, and that must not start a second access). STATE_WAIT,
+-- STATE_WAIT1 and STATE_RW1 follow; ack rises after RW1 and stays high while
+-- req does. DLY1..DLY4 then keep the controller busy after a write as well as
+-- a read. For writes ready pulses with ack; for reads ready/dout come 4
+-- cycles later.
 --
 -- Fake memory content: a 64 KB array indexed by byte address bits 15:0
 -- (aliased every 64 KB), initialised to (byte address) mod 256 -- an
@@ -73,9 +74,7 @@ architecture sim of sdram_cdc_fake is
     signal ram_din    : std_logic_vector(7 downto 0)  := (others => '0');
 
     -- ---- fake controller state (clk_ram domain) ----
-    signal ctrl_busy    : std_logic := '0';
     signal ctrl_is_read : std_logic := '0';
-    signal ctrl_cnt     : integer range 0 to 15 := 0;
     signal sdram_cpu_ack   : std_logic := '0';
     signal sdram_cpu_ready : std_logic := '0';
     signal sdram_dout16    : std_logic_vector(15 downto 0) := (others => '0');
@@ -94,17 +93,11 @@ architecture sim of sdram_cdc_fake is
     signal done_sync : std_logic_vector(1 downto 0) := "00";
     signal done_seen : std_logic := '0';
 
-    constant ACK_DELAY   : integer := 3;  -- cycles from req-seen to ack
-    constant READ_DELAY  : integer := 7;  -- cycles from req-seen to ready (read)
-    constant WRITE_DELAY : integer := 3;  -- cycles from req-seen to ready (write)
     -- Auto-refresh, as sdram2.sv: when 350 cycles have passed since the last
     -- refresh and the controller is idle, it refreshes (STATE_REFRESH +
     -- IDLE_7..IDLE_1 = 8 cycles) before accepting a request. A request
     -- arriving meanwhile waits, so an access occasionally takes longer.
     constant REFRESH_INTERVAL : integer := 350;
-    constant REFRESH_BUSY     : integer := 8;
-    signal refresh_count : integer range 0 to 1023 := 0;
-    signal refresh_left  : integer range 0 to 15 := 0;
 
 begin
 
@@ -144,49 +137,49 @@ begin
     process(clk_ram)
         variable mem : mem_t := ramp;
         variable wa  : integer;
+        -- 0 idle; 1..3 WAIT, WAIT1, RW1; 4..7 DLY1..DLY4; 8..15 refresh
+        variable st  : integer range 0 to 15 := 0;
+        variable refresh_count : integer range 0 to 1023 := 0;
     begin
         if rising_edge(clk_ram) then
-            sdram_cpu_ack   <= '0';
             sdram_cpu_ready <= '0';
+            if ram_req = '0' then
+                sdram_cpu_ack <= '0';
+            end if;
             if refresh_count < 1023 then
-                refresh_count <= refresh_count + 1;
+                refresh_count := refresh_count + 1;
             end if;
 
-            if refresh_left /= 0 then
-                refresh_left <= refresh_left - 1;
-            elsif ctrl_busy = '0' and refresh_count >= REFRESH_INTERVAL then
-                refresh_count <= 0;
-                refresh_left  <= REFRESH_BUSY - 1;
-            elsif ctrl_busy = '0' then
-                if ram_req = '1' then
-                    ctrl_busy    <= '1';
-                    ctrl_cnt     <= 0;
-                    ctrl_is_read <= ram_rnw;
-                end if;
-            else
-                ctrl_cnt <= ctrl_cnt + 1;
-
-                if ctrl_cnt = ACK_DELAY - 1 then
+            case st is
+                when 0 =>
+                    if refresh_count >= REFRESH_INTERVAL then
+                        st := 8;
+                    elsif ram_req = '1' and sdram_cpu_ack = '0' then
+                        ctrl_is_read <= ram_rnw;
+                        st := 1;
+                    end if;
+                when 3 =>
                     sdram_cpu_ack <= '1';
                     if ctrl_is_read = '0' then
                         sdram_cpu_ready <= '1';  -- write completes with ack
                         mem(to_integer(unsigned(ram_addr(15 downto 0)))) := ram_din;
                     end if;
-                end if;
-
-                if ctrl_is_read = '1' and ctrl_cnt = READ_DELAY - 1 then
-                    sdram_cpu_ready <= '1';
-                    wa := to_integer(unsigned(ram_addr(15 downto 1))) * 2;
-                    sdram_dout16 <= mem(wa + 1) & mem(wa);
-                end if;
-
-                -- Return to idle once the transaction's total delay has
-                -- elapsed (read: READ_DELAY cycles; write: WRITE_DELAY).
-                if (ctrl_is_read = '1' and ctrl_cnt = READ_DELAY - 1) or
-                   (ctrl_is_read = '0' and ctrl_cnt = WRITE_DELAY - 1) then
-                    ctrl_busy <= '0';
-                end if;
-            end if;
+                    st := 4;
+                when 7 =>
+                    if ctrl_is_read = '1' then
+                        sdram_cpu_ready <= '1';
+                        wa := to_integer(unsigned(ram_addr(15 downto 1))) * 2;
+                        sdram_dout16 <= mem(wa + 1) & mem(wa);
+                    end if;
+                    st := 0;
+                when 8 =>
+                    refresh_count := 0;
+                    st := 9;
+                when 15 =>
+                    st := 0;
+                when others =>
+                    st := st + 1;
+            end case;
         end if;
     end process;
 
