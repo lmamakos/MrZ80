@@ -268,6 +268,13 @@ pressed on either at the boot-loader prompt takes that console).
   deleting lines and characters, 256 colours, bold, dim, italic, underline, blink
   and reverse. Codes `80`–`FF` show the IBM PC (CP437) characters. The sequences
   are listed in [`HARDWARE.md`](HARDWARE.md), "Control sequences".
+- For a **Linux or Unix system**, reached over a serial line or network program,
+  switch the terminal to UTF-8 by sending `ESC % G`, for example with
+  `printf '\033%G'` once you are logged in, and set `TERM=xterm-256color` (or
+  `TERM=vt220` without colours) and the size, `stty rows 25 cols 80`. Accented
+  letters, line drawing and common symbols then appear as they should; characters
+  the terminal does not have show as `�`. A second screen lets editors and the like
+  put the first one back when they end.
 - **Reset** clears the screen and puts every terminal setting back to its default.
 - Your **USB keyboard** is the terminal's input: the MiSTer captures it and the
   core turns it into characters, in the US layout. Caps Lock starts on. Up to 63

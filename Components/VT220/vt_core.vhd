@@ -24,13 +24,15 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use work.vt_font_pkg.all;
 
 entity vt_core is
     generic (
         COLS_MAX   : natural := 132;
         ROWS_MAX   : natural := 27;
         PAGES      : natural := 2;
-        FIXED_SIZE : boolean := false     -- 80x25, whatever the host asks for
+        FIXED_SIZE : boolean := false     -- 80x25, whatever the host asks for, and
+                                          -- no character sets or UTF-8
     );
     port (
         clk       : in  std_logic;
@@ -140,14 +142,28 @@ architecture rtl of vt_core is
     signal strip   : std_logic := '0';      -- VT100 level: 7-bit input
     signal tabs    : std_logic_vector(COLS_MAX-1 downto 0) := (others => '0');
 
+    -- character sets (3.3): what G0 to G3 hold, G0 in the low bits
+    constant SET_ASCII    : std_logic_vector(1 downto 0) := "00";
+    constant SET_GRAPHICS : std_logic_vector(1 downto 0) := "01";
+    constant SET_SUPPL    : std_logic_vector(1 downto 0) := "10";
+    constant SET_UK       : std_logic_vector(1 downto 0) := "11";
+    constant GSETS_DEFAULT : std_logic_vector(7 downto 0) := SET_SUPPL & SET_SUPPL & SET_ASCII & SET_ASCII;
+    signal gsets  : std_logic_vector(7 downto 0) := GSETS_DEFAULT;
+    signal gl     : unsigned(1 downto 0) := "00";
+    signal gr     : unsigned(1 downto 0) := "10";
+    signal ss     : unsigned(1 downto 0) := "00";  -- single shift to G2, G3; 0 = none
+
     type saved_t is record
         cx   : col_t;
         cy   : row_t;
         wrap : std_logic;
         org  : std_logic;
         at   : attr_t;
+        sets : std_logic_vector(7 downto 0);
+        gl   : unsigned(1 downto 0);
+        gr   : unsigned(1 downto 0);
     end record;
-    constant SAVED_DEFAULT : saved_t := (0, 0, '0', '0', ATTR_DEFAULT);
+    constant SAVED_DEFAULT : saved_t := (0, 0, '0', '0', ATTR_DEFAULT, GSETS_DEFAULT, "00", "10");
     type saved2_t is array (0 to 1) of saved_t;
     signal saved : saved2_t := (others => SAVED_DEFAULT);
 
@@ -167,10 +183,32 @@ architecture rtl of vt_core is
     signal final  : std_logic_vector(7 downto 0) := x"00";
     signal glyph  : unsigned(9 downto 0) := to_unsigned(32, 10);
 
+    -- ---- UTF-8 decoder -----------------------------------------------------
+    constant GLYPH_ERROR : unsigned(9 downto 0) := to_unsigned(VT_GLYPH_ERROR, 10);
+    signal utf8   : std_logic := '0';
+    signal u_need : natural range 0 to 3 := 0;      -- bytes still to come
+    signal u_lo, u_hi : unsigned(7 downto 0) := x"80";  -- limits of the next one
+    signal u_cp   : unsigned(20 downto 0) := (others => '0');
+    signal u_skip : std_logic := '0';               -- after an error: skip 80-BF
+    signal u_c1   : std_logic := '0';               -- byte is a decoded C1 control
+    -- table search: the last entry whose code point is not above u_cp
+    signal lookup : vt_unicode_t := VT_UNICODE;
+    attribute ramstyle of lookup : signal is "M10K";
+    signal t_glyph : std_logic := '0';              -- glyph table, not widths
+    signal t_step  : unsigned(9 downto 0) := (others => '0');  -- one bit set,
+                                                    -- or none: the last read
+    signal t_idx   : unsigned(9 downto 0) := (others => '0');
+    signal t_try   : unsigned(9 downto 0);
+    signal t_in    : std_logic := '0';              -- t_try is inside the table
+    signal t_q     : std_logic_vector(29 downto 0) := (others => '0');
+    signal t_code  : std_logic_vector(20 downto 0) := (others => '0');
+    signal t_value : std_logic_vector(8 downto 0) := (others => '0');
+
     -- ---- executor ----------------------------------------------------------
     type state_t is (
         S_RIS, S_SIZE, S_MAP, S_WIPE,           -- power-up state; new size
         S_IDLE, S_BYTE, S_C0, S_ESC, S_CSI,
+        S_UTF, S_UCHAR, S_FIND1, S_FIND2, S_FOUND, S_SECOND,   -- UTF-8
         S_PRINT, S_PUT, S_REP, S_INDEX, S_RINDEX,
         S_FILL, S_FILL1, S_FILL2, S_FILL3,      -- erase a stretch of cells
         S_SCROLL, S_ROT0, S_ROT, S_ROTEND,      -- scroll a region
@@ -348,6 +386,23 @@ begin
     rd_go <= not r_req when (st = S_FILL3 and f_sel = '1')
                          or (st = S_COPY and c_n /= 0) else '0';
 
+    -- the search table
+    t_try <= t_idx or t_step;
+    lookup_on : if not FIXED_SIZE generate
+        process (clk)
+        begin
+            if rising_edge(clk) then
+                if t_glyph = '1' then
+                    t_q <= lookup(to_integer(t_try + VT_WIDTHS));
+                    if t_try < VT_CODES then t_in <= '1'; else t_in <= '0'; end if;
+                else
+                    t_q <= lookup(to_integer(t_try));
+                    if t_try < VT_WIDTHS then t_in <= '1'; else t_in <= '0'; end if;
+                end if;
+            end if;
+        end process;
+    end generate;
+
     -- ---- status ------------------------------------------------------------
     -- a new OSD size goes before the next byte
     cfg_new   <= '1' when not FIXED_SIZE and cfg_q /= cfg_wide & cfg_rows else '0';
@@ -377,6 +432,7 @@ begin
         variable setting : std_logic;
         variable colour : unsigned(7 downto 0);
         variable okay   : boolean;
+        variable set    : std_logic_vector(1 downto 0);
         variable cur    : natural range 0 to 1;
 
         procedure soft_reset is
@@ -386,6 +442,7 @@ begin
             m_cshow <= '1'; m_allow <= '1'; shape <= "00";
             top <= 0; bot <= last_r;
             at <= ATTR_DEFAULT;
+            gsets <= GSETS_DEFAULT; gl <= "00"; gr <= "10"; ss <= "00";
             saved <= (others => SAVED_DEFAULT);
         end procedure;
 
@@ -471,7 +528,7 @@ begin
 
         procedure save_cursor is
         begin
-            saved(cur) <= (cx, cy, wrap, m_org, at);
+            saved(cur) <= (cx, cy, wrap, m_org, at, gsets, gl, gr);
         end procedure;
 
         procedure restore_cursor(s : natural) is
@@ -481,12 +538,66 @@ begin
             wrap <= saved(s).wrap;
             m_org <= saved(s).org;
             at <= saved(s).at;
+            gsets <= saved(s).sets; gl <= saved(s).gl; gr <= saved(s).gr;
+            ss <= "00";
         end procedure;
 
         procedure start_string(is_osc : std_logic) is
         begin
             ps <= P_STRING; osc <= is_osc; strlen <= (others => '0');
         end procedure;
+
+        procedure count_string is
+        begin
+            strlen <= strlen + 1;
+            if strlen = 4095 then ps <= P_GROUND; end if;
+        end procedure;
+
+        -- show U+FFFD for a decoding error, then go to state "after"
+        procedure show_error(after_that : state_t) is
+        begin
+            st <= after_that;
+            if ps = P_GROUND then
+                ss <= "00";
+                glyph <= GLYPH_ERROR;
+                ret_print <= after_that;
+                st <= S_PRINT;
+            elsif ps = P_STRING then
+                count_string;
+            end if;
+        end procedure;
+
+        -- the glyph of a byte in the character set that applies to it
+        impure function printable(c : std_logic_vector(7 downto 0); vt : std_logic) return unsigned is
+            variable g   : unsigned(1 downto 0);
+            variable set : std_logic_vector(1 downto 0);
+            variable c7  : unsigned(6 downto 0);
+        begin
+            if FIXED_SIZE or (c(7) = '1' and vt = '0') then
+                return resize(unsigned(c), 10);         -- CP437
+            end if;
+            if ss /= 0 then g := ss;
+            elsif c(7) = '1' then g := gr;
+            else g := gl;
+            end if;
+            case g is
+                when "00"   => set := gsets(1 downto 0);
+                when "01"   => set := gsets(3 downto 2);
+                when "10"   => set := gsets(5 downto 4);
+                when others => set := gsets(7 downto 6);
+            end case;
+            c7 := unsigned(c(6 downto 0));
+            if set = SET_GRAPHICS then
+                return to_unsigned(VT_CHARSETS(to_integer(c7)), 10);
+            elsif set = SET_SUPPL then
+                return to_unsigned(VT_CHARSETS(128 + to_integer(c7)), 10);
+            elsif c7 = 127 then
+                return GLYPH_ERROR;
+            elsif set = SET_UK and c7 = 16#23# then
+                return to_unsigned(16#9C#, 10);         -- pound sign
+            end if;
+            return resize(c7, 10);
+        end function;
 
         procedure start_csi is
         begin
@@ -565,6 +676,7 @@ begin
                 m_arm  <= '1';
                 eight  <= '0';
                 strip  <= '0';
+                utf8   <= '0'; u_need <= 0; u_skip <= '0'; u_c1 <= '0';
                 prof   <= cfg_vt220;
                 m_bkm  <= cfg_bsdel;
                 cfg_v  <= cfg_vt220;
@@ -612,20 +724,120 @@ begin
                 elsif tx_valid = '1' and rst_q(1) = '1' then
                     byte <= tx_data;
                     if strip = '1' then byte(7) <= '0'; end if;
-                    st <= S_BYTE;
+                    if utf8 = '1' and not FIXED_SIZE then st <= S_UTF; else st <= S_BYTE; end if;
                 end if;
                 if cfg_v /= cfg_vt220 then
                     cfg_v <= cfg_vt220; prof <= cfg_vt220; strip <= '0';
+                    utf8 <= '0'; u_need <= 0;
                 end if;
                 if cfg_b /= cfg_bsdel then
                     cfg_b <= cfg_bsdel; m_bkm <= cfg_bsdel;
                 end if;
 
+            -- ---- UTF-8 (3.3), before the parser ------------------------------
+            when S_UTF =>
+                b := byte;
+                u_lo <= x"80"; u_hi <= x"BF";
+                if u_need /= 0 then
+                    if unsigned(b) >= u_lo and unsigned(b) <= u_hi then
+                        u_cp <= u_cp(14 downto 0) & unsigned(b(5 downto 0));
+                        u_need <= u_need - 1;
+                        if u_need = 1 then st <= S_UCHAR; else st <= S_IDLE; end if;
+                    else                        -- broken off: this byte comes again
+                        u_need <= 0;
+                        u_skip <= '1';
+                        show_error(S_UTF);
+                    end if;
+                elsif b(7) = '0' then
+                    u_skip <= '0';
+                    st <= S_BYTE;
+                elsif unsigned(b) >= 16#C2# and unsigned(b) <= 16#F4# then
+                    u_skip <= '0';
+                    st <= S_IDLE;
+                    if b(5) = '0' then
+                        u_need <= 1; u_cp <= resize(unsigned(b(4 downto 0)), 21);
+                    elsif b(4) = '0' then
+                        u_need <= 2; u_cp <= resize(unsigned(b(3 downto 0)), 21);
+                    else
+                        u_need <= 3; u_cp <= resize(unsigned(b(2 downto 0)), 21);
+                    end if;
+                    -- no overlong forms, surrogates or codes above 10FFFF
+                    case b is
+                        when x"E0"  => u_lo <= x"A0";
+                        when x"ED"  => u_hi <= x"9F";
+                        when x"F0"  => u_lo <= x"90";
+                        when x"F4"  => u_hi <= x"8F";
+                        when others => null;
+                    end case;
+                elsif b(6) = '0' and u_skip = '1' then
+                    st <= S_IDLE;
+                else
+                    u_skip <= '1';
+                    show_error(S_IDLE);
+                end if;
+
+            when S_UCHAR =>
+                st <= S_IDLE;
+                t_glyph <= '0';
+                t_idx  <= (others => '0');
+                t_step <= "1000000000";
+                t_code <= (others => '0'); t_value <= (others => '0');
+                if u_cp < 16#A0# then           -- a C1 control
+                    byte <= std_logic_vector(u_cp(7 downto 0));
+                    u_c1 <= '1';
+                    st <= S_BYTE;
+                elsif ps = P_STRING then
+                    count_string;
+                elsif ps = P_GROUND then
+                    st <= S_FIND1;
+                end if;
+
+            when S_FIND1 => st <= S_FIND2;      -- t_try -> t_q
+            when S_FIND2 =>
+                if t_in = '1' and unsigned(t_q(29 downto 9)) <= u_cp then
+                    t_idx   <= t_try;
+                    t_code  <= t_q(29 downto 9);
+                    t_value <= t_q(8 downto 0);
+                end if;
+                t_step <= '0' & t_step(9 downto 1);
+                if t_step = 0 then st <= S_FOUND; else st <= S_FIND1; end if;
+
+            when S_FOUND =>
+                st <= S_IDLE;
+                if t_glyph = '0' then
+                    if t_value(1 downto 0) = "10" then
+                        -- two cells: both on the next line if only one is left
+                        ss <= "00";
+                        if cx = last_c and m_awm = '1' then wrap <= '1'; end if;
+                        glyph <= GLYPH_ERROR;
+                        ret_print <= S_SECOND;
+                        st <= S_PRINT;
+                    elsif t_value(1 downto 0) = "00" then
+                        t_glyph <= '1';
+                        t_idx  <= (others => '0');
+                        t_step <= "1000000000";
+                        t_code <= (others => '0');
+                        st <= S_FIND1;
+                    end if;
+                else
+                    ss <= "00";
+                    glyph <= '0' & unsigned(t_value);
+                    if unsigned(t_code) /= u_cp then glyph <= GLYPH_ERROR; end if;
+                    ret_print <= S_IDLE;
+                    st <= S_PRINT;
+                end if;
+
+            when S_SECOND =>
+                glyph <= to_unsigned(32, 10);
+                ret_print <= S_IDLE;
+                st <= S_PRINT;
+
             when S_BYTE =>
                 st <= S_IDLE;
                 b  := byte;
-                c1 := '0';
-                if prof = '1' and b(7 downto 5) = "100" then c1 := '1'; end if;
+                c1 := u_c1;
+                u_c1 <= '0';
+                if prof = '1' and utf8 = '0' and b(7 downto 5) = "100" then c1 := '1'; end if;
                 final <= b;
                 if b = x"18" or b = x"1A" then
                     ps <= P_GROUND;
@@ -656,7 +868,8 @@ begin
                             erase(cy, cx - 1, cy, cx - 1, S_IDLE);
                         end if;
                     else
-                        glyph <= resize(unsigned(b), 10);
+                        glyph <= printable(b, prof);
+                        ss <= "00";
                         ret_print <= S_IDLE;
                         st <= S_PRINT;
                     end if;
@@ -741,6 +954,8 @@ begin
                             st <= S_INDEX;
                         end if;
                     when x"0D" => cx <= 0; wrap <= '0';
+                    when x"0E" => if not FIXED_SIZE then gl <= "01"; end if;      -- SO
+                    when x"0F" => gl <= "00";                                  -- SI
                     when others => null;
                 end case;
 
@@ -759,8 +974,33 @@ begin
                         when x"3E" => m_kpam <= '0';                            -- >  DECKPNM
                         when x"5A" => reply(O_DA1, 0, 0);                       -- Z  DECID
                         when x"63" => st <= S_RIS;                              -- c  RIS
+                        when x"4E" => if not FIXED_SIZE then ss <= "10"; end if;    -- N  SS2
+                        when x"4F" => if not FIXED_SIZE then ss <= "11"; end if;    -- O  SS3
+                        when x"6E" => if not FIXED_SIZE then gl <= "10"; end if;    -- n  LS2
+                        when x"6F" => if not FIXED_SIZE then gl <= "11"; end if;    -- o  LS3
+                        when x"7E" => if not FIXED_SIZE then gr <= "01"; end if;    -- ~  LS1R
+                        when x"7D" => if not FIXED_SIZE then gr <= "10"; end if;    -- }  LS2R
+                        when x"7C" => if not FIXED_SIZE then gr <= "11"; end if;    -- |  LS3R
                         when others => null;
                     end case;
+                elsif inter(7 downto 2) = "001010" then         -- ( ) * +  SCS
+                    if not FIXED_SIZE then
+                        case final is
+                            when x"30"  => set := SET_GRAPHICS;
+                            when x"3C"  => set := SET_SUPPL;
+                            when x"41"  => set := SET_UK;
+                            when others => set := SET_ASCII;
+                        end case;
+                        case inter(1 downto 0) is
+                            when "00"   => gsets(1 downto 0) <= set;
+                            when "01"   => gsets(3 downto 2) <= set;
+                            when "10"   => gsets(5 downto 4) <= set;
+                            when others => gsets(7 downto 6) <= set;
+                        end case;
+                    end if;
+                elsif inter = x"25" and (final = x"47" or final = x"40") then   -- % G, % @
+                    if not FIXED_SIZE then utf8 <= final(0); end if;
+                    u_need <= 0; u_skip <= '0';
                 elsif inter = x"23" and final = x"38" then      -- # 8  DECALN
                     top <= 0; bot <= last_r;
                     cx <= 0; cy <= 0; wrap <= '0';
@@ -818,7 +1058,7 @@ begin
                         end if;
                     elsif final = x"70" and (p(0) = 61 or p(0) = 62) then   -- DECSCL
                         soft_reset;
-                        prof <= '1';
+                        prof <= '1'; utf8 <= '0';
                         if p(0) = 61 then
                             strip <= '1'; eight <= '0';
                         else
@@ -1375,7 +1615,7 @@ begin
                 case ch is
                     when ' ' => o_st <= O_END; o_pos <= o_pos;
                     when 'C' | 'S' =>
-                        if eight = '1' then
+                        if eight = '1' and utf8 = '0' then
                             if ch = 'C' then send(x"9B"); else send(x"8F"); end if;
                         else
                             send(x"1B");

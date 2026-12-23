@@ -4,6 +4,18 @@ and not from vt_core.vhd, to check the hardware against (test_core.py).
 
 Cells are integers in the format of section 12.2.
 """
+import bisect
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+import vt_font                                                      # noqa: E402
+
+GLYPHS = {ch: i for i, ch in enumerate(vt_font.glyph_list()) if i}
+ERROR = GLYPHS['\ufffd']
+GRAPHICS, SUPPLEMENTAL = vt_font.charsets(vt_font.glyph_list())
+WIDTHS = vt_font.read_widths()
+
 FLAGS = {1: 28, 2: 29, 3: 30, 5: 33, 7: 34, 8: 35, 9: 36}
 OFF = {22: (28, 29), 23: (30,), 24: (31, 32), 25: (33,), 27: (34,), 28: (35,), 29: (36,)}
 LEVELS = (0, 0x5F, 0x87, 0xAF, 0xD7, 0xFF)
@@ -43,14 +55,19 @@ class Model:
         self.soft()
         self.resize(self.cols, self.rows)
         self.state = 'ground'
+        self.utf8, self.pending, self.need, self.skip = False, b'', 0, False
 
     def soft(self):
         self.irm = self.lnm = self.ckm = self.rev = self.org = self.pad = False
         self.awm = self.blink = self.show = self.allow = True
         self.shape = 0
         self.attr = DEFAULT
+        self.charsets_default()
         self.saved = [None, None]
         self.top, self.bot = 0, self.rows - 1
+
+    def charsets_default(self):
+        self.g, self.gl, self.gr, self.ss = ['B', 'B', '<', '<'], 0, 2, 0
 
     def resize(self, cols, rows):
         self.resized = True
@@ -67,7 +84,8 @@ class Model:
         if (wide, rows) != old[:2] and not self.fixed:
             self.resize(132 if wide else 80, {1: 24, 2: 27}.get(rows, 25))
         if vt != old[2]:
-            self.vt, self.strip = vt, False
+            self.vt, self.strip, self.utf8 = vt, False, False
+            self.need = 0
         if bs != old[3]:
             self.bs = bs
 
@@ -158,12 +176,14 @@ class Model:
             self.at(x=max([t for t in self.tabs if t < self.x] + [0]))
 
     def save(self):
-        self.saved[self.page] = (self.x, self.y, self.wrap, self.org, self.attr)
+        self.saved[self.page] = (self.x, self.y, self.wrap, self.org, self.attr,
+                                 self.g[:], self.gl, self.gr)
 
     def restore(self):
-        s = self.saved[self.page] or (0, 0, False, False, DEFAULT)
+        s = self.saved[self.page] or (0, 0, False, False, DEFAULT, ['B', 'B', '<', '<'], 0, 2)
         self.at(s[0], s[1])
-        _, _, self.wrap, self.org, self.attr = s
+        _, _, self.wrap, self.org, self.attr, g, self.gl, self.gr = s
+        self.g, self.ss = g[:], 0
 
     # ---- replies ----------------------------------------------------------------
     def send(self, data):
@@ -171,7 +191,7 @@ class Model:
             self.out += data
 
     def csi(self, text):
-        self.send(([0x9B] if self.eight else [0x1B, 0x5B]) + list(text.encode()))
+        self.send(([0x9B] if self.eight and not self.utf8 else [0x1B, 0x5B]) + list(text.encode()))
 
     # ---- parser -------------------------------------------------------------------
     def feed(self, data):
@@ -181,11 +201,79 @@ class Model:
     def byte(self, b):
         if self.strip:
             b &= 0x7F
+        if self.utf8:
+            self.decode(b)
+        else:
+            self.item(b, self.vt and 0x80 <= b < 0xA0)
+
+    def decode(self, b):
+        """UTF-8 (3.3); second bytes that make overlong forms, surrogates or
+        codes above 10FFFF are errors"""
+        if self.need:
+            first = {0xE0: (0xA0, 0xBF), 0xED: (0x80, 0x9F), 0xF0: (0x90, 0xBF), 0xF4: (0x80, 0x8F)}
+            lo, hi = first.get(self.pending[0], (0x80, 0xBF)) if len(self.pending) == 1 else (0x80, 0xBF)
+            if lo <= b <= hi:
+                self.pending += bytes([b])
+                if len(self.pending) == self.need:
+                    self.need = 0
+                    self.character(ord(self.pending.decode()))
+                return
+            self.need = 0
+            self.skip = True
+            self.character(0xFFFD)
+        if b < 0x80:
+            self.skip = False
+            self.item(b, False)
+        elif 0xC2 <= b <= 0xF4:
+            self.pending, self.need = bytes([b]), 2 if b < 0xE0 else 3 if b < 0xF0 else 4
+            self.skip = False
+        elif not (b < 0xC0 and self.skip):
+            self.skip = True
+            self.character(0xFFFD)
+
+    def character(self, code):
+        """a character from U+0080"""
+        if code < 0xA0:
+            self.item(code, True)
+        elif self.state == 'string':
+            self.length += 1
+            if self.length == 4096:
+                self.state = 'ground'
+        elif self.state == 'ground':
+            width = WIDTHS[bisect.bisect_right(WIDTHS, (code, 9)) - 1][1]
+            if width == 1:
+                return
+            self.ss = 0
+            if width == 2:
+                if self.x == self.cols - 1 and self.awm:
+                    self.wrap = True
+                self.put(ERROR)
+                self.put(32)
+            else:
+                self.put(GLYPHS.get(chr(code), ERROR))
+
+    def printable(self, b):
+        """the glyph of a byte in the character set that applies to it"""
+        if self.fixed or b >= 0x80 and not self.vt:
+            self.ss = 0
+            return b
+        s = self.g[self.ss or (self.gr if b >= 0x80 else self.gl)]
+        self.ss = 0
+        b &= 0x7F
+        if s == '0':
+            return GRAPHICS[b]
+        if s == '<':
+            return SUPPLEMENTAL[b]
+        if b == 0x7F:
+            return ERROR
+        return GLYPHS['£'] if s == 'A' and b == 0x23 else b
+
+    def item(self, b, c1):
         if b in (0x18, 0x1A):
             self.state = 'ground'
         elif b == 0x1B:
             self.state, self.inter = 'esc', ''
-        elif self.vt and 0x80 <= b < 0xA0:
+        elif c1:
             self.state = 'ground'
             self.esc_final('', chr(b - 0x40))
         elif self.state == 'string':
@@ -196,7 +284,7 @@ class Model:
             self.control(b)
         elif self.state == 'ground':
             if b != 0x7F:
-                self.put(b)
+                self.put(self.printable(b))
             elif not self.vt and self.x:
                 self.at(self.x - 1)
                 self.scr[self.y][self.x] = self.blank()
@@ -229,6 +317,8 @@ class Model:
             self.index()
         elif b == 13:
             self.at(0)
+        elif b in (14, 15) and not self.fixed:
+            self.gl = 15 - b
 
     def esc_final(self, inter, c):
         if inter == '':
@@ -257,6 +347,18 @@ class Model:
                 self.csi('?62;1;6;22c')
             elif c == 'c':
                 self.ris()
+            elif self.fixed:
+                pass
+            elif c in 'NO':
+                self.ss = 'NO'.index(c) + 2
+            elif c in 'no':
+                self.gl = 'no'.index(c) + 2
+            elif c in '~}|':
+                self.gr = '~}|'.index(c) + 1
+        elif inter and inter in '()*+' and not self.fixed:
+            self.g['()*+'.index(inter)] = c if c in '0<A' else 'B'
+        elif inter == '%' and c in 'G@' and not self.fixed:
+            self.utf8, self.need, self.skip = c == 'G', 0, False
         elif inter == '#' and c == '8':
             self.attr = DEFAULT
             self.top, self.bot = 0, self.rows - 1
@@ -325,6 +427,7 @@ class Model:
         elif inter == '"' and c == 'p' and p[0] in (61, 62):
             self.soft()
             self.vt = 1
+            self.utf8 = False
             self.strip = p[0] == 61
             self.eight = p[0] == 62 and p[1] != 1
         elif inter == ' ' and c == 'q' and p[0] <= 6:

@@ -14,8 +14,9 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtmodel import Model, PROT                                     # noqa: E402
+from vtmodel import Model, PROT, vt_font                                     # noqa: E402
 
+SHOWN = vt_font.glyph_list()
 CHAR, ENTER, TAB, BS, CURSOR, TILDE, PF, PAD = range(8)
 PC, VT = (0, 0, 0, 0), (0, 0, 1, 0)
 
@@ -32,7 +33,7 @@ def attr(cell):
 PLAIN = (None, None, '')
 FULL = ''.join('\x1b[%d;1H%d' % (r, r) for r in range(1, 26))      # row numbers
 
-# name, stream, expectations: rows {n: text}, cur (row, col), out bytes,
+# name, stream, expectations: rows {n: text} (glyphs shown as Unicode), cur (row, col), out bytes,
 # attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)],
 # then (new cfg, more stream): the OSD is changed after the first stream and keys, ...
 CASES = [
@@ -75,12 +76,58 @@ CASES = [
     ('title', '\x1b]0;a title\x07x\x1b]2;other\x1b\\y', dict(rows={1: 'xy'})),
     ('DCS APC PM SOS', '\x1bPq#0\x07\x1b\\a\x1b_x\x1b\\b\x1b^x\x1b\\c\x1bXx\x1b\\d', dict(rows={1: 'abcd'})),
     ('endless string', '\x1bP' + 'z' * 4096 + 'ok', dict(rows={1: 'ok'})),
-    ('unsupported', '\x1b[?2004h\x1b[>4;1m\x1b[<u\x1b[=1c\x1b[5$x\x1b%G\x1b(0\x1b[1?hab', dict(
+    ('unsupported', '\x1b[?2004h\x1b[>4;1m\x1b[<u\x1b[=1c\x1b[5$x\x1b%/G\x1b-A\x1b[1?hab', dict(
         rows={1: 'ab'}, attr={(1, 1): PLAIN})),
     ('17 parameters', '\x1b[' + ';' * 15 + '1;31mx', dict(attr={(1, 1): (None, None, 'bold')})),
     ('huge parameter', '\x1b[99999999999;99999999Hx', dict(cur=(25, 80))),
     ('8-bit controls', 'a\x9b5;5Hb\x9d0;t\x9cc\x84d', dict(cfg=VT, rows={5: '    bc', 6: '      d'})),
     ('8-bit characters, PC', '\x80\x9b\xff', dict(glyphs={(1, 1): 0x80, (1, 2): 0x9B, (1, 3): 0xFF})),
+    # ---- character sets (streams are bytes, one per character)
+    ('graphics in G0', '\x1b(0lqqk\x1b(Bq', dict(rows={1: '┌──┐q'})),
+    ('all graphics', '\x1b(0' + ''.join(map(chr, range(0x5F, 0x7F))), dict(
+        rows={1: ' ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·'})),
+    ('graphics, letters below 5F', '\x1b(0AZ[^', dict(rows={1: 'AZ[^'})),
+    ('SO SI', '\x1b)0q\x0eq\x0fq', dict(rows={1: 'q─q'})),
+    ('LS2 LS3', '\x1b*0\x1b+Aa\x1bnx\x1bo#\x0f#', dict(rows={1: 'a│£#'})),
+    ('SS2 SS3', '\x1b*0\x1b+A\x1bNxx\x1bO##', dict(rows={1: '│x£#'})),
+    ('SS2 waits for a character', '\x1b*0\x1bN\x1b[1m\r\nxx', dict(rows={2: '│x'})),
+    ('UK', '\x1b(A#$', dict(rows={1: '£$'})),
+    ('other sets are ASCII', '\x1b(0\x1b(Kq', dict(rows={1: 'q'})),
+    ('supplemental in GL', '\x1b(<i\x1b(Bi', dict(rows={1: 'éi'})),
+    ('CP437 keeps 80-FF', '\x1b(0\x1b~\xc4q', dict(rows={1: '──'})),
+    ('DEC 8-bit', '\xe9\xc4\xa8\xd7\xf7\xdd\xfd\xa0\xa4', dict(cfg=VT, rows={1: 'éÄ¤ŒœŸÿ �'})),
+    ('LS1R', '\x1b)0\x1b~\xf1\x1b}\xf1\x1b|\xe9', dict(cfg=VT, rows={1: '─ñé'})),
+    ('8-bit SS2', '\x1b*0\x8exx', dict(cfg=VT, rows={1: '│x'})),
+    ('save covers character sets', '\x1b)0\x0e\x1b7\x1b)B\x0fq\x1b8q', dict(rows={1: '─'})),
+    ('restore, sets not saved', '\x1b(0\x1b8q', dict(rows={1: 'q'})),
+    ('DECSTR resets the sets', '\x1b(0\x1b[!pq', dict(rows={1: 'q'})),
+    ('REP of a graphic', '\x1b(0q\x1b(B\x1b[4b', dict(rows={1: '─────'})),
+    # ---- UTF-8
+] + [(name, '\x1b%G' + text.encode().decode('latin-1'), want) for name, text, want in [
+    ('UTF-8', 'é—“€” ┌─┐ ≥ ☺', dict(rows={1: 'é—“€” ┌─┐ ≥ ☺'})),
+    ('UTF-8, first and last code points', '\u00a0\u00ff\u25a0\uffff\U0010ffff', dict(rows={1: '\u00a0ÿ■��'})),
+    ('UTF-8, no glyph', 'aЖb', dict(rows={1: 'a�b'})),
+    ('UTF-8, wide', 'a漢b\U0001F600c한d', dict(rows={1: 'a� b� c� d'})),
+    ('UTF-8, combining', 'e\u0301a\u200bb\ufeffc\u20e3d\u0e31', dict(rows={1: 'eabcd'})),
+    ('UTF-8, wide at the edge', '\x1b[80G漢x', dict(rows={1: '', 2: '� x'})),
+    ('UTF-8, wide in the last two', '\x1b[79G漢x', dict(rows={1: ' ' * 78 + '�', 2: 'x'})),
+    ('UTF-8, C1', 'a\u009b5;5Hb\u0084c', dict(rows={5: '    b', 6: '     c'})),
+    ('UTF-8 in a title', '\x1b]0;“…” \u200b 漢\x07x\x1b]2;…\u009cy', dict(rows={1: 'xy'})),
+    ('UTF-8 in a sequence', '\x1b[3é;5Hx', dict(rows={3: '    x'})),
+    ('UTF-8 and graphics', '\x1b(0qé\x1b(Bq', dict(rows={1: '─éq'})),
+    ('UTF-8, soft reset keeps it', '\x1b[!pé', dict(rows={1: 'é'})),
+    ('UTF-8, 7-bit replies', '\x1b G\x1b[5n', dict(out=b'\x1b[0n')),
+    ('UTF-8, RIS ends it', 'é\x1bcé', dict(rows={1: '├⌐'})),
+    ('UTF-8, ESC % @', 'é\x1b%@é', dict(rows={1: 'é├⌐'})),
+    ('UTF-8, DECSCL ends it', '\x1b[62"pé', dict(rows={1: 'Ã©'})),
+    ('UTF-8, speed', 'é漢\u0301Ж' * 30, dict(limit=100)),
+]] + [
+    ('UTF-8, broken', '\x1b%Ga\xe2\x82b\xc3\xc3\xa9c\xf0\x9f\x98\x1b[1md\xc3\r\ne', dict(
+        rows={1: 'a�b�éc�d�', 2: 'e'})),
+    ('UTF-8, invalid', '\x1b%Ga\xc0\x80b\xed\xa0\x80c\xf5\x80d\x80\x80e\xe0\x9f\xbff\xf4\x90\x80\x80g\xff\xfeh', dict(
+        rows={1: 'a�b�c�d�e�f�g��h'})),
+    ('UTF-8 on the alternate page', '\x1b%Gm\x1b[?1049h\x1b[H\xc3\xa9', dict(rows={1: 'é'})),
+    ('UTF-8, OSD type ends it', '\x1b%G\xc3', dict(then=((0, 0, 1, 0), '\xe9'), rows={1: 'é'})),
     # ---- cursor
     ('CUU CUD CUF CUB', '\x1b[10;10H\x1b[3A\x1b[2C\x1b[B\x1b[4Dx', dict(rows={8: '       x'})),
     ('CUU stops at the margin', '\x1b[5;10r\x1b[7;1H\x1b[20Ax\x1b[20By', dict(rows={5: 'x', 10: ' y'})),
@@ -226,10 +273,12 @@ CASES.append(('key: Backspace from the OSD', '', dict(
     cfg=(0, 0, 0, 1), keys=[(BS, 0), (CHAR, 127)], out=b'\x7f\x7f', model=False)))
 
 SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then'} & set(c[2])
-             and '\x1b[?3h' not in c[1] and 'page' not in c[0] and '47' not in c[0]]
+             and '\x1b[?3h' not in c[1] and not set('\x0e\x0f') & set(c[1])
+             and not any('\x1b' + e in c[1] for e in '()*+NO%n') and 'page' not in c[0] and '47' not in c[0]]
 SSP_CASES += [
     ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
     ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
+    ('no character sets', '\x1b)0\x0eq\x1b(0q\x1b%G\xc4\x1bNq', dict(rows={1: 'qq─q'})),
     ('OSD size ignored', 'ab', dict(cfg=(1, 2, 0, 0), size=(80, 25), rows={1: 'ab'})),
 ]
 
@@ -243,10 +292,16 @@ def random_stream(rng, n):
         k = rng.random()
         num = lambda: rng.choice(['', '0', '1', '2', '3', '5', '9', str(rng.randrange(30)),
                                   str(rng.randrange(140)), str(rng.randrange(300)), '99999'])
-        if k < .35:
+        if k < .12:
+            pool = 'aé€—漢\u0301한\U0001F600Ж\u200b┼\xa0\x85\u25a0☺\u0378\uffff\U000E0100\U00012345'
+            text = bytearray(''.join(rng.choice(pool) for _ in range(rng.randrange(1, 30))).encode())
+            if rng.random() < .4:
+                text[rng.randrange(len(text))] = rng.randrange(128, 256)
+            out.append(bytes(text))
+        elif k < .35:
             out.append(bytes(rng.randrange(32, 256) for _ in range(rng.randrange(1, 90))))
         elif k < .5:
-            out.append(bytes([rng.randrange(0, 32)]))
+            out.append(bytes([rng.choice([14, 15, rng.randrange(0, 32)])]))
         elif k < .72:
             out.append(('\x1b[' + ';'.join(num() for _ in range(rng.randrange(4)))
                         + rng.choice(finals)).encode())
@@ -267,7 +322,8 @@ def random_stream(rng, n):
                                              '?2J', '24t', '25t', '27t', '8;24;132t', '8;;80t', '18t', '>c'])).encode())
         elif k < .95:
             out.append(b'\x1b' + rng.choice([b'D', b'E', b'M', b'H', b'7', b'8', b'c', b'Z', b'#8', b' F', b' G',
-                                             b'=', b'>', b'(0', b'%G', b']0;abc\x07', b'P1$q\x1b\\']))
+                                             b'=', b'>', b'(0', b')0', b'*0', b'+A', b'(<', b'(B', b'N', b'O', b'n', b'o', b'~', b'}', b'|',
+                                             b'%G', b'%G', b'%G', b'%@', b']0;abc\x07', b'P1$q\x1b\\']))
         else:       # truncated and mangled sequences
             s = bytearray(('\x1b[' + num() + ';' + num() + rng.choice(finals)).encode())
             s[rng.randrange(len(s))] = rng.randrange(256)
@@ -310,7 +366,7 @@ def run(work, name, cases, ssp=False):
         cols, rows, x, y, show, blink, shape, rev, clocks, bells = map(int, next(lines).split()[1:])
         scr = [[int(c, 16) for c in next(lines).split()] for _ in range(rows)]
         out = bytes(int(c, 16) for c in next(lines).split()[1:])
-        text = lambda r: ''.join(chr(c & 1023) for c in scr[r - 1]).rstrip()
+        text = lambda r: ''.join(SHOWN[c & 1023] for c in scr[r - 1]).rstrip()
         errs = []
 
         def check(what, got, exp):

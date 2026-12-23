@@ -33,7 +33,9 @@ SAMPLER = (
     + b''.join(b'\x1b[%dm%x' % (30 + i % 8 + 60 * (i // 8), i) for i in range(16)) + b'\x1b[0m'
     + b''.join(b'\x1b[%dm%x' % (40 + i % 8 + 60 * (i // 8), i) for i in range(16)) + b'\x1b[0m\r\n'
     + b''.join(b'\x1b[48;5;%dm ' % i for i in range(256)) + b'\x1b[0m\r\n'
-    + '╔═╦═╗\r\n║ ║ ║\r\n╠═╬═╣\r\n╚═╩═╝ ░▒▓█▄▌▐▀ ├─┼─┤'.encode('cp437') + b'\r\n')
+    + '╔═╦═╗\r\n║ ║ ║\r\n╠═╬═╣\r\n╚═╩═╝ ░▒▓█▄▌▐▀ ├─┼─┤'.encode('cp437') + b'\r\n'
+    # the characters that CP437 does not have
+    + b'\x1b%G' + ''.join(vt_font.glyph_list()[256:]).encode() + b'\x1b%@\r\n')
 
 #        name       stream                                    default foreground, blink frames
 SCENES = [

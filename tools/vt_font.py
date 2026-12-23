@@ -5,6 +5,7 @@
   vt_font.py            write the package
   vt_font.py --check    fail if the committed package is out of date
   vt_font.py --show STR [--narrow]   print glyphs as text
+  vt_font.py --widths   write fonts/widths.txt from Python's Unicode data
 
 Letters come from the public-domain X11 fonts in Components/VT220/fonts, padded
 to the 12x20 and 7x20 cells.  Characters that must join up with their
@@ -22,12 +23,60 @@ DIR = os.path.join(ROOT, 'Components', 'VT220')
 PKG = os.path.join(DIR, 'vt_font_pkg.vhd')
 H = 20
 SLOTS = 512
+WIDTHS = os.path.join(DIR, 'fonts', 'widths.txt')
+LOOKUP = 1024
 
 CP437 = (' ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼' + bytes(range(32, 127)).decode()
          + '⌂' + bytes(range(128, 256)).decode('cp437'))
 DEC_SUPPLEMENTAL = 'ŒœŸ'
 DEC_GRAPHICS = '◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·'
 TYPOGRAPHIC = '‐‑–—‘’‚“”„†‡…‹›€™−'
+
+
+def width_class(c):
+    """0 = one cell, 1 = none, 2 = two cells, None = unassigned: as its neighbours"""
+    cat = unicodedata.category(chr(c))
+    if cat == 'Cn':
+        return 2 if 0x20000 <= c <= 0x3FFFD else None
+    if (cat in ('Mn', 'Me', 'Cf', 'Zl', 'Zp') or 0x1160 <= c <= 0x11FF) and c != 0xAD:
+        # combining marks of the scripts above U+FFFF are left out, for space
+        return 1 if c < 0x10000 or c >= 0xE0000 else 0
+    return 2 if unicodedata.east_asian_width(chr(c)) in 'WF' and cat not in ('Cs', 'Co') else 0
+
+
+def write_widths():
+    out = [(0, 0)]
+    for c in range(0x80, 0x110000):
+        k = width_class(c)
+        if k is not None and k != out[-1][1]:
+            out.append((c, k))
+    with open(WIDTHS, 'w') as f:
+        f.write('# Cells a character takes: 0 = one, 1 = none (combining, zero width), 2 = two.\n'
+                '# Each line holds from its code point to the next one.\n'
+                '# Written by tools/vt_font.py --widths from Unicode %s.\n' % unicodedata.unidata_version)
+        f.writelines('%05X %d\n' % e for e in out)
+
+
+def read_widths():
+    lines = [x.split() for x in open(WIDTHS) if x[0] != '#']
+    return [(int(c, 16), int(k)) for c, k in lines]
+
+
+def charsets(glyphs):
+    """Glyphs of the codes 00-7F in DEC Special Graphics and DEC Supplemental"""
+    graphics = list(range(128))
+    graphics[0x5F] = 32
+    for i, ch in enumerate(DEC_GRAPHICS):
+        graphics[0x60 + i] = glyphs.index(ch)
+    sup = [glyphs.index('\ufffd')] * 128
+    for c in range(0xA1, 0x100):
+        if c not in (0xA4, 0xA6, 0xAC, 0xAD, 0xAE, 0xAF, 0xB4, 0xB8, 0xBE, 0xD0, 0xDE, 0xF0, 0xFE, 0xFF):
+            sup[c - 0x80] = glyphs.index(chr(c))
+    for c, ch in ((0xA8, '¤'), (0xD7, 'Œ'), (0xDD, 'Ÿ'), (0xF7, 'œ'), (0xFD, 'ÿ')):
+        sup[c - 0x80] = glyphs.index(ch)
+    graphics[0x7F] = glyphs.index('\ufffd')
+    graphics[0x20] = sup[0x20] = 32
+    return graphics, sup
 
 
 def glyph_list():
@@ -269,17 +318,32 @@ def package(glyphs, fonts):
     p('    type vt_font12_t is array (0 to %d) of std_logic_vector(11 downto 0);' % (SLOTS * H - 1))
     p('    type vt_font7_t  is array (0 to %d) of std_logic_vector(6 downto 0);' % (SLOTS * H - 1))
     p('')
-    p('    -- Unicode to glyph, in code point order, for a binary search; the')
-    p('    -- unused entries at the end hold the highest code point.')
-    p('    -- Each entry: code point (16 bits) & glyph (9 bits).')
-    p('    type vt_unicode_t is array (0 to %d) of std_logic_vector(24 downto 0);' % (SLOTS - 1))
+    widths = read_widths()
+    table = sorted((ord(ch), i) for i, ch in enumerate(glyphs) if ord(ch) >= 0x80)
+    p('    -- Two tables in code point order, for a binary search.  Each entry: code')
+    p('    -- point (21 bits) & value (9 bits).  From 0: the cells characters take, up')
+    p('    -- to the next entry; 0 = one, 1 = none, 2 = two.  From VT_WIDTHS: glyphs of')
+    p('    -- the characters from U+0080.')
+    p('    constant VT_WIDTHS      : natural := %d;' % len(widths))
+    p('    constant VT_CODES       : natural := %d;' % len(table))
+    p('    type vt_unicode_t is array (0 to %d) of std_logic_vector(29 downto 0);' % (LOOKUP - 1))
     p('')
-    table = sorted((ord(ch), i) for ch, i in {c: n for n, c in enumerate(glyphs)}.items())
-    table += [(0xFFFF, glyphs.index('\ufffd'))] * (SLOTS - len(table))
+    p('    -- DEC Special Graphics (0-127) and DEC Supplemental (128-255) to glyph')
+    p('    type vt_charsets_t is array (0 to 255) of natural range 0 to %d;' % (SLOTS - 1))
+    graphics, sup = charsets(glyphs)
+    p('    constant VT_CHARSETS : vt_charsets_t := (')
+    both = graphics + sup
+    for i in range(0, 256, 16):
+        p('        ' + ', '.join(map(str, both[i:i + 16])) + (',' if i < 240 else ''))
+    p('    );')
+    p('')
+    table = widths + table
+    assert len(table) <= LOOKUP, len(table)
+    table += [(0x1FFFFF, 0)] * (LOOKUP - len(table))
     p('    constant VT_UNICODE : vt_unicode_t := (')
-    for i in range(0, SLOTS, 4):
-        p('        ' + ', '.join('"%s"' % format(u << 9 | g, '025b') for u, g in table[i:i + 4])
-          + (',' if i + 4 < SLOTS else ''))
+    for i in range(0, LOOKUP, 3):
+        p('        ' + ', '.join('"%s"' % format(u << 9 | g, '030b') for u, g in table[i:i + 3])
+          + (',' if i + 3 < LOOKUP else ''))
     p('    );')
     for cell in (12, 7):
         p('')
@@ -306,6 +370,8 @@ def show(text, glyphs, font, w):
 
 def main():
     args = sys.argv[1:]
+    if args == ['--widths']:
+        return write_widths()
     glyphs, fonts = build()
     if args[:1] == ['--show']:
         w = 7 if '--narrow' in args else 12

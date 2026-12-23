@@ -690,6 +690,7 @@ The OSD item **Terminal Type** chooses between two behaviours:
 | `7F` (DEL) | backs up one position and erases it | ignored |
 | `CSI 2 J` | also homes the cursor | leaves the cursor |
 | `80`-`9F` | CP437 characters | control codes: `9B` is `CSI` |
+| `A0`-`FF` | CP437 characters | the character set in GR: DEC Supplemental unless changed |
 
 A program selects the VT220 with `CSI 62 " p`; `ESC c` returns to the OSD's choice.
 
@@ -703,6 +704,7 @@ elsewhere.  Unknown sequences have no effect.
 | `0A`, `0B` | line feed |
 | `0C` | see above |
 | `0D` | column 1 |
+| `0E` (SO), `0F` (SI) | use character set G1, G0 |
 | `18`, `1A` | abandon a sequence |
 | `7F` | see above |
 | other codes below `20` | ignored |
@@ -715,7 +717,7 @@ elsewhere.  Unknown sequences have no effect.
 | `CSI n a`; `CSI n e` | *n* columns right; *n* rows down |
 | `CSI r ; c H`, `f` | to row *r*, column *c* |
 | `ESC D` `E` `M` | down, next line, up; scroll at the margin |
-| `ESC 7` `8`, `CSI s` `u` | save, restore the cursor position and attributes |
+| `ESC 7` `8`, `CSI s` `u` | save, restore the cursor position, attributes and character sets |
 | `CSI t ; b r` | scroll region: rows *t* to *b* |
 | `CSI n S` `T` | scroll the region up, down |
 | `ESC H`; `CSI g`, `CSI 3 g` | set a tab stop; clear this one, all |
@@ -758,6 +760,32 @@ elsewhere.  Unknown sequences have no effect.
 | `? 67` Backspace sends `08`, not `7F` | from the OSD |
 | `? 3` 132 columns, not 80 | from the OSD |
 | `? 40` programs may change the width | on |
+| `? 47` show the alternate page | off |
+| `? 1047` the same; clears that page when it is left | off |
+| `? 1048` save, restore the cursor | |
+| `? 1049` save the cursor and show a cleared alternate page; return and restore | off |
+
+The alternate page is a second screen.  Programs such as editors draw on it, and the
+first screen is back when they end.
+
+| Character sets | Action |
+|---|---|
+| `ESC % G` | the bytes that follow are UTF-8 |
+| `ESC % @` | back to the Terminal Type's `80`-`FF` |
+| `ESC (` `)` `*` `+`, then a letter | choose the set in G0, G1, G2, G3: `B` ASCII, `0` DEC line drawing, `<` DEC Supplemental, `A` UK; others give ASCII |
+| `ESC n`, `ESC o` | use G2, G3 for `20`-`7F` |
+| `ESC ~`, `ESC }`, `ESC \|` | use G1, G2, G3 for `A0`-`FF` (VT220 only) |
+| `ESC N`, `ESC O` | use G2, G3 for one character |
+
+G0 and G1 start as ASCII, G2 and G3 as DEC Supplemental.  In UTF-8:
+
+- The terminal can show Latin-1, the characters of CP437 and of the DEC sets, all
+  line drawing and block characters (U+2500 to U+259F), and common typographic
+  ones such as dashes, quotes and the euro sign.  Others appear as `�`.
+- East Asian wide characters and emoji take two positions, `�` and a space, so the
+  rest of the line stays in place.  Combining marks are dropped.
+- Bytes that are not valid UTF-8 appear as `�`.
+- Replies and keys never use 8-bit control codes.
 
 | Size | Action |
 |---|---|
@@ -774,9 +802,10 @@ Other sizes are ignored.
 | `CSI 6 n` | `CSI r ; c R`, the cursor position |
 | `CSI 18 t` | `CSI 8 ; r ; c t`, the size of the screen |
 
-`CSI ! p` returns the modes, attributes and scroll region to their defaults and
+`CSI ! p` returns the modes, attributes, character sets and scroll region to their defaults and
 keeps the screen.  `ESC c` and a machine reset clear the screen too, and take the
-size, type and Backspace code from the OSD.
+size, type and Backspace code from the OSD; they also end UTF-8 and return to the
+first page.
 
 #### ACIA UART
 

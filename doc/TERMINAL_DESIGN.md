@@ -163,7 +163,10 @@ There are three ways to interpret the bytes `80`–`FF`:
 - **UTF-8:** an invalid, overlong or truncated sequence shows one U+FFFD and
   decoding resumes at the next possible lead byte. Combining marks and zero-width
   characters are dropped. East Asian wide characters and emoji take two cells,
-  U+FFFD and a space, so columns stay aligned with the host.
+  U+FFFD and a space, so columns stay aligned with the host. The widths come from
+  `Components/VT220/fonts/widths.txt`, written from Python's Unicode data;
+  combining marks above U+FFFF, in historic scripts, are left out and take a cell.
+- **SSP screen:** it has no character sets and no UTF-8; it always shows CP437.
 
 ## 4. Z-80 interface
 
@@ -537,8 +540,8 @@ instantiate it:
 | 7×20 font, 512 glyphs | 10 |
 | Palette | 1 |
 | Display buffer | 1 |
-| Character set and Unicode mapping | 2 |
-| **New total** | **65** |
+| Character set and Unicode mapping | 3 |
+| **New total** | **66** |
 | Removed with the old terminal, both instances | −10 |
 
 The device goes from 387 to about **442 of 553 blocks (80%)**.
@@ -547,6 +550,8 @@ Logic is not limited: the device has plenty left. The first estimate was 3,500 A
 for everything in §12.1; V1 measured about 5,100 (Z-80 core 2,780, SSP core 2,000,
 the rest 350), which puts the device at 21,628 ALMs (52%) and 442 M10K (80%).
 V2 is the same size, with an HDMI setup slack of 0.189 ns (V1: 0.523 ns).
+V3 is 21,894 ALMs and 445 M10K, the block RAM limit below, because the Unicode
+tables (1,024 × 30) take 3 blocks; its HDMI setup slack is 0.624 ns.
 
 **Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
 and HDMI clock setup slack no worse than today's 0.254 ns.
@@ -588,9 +593,9 @@ developed in simulation without waiting for the V0 hardware check.
 | # | Contents | Done when |
 |---|---|---|
 | V0 (**done**, confirmed on a 1080p monitor 2026-12-23) | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
-| V1 (**done**; RomWBW, CP/M and the SSP screen switch confirmed on hardware 2026-12-23, full-screen programs not tried yet) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
-| V2 (built; `vttest` menus 1, 2 and 8 checked in simulation 2026-12-23; hardware check open) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
-| V3 | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
+| V1 (**done**; RomWBW, CP/M and the SSP screen switch and Turbo Pascal confirmed on hardware 2026-12-23) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
+| V2 (**done**, confirmed on hardware 2026-12-23; `vttest` menus 1, 2 and 8 checked in simulation) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
+| V3 (built; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; hardware check open) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,

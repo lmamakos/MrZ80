@@ -1,8 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
 Updated: **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
-`Components/VT220/vt_core.vhd`, same byte ports; `doc/TERMINAL_DESIGN.md` V1,
-simulation-green, not on hardware) · **2026-12-22** (the monitor image is compiled in an emulator, in
+`Components/VT220/vt_core.vhd`, same byte ports; `doc/TERMINAL_DESIGN.md`,
+confirmed on hardware with V1 and V2) · **2026-12-22** (the monitor image is compiled in an emulator, in
 seconds, and no longer part of the FPGA build — §7.1, `SSP_DESIGN.md` §17 R55) ·
 **2026-12-22** (the Life bench moved out of the monitor into a source
 file, `forth_rom.mif` rebuilt; `T`, `PANEL`, `R name value` and SSP Source File

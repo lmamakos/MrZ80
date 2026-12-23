@@ -12,7 +12,7 @@ VT="${VT:-Components/VT220}"
 rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"
 GHDL_FLAGS=(--std=08 -fsynopsys --workdir="$WORKDIR")
 
-for f in sim/sim_compat_pkg.vhd sim/bufferedUART_sim.vhd "$VT/vt_core.vhd" "$VT/vt_acia.vhd" \
+for f in sim/sim_compat_pkg.vhd sim/bufferedUART_sim.vhd "$VT/vt_font_pkg.vhd" "$VT/vt_core.vhd" "$VT/vt_acia.vhd" \
          "$VT/vt_keys.vhd" ssp/rtl/ssp_vdu.vhd sim/tb_terminal.vhd; do
     ghdl -a "${GHDL_FLAGS[@]}" "$f"
 done
