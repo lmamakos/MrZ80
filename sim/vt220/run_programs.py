@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run full-screen Linux programs on the terminal model (vtmodel.py) under
-TERM=vt220 and TERM=xterm-256color, and compare every screen with the one tmux
+TERM=vt220, xterm-256color and mrz80 (terminfo/mrz80.ti), and compare every screen with the one tmux
 shows for the same output.
 
   run_programs.py WORKDIR [--rtl]
@@ -71,6 +71,8 @@ def session(name, argv, keys, term, work):
         for v in ('TMUX', 'COLORTERM', 'LESS', 'LINES', 'COLUMNS'):
             os.environ.pop(v, None)
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('4H', *SIZE, 0, 0))
+        if term == 'mrz80':
+            os.environ['TERMINFO'] = os.path.join(work, 'terminfo')
         os.environ.update(TERM=term, LC_ALL='C.utf8', PS1='$ ', ENV='')
         os.execvp(argv[0], argv)
     stops, keys = [], list(keys)
@@ -156,10 +158,13 @@ def main():
     a.add_argument('--rtl', action='store_true')
     a = a.parse_args()
     work = os.path.abspath(a.work)
+    subprocess.run(['tic', '-x', '-o', os.path.join(work, 'terminfo'),
+                    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'terminfo', 'mrz80.ti')],
+                   check=True)
     with open(os.path.join(work, 'text'), 'w', encoding='utf-8') as f:
         f.write(TEXT)
     jobs = [(n, argv, keys, term, work) for n, argv, keys in PROGRAMS if shutil.which(argv[0])
-            for term in ('vt220', 'xterm-256color')]
+            for term in ('vt220', 'xterm-256color', 'mrz80')]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         runs = list(pool.map(lambda j: session(*j), jobs))
     failed = False

@@ -249,6 +249,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **Terminal Rows** | 25, 24, 27 | Rows on the screen: 24 is a VT220's page, 27 fills the display. |
 | **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
 | **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH needs `08`. Delete always sends `7F`. |
+| **Terminal Bell** | On, Off | Whether the bell character (`07`) sounds a short 800 Hz tone, for both the terminal and the SSP monitor's screen. |
 
 These act at once. Changing the width or the rows **clears the screen**. Programs can
 change the size and type too; a reset brings back what the OSD says.
@@ -266,12 +267,15 @@ pressed on either at the boot-loader prompt takes that console).
   shows at exactly twice the size. It obeys the VT220's control sequences and the
   usual ANSI and xterm additions: cursor movement, scroll regions, inserting and
   deleting lines and characters, 256 colours, bold, dim, italic, underline, blink
-  and reverse. Codes `80`–`FF` show the IBM PC (CP437) characters. The sequences
+  and reverse, double-width and double-height lines, and a bell (code `07`). Codes `80`–`FF` show the IBM PC (CP437) characters. The sequences
   are listed in [`HARDWARE.md`](HARDWARE.md), "Control sequences".
 - For a **Linux or Unix system**, reached over a serial line or network program,
   switch the terminal to UTF-8 by sending `ESC % G`, for example with
   `printf '\033%G'` once you are logged in, and set `TERM=xterm-256color` (or
-  `TERM=vt220` without colours) and the size, `stty rows 25 cols 80`. Accented
+  `TERM=vt220` without colours) and the size, `stty rows 25 cols 80`. A terminal
+  description made for this machine, [`terminfo/mrz80.ti`](terminfo/mrz80.ti),
+  matches its Backspace and Delete keys as well: copy it to the system, run
+  `tic -x mrz80.ti` and set `TERM=mrz80` (`mrz80-w` for 132 columns). Accented
   letters, line drawing and common symbols then appear as they should; characters
   the terminal does not have show as `�`. A second screen lets editors and the like
   put the first one back when they end.
@@ -332,6 +336,8 @@ Details worth knowing:
 - **Known limit:** the `DOWNLOAD.COM` serial-transfer program can drop
   characters over CP/M at high baud. 2400 and 9600 have proven reliable;
   115200 can drop characters even with flow control on.
+- If text sent to the machine at 115200 arrives garbled or incomplete, set the
+  sender to **two stop bits** (`stty -F /dev/ttyUSB0 cstopb`).
 
 ### 6.3 USER port pinout (hardware serial, front panel, expansion)
 

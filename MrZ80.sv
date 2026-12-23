@@ -380,9 +380,20 @@ assign VGA_SCALER = 1;
 // the framework's own L/R mix stays off.
 wire [15:0] psg_audio_l, psg_audio_r;
 assign AUDIO_S = 1;
-assign AUDIO_L = psg_audio_l;
-assign AUDIO_R = psg_audio_r;
 assign AUDIO_MIX = 0;
+
+// The bell of the two video terminals is added to it (OSD "Terminal Bell").
+wire z80_vt_bell, ssp_vt_bell;
+vt_bell vt_bell
+(
+    .clk    (clk_sys),
+    .enable (~status[6]),
+    .ring   (z80_vt_bell | ssp_vt_bell),
+    .in_l   (psg_audio_l),
+    .in_r   (psg_audio_r),
+    .out_l  (AUDIO_L),
+    .out_r  (AUDIO_R)
+);
 
 `include "build_id.v"
 parameter CONF_STR = {
@@ -433,6 +444,7 @@ parameter CONF_STR = {
 	"P3O23,Terminal Rows,25,24,27;",                 // status[3:2]   at ESC c and at a reset.  A new size clears the screen
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
+	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
 	"V,v",`BUILD_DATE
 };
 
@@ -444,7 +456,7 @@ parameter CONF_STR = {
 // XXXXXX   XXXXXX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
 //                       a saved configuration from an earlier core: do not reuse it without a new default)
 // bit 1 = Terminal Width ("O1"), bits 2-3 = Terminal Rows ("O23"): 0 = 25, 1 = 24, 2 = 27 (3 unused, treated as 25),
-// bit 4 = Terminal Type ("O4"), bit 5 = Backspace Key ("O5"); bit 6 is reserved for the terminal's bell
+// bit 4 = Terminal Type ("O4"), bit 5 = Backspace Key ("O5"), bit 6 = Terminal Bell ("O6"): 0 = On
 // bits 16-19 = Panel Profile ("OGJ"): 0 = Software, 1..8 = profile 0..7
 // bit 20 = SSP Enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = Serial Escape ("OM"),
 // bit 23 = Reset SSP (trigger "TN"), bit 24 = SSP Console Serial/Video ("OO")
@@ -1283,7 +1295,7 @@ wire [12:0] vt_addr;
 wire  [4:0] vt_row;
 wire        z80_vt_req, ssp_vt_req;
 wire [39:0] z80_vt_cell, ssp_vt_cell;
-wire [12:0] z80_vt_base, ssp_vt_base;
+wire [14:0] z80_vt_base, ssp_vt_base;
 wire [23:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
 wire  [7:0] dz_r, dz_g, dz_b;
@@ -1302,7 +1314,7 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .vt_row  (vt_row),
     .vt_base (z80_vt_base),
     .vt_disp (z80_vt_disp),
-    .vt_bell (),
+    .vt_bell (z80_vt_bell),
     .vt_hpos (vt_hpos),
     .vt_vpos (vt_vpos),
 	.sdCS		(sdss),
@@ -1467,6 +1479,7 @@ ssp_vdu ssp_vdu
     .r_cell   (ssp_vt_cell),
     .r_row    (vt_row),
     .r_base   (ssp_vt_base),
+    .bell     (ssp_vt_bell),
     .disp     (ssp_vt_disp)
 );
 

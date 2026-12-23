@@ -7,6 +7,10 @@
 -- belong to.  The core is asked for a cell (r_req) at the first pixel of each
 -- character, every 12th or 7th clock.  Size changes take effect between frames.
 --
+-- On a double-size row every dot is two pixels wide, and a character takes 24 or 14
+-- clocks.  Double height also shows every line of the font twice: the upper half
+-- of the characters on one row, the lower half on another.
+--
 -- Steps of one character, from its first pixel (clock 0):
 --   0 r_req, r_addr   1 r_cell   2 cell   3 font address   4 font output
 --   5 dots           6 shift register   7 palette index   8 palette output   9 r g b
@@ -34,6 +38,7 @@ entity vt_render is
         r_cell    : in  std_logic_vector(39 downto 0);
         r_row     : out unsigned(4 downto 0);
         r_base    : in  unsigned(12 downto 0);
+        r_size    : in  std_logic_vector(1 downto 0);   -- of row r_row, as in vt_core
         d_wide    : in  std_logic;
         d_rows    : in  unsigned(4 downto 0);
         d_cx      : in  unsigned(7 downto 0);
@@ -93,7 +98,10 @@ architecture rtl of vt_render is
     signal row     : unsigned(4 downto 0) := (others => '0');
     signal ln      : natural range 0 to 19 := 0;                -- line within the row
     signal run     : std_logic := '0';                          -- 0: pixels of a cell
-    signal px      : natural range 0 to 11 := 0;
+    signal px      : natural range 0 to 11 := 0;                -- dot of the cell
+    signal double  : std_logic := '0';                          -- this row: wide dots
+    signal half    : std_logic := '0';                          -- second pixel of a dot
+    signal fln     : natural range 0 to 19 := 0;                -- line of the font
     signal col     : unsigned(7 downto 0) := (others => '0');
     signal addr    : unsigned(12 downto 0) := (others => '0');
     signal req     : std_logic;
@@ -109,6 +117,7 @@ architecture rtl of vt_render is
     signal q7      : std_logic_vector(6 downto 0) := (others => '0');
     signal dots5   : std_logic_vector(11 downto 0) := (others => '0');      -- 5
     signal sr      : std_logic_vector(11 downto 0) := (others => '0');      -- 6
+    signal sr_half : std_logic := '0';
     signal fg, bg  : std_logic_vector(8 downto 0) := (others => '0');       -- 6: dim & index
     signal index   : std_logic_vector(7 downto 0) := (others => '0');       -- 7
     signal dim7, dim8, on7, on8 : std_logic := '0';
@@ -120,7 +129,7 @@ architecture rtl of vt_render is
     type sync_t is array (1 to 9) of std_logic_vector(3 downto 0);
     signal sync    : sync_t := (others => "0011");
 begin
-    req    <= '1' when run = '1' and px = 0 else '0';
+    req    <= '1' when run = '1' and px = 0 and half = '0' else '0';
     r_req  <= req;
     r_addr <= addr;
     r_row  <= row;
@@ -190,14 +199,27 @@ begin
             if (x0 = 0 and hpos = 1249) or (x0 /= 0 and hpos = x0 - 1) then
                 run  <= inside;
                 px   <= 0;
+                half <= '0';
                 col  <= (others => '0');
                 addr <= r_base;
+                double <= r_size(1) or r_size(0);
+                case r_size is
+                    when "10"   => fln <= ln / 2;
+                    when "11"   => fln <= 10 + ln / 2;
+                    when others => fln <= ln;
+                end case;
             elsif run = '1' then
-                if (wide = '1' and px = 6) or px = 11 then
+                half <= double and not half;
+                if double = '1' and half = '0' then
+                    null;
+                elsif (wide = '1' and px = 6) or px = 11 then
                     px   <= 0;
                     col  <= col + 1;
                     addr <= addr + 1;
-                    if (wide = '1' and col = 131) or (wide = '0' and col = 79) then
+                    if (wide = '1' and double = '0' and col = 131)
+                       or (wide = '0' and double = '0' and col = 79)
+                       or (wide = '1' and double = '1' and col = 65)
+                       or (wide = '0' and double = '1' and col = 39) then
                         run <= '0';
                     end if;
                 else
@@ -214,7 +236,7 @@ begin
 
             -- ---- 2-4: cell, font ------------------------------------------------
             if start_d(1) = '1' then cell <= r_cell; end if;
-            faddr <= resize(unsigned(cell(8 downto 0)) * to_unsigned(20, 5), 14) + ln;
+            faddr <= resize(unsigned(cell(8 downto 0)) * to_unsigned(20, 5), 14) + fln;
             cell3 <= cell;
             cell4 <= cell3;
             cell5 <= cell4;
@@ -222,14 +244,14 @@ begin
             -- ---- 5: the dots, leftmost in bit 11 ----------------------------------
             if wide = '1' then d := q7 & "00000"; else d := q12; end if;
             if cell4(30) = '1' then             -- italic: slant around the middle
-                if    ln < 5  then d := "00" & d(11 downto 2);
-                elsif ln < 10 then d := '0' & d(11 downto 1);
-                elsif ln > 14 then d := d(10 downto 0) & '0';
+                if    fln < 5  then d := "00" & d(11 downto 2);
+                elsif fln < 10 then d := '0' & d(11 downto 1);
+                elsif fln > 14 then d := d(10 downto 0) & '0';
                 end if;
             end if;
-            if (cell4(31) = '1' and (ln = 17 or (ln = 18 and wide = '0')))
-               or (cell4(32) = '1' and (ln = 17 or ln = 19))
-               or (cell4(36) = '1' and ln = 10) then
+            if (cell4(31) = '1' and (fln = 17 or (fln = 18 and wide = '0')))
+               or (cell4(32) = '1' and (fln = 17 or fln = 19))
+               or (cell4(36) = '1' and fln = 10) then
                 d := (others => '1');
             end if;
             if cell4(35) = '1' or (cell4(33) = '1' and phase = '0') then
@@ -250,6 +272,7 @@ begin
             -- ---- 6: colours -------------------------------------------------------
             if start_d(5) = '1' then
                 sr <= dots5;
+                sr_half <= '0';
                 if cell5(26) = '1' then f := def_fg; else f := cell5(17 downto 10); end if;
                 if cell5(27) = '1' then k := x"00";  else k := cell5(25 downto 18); end if;
                 if cell5(28) = '1' and f(7 downto 3) = "00000" then f(3) := '1'; end if;
@@ -262,8 +285,11 @@ begin
                     fg <= cell5(29) & f;
                     bg <= '0' & k;
                 end if;
+            elsif double = '1' and sr_half = '0' then
+                sr_half <= '1';
             else
                 sr <= sr(10 downto 0) & '0';
+                sr_half <= '0';
             end if;
 
             -- ---- 7-9: palette -------------------------------------------------------

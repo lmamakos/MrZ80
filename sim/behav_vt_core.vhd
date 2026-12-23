@@ -29,6 +29,7 @@ entity vt_core is
         r_cell    : out std_logic_vector(39 downto 0);
         r_row     : in  unsigned(4 downto 0);
         r_base    : out unsigned(12 downto 0);
+        r_size    : out std_logic_vector(1 downto 0);
         d_wide    : out std_logic;
         d_rows    : out unsigned(4 downto 0);
         d_cx      : out unsigned(7 downto 0);
@@ -47,6 +48,7 @@ begin
     bell     <= '0';
     r_cell   <= (others => '0');
     r_base   <= (others => '0');
+    r_size   <= "00";
     d_wide   <= '0';
     d_rows   <= to_unsigned(25, 5);
     d_cx     <= (others => '0');

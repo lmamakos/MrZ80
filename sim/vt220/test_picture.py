@@ -3,7 +3,7 @@
 """Compare frames drawn by vt_render (tb_vt_picture, GHDL) with the same screens
 drawn here from the font files and vtmodel.py, pixel by pixel.
 
-  test_picture.py WORKDIR     frames are also left there as .png files
+  test_picture.py WORKDIR [SCENE...]    frames are also left there as .png files
 """
 import concurrent.futures
 import os
@@ -37,12 +37,20 @@ SAMPLER = (
     # the characters that CP437 does not have
     + b'\x1b%G' + ''.join(vt_font.glyph_list()[256:]).encode() + b'\x1b%@\r\n')
 
+LOOKS = (b'Wjg \x1b[3mitalic\x1b[0m \x1b[4munder\x1b[0m \x1b[21mdbl\x1b[0m \x1b[9mstrike\x1b[0m '
+         + '░▒┼═╬'.encode('cp437') + b' \x1b[7;1;33mrev\x1b[0m')
+DOUBLE = (b'single ' + LOOKS + b'\r\n\x1b#6' + LOOKS + b'\r\n\x1b#3' + LOOKS + b'\r\n\x1b#4' + LOOKS
+          + b'\r\nsingle ' + LOOKS + b'\r\n\x1b#4' + LOOKS + b'\r\n\x1b#3\r\n')
+
 #        name       stream                                    default foreground, blink frames
 SCENES = [
     ('80x25', SAMPLER + b'\x1b[25;80HZ\x1b[12;5H', 7, 30),
     ('132x27', b'\x1b[8;27;132t' + SAMPLER + b'\x1b[27;132HZ\x1b[1;1H\x1b[2 q', 7, 30),
     ('reverse', b'\x1b[24t\x1b[?5h' + SAMPLER + b'\x1b[24;80H\x1b[6 q', 2, 30),
     ('132x25', b'\x1b[?3h' + SAMPLER + b'\x1b[25;132HZ\x1b[6 q', 7, 30),
+    ('double', DOUBLE + b'\x1b[7;3H', 7, 30),
+    ('double132', b'\x1b[8;24;132t' + DOUBLE + b'\x1b[24H\x1b#6end\x1b[3;66H\x1b[2 q', 7, 30),
+    ('dblbar', b'\x1b[27t' + DOUBLE + b'\x1b[3;2H\x1b[6 q', 2, 30),
     ('blink', b'\x1b[5mblinking\x1b[0m steady', 7, 1),
 ]
 
@@ -54,7 +62,8 @@ def expected(m, def_fg, phase):
     x0, y0 = (960 - w * m.cols) // 2, (540 - 20 * m.rows) // 2
     img = [[(0, 0, 0)] * 960 for _ in range(540)]
     for r, row in enumerate(m.scr):
-        for c, cell in enumerate(row):
+        zoom = 2 if row.size else 1
+        for c, cell in enumerate(row[:m.cols // zoom]):
             flag = lambda b: bool(cell >> b & 1)
             fg = def_fg if flag(26) else cell >> 10 & 255
             bg = 0 if flag(27) else cell >> 18 & 255
@@ -66,7 +75,8 @@ def expected(m, def_fg, phase):
             cursor = m.show and (r, c) == (m.y, m.x) and (phase or not m.blink)
             if flag(34) ^ m.rev ^ (cursor and m.shape == 1):
                 fg, bg = bg, fg
-            for ln in range(20):
+            for line in range(20):
+                ln = {2: line // 2, 3: 10 + line // 2}.get(row.size, line)
                 bits = [fonts[cell & 511][ln] >> (w - 1 - x) & 1 for x in range(w)]
                 if flag(30):
                     s = 2 if ln < 5 else 1 if ln < 10 else -1 if ln > 14 else 0
@@ -76,11 +86,12 @@ def expected(m, def_fg, phase):
                     bits = [1] * w
                 if flag(35) or flag(33) and not phase:
                     bits = [0] * w
-                if cursor and m.shape == 0 and ln >= 18:
+                if cursor and m.shape == 0 and line >= 18:
                     bits = [1] * w
                 if cursor and m.shape == 2:
                     bits[:2 if w == 12 else 1] = [1] * (2 if w == 12 else 1)
-                img[y0 + r * 20 + ln][x0 + c * w:x0 + (c + 1) * w] = [fg if b else bg for b in bits]
+                img[y0 + r * 20 + line][x0 + c * w * zoom:x0 + (c + 1) * w * zoom] = [
+                    fg if b else bg for b in bits for _ in range(zoom)]
     return img
 
 
@@ -125,10 +136,11 @@ FONTS = vt_font.build()[1]
 
 def main():
     work = os.path.abspath(sys.argv[1])
+    scenes = [s for s in SCENES if not sys.argv[2:] or s[0] in sys.argv[2:]]
     failed = False
     with concurrent.futures.ProcessPoolExecutor(5) as pool:
-        for name, err in pool.map(scene, [(work, s) for s in SCENES]):
-            print('picture %-8s %s' % (name, err or 'OK'))
+        for name, err in pool.map(scene, [(work, s) for s in scenes]):
+            print('picture %-9s %s' % (name, err or 'OK'))
             failed |= bool(err)
     sys.exit(failed)
 

@@ -11,6 +11,7 @@
 -- its d_* outputs packed as:
 --   23 reverse, 22:21 cursor shape, 20 cursor blinks, 19 cursor visible,
 --   18:14 cursor row, 13:6 cursor column, 5:1 rows, 0 132 columns
+-- z80_base and ssp_base are 14:13 r_size, 12:0 r_base.
 -- The Dazzler draws from hpos and vpos and must deliver its colours 9 clocks
 -- after the position they belong to, as vt_render does.
 
@@ -26,13 +27,13 @@ entity vt_display is
         -- the Z-80's terminal
         z80_req  : out std_logic;
         z80_cell : in  std_logic_vector(39 downto 0);
-        z80_base : in  std_logic_vector(12 downto 0);
+        z80_base : in  std_logic_vector(14 downto 0);
         z80_disp : in  std_logic_vector(23 downto 0);
         -- the SSP monitor's screen
         ssp_show : in  std_logic;
         ssp_req  : out std_logic;
         ssp_cell : in  std_logic_vector(39 downto 0);
-        ssp_base : in  std_logic_vector(12 downto 0);
+        ssp_base : in  std_logic_vector(14 downto 0);
         ssp_disp : in  std_logic_vector(23 downto 0);
         -- to both
         addr     : out std_logic_vector(12 downto 0);
@@ -63,7 +64,7 @@ architecture rtl of vt_display is
     signal show_ssp, show_dz : std_logic := '0';
     signal req     : std_logic;
     signal cell    : std_logic_vector(39 downto 0);
-    signal base    : std_logic_vector(12 downto 0);
+    signal base    : std_logic_vector(14 downto 0);
     signal disp    : std_logic_vector(23 downto 0);
     signal fg      : std_logic_vector(7 downto 0);
     signal r_addr  : unsigned(12 downto 0);
@@ -101,7 +102,7 @@ begin
             clk => clk, hpos => h, vpos => v, hsync => hs, vsync => vs,
             hblank => hb, vblank => vb, def_fg => fg,
             r_req => req, r_addr => r_addr, r_cell => cell, r_row => r_row,
-            r_base => unsigned(base),
+            r_base => unsigned(base(12 downto 0)), r_size => base(14 downto 13),
             d_wide => disp(0), d_rows => unsigned(disp(5 downto 1)),
             d_cx => unsigned(disp(13 downto 6)), d_cy => unsigned(disp(18 downto 14)),
             d_cursor => disp(19), d_blink => disp(20),

@@ -47,7 +47,7 @@ entity MicrocomputerZ80CPM is
 		vt_addr			: in std_logic_vector(12 downto 0) := (others => '0');
 		vt_cell			: out std_logic_vector(39 downto 0);
 		vt_row			: in std_logic_vector(4 downto 0) := (others => '0');
-		vt_base			: out std_logic_vector(12 downto 0);
+		vt_base			: out std_logic_vector(14 downto 0);
 		vt_disp			: out std_logic_vector(23 downto 0);
 		vt_bell			: out std_logic;
 		-- raster position, for the Dazzler
@@ -883,7 +883,8 @@ port map (
 	r_addr => ieee.numeric_std.unsigned(vt_addr),
 	r_cell => vt_cell,
 	r_row => ieee.numeric_std.unsigned(vt_row),
-	std_logic_vector(r_base) => vt_base,
+	std_logic_vector(r_base) => vt_base(12 downto 0),
+	r_size => vt_base(14 downto 13),
 	d_wide => vt_disp(0),
 	std_logic_vector(d_rows) => vt_disp(5 downto 1),
 	std_logic_vector(d_cx) => vt_disp(13 downto 6),

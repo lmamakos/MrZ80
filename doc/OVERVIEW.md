@@ -170,9 +170,9 @@ The MrZ80 OSD menu, and what it means:
   monitor, compiled on demand or every time the monitor starts (§6).
 * **PSG Stereo** (Mono / ABC / ACB) — how the six sound channels are spread between
   left and right.
-* **Terminal Width / Rows / Type, Backspace Key** — the size of the text screen
-  (80 or 132 columns, 24, 25 or 27 rows), PC or VT220 behaviour, and what
-  Backspace sends.
+* **Terminal Width / Rows / Type, Backspace Key, Terminal Bell** — the size of the text screen
+  (80 or 132 columns, 24, 25 or 27 rows), PC or VT220 behaviour, what
+  Backspace sends, and whether the bell sounds.
 * **ESP Link** — a loopback test for a future expansion board. Leave it
   Off.
 * **Reset** — restarts the loaded image (SDRAM contents survive). A **hard**

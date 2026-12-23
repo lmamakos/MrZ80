@@ -10,7 +10,8 @@
 --   * k_*    key events from vt_keys
 --   * r_*    the renderer's access to the screen: r_cell is the cell at r_addr
 --            one clock after r_req; r_base is the address of the first cell of
---            logical row r_row, two clocks after r_row
+--            logical row r_row, two clocks after r_row, and r_size its size:
+--            0 normal, 1 double width, 2 / 3 top / bottom half of double height
 --   * d_*    what the renderer needs to know besides the cells
 --
 -- Cell, 40 bits (12.2): 9:0 glyph, 17:10 foreground, 25:18 background, 26 / 27
@@ -19,7 +20,7 @@
 -- 37 protected.
 --
 -- A row of the screen is found through the row map (rmap), so scrolling moves
--- map entries and not cells.
+-- map entries and not cells.  A map entry also holds the row's size.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -66,6 +67,7 @@ entity vt_core is
         r_cell    : out std_logic_vector(39 downto 0);
         r_row     : in  unsigned(4 downto 0);
         r_base    : out unsigned(12 downto 0);
+        r_size    : out std_logic_vector(1 downto 0);
         d_wide    : out std_logic;
         d_rows    : out unsigned(4 downto 0);
         d_cx      : out unsigned(7 downto 0);
@@ -103,13 +105,14 @@ architecture rtl of vt_core is
     signal waddr   : unsigned(12 downto 0) := (others => '0');
     signal wdata   : std_logic_vector(39 downto 0) := (others => '0');
 
-    -- page & logical row -> physical row
-    type rmap_t is array (0 to 63) of unsigned(5 downto 0);
+    -- page & logical row -> size, physical row
+    type rmap_t is array (0 to 63) of unsigned(7 downto 0);
     signal rmap    : rmap_t := (others => (others => '0'));
     signal er      : unsigned(4 downto 0) := (others => '0');  -- row the executor works on
-    signal er_phys : unsigned(5 downto 0);
+    signal er_map  : unsigned(7 downto 0);
+    signal cy_map  : unsigned(7 downto 0);
     signal ebase, cbase, rbase : unsigned(12 downto 0) := (others => '0');
-    signal cphys, rphys : unsigned(5 downto 0) := (others => '0');
+    signal r_map   : unsigned(7 downto 0) := (others => '0');
 
     function row_base(p : unsigned(5 downto 0)) return unsigned is
     begin
@@ -125,6 +128,7 @@ architecture rtl of vt_core is
 
     signal wide    : std_logic := '0';
     signal last_c  : col_t := 79;           -- last column
+    signal last_cy : col_t;                 -- the same for the cursor's row
     signal last_r  : row_t := 24;           -- last row
     signal page    : std_logic := '0';
     signal cx      : col_t := 0;
@@ -213,7 +217,7 @@ architecture rtl of vt_core is
         S_FILL, S_FILL1, S_FILL2, S_FILL3,      -- erase a stretch of cells
         S_SCROLL, S_ROT0, S_ROT, S_ROTEND,      -- scroll a region
         S_COPY1, S_COPY2, S_COPY, S_COPYEND,    -- shift part of a row
-        S_TABF, S_TABB, S_MODE, S_LEAVE, S_SGR, S_SGRX, S_SGRC,
+        S_TABF, S_TABB, S_MODE, S_MODEW, S_LEAVE, S_SGR, S_SGRX, S_SGRC,
         S_REPLY);
     signal st   : state_t := S_RIS;
     -- where the shared operations return to
@@ -233,6 +237,7 @@ architecture rtl of vt_core is
     signal f_row, f_erow : row_t := 0;
     signal f_col, f_ecol : col_t := 0;
     signal f_sel    : std_logic := '0';         -- spare protected cells
+    signal f_whole  : std_logic := '0';         -- rows erased whole become single-size
     signal f_glyph  : unsigned(9 downto 0) := to_unsigned(32, 10);
     signal s_top, s_bot : row_t := 0;
     signal s_up     : std_logic := '0';
@@ -368,14 +373,17 @@ begin
     end process;
     r_cell <= q;
 
-    er_phys <= rmap(to_integer(page & er));
+    er_map <= rmap(to_integer(page & er));
+    cy_map <= rmap(to_integer(page & to_unsigned(cy, 5)));
+    last_cy <= last_c when cy_map(7 downto 6) = "00" else last_c / 2;
     process (clk)
     begin
         if rising_edge(clk) then
-            ebase <= row_base(er_phys);
-            cbase <= row_base(rmap(to_integer(page & to_unsigned(cy, 5))));
-            rphys <= rmap(to_integer(page & r_row));
-            rbase <= row_base(rphys);
+            ebase <= row_base(er_map(5 downto 0));
+            cbase <= row_base(cy_map(5 downto 0));
+            r_map  <= rmap(to_integer(page & r_row));
+            rbase  <= row_base(r_map(5 downto 0));
+            r_size <= std_logic_vector(r_map(7 downto 6));
         end if;
     end process;
     r_base <= rbase;
@@ -434,6 +442,7 @@ begin
         variable okay   : boolean;
         variable set    : std_logic_vector(1 downto 0);
         variable cur    : natural range 0 to 1;
+        variable sz     : unsigned(1 downto 0);
 
         procedure soft_reset is
         begin
@@ -497,8 +506,23 @@ begin
         begin
             f_row <= r0; f_col <= k0; f_erow <= r1; f_ecol <= k1;
             f_glyph <= to_unsigned(32, 10);
+            f_whole <= '0';
             ret_fill <= after_that;
             st <= S_FILL;
+        end procedure;
+
+        procedure erase_display(r0, k0, r1, k1 : natural; after_that : state_t) is
+        begin
+            erase(r0, k0, r1, k1, after_that);
+            f_whole <= '1';
+        end procedure;
+
+        -- the cursor does not stay beyond the end of a double-size row
+        procedure settle is
+        begin
+            if cx > last_cy then
+                cx <= last_cy; wrap <= '0';
+            end if;
         end procedure;
 
         procedure scroll(t, bo : natural; up : std_logic; a : unsigned(13 downto 0);
@@ -702,7 +726,7 @@ begin
                 st <= S_MAP;
 
             when S_MAP =>
-                rmap(mp * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 6);
+                rmap(mp * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 8);
                 if er = ROWS_MAX-1 then
                     er <= (others => '0');
                     if mp = PAGES-1 then st <= S_WIPE; else mp <= 1; end if;
@@ -718,6 +742,7 @@ begin
             -- ---- the parser (6.1) ----------------------------------------------
             when S_IDLE =>
                 f_sel <= '0';
+                settle;
                 if cfg_new = '1' then
                     cfg_q <= cfg_wide & cfg_rows;
                     resize_to(cfg_wide, rows_of(cfg_rows), S_IDLE);
@@ -808,7 +833,7 @@ begin
                     if t_value(1 downto 0) = "10" then
                         -- two cells: both on the next line if only one is left
                         ss <= "00";
-                        if cx = last_c and m_awm = '1' then wrap <= '1'; end if;
+                        if cx = last_cy and m_awm = '1' then wrap <= '1'; end if;
                         glyph <= GLYPH_ERROR;
                         ret_print <= S_SECOND;
                         st <= S_PRINT;
@@ -947,7 +972,7 @@ begin
                     when x"0A" | x"0B" | x"0C" =>
                         if byte = x"0C" and prof = '0' then
                             home;
-                            erase(0, 0, last_r, last_c, S_IDLE);
+                            erase_display(0, 0, last_r, last_c, S_IDLE);
                         else
                             if m_lnm = '1' then cx <= 0; end if;
                             ret_scroll <= S_IDLE;
@@ -1005,8 +1030,21 @@ begin
                     top <= 0; bot <= last_r;
                     cx <= 0; cy <= 0; wrap <= '0';
                     at <= ATTR_DEFAULT;
-                    erase(0, 0, last_r, last_c, S_IDLE);
+                    erase_display(0, 0, last_r, last_c, S_IDLE);
                     f_glyph <= to_unsigned(character'pos('E'), 10);
+                elsif inter = x"23" and final(7 downto 3) = "00110"
+                      and unsigned(final(2 downto 0)) >= 3 and unsigned(final(2 downto 0)) <= 6 then
+                    wrap <= '0';                                -- # 3 4 5 6  line size
+                    case final(2 downto 0) is
+                        when "011"  => sz := "10";
+                        when "100"  => sz := "11";
+                        when "110"  => sz := "01";
+                        when others => sz := "00";
+                    end case;
+                    rmap(to_integer(page & to_unsigned(cy, 5))) <= sz & cy_map(5 downto 0);
+                    if sz /= "00" then          -- the right half is lost
+                        erase(cy, last_c / 2 + 1, cy, last_c, S_IDLE);
+                    end if;
                 elsif inter = x"20" and final = x"46" then      -- SP F  S7C1T
                     eight <= '0';
                 elsif inter = x"20" and final = x"47" then      -- SP G  S8C1T
@@ -1125,12 +1163,12 @@ begin
                             end if;
                         when x"4A" =>                                       -- J  ED
                             if p(0) = 0 then
-                                erase(cy, cx, last_r, last_c, S_IDLE);
+                                erase_display(cy, cx, last_r, last_c, S_IDLE);
                             elsif p(0) = 1 then
-                                erase(0, 0, cy, cx, S_IDLE);
+                                erase_display(0, 0, cy, cx, S_IDLE);
                             elsif p(0) = 2 then
                                 if prof = '0' then home; end if;
-                                erase(0, 0, last_r, last_c, S_IDLE);
+                                erase_display(0, 0, last_r, last_c, S_IDLE);
                             end if;
                         when x"4B" =>                                       -- K  EL
                             if p(0) = 0 then erase(cy, cx, cy, last_c, S_IDLE);
@@ -1143,17 +1181,18 @@ begin
                             erase(cy, cx, cy, x, S_IDLE);
                         when x"40" | x"50" =>                               -- @ P  ICH DCH
                             wrap <= '0';
-                            x := least(n, last_c - cx + 1);
+                            x := least(n, last_cy - cx + 1);
                             f_row <= cy; f_erow <= cy;
                             f_glyph <= to_unsigned(32, 10);
-                            c_n <= last_c - cx + 1 - x;
+                            f_whole <= '0';
+                            c_n <= last_cy - cx + 1 - x;
                             er <= to_unsigned(cy, 5);
                             if final = x"40" then
-                                c_up <= '0'; c_src <= last_c - x; c_dst <= last_c;
+                                c_up <= '0'; c_src <= last_cy - x; c_dst <= last_cy;
                                 f_col <= cx; f_ecol <= cx + x - 1;
                             else
                                 c_up <= '1'; c_src <= cx + x; c_dst <= cx;
-                                f_col <= last_c + 1 - x; f_ecol <= last_c;
+                                f_col <= last_cy + 1 - x; f_ecol <= last_cy;
                             end if;
                             ret_fill <= S_IDLE;
                             st <= S_COPY1;
@@ -1211,10 +1250,11 @@ begin
                         ret_scroll <= S_PRINT;
                         st <= S_INDEX;
                     end if;
-                elsif m_irm = '1' and cx /= last_c then
+                elsif m_irm = '1' and cx /= last_cy then
                     er <= to_unsigned(cy, 5);
-                    c_up <= '0'; c_src <= last_c - 1; c_dst <= last_c;
-                    c_n <= last_c - cx;
+                    c_up <= '0'; c_src <= last_cy - 1; c_dst <= last_cy;
+                    c_n <= last_cy - cx;
+                    f_whole <= '0';
                     f_row <= cy; f_erow <= cy; f_col <= cx; f_ecol <= cx;
                     ret_fill <= S_PUT;
                     st <= S_COPY1;
@@ -1226,7 +1266,7 @@ begin
                 we <= '1';
                 waddr <= cbase + to_unsigned(cx, 8);
                 wdata <= "00" & at & std_logic_vector(glyph);
-                if cx = last_c then
+                if cx = last_cy then
                     wrap <= m_awm;
                 else
                     cx <= cx + 1;
@@ -1266,7 +1306,12 @@ begin
             when S_FILL =>
                 er <= to_unsigned(f_row, 5);
                 st <= S_FILL1;
-            when S_FILL1 => st <= S_FILL2;      -- er -> ebase
+            when S_FILL1 =>                     -- er -> ebase
+                st <= S_FILL2;
+                if f_whole = '1' and f_sel = '0' and f_col = 0
+                   and (f_row /= f_erow or f_ecol = last_c) then
+                    rmap(to_integer(page & er)) <= "00" & er_map(5 downto 0);
+                end if;
             when S_FILL2 => st <= S_FILL3;
             when S_FILL3 =>
                 if f_sel = '0' or r_req = '0' then
@@ -1296,7 +1341,7 @@ begin
                     st <= S_ROT0;
                 end if;
             when S_ROT0 =>
-                s_tmp <= er_phys;
+                s_tmp <= er_map(5 downto 0);
                 if s_top = s_bot then
                     st <= S_ROTEND;
                 else
@@ -1305,16 +1350,17 @@ begin
                 end if;
             when S_ROT =>
                 if s_up = '1' then
-                    rmap(to_integer(page & (er - 1))) <= er_phys;
+                    rmap(to_integer(page & (er - 1))) <= er_map;
                     if er = s_bot then st <= S_ROTEND; else er <= er + 1; end if;
                 else
-                    rmap(to_integer(page & (er + 1))) <= er_phys;
+                    rmap(to_integer(page & (er + 1))) <= er_map;
                     if er = s_top then st <= S_ROTEND; else er <= er - 1; end if;
                 end if;
             when S_ROTEND =>                    -- er is the exposed row
-                rmap(to_integer(page & er)) <= s_tmp;
+                rmap(to_integer(page & er)) <= "00" & s_tmp;
                 f_row <= to_integer(er); f_erow <= to_integer(er);
                 f_col <= 0; f_ecol <= last_c;
+                f_whole <= '0';
                 ret_fill <= S_SCROLL;
                 st <= S_FILL;
 
@@ -1337,7 +1383,7 @@ begin
 
             -- ---- tabs ------------------------------------------------------------
             when S_TABF =>
-                if count = 0 or cx = last_c then
+                if count = 0 or cx = last_cy then
                     st <= S_IDLE;
                 else
                     cx <= cx + 1; wrap <= '0';
@@ -1359,6 +1405,7 @@ begin
                     st <= S_IDLE;
                 else
                     idx <= idx + 1;
+                    st <= S_MODEW;
                     v := p(idx);
                     if priv = x"00" then
                         if v = 4 then m_irm <= setting;
@@ -1390,7 +1437,7 @@ begin
                             when 1047 =>
                                 if PAGES = 2 then
                                     if setting = '0' and page = '1' then
-                                        erase(0, 0, last_r, last_c, S_LEAVE);
+                                        erase_display(0, 0, last_r, last_c, S_LEAVE);
                                     else
                                         page <= setting;
                                     end if;
@@ -1402,7 +1449,7 @@ begin
                                     if setting = '1' then
                                         save_cursor;
                                         page <= '1';
-                                        erase(0, 0, last_r, last_c, S_MODE);
+                                        erase_display(0, 0, last_r, last_c, S_MODEW);
                                     else
                                         page <= '0';
                                         restore_cursor(0);
@@ -1413,9 +1460,13 @@ begin
                     end if;
                 end if;
 
+            when S_MODEW =>
+                settle;
+                st <= S_MODE;
+
             when S_LEAVE =>                     -- the alternate page, once cleared
                 page <= '0';
-                st <= S_MODE;
+                st <= S_MODEW;
 
             -- ---- attributes (6.5), one parameter per pass -----------------------
             when S_SGR =>

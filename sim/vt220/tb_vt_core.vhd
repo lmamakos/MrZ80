@@ -42,6 +42,7 @@ architecture sim of tb_vt_core is
     signal dump_addr : unsigned(12 downto 0) := (others => '0');
     signal r_row : unsigned(4 downto 0) := (others => '0');
     signal r_cell : std_logic_vector(39 downto 0);
+    signal r_size : std_logic_vector(1 downto 0);
     signal d_wide, d_cursor, d_blink, d_reverse : std_logic;
     signal d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
@@ -71,7 +72,7 @@ begin
             k_valid => k_valid, k_kind => k_kind, k_code => k_code, k_shift => k_shift,
             k_alt => k_alt, k_ctrl => k_ctrl, k_num => k_num, k_repeat => k_repeat,
             bell => bell, r_req => r_req, r_addr => r_addr, r_cell => r_cell,
-            r_row => r_row, r_base => r_base, d_wide => d_wide, d_rows => d_rows,
+            r_row => r_row, r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows,
             d_cx => d_cx, d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
             d_shape => d_shape, d_reverse => d_reverse);
 
@@ -160,6 +161,7 @@ begin
                 for y in 0 to to_integer(d_rows) - 1 loop
                     r_row <= to_unsigned(y, 5);
                     for i in 0 to 2 loop wait until falling_edge(clk); end loop;
+                    write(lo, integer'image(to_integer(unsigned(r_size))) & " ");
                     for x in 0 to w - 1 loop
                         dump_addr <= r_base + x;
                         wait until falling_edge(clk);

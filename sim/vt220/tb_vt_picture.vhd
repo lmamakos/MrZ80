@@ -28,6 +28,7 @@ architecture sim of tb_vt_picture is
     signal r_req, d_wide, d_cursor, d_blink, d_reverse : std_logic;
     signal r_addr, r_base : unsigned(12 downto 0);
     signal r_cell : std_logic_vector(39 downto 0);
+    signal r_size : std_logic_vector(1 downto 0);
     signal r_row, d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
     signal d_shape : std_logic_vector(1 downto 0);
@@ -45,7 +46,7 @@ begin
             k_valid => '0', k_kind => "000", k_code => x"00", k_shift => '0',
             k_alt => '0', k_ctrl => '0', k_num => '0', k_repeat => '0', bell => open,
             r_req => r_req, r_addr => r_addr, r_cell => r_cell, r_row => r_row,
-            r_base => r_base, d_wide => d_wide, d_rows => d_rows, d_cx => d_cx,
+            r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows, d_cx => d_cx,
             d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
             d_shape => d_shape, d_reverse => d_reverse);
     r : entity work.vt_render
@@ -55,7 +56,7 @@ begin
             hblank => hb, vblank => vb,
             def_fg => std_logic_vector(to_unsigned(DEF_FG, 8)),
             r_req => r_req, r_addr => r_addr, r_cell => r_cell, r_row => r_row,
-            r_base => r_base, d_wide => d_wide, d_rows => d_rows, d_cx => d_cx,
+            r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows, d_cx => d_cx,
             d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
             d_shape => d_shape, d_reverse => d_reverse,
             r => red, g => green, b => blue,

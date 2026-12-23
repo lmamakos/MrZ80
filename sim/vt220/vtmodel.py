@@ -29,6 +29,10 @@ def cube(r, g, b):
     return 16 + 36 * near(r) + 6 * near(g) + near(b)
 
 
+class Row(list):
+    size = 0        # 1 = double width, 2 / 3 = top / bottom half of double height
+
+
 class Model:
     def __init__(self, fixed=False):
         self.fixed = fixed
@@ -97,7 +101,31 @@ class Model:
         return glyph | self.attr & (0xFF << 18 | 1 << 27) | 1 << 26
 
     def blank_row(self):
-        return [self.blank()] * self.cols
+        return Row([self.blank()] * self.cols)
+
+    @property
+    def last_col(self):
+        """of the cursor's row"""
+        return self.cols // (2 if self.scr[self.y].size else 1) - 1
+
+    def settle(self):
+        """the cursor does not stay beyond the end of a double-size line"""
+        if self.x > self.last_col:
+            self.x, self.wrap = self.last_col, False
+
+    def line_size(self, size):
+        self.wrap = False
+        self.scr[self.y].size = size
+        if size:
+            line = self.y * self.cols
+            self.erase(line + self.cols // 2, line + self.cols - 1)
+
+    def erase_display(self, a, b, glyph=32):
+        """as erase; lines erased from end to end become single-size"""
+        self.erase(a, b, glyph=glyph)
+        for r, row in enumerate(self.scr):
+            if a <= r * self.cols and (r + 1) * self.cols - 1 <= b:
+                row.size = 0
 
     # ---- actions --------------------------------------------------------------
     def at(self, x=None, y=None):
@@ -142,11 +170,10 @@ class Model:
                 self.index()
         row = self.scr[self.y]
         if self.irm:
-            row.insert(self.x, 0)
-            row.pop()
+            row[self.x + 1:self.last_col + 1] = row[self.x:self.last_col]
         row[self.x] = glyph | self.attr
         self.last = glyph
-        if self.x == self.cols - 1:
+        if self.x == self.last_col:
             self.wrap = self.awm
         else:
             self.x += 1
@@ -166,9 +193,9 @@ class Model:
 
     def tab(self, n):
         for _ in range(min(n, 140)):
-            if self.x == self.cols - 1:
+            if self.x == self.last_col:
                 break
-            self.at(x=min([t for t in self.tabs if t > self.x] + [self.cols - 1]))
+            self.at(x=min([t for t in self.tabs if t > self.x] + [self.last_col]))
 
     def backtab(self, n):
         self.wrap = False
@@ -245,7 +272,7 @@ class Model:
                 return
             self.ss = 0
             if width == 2:
-                if self.x == self.cols - 1 and self.awm:
+                if self.x == self.last_col and self.awm:
                     self.wrap = True
                 self.put(ERROR)
                 self.put(32)
@@ -269,6 +296,10 @@ class Model:
         return GLYPHS['£'] if s == 'A' and b == 0x23 else b
 
     def item(self, b, c1):
+        self.obey(b, c1)
+        self.settle()
+
+    def obey(self, b, c1):
         if b in (0x18, 0x1A):
             self.state = 'ground'
         elif b == 0x1B:
@@ -310,7 +341,7 @@ class Model:
             self.tab(1)
         elif b == 12 and not self.vt:
             self.home()
-            self.erase(0, self.cols * self.rows - 1)
+            self.erase_display(0, self.cols * self.rows - 1)
         elif b in (10, 11, 12):
             if self.lnm:
                 self.x = 0
@@ -363,7 +394,9 @@ class Model:
             self.attr = DEFAULT
             self.top, self.bot = 0, self.rows - 1
             self.at(0, 0)
-            self.erase(0, self.cols * self.rows - 1, glyph=ord('E'))
+            self.erase_display(0, self.cols * self.rows - 1, glyph=ord('E'))
+        elif inter == '#' and c in '3456':
+            self.line_size({'3': 2, '4': 3, '5': 0, '6': 1}[c])
         elif inter == ' ' and c == 'F':
             self.eight = False
         elif inter == ' ' and c == 'G':
@@ -400,6 +433,7 @@ class Model:
             if c in 'hl':
                 for m in ps:
                     self.private_mode(m, c == 'h')
+                    self.settle()
             elif c == 'J' and p[0] < 3:
                 a, b = [(here, size - 1), (0, here), (0, size - 1)][p[0]]
                 self.erase(a, b, True)
@@ -484,7 +518,7 @@ class Model:
             if p[0] == 2 and not self.vt:
                 self.home()
             a, b = [(here, size - 1), (0, here), (0, size - 1)][p[0]]
-            self.erase(a, b)
+            self.erase_display(a, b)
         elif c == 'K' and p[0] < 3:
             a, b = [(here, line + self.cols - 1), (line, here), (line, line + self.cols - 1)][p[0]]
             self.erase(a, b)
@@ -493,11 +527,12 @@ class Model:
         elif c in '@P':
             self.wrap = False
             row = self.scr[self.y]
-            k = min(n, self.cols - self.x)
+            end = self.last_col + 1
+            k = min(n, end - self.x)
             if c == '@':
-                row[self.x:] = [self.blank()] * k + row[self.x:self.cols - k]
+                row[self.x:end] = [self.blank()] * k + row[self.x:end - k]
             else:
-                row[self.x:] = row[self.x + k:] + [self.blank()] * k
+                row[self.x:end] = row[self.x + k:end] + [self.blank()] * k
         elif c == 'b':
             for _ in range(min(n, size)):
                 self.put(self.last)
@@ -577,10 +612,10 @@ class Model:
             if m == 1049 and on:
                 self.save()
             if m == 1047 and not on and self.page:
-                self.erase(0, self.cols * self.rows - 1)
+                self.erase_display(0, self.cols * self.rows - 1)
             self.page = int(on)
             if m == 1049 and on:
-                self.erase(0, self.cols * self.rows - 1)
+                self.erase_display(0, self.cols * self.rows - 1)
             if m == 1049 and not on:
                 self.restore()
 

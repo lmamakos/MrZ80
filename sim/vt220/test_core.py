@@ -128,6 +128,32 @@ CASES = [
         rows={1: 'a�b�c�d�e�f�g��h'})),
     ('UTF-8 on the alternate page', '\x1b%Gm\x1b[?1049h\x1b[H\xc3\xa9', dict(rows={1: 'é'})),
     ('UTF-8, OSD type ends it', '\x1b%G\xc3', dict(then=((0, 0, 1, 0), '\xe9'), rows={1: 'é'})),
+    # ---- double-size lines
+    ('double width', '\x1b#6' + 'x' * 41, dict(rows={1: 'x' * 40, 2: 'x'}, sizes={1: 1, 2: 0}, cur=(2, 2))),
+    ('double height', '\x1b#3top\r\n\x1b#4top', dict(rows={1: 'top', 2: 'top'}, sizes={1: 2, 2: 3, 3: 0})),
+    ('double width, 132 columns', '\x1b[?3h\x1b#6' + 'x' * 67, dict(rows={1: 'x' * 66, 2: 'x'}, limit=10**6)),
+    ('double, right half is lost', 'a' * 80 + '\x1b#6\x1b#5', dict(rows={1: 'a' * 40}, cur=(1, 40), sizes={1: 0})),
+    ('double, cursor stops at 40', '\x1b#6\x1b[70GX\x1b[99C\x1b[6n', dict(out=b'\x1b[1;40R')),
+    ('double, cursor arrives from below', '\x1b#6\x1b[2;70H\x1b[A\x1b[B*', dict(rows={2: ' ' * 39 + '*'})),
+    ('double, tab', '\x1b#6\x1b[5I*\t', dict(cur=(1, 40), rows={1: ' ' * 39 + '*'})),
+    ('double, insert and delete', '\x1b#6' + 'abcdefghij' * 4 + '\x1b[1;1H\x1b[2@\x1b#5', dict(
+        rows={1: '  ' + ('abcdefghij' * 4)[:38]})),
+    ('double, insert mode', '\x1b#6' + 'abcdefghij' * 4 + '\x1b[H\x1b[4hXY\x1b#5', dict(
+        rows={1: 'XY' + ('abcdefghij' * 4)[:38]})),
+    ('double, scrolls along', '\x1b[3H\x1b#6x\x1b[S', dict(sizes={2: 1, 3: 0}, rows={2: 'x'})),
+    ('double, IL and DL', '\x1b[3H\x1b#6x\x1b[2H\x1b[L\x1b[5H\x1b#3\x1b[M', dict(sizes={2: 0, 3: 0, 4: 1, 5: 0})),
+    ('double, line passing the cursor', '\x1b[4H\x1b#6\x1b[3;60H\x1b[2S*', dict(rows={3: ' ' * 59 + '*'}, sizes={2: 1})),
+    ('double, LF at the bottom', '\x1b[25H\x1b#6x\n', dict(sizes={24: 1, 25: 0})),
+    ('ED makes lines single', '\x1b#6\r\n\x1b#6\r\n\x1b#6\x1b[2;2H\x1b[J', dict(sizes={1: 1, 2: 1, 3: 0})),
+    ('ED from column 1', '\x1b#6\r\n\x1b#6\r\x1b[J', dict(sizes={1: 1, 2: 0})),
+    ('ED 1', '\x1b#6\r\n\x1b#6\x1b[70G\x1b[1J', dict(sizes={1: 0, 2: 1})),
+    ('ED 2', '\x1b#6\r\n\x1b#3\x1b[2J', dict(sizes={1: 0, 2: 0})),
+    ('EL keeps the size', '\x1b#6abc\x1b[2K', dict(sizes={1: 1}, rows={1: ''})),
+    ('DECSED keeps the size', '\x1b#6\x1b[?2J', dict(sizes={1: 1})),
+    ('DECALN makes lines single', '\x1b#6\x1b#8', dict(sizes={1: 0}, rows={1: 'E' * 80})),
+    ('line sizes, each page its own', '\x1b#6\x1b[?47h\x1b#3\x1b[?47l', dict(sizes={1: 1})),
+    ('double, saved cursor', '\x1b[70G\x1b7\x1b[2H\x1b#6\x1b[H\x1b#6\x1b8\x1b#5*', dict(cur=(1, 41))),
+    ('double, UTF-8 wide at the edge', '\x1b%G\x1b#6\x1b[40G\xe6\xbc\xa2', dict(rows={1: '', 2: '\ufffd'})),
     # ---- cursor
     ('CUU CUD CUF CUB', '\x1b[10;10H\x1b[3A\x1b[2C\x1b[B\x1b[4Dx', dict(rows={8: '       x'})),
     ('CUU stops at the margin', '\x1b[5;10r\x1b[7;1H\x1b[20Ax\x1b[20By', dict(rows={5: 'x', 10: ' y'})),
@@ -278,6 +304,7 @@ SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then'} & set(c[2])
 SSP_CASES += [
     ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
     ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
+    ('double width', '\x1b#6' + 'x' * 41, dict(rows={1: 'x' * 40, 2: 'x'}, sizes={1: 1})),
     ('no character sets', '\x1b)0\x0eq\x1b(0q\x1b%G\xc4\x1bNq', dict(rows={1: 'qq─q'})),
     ('OSD size ignored', 'ab', dict(cfg=(1, 2, 0, 0), size=(80, 25), rows={1: 'ab'})),
 ]
@@ -320,8 +347,8 @@ def random_stream(rng, n):
         elif k < .91:
             out.append(('\x1b[' + rng.choice(['1"q', '0"q', '!p', '62;1"p', '62"p', '61"p', '3 q', '?J', '?1K',
                                              '?2J', '24t', '25t', '27t', '8;24;132t', '8;;80t', '18t', '>c'])).encode())
-        elif k < .95:
-            out.append(b'\x1b' + rng.choice([b'D', b'E', b'M', b'H', b'7', b'8', b'c', b'Z', b'#8', b' F', b' G',
+        elif k < .96:
+            out.append(b'\x1b' + rng.choice([b'D', b'E', b'M', b'H', b'7', b'8', b'c', b'Z', b'#8', b'#3', b'#4', b'#5', b'#6', b'#6', b' F', b' G',
                                              b'=', b'>', b'(0', b')0', b'*0', b'+A', b'(<', b'(B', b'N', b'O', b'n', b'o', b'~', b'}', b'|',
                                              b'%G', b'%G', b'%G', b'%@', b']0;abc\x07', b'P1$q\x1b\\']))
         else:       # truncated and mangled sequences
@@ -364,7 +391,9 @@ def run(work, name, cases, ssp=False):
     bad, slowest = [], 0
     for title, stream, want in cases:
         cols, rows, x, y, show, blink, shape, rev, clocks, bells = map(int, next(lines).split()[1:])
-        scr = [[int(c, 16) for c in next(lines).split()] for _ in range(rows)]
+        scr = [next(lines).split() for _ in range(rows)]
+        sizes = [int(row[0]) for row in scr]
+        scr = [[int(c, 16) for c in row[1:]] for row in scr]
         out = bytes(int(c, 16) for c in next(lines).split()[1:])
         text = lambda r: ''.join(SHOWN[c & 1023] for c in scr[r - 1]).rstrip()
         errs = []
@@ -378,6 +407,8 @@ def run(work, name, cases, ssp=False):
             check('attributes at %d;%d' % (r_, c_), attr(scr[r_ - 1][c_ - 1]), a)
         for (r_, c_), g in want.get('glyphs', {}).items():
             check('glyph at %d;%d' % (r_, c_), scr[r_ - 1][c_ - 1] & 1023, g)
+        for r_, s in want.get('sizes', {}).items():
+            check('size of row %d' % r_, sizes[r_ - 1], s)
         got = dict(cur=(y + 1, x + 1), out=out, size=(cols, rows), show=show, blink=blink,
                    shape=shape, rev=rev, bells=bells)
         for key in got:
@@ -404,6 +435,7 @@ def run(work, name, cases, ssp=False):
             check('modes (model)', (show, blink, shape, rev),
                   (int(m.show), int(m.blink), m.shape, int(m.rev)))
             check('replies (model)', out, bytes(m.out))
+            check('line sizes (model)', sizes, [r_.size for r_ in m.scr])
             if (cols, rows) == (m.cols, m.rows):
                 diff = [(r_ + 1, c_ + 1) for r_ in range(rows) for c_ in range(cols)
                         if scr[r_][c_] != m.scr[r_][c_]]

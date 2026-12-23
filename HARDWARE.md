@@ -699,6 +699,7 @@ elsewhere.  Unknown sequences have no effect.
 
 | Control character | Action |
 |---|---|
+| `07` | bell: 800 Hz for 100 ms, mixed with the PSG sound; OSD **Terminal Bell** turns it off |
 | `08` | cursor left, not past column 1 |
 | `09` | next tab stop |
 | `0A`, `0B` | line feed |
@@ -734,6 +735,14 @@ elsewhere.  Unknown sequences have no effect.
 | `CSI n L` `M` | insert, delete *n* lines, within the scroll region; the cursor goes to column 1 |
 | `CSI n b` | repeat the last character *n* times |
 | `ESC # 8` | fill the screen with `E` |
+| `ESC # 6` | make the cursor's line double-width |
+| `ESC # 3`, `ESC # 4` | make it the top, bottom half of a double-height line |
+| `ESC # 5` | make it a normal line |
+
+A double-size line holds 40 characters (66 of 132): changing a line to double size
+erases its right half, and the cursor stays within the left half.  For double height,
+write the same text on two lines, one of each half.  The size moves with the line
+when the screen scrolls, and returns to normal when `CSI J` erases the whole line.
 
 | `CSI ... m` parameter | Effect |
 |---|---|

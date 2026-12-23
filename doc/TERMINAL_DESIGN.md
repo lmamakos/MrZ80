@@ -311,6 +311,19 @@ decoding allows it.
 | `ESC # 8` | DECALN | fill the screen with `E` |
 | `ESC # 3` `4` `5` `6` | DECDHL DECSWL DECDWL | double-height top and bottom, normal, double-width line |
 
+**Double-size lines** hold half as many characters (40 or 66):
+
+- Selecting double size erases the right half of the line. Any of the four
+  sequences cancels a pending wrap.
+- The cursor cannot stay beyond the last column of its line: wherever it comes from,
+  it is moved there. Printing, tabs, ICH, DCH and insert mode use that column too.
+- The size belongs to the line: it moves with it in scrolling, IL and DL. New lines
+  are normal, and each page has its own sizes.
+- ED makes lines normal that it erases from the first column to the last, as do FF
+  and DECALN. EL, ECH and the selective erases leave the size alone.
+- Attributes are magnified with the characters, so an underline is on the bottom half
+  of a double-height line. The underline cursor is drawn at the foot of either half.
+
 Erased and newly inserted cells are blanks in the **current background colour**
 with no other attribute. Editing operations never change the current attributes.
 
@@ -453,7 +466,8 @@ layout, as today.
 ## 9. Bell
 
 BEL sounds an 800 Hz square wave for 100 ms, added to both PSG channels with
-saturation. A BEL during the tone is ignored. The OSD can turn it off.
+saturation, at an eighth of full scale. A BEL during the tone is ignored. The OSD can
+turn it off. The SSP monitor's screen rings the same bell.
 
 ## 10. The SSP monitor's screen
 
@@ -500,6 +514,7 @@ instantiate it:
 | `vt_core` | UTF-8 decoder, parser, executor, cell memory, row map, replies, key encoding. Generics for maximum columns, rows, pages and default colour |
 | `vt_acia` | 6850 registers and the two buffers |
 | `vt_keys` | scan codes to key and modifiers; shared by both cores |
+| `vt_bell` | the bell's tone, added to the PSG sound |
 | `ssp_vdu` | rewritten as a thin wrapper around `vt_core` |
 
 - One clock, `clk_sys`, rising edge only.
@@ -552,6 +567,9 @@ the rest 350), which puts the device at 21,628 ALMs (52%) and 442 M10K (80%).
 V2 is the same size, with an HDMI setup slack of 0.189 ns (V1: 0.523 ns).
 V3 is 21,894 ALMs and 445 M10K, the block RAM limit below, because the Unicode
 tables (1,024 × 30) take 3 blocks; its HDMI setup slack is 0.624 ns.
+V4 is 22,530 ALMs and the same block RAM. Its HDMI setup slack of 0.184 ns is
+positive but below the limit; as V2 and V3 show, it varies by several tenths of a
+nanosecond from build to build, so another `SEED` may recover it.
 
 **Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
 and HDMI clock setup slack no worse than today's 0.254 ns.
@@ -562,6 +580,7 @@ and HDMI clock setup slack no worse than today's 0.254 ns.
 |---|---|
 | `make -C sim vt220` (new) | scripted byte streams against expected screen dumps, for every row of the tables in §6 and §7, in both widths and all row counts |
 | same, random | long random and truncated streams: the parser always recovers, no simulator range error, and unsupported sequences leave the screen untouched |
+| same, bell and terminfo | length, pitch and saturation of the tone; `terminfo/mrz80.ti` compiles and declares the keys that the core sends |
 | same, picture | captured frames for both widths: cell positions, margins, line drawing that joins, cursor shapes, double-size lines |
 | `make -C sim terminal` | ported to the new core: ACIA, master reset, buffers, and the keyboard, including both Backspace codes from the OSD and from DECBKM, with Delete at `7F` throughout |
 | `make -C sim vdu`, `dazzler`, `osd-check` | updated and passing |
@@ -578,9 +597,12 @@ model, saves every screen as text or a picture, and replays the bytes through th
 **On hardware:** RomWBW on both consoles, WordStar and Turbo Pascal, CamelFORTH's
 editor, the SSP monitor, and the Dazzler demo. Then `vttest 24x80.132` from a Linux
 host, with the OSD at 24 rows, through `testing/termlink.asm`, which copies bytes
-between the serial port and the terminal.
+between the serial port and the terminal. Set the host's port to two stop bits: with
+one, most characters sent without a pause were lost at 115200 baud on the board
+(4 of 40 arrived; all with two). The cause is not known; `bufferedUART` alone
+receives them in simulation.
 
-**Terminfo:** a source entry `mrz80`, based on `vt220` with colours, alternate
+**Terminfo:** `terminfo/mrz80.ti` with the entry `mrz80`, based on `vt220` with colours, alternate
 screen, 25 lines and this keyboard, plus `mrz80-w` for 132 columns.
 
 ## 14. Milestones
@@ -596,7 +618,7 @@ developed in simulation without waiting for the V0 hardware check.
 | V1 (**done**; RomWBW, CP/M and the SSP screen switch and Turbo Pascal confirmed on hardware 2026-12-23) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
 | V2 (**done**, confirmed on hardware 2026-12-23; `vttest` menus 1, 2 and 8 checked in simulation) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 (built; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; hardware check open) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
-| V4 | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
+| V4 (built; `vttest` menu 4 checked in simulation 2026-12-23; hardware check open) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,
 `HARDWARE.md` (terminal section, with the sequence tables from §6),

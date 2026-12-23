@@ -31,12 +31,13 @@ entity ssp_vdu is
         rx_data  : out std_logic_vector(7 downto 0);
         rx_take  : in  std_logic;
         bsdel    : in  std_logic;   -- OSD: Backspace sends 7F
+        bell     : out std_logic;   -- one clock for each BEL
         key      : in  std_logic_vector(16 downto 0);
         r_req    : in  std_logic;
         r_addr   : in  std_logic_vector(12 downto 0);
         r_cell   : out std_logic_vector(39 downto 0);
         r_row    : in  std_logic_vector(4 downto 0);
-        r_base   : out std_logic_vector(12 downto 0);
+        r_base   : out std_logic_vector(14 downto 0);
         disp     : out std_logic_vector(23 downto 0)
     );
 end entity ssp_vdu;
@@ -55,9 +56,10 @@ begin
         rx_valid => rx_valid, rx_data => rx_data, rx_take => rx_take, rx_flush => '0',
         k_valid => k_valid, k_kind => key(15 downto 13), k_code => key(12 downto 5),
         k_shift => key(4), k_alt => key(3), k_ctrl => key(2), k_num => key(1),
-        k_repeat => key(0), bell => open,
+        k_repeat => key(0), bell => bell,
         r_req => r_req, r_addr => unsigned(r_addr), r_cell => r_cell,
-        r_row => unsigned(r_row), std_logic_vector(r_base) => r_base,
+        r_row => unsigned(r_row), std_logic_vector(r_base) => r_base(12 downto 0),
+        r_size => r_base(14 downto 13),
         d_wide => disp(0), std_logic_vector(d_rows) => disp(5 downto 1),
         std_logic_vector(d_cx) => disp(13 downto 6),
         std_logic_vector(d_cy) => disp(18 downto 14),
