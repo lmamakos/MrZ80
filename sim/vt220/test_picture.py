@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare frames drawn by vt_render (tb_vt_picture, GHDL) with the same screens
-drawn here from the font files and vtmodel.py, pixel by pixel.
+drawn here from the font files and vtmodel.py, pixel by pixel; and frames of
+vt_display (tb_vt_display) with its title line and indicators.
 
   test_picture.py WORKDIR [SCENE...]    frames are also left there as .png files
 """
@@ -133,13 +134,105 @@ def scene(args):
 
 FONTS = vt_font.build()[1]
 
+# ---- vt_display: page shown (0 Z-80, 1 Dazzler, 2 SSP monitor), title line on, OSD rows,
+# streams to the two terminals
+TITLES = b'\x1b]2;Own title \xc4\xc4 Wjg\x07\x1b]1976;' + b'Life, generation 123 ' * 4 + b'\x07'
+DISPLAY = [
+    ('title', 0, 1, 0, TITLES + SAMPLER, b'monitor'),
+    ('title24w', 0, 1, 1, TITLES + b'\x1b[?3h\x1b[?5h\x1b#6' + SAMPLER + b'\x1b[H', b''),
+    ('title26', 0, 1, 2, b'\x1b#3top\x1b[26;80HZ', b''),
+    ('titledz', 1, 1, 0, TITLES + b'hidden', b''),
+    ('titlessp', 2, 1, 0, TITLES + b'hidden', b'monitor'),
+    ('titlessp2', 2, 1, 0, b'', b'\x1b]0;Paused\x1b\\monitor'),
+    ('notitle', 0, 0, 2, TITLES + SAMPLER, b''),
+    ('notitledz', 1, 0, 0, TITLES, b''),
+]
+BACK, INK, DAZZLER = (0x30,) * 3, (0xD0,) * 3, (0x12, 0x34, 0x56)
+UNUSED = (5, 14)                        # indicators the bench leaves unassigned
+
+
+def lamp_errors(got):
+    """The indicators, from the description in 16.3: indicator n has level 17 n."""
+    for n in range(16):
+        x0 = 954 - 12 * (n + 1) - 6 * (n // 4)
+        code = round((255 * 17 * n) ** .5)
+        lit = [d + (f - d) * code / 256 for d, f in ((0x50, 0xFF), (0x10, 0x38), (0x10, 0x20))]
+        for y in range(20):
+            for x in range(x0, x0 + 12):
+                px = got[y][x]
+                dist = ((x + .5 - x0 - 6) ** 2 + (y + .5 - 10) ** 2) ** .5
+                if n in UNUSED or dist > 5.6:
+                    bad = px != BACK
+                elif dist < 4.2:
+                    bad = any(abs(a - b) > 1.5 for a, b in zip(px, lit))
+                else:
+                    bad = not all(min(b, v) - 1.5 <= a <= max(b, v) + 1.5 for a, b, v in zip(px, BACK, lit))
+                if bad:
+                    yield 'indicator %d, line %d, pixel %d: %r' % (n, y, x, px)
+
+
+def display_scene(args):
+    work, (name, page, on, rows, z80, ssp) = args
+    path = os.path.join(work, 'picture_' + name)
+    with open(path + '.in', 'w') as f:
+        f.writelines('%d\n' % b for b in list(z80) + [256 + b for b in ssp])
+    r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_display',
+                        '-gSCRIPT=' + path + '.in', '-gDUMP=' + path + '.out', '-gPAGE=%d' % page,
+                        '-gTITLE=%d' % on, '-gROWS=%d' % rows, '--assert-level=failure', '--ieee-asserts=disable'],
+                       capture_output=True, text=True, cwd=work)
+    if r.returncode:
+        return name, 'simulation failed: ' + (r.stdout + r.stderr)[-400:]
+    got = []
+    for line in open(path + '.out'):
+        b = bytes.fromhex(line)
+        got.append(list(zip(b[::3], b[1::3], b[2::3])))
+    write_png(path + '.png', got)
+    models = [Model(), Model(True)]
+    for m, stream in zip(models, (z80, ssp)):
+        m.cfg = (0, rows, 0, 0, on)
+        m.reset()
+        m.feed(stream)
+    m = models[page == 2]
+    if page == 1:
+        want = [[DAZZLER] * 960 for _ in range(540)]
+    else:
+        want = expected(m, 2 if page == 2 else 7, True)
+        if on and m.rows != 24:         # 25 and 26 rows begin right below the title line
+            blank = [[(0, 0, 0)] * 960] * 540
+            top = (540 - 20 * m.rows) // 2
+            want = (blank[:20] + want[top:top + 20 * m.rows] + blank)[:540]
+    if on:
+        text = (models[0].titles + models[1].titles[:1])[page]
+        text = text or list((b'Z-80 Terminal', b'Dazzler', b'SSP Monitor')[page])
+        cells = ([32] + text + [32] * 80)[:80]
+        for y in range(20):
+            want[y] = [INK if FONTS[12][c][y] >> (11 - x) & 1 else BACK for c in cells for x in range(12)]
+            want[y][744:] = got[y][744:]        # checked by lamp_errors
+        bad = list(lamp_errors(got))
+        if bad:
+            return name, '%d indicator pixels are wrong, first %s' % (len(bad), bad[0])
+        # between the lamps, and beside them
+        gaps = [x for x in range(744, 960) if not any(
+            954 - 12 * (n + 1) - 6 * (n // 4) <= x < 954 - 12 * n - 6 * (n // 4) for n in range(16))]
+        if len(gaps) != 24 or any(got[y][x] != BACK for y in range(20) for x in gaps):
+            return name, 'the gaps between the indicators are wrong'
+    diff = [(y, x) for y in range(540) for x in range(960) if got[y][x] != want[y][x]]
+    if not diff:
+        return name, ''
+    y, x = diff[0]
+    return name, ('%d pixels differ, first at line %d, pixel %d: %r, expected %r'
+                  % (len(diff), y, x, got[y][x], want[y][x]))
+
 
 def main():
     work = os.path.abspath(sys.argv[1])
     scenes = [s for s in SCENES if not sys.argv[2:] or s[0] in sys.argv[2:]]
+    display = [s for s in DISPLAY if not sys.argv[2:] or s[0] in sys.argv[2:]]
     failed = False
     with concurrent.futures.ProcessPoolExecutor(5) as pool:
-        for name, err in pool.map(scene, [(work, s) for s in scenes]):
+        results = [pool.submit(scene, (work, s)) for s in scenes]
+        results += [pool.submit(display_scene, (work, s)) for s in display]
+        for name, err in (r.result() for r in results):
             print('picture %-9s %s' % (name, err or 'OK'))
             failed |= bool(err)
     sys.exit(failed)

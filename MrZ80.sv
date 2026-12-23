@@ -442,6 +442,7 @@ parameter CONF_STR = {
 
 	"P3O1,Terminal Width,80,132;",                   // status[1]: video terminal ($80/$81); this page's items act when changed,
 	"P3O23,Terminal Rows,25,24,27;",                 // status[3:2]   at ESC c and at a reset.  A new size clears the screen
+	"P3O7,Title Line,On,Off;",                       // status[7]: at the top of the picture, for every page
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
@@ -453,10 +454,11 @@ parameter CONF_STR = {
 // 0         1         2         3          4         5         6   
 // 01234567890123456789012345678901 23456789012345678901234567890123
 // 0123456789ABCDEFGHIJKLMNOPQRSTUV 0123456789ABCDEFGHIJKLMNOPQRSTUV
-// XXXXXX   XXXXXX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
+// XXXXXXXX XXXXXX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
 //                       a saved configuration from an earlier core: do not reuse it without a new default)
 // bit 1 = Terminal Width ("O1"), bits 2-3 = Terminal Rows ("O23"): 0 = 25, 1 = 24, 2 = 27 (3 unused, treated as 25),
-// bit 4 = Terminal Type ("O4"), bit 5 = Backspace Key ("O5"), bit 6 = Terminal Bell ("O6"): 0 = On
+// bit 4 = Terminal Type ("O4"), bit 5 = Backspace Key ("O5"), bit 6 = Terminal Bell ("O6"): 0 = On,
+// bit 7 = Title Line ("O7"): 0 = On
 // bits 16-19 = Panel Profile ("OGJ"): 0 = Software, 1..8 = profile 0..7
 // bit 20 = SSP Enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = Serial Escape ("OM"),
 // bit 23 = Reset SSP (trigger "TN"), bit 24 = SSP Console Serial/Video ("OO")
@@ -1298,6 +1300,11 @@ wire [39:0] z80_vt_cell, ssp_vt_cell;
 wire [14:0] z80_vt_base, ssp_vt_base;
 wire [23:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
+wire        vt_title_on = ~status[7];
+wire [17:0] z80_vt_title, ssp_vt_title;
+wire  [3:0] fp_ind_sel;
+wire  [7:0] fp_ind_level;
+wire        fp_ind_used;
 wire  [7:0] dz_r, dz_g, dz_b;
 
 MicrocomputerZ80CPM MicrocomputerZ80CPM
@@ -1307,6 +1314,11 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .baud_increment(baud_increment),
     // video terminal: keys, OSD settings, screen contents for vt_display
     .vt_key  (vt_key),
+    .vt_title_on (vt_title_on),
+    .vt_title    (z80_vt_title),
+    .fp_ind_sel  (fp_ind_sel),
+    .fp_ind_level(fp_ind_level),
+    .fp_ind_used (fp_ind_used),
     .vt_cfg  ({status[1], status[3:2], status[4], status[5]}),
     .vt_req  (z80_vt_req),
     .vt_addr (vt_addr),
@@ -1480,6 +1492,7 @@ ssp_vdu ssp_vdu
     .r_row    (vt_row),
     .r_base   (ssp_vt_base),
     .bell     (ssp_vt_bell),
+    .title    (ssp_vt_title),
     .disp     (ssp_vt_disp)
 );
 
@@ -1624,6 +1637,12 @@ vt_display vt_display
     .ssp_cell (ssp_vt_cell),
     .ssp_base (ssp_vt_base),
     .ssp_disp (ssp_vt_disp),
+    .title    (vt_title_on),
+    .z80_title(z80_vt_title),
+    .ssp_title(ssp_vt_title),
+    .ind_sel  (fp_ind_sel),
+    .ind_level(fp_ind_level),
+    .ind_used (fp_ind_used),
     .addr     (vt_addr),
     .row      (vt_row),
     .dz_show  (dz_show),

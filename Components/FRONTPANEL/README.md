@@ -85,6 +85,11 @@ downto 0)`, so the decoder sets the base).
 
 Pointer auto-advance on `+3`/`+5`/`+6` wraps at `NUM_LEDS` back to 0.
 
+A second window, `$A8–$AF`, belongs to the 16 indicators of the screen's title line. They
+are 16 more lamps, computed after the 256 LEDs, from the same samples and with the same
+lamp model, but with their own map and without profiles, colours, brightness or
+framebuffer. Their registers are in `HARDWARE.md`, "Title line".
+
 ### Framebuffer mode
 
 With `+4` bit 0 set, each LED shows its own framebuffer bit (`+6`) instead

@@ -36,7 +36,9 @@ entity vt_core is
         d_cy      : out unsigned(4 downto 0);
         d_cursor, d_blink : out std_logic;
         d_shape   : out std_logic_vector(1 downto 0);
-        d_reverse : out std_logic
+        d_reverse : out std_logic;
+        cfg_title : in  std_logic := '0';
+        title     : out std_logic_vector(17 downto 0)
     );
 end entity vt_core;
 
@@ -57,4 +59,5 @@ begin
     d_blink  <= '0';
     d_shape  <= "00";
     d_reverse <= '0';
+    title    <= (others => '0');
 end architecture sim;

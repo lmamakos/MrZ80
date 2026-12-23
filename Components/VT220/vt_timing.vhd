@@ -16,6 +16,7 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity vt_timing is
+    generic (START_LINE : natural := 666);      -- line at power-up; benches start later
     port (
         clk    : in  std_logic;
         hpos   : out unsigned(10 downto 0);   -- 0..1249, active 0..959
@@ -41,7 +42,7 @@ architecture rtl of vt_timing is
     -- The first clock shows the last pixel of the last line, so that the
     -- outputs are consistent from the second clock on.
     signal h : natural range 0 to H_TOTAL-1 := H_TOTAL-1;
-    signal v : natural range 0 to V_TOTAL-1 := V_TOTAL-1;
+    signal v : natural range 0 to V_TOTAL-1 := START_LINE;
     signal hs_r, vs_r, fr_r : std_logic := '0';
     signal hb_r, vb_r       : std_logic := '1';
 begin

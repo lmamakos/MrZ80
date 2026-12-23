@@ -12,6 +12,8 @@
 --   23 reverse, 22:21 cursor shape, 20 cursor blinks, 19 cursor visible,
 --   18:14 cursor row, 13:6 cursor column, 5:1 rows, 0 132 columns
 -- z80_base and ssp_base are 14:13 r_size, 12:0 r_base.
+-- With "title" high, the top 20 lines show the title of the page and the indicators,
+-- whatever the page (16).  z80_title and ssp_title are the cores' "title" outputs.
 -- The Dazzler draws from hpos and vpos and must deliver its colours 9 clocks
 -- after the position they belong to, as vt_render does.
 
@@ -20,6 +22,8 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity vt_display is
+    generic (BLINK_FRAMES : natural := 30;      -- see vt_render
+             START_LINE : natural := 666);      -- see vt_timing
     port (
         clk      : in  std_logic;
         hpos     : out std_logic_vector(10 downto 0);
@@ -35,6 +39,13 @@ entity vt_display is
         ssp_cell : in  std_logic_vector(39 downto 0);
         ssp_base : in  std_logic_vector(14 downto 0);
         ssp_disp : in  std_logic_vector(23 downto 0);
+        -- title line
+        title     : in  std_logic;
+        z80_title : in  std_logic_vector(17 downto 0);
+        ssp_title : in  std_logic_vector(17 downto 0);
+        ind_sel   : out std_logic_vector(3 downto 0);   -- see vt_lamps
+        ind_level : in  std_logic_vector(7 downto 0);
+        ind_used  : in  std_logic;
         -- to both
         addr     : out std_logic_vector(12 downto 0);
         row      : out std_logic_vector(4 downto 0);
@@ -70,8 +81,16 @@ architecture rtl of vt_display is
     signal r_addr  : unsigned(12 downto 0);
     signal r_row   : unsigned(4 downto 0);
     signal tr, tg, tb : std_logic_vector(7 downto 0);
+    signal titled  : std_logic := '0';
+    signal on_line : std_logic := '0';                      -- on the title line
+    signal page    : natural range 0 to 2;
+    signal t_col   : unsigned(6 downto 0);
+    signal t_glyph : std_logic_vector(8 downto 0);
+    signal lamp    : std_logic;
+    signal lr, lg, lb : std_logic_vector(7 downto 0);
 begin
     timing : entity work.vt_timing
+        generic map (START_LINE => START_LINE)
         port map (clk => clk, hpos => h, vpos => v, hsync => hs, vsync => vs,
                   hblank => hb, vblank => vb, frame => frame);
     hpos <= std_logic_vector(h);
@@ -84,6 +103,12 @@ begin
             if v = 590 and h = 0 then
                 show_ssp <= ssp_show;
                 show_dz  <= dz_show and not ssp_show;
+                titled   <= title;
+            end if;
+            -- changes during horizontal blanking, after the last pixel has left
+            if h = 1100 then
+                on_line <= '0';
+                if titled = '1' and (v = 666 or v < 19) then on_line <= '1'; end if;
             end if;
         end if;
     end process;
@@ -98,6 +123,7 @@ begin
     fg      <= FG_SSP   when show_ssp = '1' else FG_Z80;
 
     render : entity work.vt_render
+        generic map (BLINK_FRAMES => BLINK_FRAMES)
         port map (
             clk => clk, hpos => h, vpos => v, hsync => hs, vsync => vs,
             hblank => hb, vblank => vb, def_fg => fg,
@@ -107,10 +133,20 @@ begin
             d_cx => unsigned(disp(13 downto 6)), d_cy => unsigned(disp(18 downto 14)),
             d_cursor => disp(19), d_blink => disp(20),
             d_shape => disp(22 downto 21), d_reverse => disp(23),
+            title => titled, t_col => t_col, t_glyph => t_glyph,
             r => tr, g => tg, b => tb,
             hsync_o => hsync, vsync_o => vsync, hblank_o => hblank, vblank_o => vblank);
 
-    r <= dz_r when show_dz = '1' else tr;
-    g <= dz_g when show_dz = '1' else tg;
-    b <= dz_b when show_dz = '1' else tb;
+    page <= 2 when show_ssp = '1' else 1 when show_dz = '1' else 0;
+    titles : entity work.vt_title
+        port map (clk => clk, z80 => z80_title, ssp => ssp_title,
+                  page => page, col => t_col, glyph => t_glyph);
+
+    lamps : entity work.vt_lamps
+        port map (clk => clk, hpos => h, vpos => v, sel => ind_sel, level => ind_level,
+                  used => ind_used, on_o => lamp, r => lr, g => lg, b => lb);
+
+    r <= lr when on_line = '1' and lamp = '1' else dz_r when show_dz = '1' and on_line = '0' else tr;
+    g <= lg when on_line = '1' and lamp = '1' else dz_g when show_dz = '1' and on_line = '0' else tg;
+    b <= lb when on_line = '1' and lamp = '1' else dz_b when show_dz = '1' and on_line = '0' else tb;
 end architecture rtl;

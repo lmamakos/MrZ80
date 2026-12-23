@@ -59,20 +59,22 @@ entity dazzler is
     -- video page: show gates the top-level mux (SSP precedence applied
     -- there); r/g/b are 8-bit per gun, valid whenever show='1'
     show      : out std_logic;
-    r, g, b   : out std_logic_vector(7 downto 0)
+    r, g, b   : out std_logic_vector(7 downto 0);
+    title     : in  std_logic := '0'     -- title line shown: the box moves down to clear it
   );
 end entity;
 
 architecture rtl of dazzler is
 
   -- ------------------------------------------------------------------
-  -- Picture box: 512 x 512 pixels, centred in the 960x540 picture.  Its
+  -- Picture box: 512 x 512 pixels, centred in the 960x540 picture, or 10
+  -- lines lower when the title line is shown.  Its
   -- horizontal position includes the delay of the outputs; the last of the
   -- LATENCY clocks is the read of the frame buffer.
   -- ------------------------------------------------------------------
   constant BOX_SIZE : natural := 512;
   constant BOX_X0   : natural := 224 + LATENCY - 1;
-  constant BOX_Y0   : natural := 14;
+  signal   box_y0   : natural range 14 to 24 := 14;         -- 24 below the title line
 
   -- ------------------------------------------------------------------
   -- Port registers (reset by n_reset = system reset)
@@ -193,10 +195,19 @@ begin
   -- ==================================================================
   -- Position in the box and cell
   -- ==================================================================
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if vpos >= 600 then               -- between frames
+        if title = '1' then box_y0 <= 24; else box_y0 <= 14; end if;
+      end if;
+    end if;
+  end process;
+
   in_box <= '1' when (hpos >= BOX_X0 and hpos < BOX_X0 + BOX_SIZE and
-                      vpos >= BOX_Y0 and vpos < BOX_Y0 + BOX_SIZE) else '0';
+                      vpos >= box_y0 and vpos < box_y0 + BOX_SIZE) else '0';
   boxX <= resize(hpos - BOX_X0, 9);
-  boxY <= resize(vpos - BOX_Y0, 9);
+  boxY <= resize(vpos - box_y0, 9);
 
   cells : process (boxX, boxY, fmt_x4, fmt_big)
   begin
@@ -350,7 +361,7 @@ begin
 
   -- end of frame: low between the box's last line and its next first line,
   -- 155 lines of 25 us = 3.875 ms
-  st_eof <= '1' when vpos >= BOX_Y0 and vpos < BOX_Y0 + BOX_SIZE else '0';
+  st_eof <= '1' when vpos >= box_y0 and vpos < box_y0 + BOX_SIZE else '0';
 
   rdata <= (7 => st_row_even, 6 => st_eof, others => '1');
 

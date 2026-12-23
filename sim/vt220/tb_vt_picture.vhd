@@ -36,7 +36,9 @@ architecture sim of tb_vt_picture is
 begin
     clk <= not clk after 10 ns when not done;
 
-    t : entity work.vt_timing port map (clk, hpos, vpos, hs, vs, hb, vb, fr);
+    t : entity work.vt_timing
+        generic map (START_LINE => 400)     -- nothing is checked before the next frame
+        port map (clk, hpos, vpos, hs, vs, hb, vb, fr);
     c : entity work.vt_core
         port map (
             clk => clk, n_reset => n_reset, cfg_wide => '0', cfg_rows => "00",
@@ -82,6 +84,9 @@ begin
             end loop;
             wait until falling_edge(clk);
             tx_valid <= '0';
+        end loop;
+        for i in 0 to 20000 loop            -- what the last byte started
+            wait until falling_edge(clk);
         end loop;
         -- the renderer samples the size at line 600
         assert vpos < 590 or vpos > 610 report "script ends too late" severity failure;

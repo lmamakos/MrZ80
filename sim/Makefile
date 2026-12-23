@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -148,6 +148,10 @@ loader:
 # against a peer 2% fast and slow (Icarus Verilog, seconds)
 muxlink-phy:
 	$(ROOT)/sim/run_muxlink_phy.sh
+
+# the title line's indicators: registers and light levels, from a Z80 program
+indicators:
+	$(ROOT)/sim/run_indicators.sh
 
 itimer-z80:
 	$(ROOT)/sim/run_itimer_z80.sh

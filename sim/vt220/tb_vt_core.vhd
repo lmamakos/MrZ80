@@ -4,10 +4,12 @@
 -- dumps the screen through the renderer's port (sim/vt220/test_core.py writes
 -- the script and checks the dumps).  Script lines:
 --   b n                          byte from the host
---   c wide rows vt220 bsdel      OSD settings
+--   c wide rows vt220 bsdel title    OSD settings
 --   k kind code shift alt ctrl num repeat     key event
 --   r                            machine reset
 --   d                            dump
+-- A dump ends with the titles as vt_title delivers them, glyphs of columns 0 to 79:
+-- the terminal's own and the Dazzler's, or the SSP monitor's twice.
 -- Between dumps a stand-in for the renderer takes the memory's read port every
 -- 7th clock.
 
@@ -47,6 +49,11 @@ architecture sim of tb_vt_core is
     signal d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
     signal d_shape : std_logic_vector(1 downto 0);
+    signal cfg_title : std_logic := '0';
+    signal title, t_z80, t_ssp : std_logic_vector(17 downto 0);
+    signal t_page : natural range 0 to 2 := 0;
+    signal t_col : unsigned(6 downto 0) := (others => '0');
+    signal t_glyph : std_logic_vector(8 downto 0);
     signal done : boolean := false;
     signal phase : natural range 0 to 6 := 0;
 begin
@@ -74,7 +81,13 @@ begin
             bell => bell, r_req => r_req, r_addr => r_addr, r_cell => r_cell,
             r_row => r_row, r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows,
             d_cx => d_cx, d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
-            d_shape => d_shape, d_reverse => d_reverse);
+            d_shape => d_shape, d_reverse => d_reverse,
+            cfg_title => cfg_title, title => title);
+
+    t_z80 <= title when not SSP else (others => '0');
+    t_ssp <= title when SSP else (others => '0');
+    titles : entity work.vt_title
+        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, col => t_col, glyph => t_glyph);
 
     process
         file fi : text open read_mode is SCRIPT;
@@ -122,7 +135,8 @@ begin
                 tx_valid <= '0';
                 settle;
             when 'c' =>
-                args(4);
+                args(5);
+                cfg_title <= bit_of(a(4));
                 cfg_wide <= bit_of(a(0));
                 cfg_rows <= std_logic_vector(to_unsigned(a(1), 2));
                 cfg_vt220 <= bit_of(a(2)); cfg_bsdel <= bit_of(a(3));
@@ -180,6 +194,15 @@ begin
                 end loop;
                 rx_take <= '0';
                 writeline(fo, lo);
+                for p in 0 to 1 loop
+                    if SSP then t_page <= 2; else t_page <= p; end if;
+                    for x in 0 to 79 loop
+                        t_col <= to_unsigned(x, 7);
+                        wait until falling_edge(clk);
+                        write(lo, integer'image(to_integer(unsigned(t_glyph))) & " ");
+                    end loop;
+                    writeline(fo, lo);
+                end loop;
             when others =>
                 report "bad script line" severity failure;
             end case;

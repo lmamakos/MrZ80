@@ -24,6 +24,9 @@ Segments, in daisy-chain order toward the output:
 `fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain` → `FrontPanel_Subsystem`.
 
+The 16 indicators of the screen's title line show positions of the same chain, chosen
+through ports `$A8`–`$AA` (`HARDWARE.md`, "Title line").
+
 ## Refresh hold-off (freeze)
 
 The Z-80 replaces the address bus with the refresh address (I:R) during

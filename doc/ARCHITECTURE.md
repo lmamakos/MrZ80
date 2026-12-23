@@ -55,6 +55,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$88`–`$8F` | SD card | raw card access |
 | `$90`–`$97` | disk image drive | mounted images |
 | `$A0`–`$A7` | front panel | |
+| `$A8`–`$AF` | title line indicators | which signals they show |
 | `$B0`–`$BF` | memory management | page mapping, direct physical window |
 | `$C0`–`$CF` | free-running counters | |
 | `$D0`–`$D7` | interval timer | can interrupt the CPU; tick count at `$D4` |

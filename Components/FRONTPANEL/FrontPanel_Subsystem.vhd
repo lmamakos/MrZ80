@@ -225,7 +225,20 @@ entity FrontPanel_Subsystem is
         osd_lamp     : in  std_logic_vector(2 downto 0) := "100";
 
         -- Physical LED Output (WS2812/SK6812 single-wire)
-        led_serial   : out std_logic
+        led_serial   : out std_logic;
+
+        -- Indicators of the video title line: 16 more lamps, each showing
+        -- the light level of one chain position through the frame's lamp
+        -- model. Independent of profiles, colours, brightness and the
+        -- framebuffer. ind_cs selects their registers, a second 8-port
+        -- window: +0 indicator number, +1 position bits 7:0, +2 position
+        -- bits 9:8 (a write moves on to the next indicator).
+        -- ind_level (0..255) and ind_used (position inside the chain)
+        -- follow ind_sel by one clk.
+        ind_cs       : in  std_logic := '0';
+        ind_sel      : in  std_logic_vector(3 downto 0) := "0000";
+        ind_level    : out std_logic_vector(7 downto 0);
+        ind_used     : out std_logic
     );
 end entity;
 
@@ -350,7 +363,7 @@ architecture rtl of FrontPanel_Subsystem is
 
     -- Master Controller (renderer) State Machine
     type state_t is (IDLE, DIVIDE, FETCH_MEM, WAIT_MEM, WAIT_MEM2, ACC_WAIT,
-                     ACC_WAIT2, DUTY, LAMP, CURVE_WAIT, LEVEL, MIX,
+                     ACC_WAIT2, DUTY, LAMP, CURVE_WAIT, LEVEL, IND_STORE, MIX,
                      SCALE_BRIGHT, SEND_PHY);
     signal state : state_t := IDLE;
 
@@ -381,7 +394,8 @@ architecture rtl of FrontPanel_Subsystem is
     -- lamp_valid = '0' until the first complete frame after reset: that
     -- frame loads every lamp with its target instead of filtering
     -- whatever the RAM held.
-    type lamp_mem_t is array (0 to 255) of unsigned(15 downto 0);
+    -- (0..255 the LEDs, from 256 the indicators)
+    type lamp_mem_t is array (0 to 511) of unsigned(15 downto 0);
     signal lamp_ram    : lamp_mem_t;
     attribute ramstyle : string;
     attribute ramstyle of lamp_ram : signal is "M10K";
@@ -403,6 +417,20 @@ architecture rtl of FrontPanel_Subsystem is
     constant CURVE    : curve_t := mk_curve;
     signal curve_addr : unsigned(7 downto 0) := (others => '0');
     signal curve_q    : unsigned(8 downto 0) := (others => '0');
+
+    -- Indicators: the chain position each shows (at first, 0..7 the first
+    -- eight positions, bit 7 leftmost, and 8..15 nothing) and its level.
+    type ind_map_t is array (0 to 15) of unsigned(9 downto 0);
+    constant IND_MAP_INIT : ind_map_t := (
+        "0000000111", "0000000110", "0000000101", "0000000100", "0000000011", "0000000010", "0000000001", "0000000000",
+        others => (others => '1'));
+    signal ind_map     : ind_map_t := IND_MAP_INIT;
+    type ind_lvl_t is array (0 to 15) of unsigned(7 downto 0);
+    signal ind_lvl     : ind_lvl_t := (others => (others => '0'));
+    signal ind_ptr     : unsigned(3 downto 0) := (others => '0');
+    signal ind_wr, ind_wr_d : std_logic := '0';
+    signal ind_phase   : std_logic := '0';   -- the renderer is at the indicators
+    signal lamp_addr   : unsigned(8 downto 0);
 
     -- Blended colour, per channel ON*L + OFF*(256-L) (16 bits each,
     -- R,G,B order); brightness-scaled and reordered in SCALE_BRIGHT.
@@ -466,15 +494,51 @@ begin
     begin
         if rising_edge(clk) then
             if lamp_we = '1' then
-                lamp_ram(to_integer(ctrl_idx)) <= lamp_wd;
+                lamp_ram(to_integer(lamp_addr)) <= lamp_wd;
             end if;
-            lamp_q  <= lamp_ram(to_integer(ctrl_idx));
+            lamp_q  <= lamp_ram(to_integer(lamp_addr));
             curve_q <= CURVE(to_integer(curve_addr));
         end if;
     end process;
 
     -- Bus-cycle-active levels, sampled combinationally every clk edge.
     write_active <= '1' when (io_cs = '1' and iorq_n = '0' and wr_n = '0') else '0';
+    lamp_addr <= ind_phase & ctrl_idx;
+
+    -- Indicator registers and read-out.
+    ind_wr <= '1' when (ind_cs = '1' and iorq_n = '0' and wr_n = '0') else '0';
+    process(clk, reset)
+    begin
+        if reset = '1' then
+            ind_map  <= IND_MAP_INIT;
+            ind_ptr  <= (others => '0');
+            ind_wr_d <= '0';
+        elsif rising_edge(clk) then
+            ind_wr_d <= ind_wr;
+            if ind_wr = '1' and ind_wr_d = '0' then
+                case addr(2 downto 0) is
+                    when "000" => ind_ptr <= unsigned(din(3 downto 0));
+                    when "001" => ind_map(to_integer(ind_ptr))(7 downto 0) <= unsigned(din);
+                    when "010" =>
+                        ind_map(to_integer(ind_ptr))(9 downto 8) <= unsigned(din(1 downto 0));
+                        ind_ptr <= ind_ptr + 1;
+                    when others => null;
+                end case;
+            end if;
+        end if;
+    end process;
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            ind_level <= std_logic_vector(ind_lvl(to_integer(unsigned(ind_sel))));
+            if ind_map(to_integer(unsigned(ind_sel))) < CHAIN_BITS then
+                ind_used <= '1';
+            else
+                ind_used <= '0';
+            end if;
+        end if;
+    end process;
+
     read_active  <= '1' when (io_cs = '1' and iorq_n = '0' and rd_n = '0') else '0';
 
     -- Map entry being written through +5: {map_hi_wr, din}, saturated to
@@ -618,6 +682,13 @@ begin
                     when "111" => dout <= "00000" & std_logic_vector(profile_sel);
                     when others => null; -- +3 (write-only) reads 0
                 end case;
+            elsif ind_cs = '1' and iorq_n = '0' and rd_n = '0' then
+                case addr(2 downto 0) is
+                    when "000" => dout <= "0000" & std_logic_vector(ind_ptr);
+                    when "001" => dout <= std_logic_vector(ind_map(to_integer(ind_ptr))(7 downto 0));
+                    when "010" => dout <= "000000" & std_logic_vector(ind_map(to_integer(ind_ptr))(9 downto 8));
+                    when others => null;
+                end case;
             end if;
 
             -- Read side effect (single-shot, see rd_done_pulse above):
@@ -720,6 +791,8 @@ begin
     --   MIX                   blend OFF..ON by the model's light level
     --   SCALE_BRIGHT          global brightness, G,R,B reorder
     --   SEND_PHY              hand the 24 bits to the PHY
+    -- The 16 indicators follow the last LED (ind_phase): the same steps
+    -- with their own map, up to LEVEL, which stores the result.
     process(clk, reset)
         variable want_on : std_logic;
         variable rem_v   : unsigned(ACC_W downto 0);
@@ -742,6 +815,8 @@ begin
             lamp_we      <= '0';
             lamp_valid   <= '0';
             recip        <= (others => '0');
+            ind_phase    <= '0';
+            ind_lvl      <= (others => (others => '0'));
         elsif rising_edge(clk) then
             phy_start <= '0';
             lamp_we   <= '0';
@@ -805,7 +880,14 @@ begin
                 when WAIT_MEM2 =>
                     -- led_col/r_map_b/r_fb_b and lamp_q are valid. Point
                     -- the sampler's read port at the mapped chain position.
-                    if to_integer(r_map_b) < CHAIN_BITS then
+                    if ind_phase = '1' then
+                        beyond <= '1';
+                        acc_idx <= (others => '0');
+                        if ind_map(to_integer(ctrl_idx(3 downto 0))) < CHAIN_BITS then
+                            acc_idx <= ind_map(to_integer(ctrl_idx(3 downto 0)));
+                            beyond  <= '0';
+                        end if;
+                    elsif to_integer(r_map_b) < CHAIN_BITS then
                         acc_idx <= resize(r_map_b, 10);
                         beyond  <= '0';
                     else
@@ -825,7 +907,7 @@ begin
 
                 when DUTY =>
                     -- Target level L (0..256) for this LED.
-                    if ctrl_fb = '1' then
+                    if ctrl_fb = '1' and ind_phase = '0' then
                         want_on := r_fb_b;                  -- framebuffer
                         if want_on = '1' then tgt_l <= to_unsigned(256, 9);
                         else tgt_l <= (others => '0'); end if;
@@ -873,6 +955,22 @@ begin
                         lvl <= tgt_l;                       -- snapshot / LED
                     end if;
                     state <= MIX;
+                    if ind_phase = '1' then state <= IND_STORE; end if;
+
+                when IND_STORE =>
+                    if lvl(8) = '1' then
+                        ind_lvl(to_integer(ctrl_idx(3 downto 0))) <= x"FF";
+                    else
+                        ind_lvl(to_integer(ctrl_idx(3 downto 0))) <= lvl(7 downto 0);
+                    end if;
+                    state <= FETCH_MEM;
+                    if ctrl_idx = 15 then
+                        ind_phase  <= '0';
+                        lamp_valid <= '1';
+                        state <= IDLE;
+                    else
+                        ctrl_idx <= ctrl_idx + 1;
+                    end if;
 
                 when MIX =>
                     -- Blend the stored OFF and ON colours (R,G,B order, see
@@ -909,8 +1007,9 @@ begin
                     if phy_pend = '0' then
                         phy_start <= '1';
                         if ctrl_idx = NUM_LEDS-1 then
-                          lamp_valid <= '1';
-                          state <= IDLE;
+                          ind_phase <= '1';
+                          ctrl_idx  <= (others => '0');
+                          state <= FETCH_MEM;
                         else
                           ctrl_idx <= ctrl_idx + 1;
                           state <= FETCH_MEM;

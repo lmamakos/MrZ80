@@ -43,6 +43,7 @@ entity vt_core is
         cfg_rows  : in  std_logic_vector(1 downto 0);   -- 0: 25, 1: 24, 2: 27
         cfg_vt220 : in  std_logic;                      -- profile
         cfg_bsdel : in  std_logic;                      -- Backspace sends 7F
+        cfg_title : in  std_logic := '0';               -- title line shown (16): 26 rows, not 27
         -- host
         tx_valid  : in  std_logic;
         tx_data   : in  std_logic_vector(7 downto 0);
@@ -75,7 +76,9 @@ entity vt_core is
         d_cursor  : out std_logic;                      -- cursor visible
         d_blink   : out std_logic;                      -- cursor blinks
         d_shape   : out std_logic_vector(1 downto 0);   -- 0 underline, 1 block, 2 bar
-        d_reverse : out std_logic                       -- DECSCNM
+        d_reverse : out std_logic;                      -- DECSCNM
+        -- titles, to vt_title (which describes the format)
+        title     : out std_logic_vector(17 downto 0)
     );
 end entity vt_core;
 
@@ -183,6 +186,15 @@ architecture rtl of vt_core is
     signal inter  : std_logic_vector(7 downto 0) := x"00";  -- FF: more than one
     signal osc    : std_logic := '0';               -- string also ends at BEL
     signal strlen : unsigned(12 downto 0) := (others => '0');
+    -- title strings (16.2)
+    constant TITLE_MAX : natural := 60;
+    constant TITLE_DZ  : natural := 1976;           -- OSC number of the Dazzler's title
+    signal t_head  : std_logic := '0';              -- reading the OSC number
+    signal t_num   : unsigned(13 downto 0) := (others => '0');
+    signal t_act   : std_logic := '0';              -- reading a title
+    signal t_esc   : std_logic := '0';              -- the title's ESC \ has begun
+    signal t_page  : std_logic := '0';              -- 1 = the Dazzler's
+    signal t_len   : unsigned(5 downto 0) := (others => '0');
     signal byte   : std_logic_vector(7 downto 0) := x"00";
     signal final  : std_logic_vector(7 downto 0) := x"00";
     signal glyph  : unsigned(9 downto 0) := to_unsigned(32, 10);
@@ -229,6 +241,7 @@ architecture rtl of vt_core is
     signal cfg_q    : std_logic_vector(2 downto 0) := "000";
     signal cfg_new  : std_logic;
     signal cfg_v, cfg_b : std_logic := '0';
+    signal cfg_cap  : std_logic;                -- the title line came or went: 26 or 27 rows
     signal new_wide : std_logic := '0';
     signal new_rows : unsigned(4 downto 0) := to_unsigned(25, 5);
     signal mp       : natural range 0 to 1 := 0;
@@ -414,7 +427,9 @@ begin
     -- ---- status ------------------------------------------------------------
     -- a new OSD size goes before the next byte
     cfg_new   <= '1' when not FIXED_SIZE and cfg_q /= cfg_wide & cfg_rows else '0';
-    tx_ready  <= '1' when st = S_IDLE and cfg_new = '0' and rst_q(1) = '1' else '0';
+    cfg_cap   <= '1' when not FIXED_SIZE and ((cfg_title = '1' and last_r = 26)
+                                              or (cfg_title = '0' and last_r = 25)) else '0';
+    tx_ready  <= '1' when st = S_IDLE and cfg_new = '0' and cfg_cap = '0' and rst_q(1) = '1' else '0';
     d_wide    <= wide;
     d_rows    <= to_unsigned(last_r + 1, 5);
     d_cx      <= to_unsigned(cx, 8);
@@ -540,6 +555,7 @@ begin
         begin
             new_wide <= w;
             new_rows <= rows;
+            if rows = 27 and cfg_title = '1' then new_rows <= to_unsigned(26, 5); end if;
             ret_size <= after_that;
             st <= S_SIZE;
         end procedure;
@@ -569,12 +585,61 @@ begin
         procedure start_string(is_osc : std_logic) is
         begin
             ps <= P_STRING; osc <= is_osc; strlen <= (others => '0');
+            t_head <= is_osc; t_num <= (others => '0');
+            t_act <= '0';
+        end procedure;
+
+        -- the next character of a title
+        procedure title_put(g : unsigned(9 downto 0)) is
+        begin
+            if t_len /= TITLE_MAX then
+                title <= "01" & t_page & std_logic_vector(t_len) & std_logic_vector(g(8 downto 0));
+                t_len <= t_len + 1;
+            end if;
+        end procedure;
+
+        procedure title_done is
+        begin
+            title <= "10" & t_page & std_logic_vector(t_len) & "000000000";
+        end procedure;
+
+        -- a byte of an OSC string that does not end it
+        procedure title_byte(c : std_logic_vector(7 downto 0)) is
+            variable m : unsigned(17 downto 0);
+        begin
+            if t_head = '1' then
+                if c(7 downto 4) = x"3" and c(3 downto 0) <= x"9" then
+                    m := resize(t_num * to_unsigned(10, 4), 18) + unsigned(c(3 downto 0));
+                    if m > 16383 then m := to_unsigned(16383, 18); end if;
+                    t_num <= m(13 downto 0);
+                else
+                    t_head <= '0';
+                    t_len  <= (others => '0');
+                    t_page <= '0';
+                    if c = x"3B" then
+                        if t_num = 0 or t_num = 2 then
+                            t_act <= '1';
+                        elsif t_num = TITLE_DZ and not FIXED_SIZE then
+                            t_act <= '1'; t_page <= '1';
+                        end if;
+                    end if;
+                end if;
+            elsif t_act = '1' and c(6 downto 5) /= "00" and c /= x"7F" then
+                if c(7) = '1' and prof = '1' and not FIXED_SIZE then
+                    title_put(to_unsigned(VT_CHARSETS(128 + to_integer(unsigned(c(6 downto 0)))), 10));
+                else
+                    title_put(resize(unsigned(c), 10));
+                end if;
+            elsif t_act = '1' and c(7 downto 5) = "100" then    -- CP437
+                title_put(resize(unsigned(c), 10));
+            end if;
         end procedure;
 
         procedure count_string is
         begin
             strlen <= strlen + 1;
-            if strlen = 4095 then ps <= P_GROUND; end if;
+            t_head <= '0';
+            if strlen = 4095 then ps <= P_GROUND; t_act <= '0'; end if;
         end procedure;
 
         -- show U+FFFD for a decoding error, then go to state "after"
@@ -587,6 +652,7 @@ begin
                 ret_print <= after_that;
                 st <= S_PRINT;
             elsif ps = P_STRING then
+                if t_act = '1' then title_put(GLYPH_ERROR); end if;
                 count_string;
             end if;
         end procedure;
@@ -658,6 +724,7 @@ begin
         if rising_edge(clk) then
             rst_q <= rst_q(0) & n_reset;
             bell  <= '0';
+            title <= (others => '0');
             we    <= '0';
             if page = '1' then cur := 1; else cur := 0; end if;
 
@@ -696,6 +763,8 @@ begin
             when S_RIS =>
                 soft_reset;
                 ps     <= P_GROUND;
+                t_act  <= '0'; t_head <= '0'; t_esc <= '0';
+                title(17 downto 16) <= "11";
                 page   <= '0';
                 m_arm  <= '1';
                 eight  <= '0';
@@ -746,6 +815,8 @@ begin
                 if cfg_new = '1' then
                     cfg_q <= cfg_wide & cfg_rows;
                     resize_to(cfg_wide, rows_of(cfg_rows), S_IDLE);
+                elsif cfg_cap = '1' then
+                    resize_to(wide, to_unsigned(27, 5), S_IDLE);
                 elsif tx_valid = '1' and rst_q(1) = '1' then
                     byte <= tx_data;
                     if strip = '1' then byte(7) <= '0'; end if;
@@ -813,6 +884,7 @@ begin
                     st <= S_BYTE;
                 elsif ps = P_STRING then
                     count_string;
+                    if t_act = '1' and strlen /= 4095 then st <= S_FIND1; end if;
                 elsif ps = P_GROUND then
                     st <= S_FIND1;
                 end if;
@@ -831,12 +903,17 @@ begin
                 st <= S_IDLE;
                 if t_glyph = '0' then
                     if t_value(1 downto 0) = "10" then
-                        -- two cells: both on the next line if only one is left
-                        ss <= "00";
-                        if cx = last_cy and m_awm = '1' then wrap <= '1'; end if;
-                        glyph <= GLYPH_ERROR;
-                        ret_print <= S_SECOND;
-                        st <= S_PRINT;
+                        if ps = P_STRING then
+                            title_put(GLYPH_ERROR);
+                            st <= S_SECOND;
+                        else
+                            -- two cells: both on the next line if only one is left
+                            ss <= "00";
+                            if cx = last_cy and m_awm = '1' then wrap <= '1'; end if;
+                            glyph <= GLYPH_ERROR;
+                            ret_print <= S_SECOND;
+                            st <= S_PRINT;
+                        end if;
                     elsif t_value(1 downto 0) = "00" then
                         t_glyph <= '1';
                         t_idx  <= (others => '0');
@@ -844,6 +921,9 @@ begin
                         t_code <= (others => '0');
                         st <= S_FIND1;
                     end if;
+                elsif ps = P_STRING then
+                    if unsigned(t_code) = u_cp then title_put('0' & unsigned(t_value));
+                    else title_put(GLYPH_ERROR); end if;
                 else
                     ss <= "00";
                     glyph <= '0' & unsigned(t_value);
@@ -853,9 +933,14 @@ begin
                 end if;
 
             when S_SECOND =>
-                glyph <= to_unsigned(32, 10);
-                ret_print <= S_IDLE;
-                st <= S_PRINT;
+                if ps = P_STRING then
+                    title_put(to_unsigned(32, 10));
+                    st <= S_IDLE;
+                else
+                    glyph <= to_unsigned(32, 10);
+                    ret_print <= S_IDLE;
+                    st <= S_PRINT;
+                end if;
 
             when S_BYTE =>
                 st <= S_IDLE;
@@ -864,12 +949,18 @@ begin
                 u_c1 <= '0';
                 if prof = '1' and utf8 = '0' and b(7 downto 5) = "100" then c1 := '1'; end if;
                 final <= b;
+                t_esc <= '0';
                 if b = x"18" or b = x"1A" then
                     ps <= P_GROUND;
+                    t_act <= '0'; t_head <= '0';
                 elsif b = x"1B" then
                     ps <= P_ESC; inter <= x"00";
+                    t_esc <= t_act;
+                    t_act <= '0'; t_head <= '0';
                 elsif c1 = '1' then
                     ps <= P_GROUND;
+                    t_act <= '0'; t_head <= '0';
+                    if b = x"9C" and t_act = '1' then title_done; end if;
                     case b is
                         when x"90" | x"98" | x"9E" | x"9F" => start_string('0');
                         when x"9D"  => start_string('1');
@@ -883,6 +974,10 @@ begin
                     strlen <= strlen + 1;
                     if strlen = 4095 or (osc = '1' and b = x"07") then
                         ps <= P_GROUND;
+                        t_act <= '0'; t_head <= '0';
+                        if t_act = '1' and b = x"07" then title_done; end if;
+                    else
+                        title_byte(b);
                     end if;
                 elsif b(7 downto 5) = "000" then
                     st <= S_C0;                 -- also inside a sequence
@@ -908,7 +1003,9 @@ begin
                             ps <= P_ESCINT;
                         else
                             ps <= P_GROUND;
-                            if ps = P_ESC and b = chr('[') then
+                            if ps = P_ESC and t_esc = '1' and b = x"5C" then
+                                title_done;
+                            elsif ps = P_ESC and b = chr('[') then
                                 start_csi;
                             elsif ps = P_ESC and b = chr(']') then
                                 start_string('1');
@@ -1219,10 +1316,12 @@ begin
                                 reply(O_SIZE, last_r + 1, last_c + 1);
                             elsif FIXED_SIZE then
                                 null;
-                            elsif p(0) = 24 or p(0) = 25 or p(0) = 27 then
+                            elsif p(0) = 24 or p(0) = 25 or p(0) = 27
+                                  or (p(0) = 26 and cfg_title = '1') then
                                 resize_to(wide, p(0)(4 downto 0), S_IDLE);
                             elsif p(0) = 8 then
-                                okay := p(1) = 0 or p(1) = 24 or p(1) = 25 or p(1) = 27;
+                                okay := p(1) = 0 or p(1) = 24 or p(1) = 25 or p(1) = 27
+                                        or (p(1) = 26 and cfg_title = '1');
                                 setting := wide;
                                 if p(2) = 80 then setting := '0';
                                 elsif p(2) = 132 then setting := '1';

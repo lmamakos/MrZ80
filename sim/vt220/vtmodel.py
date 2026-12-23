@@ -37,7 +37,7 @@ class Model:
     def __init__(self, fixed=False):
         self.fixed = fixed
         self.npages = 1 if fixed else 2
-        self.cfg = (0, 0, 0, 0)
+        self.cfg = (0, 0, 0, 0, 0)
         self.reset()
 
     # ---- state ----------------------------------------------------------------
@@ -47,9 +47,11 @@ class Model:
         self.resized = False        # since the last machine reset
 
     def ris(self):
-        wide, rows, vt, bs = self.cfg
+        wide, rows, vt, bs, self.titled = (*self.cfg, 0)[:5]
+        self.titles = [None, None]          # its own and the Dazzler's; None = the page's name
+        self.ended = None
         self.cols = 132 if wide and not self.fixed else 80
-        self.rows = 25 if self.fixed else {1: 24, 2: 27}.get(rows, 25)
+        self.rows = 25 if self.fixed else {1: 24, 2: 27 - self.titled}.get(rows, 25)
         self.vt, self.bs = vt, bs
         self.eight = self.strip = False
         self.arm = True
@@ -77,16 +79,21 @@ class Model:
         self.resized = True
         if self.fixed:
             cols, rows = 80, 25
+        if rows == 27 and self.titled:
+            rows = 26
         self.cols, self.rows = cols, rows
         self.pages = [[self.blank_row() for _ in range(rows)] for _ in range(self.npages)]
         self.x = self.y = 0
         self.wrap = False
         self.top, self.bot = 0, rows - 1
 
-    def configure(self, wide, rows, vt, bs):
-        old, self.cfg = self.cfg, (wide, rows, vt, bs)
+    def configure(self, wide, rows, vt, bs, titled=0):
+        old, self.cfg = self.cfg, (wide, rows, vt, bs, titled)
+        self.titled = titled
         if (wide, rows) != old[:2] and not self.fixed:
             self.resize(132 if wide else 80, {1: 24, 2: 27}.get(rows, 25))
+        elif self.rows == (27 if titled else 26):
+            self.resize(self.cols, 27)
         if vt != old[2]:
             self.vt, self.strip, self.utf8 = vt, False, False
             self.need = 0
@@ -264,6 +271,8 @@ class Model:
             self.item(code, True)
         elif self.state == 'string':
             self.length += 1
+            width = WIDTHS[bisect.bisect_right(WIDTHS, (code, 9)) - 1][1]
+            self.string += [[GLYPHS.get(chr(code), ERROR)], [], [ERROR, 32]][width]
             if self.length == 4096:
                 self.state = 'ground'
         elif self.state == 'ground':
@@ -299,7 +308,36 @@ class Model:
         self.obey(b, c1)
         self.settle()
 
+    def title(self, string):
+        """an OSC string that has ended (16.2): bytes, and glyphs of decoded characters"""
+        number = ''
+        while string and isinstance(string[0], bytes) and string[0].isdigit():
+            number += string.pop(0).decode()
+        if not string or string.pop(0) != b';':
+            return
+        which = {0: 0, 2: 0, 1976: 1}.get(int(number or 0))
+        if which is None or which and self.fixed:
+            return
+        text = []
+        for c in string:
+            if isinstance(c, bytes):
+                c = c[0]
+                if c < 32 or c == 127:
+                    continue
+                if c > 127 and self.vt and not self.fixed:
+                    c = SUPPLEMENTAL[c & 127]
+            text.append(c)
+        self.titles[which] = text[:60] or None
+
     def obey(self, b, c1):
+        ended, self.ended = self.ended, None
+        if self.state == 'string' and self.osc:
+            if b == 0x1B:
+                self.ended = self.string
+            elif c1 and b == 0x9C:
+                self.title(self.string)
+        if ended is not None and self.state == 'esc' and self.inter == '' and b == 0x5C:
+            self.title(ended)
         if b in (0x18, 0x1A):
             self.state = 'ground'
         elif b == 0x1B:
@@ -311,6 +349,9 @@ class Model:
             self.length += 1
             if self.length == 4096 or self.osc and b == 7:
                 self.state = 'ground'
+                if self.osc and b == 7:
+                    self.title(self.string)
+            self.string.append(bytes([b]))
         elif b < 0x20:
             self.control(b)
         elif self.state == 'ground':
@@ -357,6 +398,7 @@ class Model:
                 self.state, self.text = 'csi', ''
             elif c in ']PX^_':
                 self.state, self.osc, self.length = 'string', c == ']', 0
+                self.string = []
             elif c == 'D':
                 self.index()
             elif c == 'E':
@@ -570,9 +612,9 @@ class Model:
             self.csi('8;%d;%dt' % (self.rows, self.cols))
         elif self.fixed:
             pass
-        elif p[0] in (24, 25, 27):
+        elif p[0] in (24, 25, 27) or p[0] == 26 and self.titled:
             self.resize(self.cols, p[0])
-        elif p[0] == 8 and p[1] in (0, 24, 25, 27) and p[2] in (0, 80, 132):
+        elif p[0] == 8 and p[1] in (0, 24, 25, 27) + (26,) * self.titled and p[2] in (0, 80, 132):
             cols = p[2] or self.cols
             if self.allow or cols == self.cols:
                 self.resize(cols, p[1] or self.rows)

@@ -242,8 +242,8 @@ The core renders 8 bits per gun (§11), so:
 ## 11. What you see on the monitor
 
 The Dazzler page uses the terminal's raster: 960×540 pixels, 16:9, ~59.97 Hz.
-The picture box is a fixed **512×512 pixels centred** in it (x 224…735,
-y 14…525), so all four modes share one square frame and cells are **square**
+The picture box is a fixed **512×512 pixels** in the middle of it (x 224…735,
+y 24…535 below the title line, or y 14…525 with the OSD's **Title Line** off), so all four modes share one square frame and cells are **square**
 on-screen:
 
 | cells per side | cell size (screen px) |

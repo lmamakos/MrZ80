@@ -358,6 +358,8 @@ set_global_assignment -name VHDL_FILE Components/VT220/vt_render.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_core.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_acia.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_keys.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_title.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_lamps.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_display.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_bell.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80s.vhd

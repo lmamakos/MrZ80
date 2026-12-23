@@ -39,7 +39,8 @@ entity MicrocomputerZ80CPM is
 		-- Video terminal $80/$81 (Components/VT220).  vt_key: the outputs of
 		-- vt_keys: 16 valid, 15:13 kind, 12:5 code, 4 shift, 3 alt, 2 ctrl,
 		-- 1 Num Lock, 0 repeat.  vt_cfg: the OSD's settings: 4 132 columns,
-		-- 3:2 rows, 1 VT220 profile, 0 Backspace sends 7F.  The rest connects
+		-- 3:2 rows, 1 VT220 profile, 0 Backspace sends 7F.  vt_title_on: the
+		-- title line is shown.  fp_ind_*: its indicators.  The rest connects
 		-- to vt_display, which draws the screen.
 		vt_key			: in std_logic_vector(16 downto 0) := (others => '0');
 		vt_cfg			: in std_logic_vector(4 downto 0) := (others => '0');
@@ -50,6 +51,11 @@ entity MicrocomputerZ80CPM is
 		vt_base			: out std_logic_vector(14 downto 0);
 		vt_disp			: out std_logic_vector(23 downto 0);
 		vt_bell			: out std_logic;
+		vt_title_on		: in std_logic := '0';
+		vt_title		: out std_logic_vector(17 downto 0);
+		fp_ind_sel		: in std_logic_vector(3 downto 0) := (others => '0');
+		fp_ind_level	: out std_logic_vector(7 downto 0);
+		fp_ind_used		: out std_logic;
 		-- raster position, for the Dazzler
 		vt_hpos			: in std_logic_vector(10 downto 0) := (others => '0');
 		vt_vpos			: in std_logic_vector(9 downto 0) := (others => '0');
@@ -366,6 +372,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal itimerDataOut			: std_logic_vector(7 downto 0);
 	signal n_int_itimer				: std_logic :='1';   -- IntervalTimer interrupt request (active low)
 	signal n_rtcCS					: std_logic :='1';   -- DS12887 RTC index/data pair at 0x70/0x71
+	signal n_fpIndCS				: std_logic :='1';   -- its second window at 0xA8..0xAF: title line indicators
 	signal n_dazzlerCS				: std_logic :='1';   -- Cromemco Dazzler pair at 0x0E/0x0F (R48)
 	signal dazzlerDataOut			: std_logic_vector(7 downto 0);
 	signal dz_mem_wr				: std_logic := '1';    -- raw CPU memory-write strobe (active high)
@@ -863,6 +870,8 @@ port map (
 	cfg_rows => vt_cfg(3 downto 2),
 	cfg_vt220 => vt_cfg(1),
 	cfg_bsdel => vt_cfg(0),
+	cfg_title => vt_title_on,
+	title => vt_title,
 	tx_valid => term_tx_valid,
 	tx_data => term_tx_data,
 	tx_ready => term_tx_ready,
@@ -916,7 +925,8 @@ port map (
 	show => dz_show,
 	r => dz_r,
 	g => dz_g,
-	b => dz_b
+	b => dz_b,
+	title => vt_title_on
 );
 
 io2 : entity work.bufferedUART
@@ -1254,7 +1264,12 @@ fpSubsys : entity work.FrontPanel_Subsystem
 		osd_profile   => fp_osd_profile,
 		osd_lamp      => fp_osd_lamp,
 
-		led_serial   => fpLED_serial
+		led_serial   => fpLED_serial,
+
+		ind_cs       => not n_fpIndCS,
+		ind_sel      => fp_ind_sel,
+		ind_level    => fp_ind_level,
+		ind_used     => fp_ind_used
 	);
 
 -- ____________________________________________________________________________________
@@ -1435,6 +1450,7 @@ fpSenseDataOut <= fp_sense_sw(31 downto 24) when cpuAddress(2 downto 0) = "111" 
                   fp_sense_enc              when cpuAddress(2 downto 0) = "011" else  -- $FB encoder
                   x"00";                                                              -- $F8-$FA reserved
 n_fpSubsysCS <= '0' when cpuAddress(7 downto 3) = "10100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $A0-$A7 (front-panel subsystem)
+n_fpIndCS <= '0' when cpuAddress(7 downto 3) = "10101" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $A8-$AF (title line indicators, in the same block)
 n_mmuCS <= '0' when cpuAddress(7 downto 4) = "1011" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $B0-$BF (MMU)
 n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $C0-$CF (benchmark timers)
 n_itimerCS <= '0' when cpuAddress(7 downto 3) = "11010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $D0-$D7 (interval timer + tick latch)
@@ -1479,7 +1495,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  blockDevDataOut     when (n_blockDevCS = '0') else
                  fpSenseDataOut      when (n_fpSenseCS = '0') else
                  fpLatchDataOut      when (n_fpLatchCS = '0') else
-                 fpSubsysDataOut     when (n_fpSubsysCS = '0') else
+                 fpSubsysDataOut     when (n_fpSubsysCS = '0' or n_fpIndCS = '0') else
                  timerDataOut        when (n_timerCS = '0') else
                  itimerDataOut       when (n_itimerCS = '0') else
                  rtcDataOut          when (n_rtcCS = '0') else

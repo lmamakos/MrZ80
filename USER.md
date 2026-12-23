@@ -247,11 +247,13 @@ to start*: the Z80 is held in reset until you pick one.
 |------|---------|--------------|
 | **Terminal Width** | 80, 132 | Columns on the screen. |
 | **Terminal Rows** | 25, 24, 27 | Rows on the screen: 24 is a VT220's page, 27 fills the display. |
+| **Title Line** | On, Off | The line at the top of the picture with a title and 16 indicators (§6.1). While it is on, 27 rows become 26. |
 | **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
 | **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH needs `08`. Delete always sends `7F`. |
 | **Terminal Bell** | On, Off | Whether the bell character (`07`) sounds a short 800 Hz tone, for both the terminal and the SSP monitor's screen. |
 
-These act at once. Changing the width or the rows **clears the screen**. Programs can
+These act at once. Changing the width or the rows **clears the screen**; so does
+switching the title line on or off when 27 rows are chosen. Programs can
 change the size and type too; a reset brings back what the OSD says.
 
 ## 6. Consoles: screen, keyboard and serial
@@ -279,6 +281,14 @@ pressed on either at the boot-loader prompt takes that console).
   letters, line drawing and common symbols then appear as they should; characters
   the terminal does not have show as `�`. A second screen lets editors and the like
   put the first one back when they end.
+- The **title line** at the top names what is on the screen: the terminal, the Dazzler
+  or the SSP monitor. A program can put its own text there with the usual xterm
+  sequence, `ESC ] 2 ; text` and a `07`, sent to the terminal; `ESC ] 1976 ; text` and
+  `07` does it for the Dazzler page. On the right are **16 indicators**. The eight
+  rightmost show the byte last written to port `$FF`; from BASIC, `OUT 255,170`
+  lights every other one. Software can connect any of them to any signal of the front
+  panel, through ports `$A8`–`$AA`: see [`HARDWARE.md`](HARDWARE.md), "Title line".
+  The OSD item **Title Line** turns the line off.
 - **Reset** clears the screen and puts every terminal setting back to its default.
 - Your **USB keyboard** is the terminal's input: the MiSTer captures it and the
   core turns it into characters, in the US layout. Caps Lock starts on. Up to 63

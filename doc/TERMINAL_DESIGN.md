@@ -1,7 +1,7 @@
 # Video terminal: VT220-class replacement
 
-Status: **in implementation on branch `vt220-terminal`** (milestones in §14). Resource and timing
-figures marked *(est.)* are calculated, not synthesis results.
+Status: **implemented, V0 to V5, and confirmed on hardware** (milestones in §14). Figures marked
+*(est.)* are calculated; §12.3 has the measured sizes beside them.
 
 A new video terminal for ports `$80`/`$81` and for the SSP monitor's screen. It
 behaves as a DEC VT220 with the common xterm additions (256 colours, alternate
@@ -243,7 +243,8 @@ additions:
   SGR.
 - `:` is accepted inside SGR (§6.5). In any other sequence it makes the sequence
   ignored.
-- OSC, DCS, APC, PM and SOS strings are discarded up to ST (OSC also ends at BEL).
+- OSC, DCS, APC, PM and SOS strings are read up to ST (OSC also ends at BEL). All are
+  discarded except the title strings of §16.
   A string longer than **4,096 bytes** is abandoned, so a stray `ESC P` from
   software meant for another terminal cannot blank the display for good.
 - CAN, SUB and ESC abort any sequence. Other C0 controls inside a sequence are
@@ -559,21 +560,53 @@ instantiate it:
 | **New total** | **66** |
 | Removed with the old terminal, both instances | −10 |
 
-The device goes from 387 to about **442 of 553 blocks (80%)**.
+The estimate for the device was 442 of 553 blocks, up from 387, and 3,500 ALMs for
+everything in §12.1.
 
-Logic is not limited: the device has plenty left. The first estimate was 3,500 ALMs
-for everything in §12.1; V1 measured about 5,100 (Z-80 core 2,780, SSP core 2,000,
-the rest 350), which puts the device at 21,628 ALMs (52%) and 442 M10K (80%).
-V2 is the same size, with an HDMI setup slack of 0.189 ns (V1: 0.523 ns).
-V3 is 21,894 ALMs and 445 M10K, the block RAM limit below, because the Unicode
-tables (1,024 × 30) take 3 blocks; its HDMI setup slack is 0.624 ns.
-V4 is 22,530 ALMs and the same block RAM. Its HDMI setup slack of 0.184 ns is
-positive but below the limit; as V2 and V3 show, it varies by several tenths of a
-nanosecond from build to build. With the serial relay fix it was 0.088 ns at `SEED` 1
-and is 0.349 ns at `SEED` 2 (22,569 ALMs), which `MrZ80.qsf` now uses.
+**Measured, whole device** (Quartus 17.0 fitter; 41,910 ALMs and 553 M10K available):
 
-**Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
-and HDMI clock setup slack no worse than today's 0.254 ns.
+| Build | ALMs | M10K | HDMI setup slack |
+|---|---|---|---|
+| Before the rewrite, with the old terminal | 18,193 (43%) | 387 (70%) | 0.254 ns |
+| V1: 80×25 terminal, both instances | 21,628 (52%) | 442 (80%) | 0.523 ns |
+| V2: 132 columns, more rows | about as V1 | about as V1 | 0.189 ns |
+| V3: character sets, UTF-8 | 21,894 (52%) | 445 (80%) | 0.624 ns |
+| V4: double-size lines, bell | 22,530 (54%) | 445 (80%) | 0.184 ns |
+| V4 with the serial relay fix, `SEED` 2 | 22,569 (54%) | 445 (80%) | 0.349 ns |
+| V5: title line and indicators, `SEED` 2 | 23,275 (56%) | 446 (81%) | 0.244 ns |
+| **Before the rewrite to V5** | **+5,082** | **+59** | |
+
+- The ALM count before the rewrite was recorded on 2026-12-22. The growth includes a few
+  small changes made between it and V1 to the SD card, the image device and the OSD.
+- V4 with the relay fix uses 47 DSP blocks and 3,605,650 block memory bits; V5 uses 51
+  and 3,611,550.
+- The slack differs by several tenths of a nanosecond from one placement to the next: the
+  relay-fix build had 0.088 ns at `SEED` 1. It says little about the design.
+
+**Measured, by block** (ALMs needed / M10K):
+
+| Block | V1 | V5 |
+|---|---|---|
+| Z-80 terminal, `vt_core` | 2,780 | 3,461 / 32 |
+| SSP screen, `ssp_vdu` | 2,000 | 2,395 / 9 |
+| Display, `vt_display` | | 468 / 26 |
+| – renderer and fonts, `vt_render` | | 182 / 24 |
+| – titles, `vt_title` (in MLAB) | | 188 / 0 |
+| – indicators, `vt_lamps` | | 48 / 2 |
+| – raster, `vt_timing` | | 27 / 0 |
+| Keyboard, `vt_keys` | | 122 / 1 |
+| Bell, `vt_bell` | | 39 / 0 |
+| ACIA, `vt_acia` | | 28 / 1 |
+| **Terminal in all** | **about 5,100** | **6,514 / 69** |
+
+At V1 everything but the two cores took about 350 ALMs. The block RAM per block was not
+recorded then, and neither was the old terminal's logic; its two instances used 10 M10K.
+The indicators' signal table and brightness are computed in `FrontPanel_Subsystem`
+(1,137 / 33 at V5), which is not counted here.
+
+**Limits for acceptance:** no more than 70 M10K, and no negative slack, setup or hold, in
+any timing corner. The corners already cover the worst silicon, voltage and temperature,
+so positive slack needs no further margin.
 
 ## 13. Testing
 
@@ -619,28 +652,12 @@ developed in simulation without waiting for the V0 hardware check.
 | V2 (**done**, confirmed on hardware 2026-12-23; `vttest` menus 1, 2 and 8 checked in simulation) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 (**done**; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; `vttest` menu 3 confirmed on hardware 2026-12-23) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 (**done**; double-size lines and bell confirmed on hardware 2026-12-23) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
+| V5 (**done**, confirmed on hardware 2026-12-23) | Title line with 16 indicators (§16) | titles and indicators are right in simulation and on hardware |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,
 `HARDWARE.md` (terminal section, with the sequence tables from §6),
 `doc/DAZZLER.md` §3, §11 and §12, `doc/OVERVIEW.md`, `README.md` credits,
 `doc/ARCHITECTURE.md`, `AGENTS.md`, and `REQUIREMENTS.md` item 11.
-
-### Possible later work: a status line
-
-Not planned yet; written down so that V2 to V4 do not get in its way.
-
-- **Place.** One 20-line row at the top of the picture. With 25 or 24 rows it fits
-  in the top margin (20 or 30 lines) and costs the terminal nothing. With 27 rows
-  there is no margin: the terminal would have 26 rows, reported as such to the
-  host. The Dazzler's box would move down to y 24-535 to stay clear of it.
-- **Owner.** `vt_display`, with its own row of cells, not `vt_core`: it is then the
-  same for the terminal, the Dazzler and the SSP monitor, and no program can
-  scroll, erase or overwrite it by accident.
-- **Contents.** The name of the page shown; the window title from OSC 0 and 2;
-  lamps. The lamps can take the duty cycles that `FP_Duty_Sampler` already
-  measures for the front panel, as spare glyphs in graded colours.
-- **Until then:** keep the row geometry in one place in `vt_render`; do not assume
-  that the picture's first text row is the terminal's; keep some glyph codes free.
 
 ### Risks
 
@@ -673,3 +690,82 @@ Not planned yet; written down so that V2 to V4 do not get in its way.
 - Markus Kuhn, *Unicode fonts and tools for X11* (misc-fixed BDF fonts),
   <https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html>
 - `vttest`, <https://invisible-island.net/vttest/>
+
+## 16. The title line
+
+One 20-line row at the top of the picture: a title on the left, 16 indicators on the
+right. It belongs to `vt_display`, not to a terminal core, so it is the same for the
+Z-80 terminal, the Dazzler and the SSP monitor, and no program can scroll, erase or
+overwrite it.
+
+### 16.1 Place
+
+| Terminal rows chosen | Rows with the title line | Lines used |
+|---|---|---|
+| 25 | 25 | title 0–19, text 20–519 |
+| 24 | 24 | title 0–19, text 30–509 |
+| 27 | **26** | title 0–19, text 20–539 |
+
+- OSD item **Title Line** (Terminal page): On (default), Off; status bit 7. Off gives
+  the picture of §2.3 and §2.4.
+- While the line is on, a request for 27 rows, from the OSD or the host, gives 26, and
+  the host is told 26. `CSI 26 t` is accepted only then.
+- Turning it on with 27 rows on the screen, or off with 26, changes the size and so
+  clears the screen. With 24 or 25 rows nothing is cleared.
+- The Dazzler's box moves from y 14–525 to **24–535**. Its end-of-frame pulse keeps its
+  length and follows the box.
+- The line is always drawn in 12×20 characters, whatever the terminal's width.
+- Background `#303030`, text `#D0D0D0`.
+
+### 16.2 Titles
+
+Each page has its own title; the line shows that of the page on display.
+
+| Sequence | Accepted on | Sets the title of |
+|---|---|---|
+| `OSC 0 ; text`, `OSC 2 ; text` | Z-80 terminal | the Z-80 terminal |
+| | SSP monitor's screen | the SSP monitor |
+| `OSC 1976 ; text` | Z-80 terminal | the Dazzler |
+
+- The string ends with BEL or ST. The new title appears whole, at the end; a string
+  abandoned by CAN, SUB, another escape sequence or the 4,096-byte limit changes nothing.
+- Up to **60** characters are shown and the rest is dropped.
+- Text is UTF-8 in UTF-8 mode; otherwise codes from 80 are CP437 characters in the PC
+  profile and DEC Supplemental ones in the VT220 profile. The selected character sets do
+  not apply. Control characters are left out.
+- An empty text brings back the page's name: `Z-80 Terminal`, `Dazzler` or
+  `SSP Monitor`. RIS and a machine reset do the same: on the Z-80 terminal for the first
+  two, on the SSP monitor's screen for the third.
+- OSC 1 (icon name) and all other numbers are discarded as before.
+- 1976, the Dazzler's year, is not used by xterm or, as far as known, others.
+
+### 16.3 Indicators
+
+- Numbered 0 to 15 **from the right**, so that a byte reads in its usual order.
+- Each shows one position of the front panel's capture chain
+  (`doc/SIGNAL-CAPTURES.md`), chosen by software. After a reset, 0 to 7 show bits 0 to 7
+  of port `$FF`, and 8 to 15 are not assigned.
+- An indicator set to a position outside the chain (384 and up) is not drawn.
+- Its brightness is the signal's duty cycle through the panel's current lamp model
+  (Snapshot, LED, Incandescent). Panel profiles, framebuffer mode and panel brightness
+  do not affect it. A square-root curve then allows for the monitor's gamma, so that a
+  signal on half the time looks about as bright as an LED would.
+- Red lamps 10 pixels across, on a 12-pixel pitch, with 6 pixels between groups of
+  four.
+
+| Port | R/W | Function |
+|---|---|---|
+| `$A8` | R/W | indicator number, 0–15; 0 after a reset |
+| `$A9` | R/W | chain position of that indicator, bits 7:0 |
+| `$AA` | R/W | the same, bits 9:8. A write then moves on to the next indicator, after 15 to 0 |
+| `$AB`–`$AF` | | reserved, read 0 |
+
+### 16.4 Implementation
+
+- `vt_render` draws the line as one more row, with cells from `vt_title` instead of the
+  core, so it needs no second font or palette.
+- `vt_title` holds two copies of each title; the core fills the one not shown and then
+  swaps them. It uses logic memory, not block RAM.
+- `vt_lamps` draws the indicators, 9 clocks after the raster position like every other
+  source.
+- `FrontPanel_Subsystem` computes 16 more light levels after the LED string's 256.

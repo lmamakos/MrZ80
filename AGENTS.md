@@ -386,7 +386,8 @@ ACIA driver detects; the SSP monitor can sit on its own video terminal
 Console** picking Serial/Video. Regression lanes: `make -C sim terminal`
 (real terminal registers and keys + `ssp_vdu` + ACIA master reset, GHDL),
 `make -C sim vt220` (screen contents and pictures; specification:
-`doc/TERMINAL_DESIGN.md`) and
+`doc/TERMINAL_DESIGN.md`), `make -C sim indicators` (the title line's indicators, set
+by a Z-80 program) and
 `make -C sim vdu` (console routing on the p1a lane).
 
 ## What not to commit

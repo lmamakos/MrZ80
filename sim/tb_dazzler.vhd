@@ -24,6 +24,7 @@ architecture sim of tb_dazzler is
   signal rr, gg, bb : std_logic_vector(7 downto 0);
   signal hpos       : unsigned(10 downto 0) := (others => '0');
   signal vpos       : unsigned(9 downto 0) := (others => '0');
+  signal title      : std_logic := '0';
   signal short      : boolean := true;
   constant T : time := 20 ns;
 begin
@@ -44,7 +45,7 @@ begin
 
   uut : entity work.dazzler(rtl)
     port map (clk, hpos, vpos, n_reset, addr, wdata, n_wr, rdata,
-              mem_wr, mem_addr, mem_wdata, show, rr, gg, bb);
+              mem_wr, mem_addr, mem_wdata, show, rr, gg, bb, title);
 
   clk <= not clk after T/2;
 
@@ -219,6 +220,22 @@ begin
     wait until rising_edge(clk) and vpos = 14 and hpos = 224 + 9;
     wait_px(15); chk(redok, "32 cells: 16th pixel");
     wait_px(1);  chk(blk, "32 cells: 17th pixel");
+
+    -- below the title line the box takes lines 24..535
+    title <= '1';
+    short <= false;
+    wait until rising_edge(clk) and vpos = 665 and hpos = 0;
+    gap := 0; ok := true; pm := true;
+    for i in 1 to 667*1250 loop
+      wait until rising_edge(clk);
+      if rdata(6) = '0' then gap := gap + 1; end if;
+      if (rdata(6) = '1') /= (vpos >= 24 and vpos <= 535) then ok := false; end if;
+      if not blk and (vpos < 24 or vpos > 535) then pm := false; end if;
+      if vpos = 24 and hpos = 224 + 9 and not redok then pm := false; end if;
+    end loop;
+    chk(gap = 155*1250, "title line: end of frame lasts " & integer'image(gap) & " clocks");
+    chk(ok, "title line: IN $0E bit 6 does not follow the picture");
+    chk(pm, "title line: the box is not at lines 24 to 535");
 
     report "PASS: tb_dazzler";
     wait;

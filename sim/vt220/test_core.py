@@ -248,6 +248,38 @@ CASES = [
     ('OSD, Backspace Key keeps the screen', 'ab', dict(then=((0, 0, 0, 1), 'c'), rows={1: 'abc'})),
     ('OSD, then RIS', '\x1b[27tab', dict(then=((1, 1, 0, 0), 'c\x1b[8;25;80td\x1bce'), size=(132, 24),
         rows={1: 'e'})),
+    # ---- titles (16.2)
+    ('title, BEL', 'a\x1b]2;Hello, world\x07b', dict(rows={1: 'ab'}, title='Hello, world')),
+    ('title, ST', '\x1b]0;Hello\x1b\\b', dict(rows={1: 'b'}, title='Hello')),
+    ('title, no number', '\x1b];Hello\x07', dict(title='Hello')),
+    ('title of the Dazzler', '\x1b]2;own\x07\x1b]1976;Life\x07', dict(title='own', dazzler='Life')),
+    ('names', '', dict(title='Z-80 Terminal', dazzler='Dazzler')),
+    ('titles replaced', '\x1b]2;a long one\x07\x1b]1976;x\x07\x1b]2;b\x07\x1b]1976;yy\x07\x1b]2;cc\x07', dict(
+        title='cc', dazzler='yy')),
+    ('empty title', '\x1b]2;x\x07\x1b]1976;x\x07\x1b]2;\x07\x1b]1976;\x1b\\', dict(
+        title='Z-80 Terminal', dazzler='Dazzler')),
+    ('title too long', '\x1b]2;' + 'abcdefghij' * 7 + '\x07x', dict(title='abcdefghij' * 6, rows={1: 'x'})),
+    ('other OSC numbers', '\x1b]2;t\x07\x1b]1;a\x07\x1b]4;1;b\x07\x1b]22;c\x07\x1b]19760;d\x07\x1b]2x;e\x07'
+     '\x1b]99999999999;f\x07\x1bP2;g\x1b\\\x1b]2\x07', dict(title='t', dazzler='Dazzler')),
+    ('title abandoned', '\x1b]2;t\x07\x1b]2;no\x18\x1b]2;no\x1a\x1b]2;no\x1b[m\x1b]2;no\x1b\r\\x\x1b]2;' + 'z' * 4200 + '\x07', dict(
+        title='t')),
+    ('controls in a title', '\x1b]2;a\r\n\tb\x7fc\x07x', dict(title='abc', rows={1: 'x'})),
+    ('title, PC characters', '\x1b(0\x1b]2;q\x9c\xc4\x07', dict(title='q£─')),
+    ('title, VT220 characters', '\x1b(0\x1b]2;q\xe9\x9cq', dict(cfg=VT, title='qé', rows={1: '─'})),
+    ('title, UTF-8', '\x1b%G\x1b]2;' + '“é” 漢e\u0301Ж'.encode().decode('latin-1') + '\xff!\x07x', dict(
+        title='“é” � e��!', rows={1: 'x'})),
+    ('title, UTF-8 ST', '\x1b%G\x1b]2;abc\xc2\x9cx', dict(title='abc', rows={1: 'x'})),
+    ('RIS resets titles', '\x1b]2;x\x07\x1b]1976;y\x07\x1bc', dict(title='Z-80 Terminal', dazzler='Dazzler')),
+    ('DECSTR keeps titles', '\x1b]2;x\x07\x1b[!p\x1b[2J', dict(title='x')),
+    # ---- the title line takes a row from 27 (16.1)
+    ('title line, 27 rows', '\x1b[99Hx\x1b[18t', dict(cfg=(0, 2, 0, 0, 1), size=(80, 26), rows={26: 'x'},
+        out=b'\x1b[8;26;80t')),
+    ('title line, host sizes', 'a\x1b[27t\x1b[18t\x1b[24t\x1b[18t\x1b[26t\x1b[18t\x1b[8;27;132t\x1b[18t', dict(
+        cfg=(0, 0, 0, 0, 1), size=(132, 26), out=b'\x1b[8;26;80t\x1b[8;24;80t\x1b[8;26;80t\x1b[8;26;132t')),
+    ('title line on, 25 rows', FULL, dict(then=((0, 0, 0, 0, 1), ''), size=(80, 25), rows={1: '1', 25: '25'})),
+    ('title line off, 24 rows', '\x1b[24tab', dict(cfg=(0, 0, 0, 0, 1), then=(PC, 'c'), size=(80, 24), rows={1: 'abc'})),
+    ('title line on, 27 rows', '\x1b[8;27;132tab', dict(then=((0, 0, 0, 0, 1), 'c'), size=(132, 26), rows={1: 'c'})),
+    ('title line off, 26 rows', 'ab', dict(cfg=(0, 2, 0, 0, 1), then=((0, 2, 0, 0), 'c'), size=(80, 27), rows={1: 'c'})),
     # ---- resets
     ('DECSTR', '\x1b[?3h\x1b[3;3Hx\x1b[1m\x1b[?7;25l\x1b[4h\x1b[!py', dict(
         size=(132, 25), rows={3: '  xy'}, show=1, attr={(3, 4): PLAIN})),
@@ -298,7 +330,7 @@ for name, stream, keys, out in K:
 CASES.append(('key: Backspace from the OSD', '', dict(
     cfg=(0, 0, 0, 1), keys=[(BS, 0), (CHAR, 127)], out=b'\x7f\x7f', model=False)))
 
-SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then'} & set(c[2])
+SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then', 'title', 'dazzler'} & set(c[2])
              and '\x1b[?3h' not in c[1] and not set('\x0e\x0f') & set(c[1])
              and not any('\x1b' + e in c[1] for e in '()*+NO%n') and 'page' not in c[0] and '47' not in c[0]]
 SSP_CASES += [
@@ -306,6 +338,9 @@ SSP_CASES += [
     ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
     ('double width', '\x1b#6' + 'x' * 41, dict(rows={1: 'x' * 40, 2: 'x'}, sizes={1: 1})),
     ('no character sets', '\x1b)0\x0eq\x1b(0q\x1b%G\xc4\x1bNq', dict(rows={1: 'qq─q'})),
+    ('title', '\x1b]2;Monitor \xc4\x07', dict(title='Monitor ─')),
+    ('title, own only', '\x1b]1976;x\x07', dict(title='SSP Monitor')),
+    ('title line, 25 rows', 'ab', dict(cfg=(0, 2, 0, 0, 1), size=(80, 25), rows={1: 'ab'})),
     ('OSD size ignored', 'ab', dict(cfg=(1, 2, 0, 0), size=(80, 25), rows={1: 'ab'})),
 ]
 
@@ -346,11 +381,11 @@ def random_stream(rng, n):
             out.append(('\x1b[?' + ';'.join(ms) + rng.choice('hl')).encode())
         elif k < .91:
             out.append(('\x1b[' + rng.choice(['1"q', '0"q', '!p', '62;1"p', '62"p', '61"p', '3 q', '?J', '?1K',
-                                             '?2J', '24t', '25t', '27t', '8;24;132t', '8;;80t', '18t', '>c'])).encode())
+                                             '?2J', '24t', '25t', '26t', '27t', '8;24;132t', '8;;80t', '18t', '>c'])).encode())
         elif k < .96:
             out.append(b'\x1b' + rng.choice([b'D', b'E', b'M', b'H', b'7', b'8', b'c', b'Z', b'#8', b'#3', b'#4', b'#5', b'#6', b'#6', b' F', b' G',
                                              b'=', b'>', b'(0', b')0', b'*0', b'+A', b'(<', b'(B', b'N', b'O', b'n', b'o', b'~', b'}', b'|',
-                                             b'%G', b'%G', b'%G', b'%@', b']0;abc\x07', b'P1$q\x1b\\']))
+                                             b'%G', b'%G', b'%G', b'%@', b']0;abc\x07', b'P1$q\x1b\\', b']2;', b']1976;', b']1976;Dz', b'\\', b']0;\x07']))
         else:       # truncated and mangled sequences
             s = bytearray(('\x1b[' + num() + ';' + num() + rng.choice(finals)).encode())
             s[rng.randrange(len(s))] = rng.randrange(256)
@@ -369,7 +404,7 @@ def run(work, name, cases, ssp=False):
         for _, stream, want in cases:
             cfg = want.get('cfg', PC)
             if cfg != last:
-                f.write('c %d %d %d %d\n' % cfg)
+                f.write('c %d %d %d %d %d\n' % (*cfg, 0)[:5])
             last = cfg
             f.write('r\n')
             f.writelines('b %d\n' % b for b in stream)
@@ -379,7 +414,7 @@ def run(work, name, cases, ssp=False):
                 f.write('k %d %d %d %d %d %d %d\n' % (kind, code, *(c in m for c in 'sacnr')))
             if 'then' in want:
                 last = want['then'][0]
-                f.write('c %d %d %d %d\n' % last)
+                f.write('c %d %d %d %d %d\n' % (*last, 0)[:5])
                 f.writelines('b %d\n' % b for b in want['then'][1].encode('latin-1'))
             f.write('d\n')
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
@@ -395,6 +430,7 @@ def run(work, name, cases, ssp=False):
         sizes = [int(row[0]) for row in scr]
         scr = [[int(c, 16) for c in row[1:]] for row in scr]
         out = bytes(int(c, 16) for c in next(lines).split()[1:])
+        titles = [list(map(int, next(lines).split())) for _ in range(2)]
         text = lambda r: ''.join(SHOWN[c & 1023] for c in scr[r - 1]).rstrip()
         errs = []
 
@@ -414,6 +450,9 @@ def run(work, name, cases, ssp=False):
         for key in got:
             if key in want:
                 check(key, got[key], want[key])
+        for key, t in zip(('title', 'dazzler'), titles):
+            if key in want:
+                check(key, ''.join(SHOWN[g] for g in t[1:]).rstrip(), want[key])
         slowest = max(slowest, clocks)
         if clocks > want.get('limit', 10000) and b'b' not in stream:
             errs.append('slow: %d clocks' % clocks)
@@ -435,6 +474,11 @@ def run(work, name, cases, ssp=False):
             check('modes (model)', (show, blink, shape, rev),
                   (int(m.show), int(m.blink), m.shape, int(m.rev)))
             check('replies (model)', out, bytes(m.out))
+            for key, t, name, have in zip(('title', 'dazzler'), titles,
+                                          ('SSP Monitor',) * 2 if ssp else ('Z-80 Terminal', 'Dazzler'),
+                                          (m.titles[0],) * 2 if ssp else m.titles):
+                have = [32] + (have or list(name.encode()))
+                check(key + ' (model)', t, have + [32] * (80 - len(have)))
             check('line sizes (model)', sizes, [r_.size for r_ in m.scr])
             if (cols, rows) == (m.cols, m.rows):
                 diff = [(r_ + 1, c_ + 1) for r_ in range(rows) for c_ in range(cols)
@@ -461,7 +505,7 @@ def main():
     for seed in range(seeds):
         rng = random.Random(seed)
         rnd.append(('random %d' % seed, random_stream(rng, rng.randrange(1, 60)),
-                    dict(cfg=(rng.randrange(2), rng.randrange(3), rng.randrange(2), 0))))
+                    dict(cfg=(rng.randrange(2), rng.randrange(3), rng.randrange(2), 0, rng.randrange(2)))))
     directed = raw(CASES)
     jobs = [('directed0', directed[::2], False), ('directed1', directed[1::2], False),
             ('ssp', raw(SSP_CASES) + rnd[:seeds // 6], True),

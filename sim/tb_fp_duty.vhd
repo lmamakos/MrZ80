@@ -27,6 +27,8 @@
 --     monotonically to exactly 0, taking longer than the rise
 --   * D4 OSD override: osd_lamp forces snapshot over the Z-80's LED
 --     selection without changing +4's readback; "1xx" releases it
+--   * D6 title line indicators: default map, duty, own registers, lamp
+--     models, independence from framebuffer mode and panel brightness
 --   * D5 LED model follows a step within one window (no lag)
 --
 -- Run with sim/run_fp_duty.sh (a minute or so).
@@ -59,6 +61,10 @@ architecture sim of tb_fp_duty is
     signal chain_in     : std_logic;
     signal led_serial   : std_logic;
     signal osd_lamp     : std_logic_vector(2 downto 0) := "100";
+    signal ind_cs       : std_logic := '0';
+    signal ind_sel      : std_logic_vector(3 downto 0) := "0000";
+    signal ind_level    : std_logic_vector(7 downto 0);
+    signal ind_used     : std_logic;
     signal done         : boolean := false;
 
     signal sig          : std_logic_vector(0 to CB-1) := (others => '0');
@@ -105,7 +111,8 @@ begin
             addr => addr, din => din, dout => dout,
             latch => latch, shift_en => shift_en, chain_in => chain_in,
             osd_lamp => osd_lamp,
-            led_serial => led_serial);
+            led_serial => led_serial,
+            ind_cs => ind_cs, ind_sel => ind_sel, ind_level => ind_level, ind_used => ind_used);
 
     chain : entity work.Transparent_Capture_Chain
         generic map (TOTAL_WIDTH => CB)
@@ -170,6 +177,8 @@ begin
         type exp_t is array (0 to 6) of integer;
         -- expected light (of 255) per test signal in the LED model
         constant EXP : exp_t := (0, FULL, 127, 62, 191, 25, 20);
+        type exp_t8 is array (0 to 7) of integer;
+        variable used : boolean;
         variable d, v, prev_v, n_up, n_dn : integer;
         variable seen_mid : boolean;
 
@@ -206,6 +215,36 @@ begin
             clks(1);
             rd_n <= '1'; iorq_n <= '1'; io_cs <= '0';
             clks(6);
+        end procedure;
+
+        constant LVL : exp_t8 := (0, 255, 128, 62, 193, 26, 20, 0);
+
+        procedure ind_wr(off : integer; dd : integer) is
+        begin
+            addr <= std_logic_vector(to_unsigned(16#A8# + off, 8));
+            din  <= std_logic_vector(to_unsigned(dd, 8));
+            ind_cs <= '1'; iorq_n <= '0';
+            clks(2);
+            wr_n <= '0';
+            clks(6);
+            wr_n <= '1'; iorq_n <= '1'; ind_cs <= '0';
+            clks(6);
+        end procedure;
+
+        procedure ind_get(i : integer; level : out integer; used : out boolean) is
+        begin
+            ind_sel <= std_logic_vector(to_unsigned(i, 4));
+            clks(3);
+            level := to_integer(unsigned(ind_level));
+            used  := ind_used = '1';
+        end procedure;
+
+        procedure ind_near(i, level, want : integer) is
+        begin
+            if abs (level - want) > TOL then
+                fail("D6: indicator " & integer'image(i) & " = " & integer'image(level)
+                     & ", expected " & integer'image(want));
+            end if;
         end procedure;
 
         procedure wait_frames(n : integer) is
@@ -348,6 +387,46 @@ begin
         wait_frames(3);
         if red(7) /= 0 then fail("D5: LED model step not dark after one window"); end if;
         report "ok: D5";
+
+        report "D6: indicators";
+        for i in 0 to 15 loop
+            ind_get(i, v, used);
+            if used /= (i < 8) then fail("D6: indicator " & integer'image(i) & " assigned?"); end if;
+            if i < 8 then ind_near(i, v, LVL(7 - i)); end if;
+        end loop;
+        -- 8..14 show positions 0..6; 15 the first position outside the chain
+        ind_wr(0, 8);
+        for i in 8 to 15 loop
+            ind_wr(1, (i - 8) + 9 * (i / 15)); ind_wr(2, 0);
+        end loop;
+        io_wr(4, 16#07#);                            -- framebuffer mode, all bits 0
+        io_wr(0, 1);                                 -- and next to no brightness
+        wait_frames(3);
+        if red(1) /= 0 then fail("D6: framebuffer mode not on"); end if;
+        for i in 8 to 15 loop
+            ind_get(i, v, used);
+            if used /= (i < 15) then fail("D6: indicator " & integer'image(i) & " assigned?"); end if;
+            if i < 15 then ind_near(i, v, LVL(i - 8)); end if;
+        end loop;
+        io_wr(4, 16#02#);                            -- snapshot
+        wait_frames(3);
+        for i in 8 to 14 loop
+            ind_get(i, v, used);
+            if v /= 0 and v /= 255 then fail("D6: snapshot level " & integer'image(v)); end if;
+        end loop;
+        ind_wr(0, 3); ind_wr(1, 7); ind_wr(2, 0);     -- the step signal
+        io_wr(4, 16#0A#);                            -- incandescent
+        step <= '1';
+        wait_frames(2);
+        ind_get(3, v, used);
+        if v < 5 or v > 250 then fail("D6: no warm-up: " & integer'image(v)); end if;
+        wait_frames(30);
+        ind_get(3, v, used);
+        if v /= 255 then fail("D6: incandescent settled at " & integer'image(v)); end if;
+        reset <= '1'; clks(10); reset <= '0'; clks(10);
+        ind_get(8, v, used);
+        if used or v /= 0 then fail("D6: reset"); end if;
+        report "ok: D6";
 
         report "PASS";
         done <= true;

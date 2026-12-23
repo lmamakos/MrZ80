@@ -32,6 +32,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0x88`-`0x8F`    | SPI SD card controller (physical SD socket)                        |
 | `0x90`-`0x97`    | HPS image block device (mounted image file)                        |
 | `0xA0`-`0xA7`    | Front-panel subsystem control                                      |
+| `0xA8`-`0xAF`    | Indicators of the screen's title line                              |
 | `0xB0`-`0xBF`    | MMU register window                                                |
 | `0xC0`-`0xCF`    | Benchmark timers                                                   |
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
@@ -307,6 +308,7 @@ source file for each device.
 | `0x88`-`0x8F` | 8     | SPI SD card controller (`n_sdCardCS`, `sd_controller.vhd`). Talks only to the physical SD socket. Register offset via `cpuAddress(2 downto 0)`. See SD storage below. |
 | `0x90`-`0x97` | 8     | HPS image block device (`n_blockDevCS`, `Components/SDCARD/hps_blockdev.vhd`). Same register layout as the SD controller plus image-size registers; storage is an image file on the MiSTer Linux side, mounted from the OSD. See SD storage below. |
 | `0xA0`-`0xA7` | 8     | Front-panel subsystem control window (`n_fpSubsysCS`). See Front-panel I/O register map below.            |
+| `0xA8`-`0xAF` | 8     | Which signals the title line's 16 indicators show (`n_fpIndCS`, in the same block). `0xAB`-`0xAF` reserved, read 0. See Title line below. |
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
@@ -614,7 +616,8 @@ A colour text terminal with a keyboard, in the class of the DEC VT220, with the
 common ANSI and xterm additions.  It is drawn at 960x540 pixels, 60 Hz.
 
 The screen has 80 columns (12x20 pixels a character) or 132 (7x20), and 25, 24 or
-27 rows, in any combination.  The OSD's Terminal page sets the size, and a program
+27 rows, in any combination; with the title line on (below), 26 rows take the place of 27.
+The OSD's Terminal page sets the size, and a program
 can change it.  Any change of size, even to the same width with `CSI ? 3`, clears the
 screen, homes the cursor and removes the scroll region.
 
@@ -798,7 +801,7 @@ G0 and G1 start as ASCII, G2 and G3 as DEC Supplemental.  In UTF-8:
 
 | Size | Action |
 |---|---|
-| `CSI 24 t`, `CSI 25 t`, `CSI 27 t` | set the rows |
+| `CSI 24 t`, `CSI 25 t`, `CSI 27 t` | set the rows; with the title line on, 27 gives 26, and `CSI 26 t` works too |
 | `CSI 8 ; r ; c t` | set rows and columns; 0 or missing keeps the present number |
 
 Other sizes are ignored.
@@ -815,6 +818,49 @@ Other sizes are ignored.
 keeps the screen.  `ESC c` and a machine reset clear the screen too, and take the
 size, type and Backspace code from the OSD; they also end UTF-8 and return to the
 first page.
+
+##### Title line
+
+The top 20 lines of the picture show a title on the left and 16 indicators on the right,
+for the terminal, the Dazzler and the SSP monitor alike.  Text cannot reach it.  The OSD
+item **Title Line** turns it off.
+
+| Sequence | Sets the title of |
+|---|---|
+| `ESC ] 2 ; text BEL`, `ESC ] 0 ; text BEL` | the screen it is sent to: the terminal's, or the SSP monitor's from the monitor |
+| `ESC ] 1976 ; text BEL` | the Dazzler page; send it to the terminal |
+
+`ESC \` may stand in place of BEL (`07`).  Up to 60 characters are shown.  An empty text
+brings back the page's name, as do `ESC c` and a machine reset.  The characters from `80`
+are CP437, DEC Supplemental in VT220 mode, or UTF-8 when that is on.  The sequences go to
+the terminal at `80`/`81`; sent to the serial port, they reach whatever is connected there.
+
+The indicators are numbered 0 to 15 **from the right**.  Each shows one of the signals of the
+front panel's capture chain, by its position in
+[`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md).  After a reset, 0 to 7 show bits 0 to 7 of
+the latch at `0xFF`, and 8 to 15 are blank.
+
+| Port | R/W | Function |
+|---|---|---|
+| `0xA8` | R/W | Indicator number, 0 to 15 |
+| `0xA9` | R/W | Position of the signal it shows, bits 7:0 |
+| `0xAA` | R/W | The same, bits 9:8.  A write then selects the next indicator (0 after 15); a read does not |
+
+A position of 384 or more blanks the indicator.  For example, indicator 8 shows whether
+interrupts are enabled (`IFF1`, position 268 = `10Ch`) after:
+
+```
+        LD   A,8
+        OUT  (0A8h),A
+        LD   A,0Ch
+        OUT  (0A9h),A
+        LD   A,1
+        OUT  (0AAh),A
+```
+
+The brightness of an indicator is the share of the time its signal is on, through the
+panel's lamp model (`0xA4` bits 3:2, or OSD **Panel Lamps**).  Panel profiles, brightness and
+framebuffer mode do not affect it.
 
 #### ACIA UART
 

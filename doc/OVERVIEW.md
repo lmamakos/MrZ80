@@ -38,7 +38,7 @@ source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
 page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
 running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
-none of this comes close to filling the chip: it occupies about 43 % of the
+none of this comes close to filling the chip: it occupies about 56 % of the
 FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -83,10 +83,11 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
+| `$A8`–`$AF` | Title line indicators | Which front-panel signals the 16 indicators at the top of the screen show; at first, the byte written to `$FF`. |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
 | `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that run from the moment the core is loaded and carry on through every CPU reset. (Loading the core again starts them from zero.) Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
-| `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel; `OUT ($FF),A` and the lights show your byte. |
+| `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. |
 
 Three details programmers will care about:
 
@@ -170,8 +171,9 @@ The MrZ80 OSD menu, and what it means:
   monitor, compiled on demand or every time the monitor starts (§6).
 * **PSG Stereo** (Mono / ABC / ACB) — how the six sound channels are spread between
   left and right.
-* **Terminal Width / Rows / Type, Backspace Key, Terminal Bell** — the size of the text screen
-  (80 or 132 columns, 24, 25 or 27 rows), PC or VT220 behaviour, what
+* **Terminal Width / Rows / Type, Title Line, Backspace Key, Terminal Bell** — the size of the text screen
+  (80 or 132 columns, 24, 25 or 27 rows), the line at the top with a title and 16
+  indicators, PC or VT220 behaviour, what
   Backspace sends, and whether the bell sounds.
 * **ESP Link** — a loopback test for a future expansion board. Leave it
   Off.
@@ -645,7 +647,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **18,193 of 41,910 ALMs, about 43 % of the FPGA's logic**, and 387 of
+history — uses **23,275 of 41,910 ALMs, about 56 % of the FPGA's logic**, and 446 of
 its 553 block-RAM units. Another serial port, new peripherals, whatever gets dreamed up
 next: there's a place for it.
 
