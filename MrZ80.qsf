@@ -352,22 +352,19 @@ set_global_assignment -name QIP_FILE rtl/pll.qip
 set_global_assignment -name SDC_FILE MrZ80.sdc
 set_global_assignment -name VERILOG_FILE rtl/boot_hold.v
 set_global_assignment -name SYSTEMVERILOG_FILE MrZ80.sv
-set_global_assignment -name VHDL_FILE Components/TERMINAL/SBCTextDisplayRGB.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_timing.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_testpattern.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80s.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_Reg.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_Pack.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_MCode.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_ALU.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80.vhd
-set_global_assignment -name VHDL_FILE Components/TERMINAL/CGABoldRom.vhd
 set_global_assignment -name VHDL_FILE Components/UART/bufferedUART.vhd
 set_global_assignment -name VHDL_FILE Components/SDCARD/sd_controller.vhd
 set_global_assignment -name VHDL_FILE Components/SDCARD/hps_blockdev.vhd
-set_global_assignment -name QIP_FILE Components/TERMINAL/DisplayRam1K.qip
 # set_global_assignment -name CDF_FILE output_files/m6502.cdf
 set_global_assignment -name QIP_FILE Components/INTERNALRAM/InternalRam64K.qip
-set_global_assignment -name QIP_FILE Components/TERMINAL/DisplayRam2K.qip
-set_global_assignment -name QIP_FILE Components/TERMINAL/CGABoldRomReduced.qip
 # SSP (System Support Processor): RISC-V core + bridge in Verilog (ssp_top),
 # Z-80 side seam in VHDL (bus mux, reset-vector trampoline, breakpoints R50);
 # front-panel switch interface (fp_capture) and macro sequencer (fp_engine) in
@@ -390,7 +387,6 @@ set_global_assignment -name VHDL_FILE ssp/rtl/z80_bus_mux.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_tramp.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_bp.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_mem_client.vhd
-set_global_assignment -name VHDL_FILE ssp/rtl/ssp_vdu.vhd
 set_global_assignment -name VHDL_FILE MicrocomputerZ80CPM.vhd
 # set_global_assignment -name VHDL_FILE MicrocomputerZ80Basic.vhd
 set_global_assignment -name SIGNALTAP_FILE "output_files/status13-stp1.stp"

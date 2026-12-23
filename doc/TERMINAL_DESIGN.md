@@ -140,7 +140,7 @@ source fonts:
   ™ −;
 - U+FFFD, shown for anything that has no glyph.
 
-Glyphs 0–255 follow CP437 order; the rest follow in code point order. The cell
+Glyphs 0–255 follow CP437 order (glyph 0 is a second blank); the rest follow in code point order. The cell
 format leaves room for 1,024.
 
 ### 3.3 Character sets and decoding
@@ -582,7 +582,7 @@ developed in simulation without waiting for the V0 hardware check.
 
 | # | Contents | Done when |
 |---|---|---|
-| V0 | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
+| V0 (**done**, confirmed on a 1080p monitor 2026-12-23) | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
 | V1 | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CamelFORTH and the monitor work on hardware |
 | V2 | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
@@ -595,8 +595,7 @@ developed in simulation without waiting for the V0 hardware check.
 
 ### Risks
 
-- **`CE_PIXEL` at 1 with a 50 MHz `CLK_VIDEO`** is new for this core. V0 tests it
-  before anything depends on it.
+- **`CE_PIXEL` at 1 with a 50 MHz `CLK_VIDEO`** is new for this core. Settled by V0.
 - **7-pixel characters** at 132 columns are small. Judge legibility on a real
   display in V2.
 - **Block RAM at 80%** may cost routing slack on the HDMI clock. The first

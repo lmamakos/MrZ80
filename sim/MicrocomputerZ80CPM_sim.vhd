@@ -344,7 +344,6 @@ architecture struct of MicrocomputerZ80CPM is
 	
 	signal n_internalRam1CS			: std_logic :='1';
 	signal n_interface1CS			: std_logic :='1';
-	signal term_kb_enable			: std_logic;	-- R44: '0' while the SSP terminal has the keys
 	signal n_interface2CS			: std_logic :='1';
 	signal n_sdCardCS				: std_logic :='1';
 	signal n_blockDevCS				: std_logic :='1';   -- hps_blockdev at $90-$97
@@ -825,40 +824,21 @@ port map
 -- INPUT/OUTPUT DEVICES GO HERE	
 
 
-term_kb_enable <= not ssp_vdu_own;
-
-io1 : entity work.SBCTextDisplayRGB
-port map (
-	n_reset => N_RESET,
-	clk => clk,
-
-	-- RGB video signals
-	hSync => HS,
-	vSync => VS,
-   	videoR0 => R(1),
-   	videoR1 => R(0),
-   	videoG0 => G(1),
-   	videoG1 => G(0),
-   	videoB0 => B(1),
-   	videoB1 => B(0),
-	hBlank => hBlank,
-	vBlank => vBlank,
-	cepix => cepix,
-
-	-- Monochrome video signals (when using TV timings only)
-	sync => videoSync,
-	video => video,
-
-	n_wr => n_interface1CS or n_ioWR,
-	n_rd => n_interface1CS or n_ioRD,
-	n_int => n_int1,
-	regSel => cpuAddress(0),
-	dataIn => cpuDataOut,
-	dataOut => interface1DataOut,
-	ps2Clk => ps2Clk,
-	ps2Data => ps2Data,
-	kbEnable => term_kb_enable
-);
+-- No video terminal at $80/$81 yet.  The status always reads "ready to send,
+-- nothing received", so software that polls it neither hangs nor sees keys,
+-- and RomWBW's ACIA detection (master reset must read 00) finds no device.
+interface1DataOut <= x"02";
+n_int1    <= '1';
+videoSync <= '0';
+video     <= '0';
+R         <= "00";
+G         <= "00";
+B         <= "00";
+HS        <= '0';
+VS        <= '0';
+hBlank    <= '0';
+vBlank    <= '0';
+cepix     <= '0';
 
 -- Cromemco "TV Dazzler" colour graphics (R48, doc/DAZZLER.md). Port
 -- pair $0E/$0F; the renderer draws its snooped frame buffer as an

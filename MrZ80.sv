@@ -369,8 +369,8 @@ assign UART_DTR = UART_DSR;
 assign LED_POWER = 0;
 assign BUTTONS = 0;
 
-assign VIDEO_ARX = 4;
-assign VIDEO_ARY = 3;
+assign VIDEO_ARX = 16;
+assign VIDEO_ARY = 9;
 assign VGA_SL = 0;
 assign VGA_F1 = 0;
 assign VGA_SCALER = 1;
@@ -945,7 +945,6 @@ wire [2:0] baud_rate = status[11:9];
 
 wire hblank, vblank;
 wire hs, vs;
-wire [1:0] r,g,b;
 wire driveLED;
 
 // Z-80 core SDRAM client bus (overridden by the OSD download path below).
@@ -1236,7 +1235,6 @@ wire  [2:0] fp_osd_lamp = (status[29:28] == 2'd0) ? 3'b100
 wire        ssp_vdu_show, ssp_vdu_tx_valid, ssp_vdu_tx_ready;
 wire        ssp_vdu_rx_valid, ssp_vdu_rx_take;
 wire  [7:0] ssp_vdu_tx_data, ssp_vdu_rx_data;
-wire  [1:0] ssp_vdu_r, ssp_vdu_g, ssp_vdu_b;
 wire        ssp_busrq_n, ssp_z_reset_n, ssp_z_wait_n, ssp_z_cen_gate, ssp_freeze_any;
 wire        ssp_int_hold;   // R39: INT blocked during single-step sequence
 wire        ssp_tramp_arm, ssp_tramp_done;
@@ -1275,22 +1273,12 @@ wire [7:0]  ssp_ph_wdata, ssp_ph_rdata;
 // video_cleaner ranks SSP monitor > Dazzler > terminal.
 wire        dz_show;
 wire  [7:0] dz_r, dz_g, dz_b;
-// video_cleaner's colour outputs (muxed with the Dazzler page below)
-wire  [7:0] clean_r, clean_g, clean_b;
 
 MicrocomputerZ80CPM MicrocomputerZ80CPM
 (
     .N_RESET(~reset),
     .clk(clk_sys),
     .baud_increment(baud_increment),
-    .R(r),
-    .G(g), 
-    .B(b),
-    .HS(hs),
-    .VS(vs),
-    .hBlank(hblank),
-    .vBlank(vblank),
-    .cepix(CE_PIXEL),
     .ps2Clk(PS2_CLK),
     .ps2Data(PS2_DAT),
 	.sdCS		(sdss),
@@ -1440,23 +1428,11 @@ wire ssp_osd_enter = status[21] & ~ssp_enter_q;
 // Both terminals run identical video timing from clk_sys with free-running,
 // never-reset counters, so only the colour signals are switched.
 
-ssp_vdu ssp_vdu
-(
-    .clk      (clk_sys),
-    .n_reset  (~reset_sys),
-    .show     (ssp_vdu_show),
-    .tx_valid (ssp_vdu_tx_valid),
-    .tx_data  (ssp_vdu_tx_data),
-    .tx_ready (ssp_vdu_tx_ready),
-    .rx_valid (ssp_vdu_rx_valid),
-    .rx_data  (ssp_vdu_rx_data),
-    .rx_take  (ssp_vdu_rx_take),
-    .ps2Clk   (PS2_CLK),
-    .ps2Data  (PS2_DAT),
-    .R        (ssp_vdu_r),
-    .G        (ssp_vdu_g),
-    .B        (ssp_vdu_b)
-);
+// (The terminal is being replaced, doc/TERMINAL_DESIGN.md: until then its output
+// is accepted and dropped, and there are no keys.)
+assign ssp_vdu_tx_ready = 1'b1;
+assign ssp_vdu_rx_valid = 1'b0;
+assign ssp_vdu_rx_data  = 8'h00;
 
 // Instruction history (T command): HIST_AW = log2 of the entries kept (12 = 4096),
 // HIST_RW = log2 of how many of the newest also keep the Z80 registers (10 = 1024; 0 =
@@ -1569,37 +1545,65 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .dbg_bus_errs   ()
 );
 
+// The raster, common to every video source (Components/VT220/vt_timing.vhd),
+// and the picture shown on it: for now a test pattern.
+wire [10:0] vt_hpos;
+wire  [9:0] vt_vpos;
+wire        vt_hs, vt_vs, vt_hbl, vt_vbl, vt_frame;
+wire  [7:0] pat_r, pat_g, pat_b;
+
+vt_timing vt_timing
+(
+    .clk    (clk_sys),
+    .hpos   (vt_hpos),
+    .vpos   (vt_vpos),
+    .hsync  (vt_hs),
+    .vsync  (vt_vs),
+    .hblank (vt_hbl),
+    .vblank (vt_vbl),
+    .frame  (vt_frame)
+);
+
+vt_testpattern vt_testpattern
+(
+    .clk      (clk_sys),
+    .hpos     (vt_hpos),
+    .vpos     (vt_vpos),
+    .hsync    (vt_hs),
+    .vsync    (vt_vs),
+    .hblank   (vt_hbl),
+    .vblank   (vt_vbl),
+    .frame    (vt_frame),
+    .r        (pat_r),
+    .g        (pat_g),
+    .b        (pat_b),
+    .hsync_o  (hs),
+    .vsync_o  (vs),
+    .hblank_o (hblank),
+    .vblank_o (vblank)
+);
+
+assign CE_PIXEL = 1'b1;
+
 video_cleaner video_cleaner
 (
     .clk_vid(CLK_VIDEO),
     .ce_pix(CE_PIXEL),
 
-    .R({4{ssp_vdu_show ? ssp_vdu_r : r}}),  // R44: SSP screen while it has the console
-    .G({4{ssp_vdu_show ? ssp_vdu_g : g}}),
-    .B({4{ssp_vdu_show ? ssp_vdu_b : b}}),
+    .R(pat_r),
+    .G(pat_g),
+    .B(pat_b),
     .HSync(hs),
     .VSync(vs),
     .HBlank(hblank),
     .VBlank(vblank),
 
-    .VGA_R(clean_r),
-    .VGA_G(clean_g),
-    .VGA_B(clean_b),
+    .VGA_R(VGA_R),
+    .VGA_G(VGA_G),
+    .VGA_B(VGA_B),
     .VGA_VS(VGA_VS),
     .VGA_HS(VGA_HS),
     .VGA_DE(VGA_DE)
 );
-
-// R48: alternate video-page mux (doc/DAZZLER.md §17). The Dazzler page
-// is drawn only inside its own box (black elsewhere), so switching pages
-// never disturbs sync or DE -- both pages are cleaner-synchronised and
-// phase-locked by construction (identical never-reset counters). The SSP
-// monitor outranks the Dazzler page; the terminal is the base page.
-wire dazzle_show = dz_show & ~ssp_vdu_show;
-
-assign VGA_R = dazzle_show ? dz_r : clean_r;
-assign VGA_G = dazzle_show ? dz_g : clean_g;
-assign VGA_B = dazzle_show ? dz_b : clean_b;
-
 
 endmodule

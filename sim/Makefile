@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold
+.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -206,6 +206,10 @@ smoke-p1a: p1a
 # R44: SSP console on its own video terminal (OSD entry, routing, keyboard)
 vdu: p1a
 	$(ROOT)/sim/ssp/p1a_vdu.sh
+
+# the VT220 terminal, Components/VT220 (doc/TERMINAL_DESIGN.md)
+vt220:
+	$(ROOT)/sim/run_vt220.sh
 
 # R44: the video terminal itself + the SSP's instance (ssp_vdu) + the 6850
 # master reset of both ACIA-style devices (GHDL, real terminal RTL)
