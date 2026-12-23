@@ -584,7 +584,7 @@ developed in simulation without waiting for the V0 hardware check.
 | # | Contents | Done when |
 |---|---|---|
 | V0 (**done**, confirmed on a 1080p monitor 2026-12-23) | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
-| V1 (built, passes in simulation 2026-12-23; hardware check open) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CamelFORTH and the monitor work on hardware |
+| V1 (**done**; RomWBW, CP/M and the SSP screen switch confirmed on hardware 2026-12-23, full-screen programs not tried yet) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
 | V2 | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
@@ -593,6 +593,23 @@ developed in simulation without waiting for the V0 hardware check.
 `HARDWARE.md` (terminal section, with the sequence tables from §6),
 `doc/DAZZLER.md` §3, §11 and §12, `doc/OVERVIEW.md`, `README.md` credits,
 `doc/ARCHITECTURE.md`, `AGENTS.md`, and `REQUIREMENTS.md` item 11.
+
+### Possible later work: a status line
+
+Not planned yet; written down so that V2 to V4 do not get in its way.
+
+- **Place.** One 20-line row at the top of the picture. With 25 or 24 rows it fits
+  in the top margin (20 or 30 lines) and costs the terminal nothing. With 27 rows
+  there is no margin: the terminal would have 26 rows, reported as such to the
+  host. The Dazzler's box would move down to y 24-535 to stay clear of it.
+- **Owner.** `vt_display`, with its own row of cells, not `vt_core`: it is then the
+  same for the terminal, the Dazzler and the SSP monitor, and no program can
+  scroll, erase or overwrite it by accident.
+- **Contents.** The name of the page shown; the window title from OSC 0 and 2;
+  lamps. The lamps can take the duty cycles that `FP_Duty_Sampler` already
+  measures for the front panel, as spare glyphs in graded colours.
+- **Until then:** keep the row geometry in one place in `vt_render`; do not assume
+  that the picture's first text row is the terminal's; keep some glyph codes free.
 
 ### Risks
 
