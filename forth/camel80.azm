@@ -101,6 +101,8 @@
 ;                          at start-up), RAM disk, SD/image disks
 ;   CPM     plat-cpm.azm   CP/M .COM file: BIOS console and a
 ;                          block file
+;   HBIOS   plat-hbios.azm RomWBW ROM application: all I/O by
+;                          HBIOS calls, library on the ROM disk
 ; A platform file provides, in PLATSECT 1:
 ;   TITLE, ASEG, ORG, any restart vectors, and the macro
 ;   'memtop' that loads HL with the end of usable RAM;
@@ -117,13 +119,20 @@
 ;   DEVICES   -- addr n )  the storage units, n entries of four
 ;             cells: sector read xt, write xt, size xt, kind
 ;             (1 fixed, 2 MBR disk); unit 0 is the boot unit
+; plat-hbios.azm has no BOOTLINE: it leaves out the bootstrap LOAD
+; of blocks and has its own LOADT and INIT for a library of text,
+; which COLD runs after the banner.
 TIBSIZE$  EQU	     512
 
 PLATSECT DEFL 1
       IFDEF CPM
         INCLUDE plat-cpm.azm
       ELSE
+      IFDEF HBIOS
+        INCLUDE plat-hbios.azm
+      ELSE
         INCLUDE plat-boot.azm
+      ENDIF
       ENDIF
 
 ; ===============================================
@@ -1292,10 +1301,18 @@ PLATSECT DEFL 2
       IFDEF CPM
         INCLUDE plat-cpm.azm
       ELSE
+      IFDEF HBIOS
+        INCLUDE plat-hbios.azm
+      ELSE
         INCLUDE plat-boot.azm
       ENDIF
+      ENDIF
 
+      IFDEF HBIOS
+enddict EQU $+RAMBUF ; user's code starts here, past the buffers
+      ELSE
 enddict EQU $       ; user's code starts here
+      ENDIF
 lastword EQU link   ; nfa of last word in dict.
 
         END 	   RESET

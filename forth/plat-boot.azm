@@ -395,26 +395,9 @@ introdump:
 ; ==================================================================
 ; RAM disk
 ; ==================================================================
-;  The RAM disk is the top 8 MB of the first 128 MB of SDRAM, preloaded
-;  from the OSD (FC2) with a FORTH block file (forth/blocks/forth.blk).
-;  It starts at physical byte address 0x07800000 (page 7680 x 16 KB):
-;  MrZ80.sv puts a disk download at SDRAM_TOP - (slot+1)*8MB.
-;
-;  The physical base is two 16-bit halves because the assembler
-;  evaluates expressions in 16 bits.
-
-RDBASELO EQU 0000h	; RAM-disk physical base, low  16 bits (0x07800000)
-RDBASEHI EQU 0780h	; RAM-disk physical base, high 16 bits
-RDSECS   EQU 16384	; RAM-disk size in 512-byte sectors (8 MB)
 B$BLK    EQU 1024	; FORTH block size in bytes (16 lines x 64 cols)
 
-; MMU direct-access I/O ports (16-port window based at 0xB0):
-;   0xB8..0xBB  direct-access pointer, bits 7:0 .. 31:24
-;   0xBC        direct-access data port.  Each IN/OUT accesses physical
-;               memory at the pointer, which then increments, so INIR and
-;               OTIR walk forward through memory.
-MMUP0    EQU 0B8h	; direct-access pointer, byte 0
-MMUDAT   EQU 0BCh	; direct-access data port (post-increment)
+        INCLUDE ramdisk.azm
 
 addressbase:
      dw RDBASELO,RDBASEHI	; 32-bit RAM-disk base, little-endian
@@ -551,17 +534,6 @@ wrmem3:	exx
 	pop bc
 	next
 
-; mmuset: set the direct-access pointer to DE:HL (alternate set active).
-mmuset: ld c,MMUP0
-	out (c),l		; bits  7:0
-	inc c
-	out (c),h		; bits 15:8
-	inc c
-	out (c),e		; bits 23:16
-	inc c
-	out (c),d		; bits 31:24
-	ret
-
 ; >PHYS ( blk# -- phys-lo phys-hi )
 ;   Physical address of FORTH block blk# of the RAM disk:
 ;   base + blk# * 1024.
@@ -604,58 +576,6 @@ phys1:	add hl,hl
 ; or -1 if the device is absent, refuses the sector or does not
 ; answer in time.  These are the drivers the block system (forth/
 ; storage) puts in its unit table.
-
-;Z RDSEC@  ud addr -- ior    read RAM-disk sector ud
-;Z RDSEC!  ud addr -- ior    write RAM-disk sector ud
-  head rdsecfetch,6,'RDSEC@',docode
-	xor a
-	jr rdsec
-  head rdsecstore,6,'RDSEC!!',docode
-	ld a,1
-rdsec:	push bc			; addr -> param stack: addr, hi, lo
-	exx
-	ex af,af'		; a' = direction
-	pop hl			; hl' = addr
-	pop bc			; bc' = lba high
-	pop de			; de' = lba low
-	push hl
-	ld a,b
-	or c
-	jr nz,rdsbad		; beyond 32 MB
-	ld a,d
-	cp RDSECS/256
-	jr nc,rdsbad		; beyond the RAM disk
-	ld h,e			; de':hl' := lba * 512 + base
-	ld l,0
-	add hl,hl		; low word; carry = bit 7 of the lba
-	ld a,d
-	rla
-	ld e,a
-	ld d,0
-	ld bc,RDBASELO
-	add hl,bc
-	ex de,hl
-	ld bc,RDBASEHI
-	adc hl,bc
-	ex de,hl
-	call mmuset
-	pop hl			; hl' = addr
-	ld bc,MMUDAT		; b' = 0: 256 bytes per INIR/OTIR
-	ex af,af'
-	or a
-	jr nz,rdsw
-	inir
-	inir
-	jr rdsok
-rdsw:	otir
-	otir
-rdsok:	exx
-	ld bc,0			; ior
-	next
-rdsbad:	pop hl
-	exx
-	ld bc,-1
-	next
 
 ; Image block device (90h) and SPI SD card (88h): the same registers.
 ;   +0 DATA  +1 STATUS/CONTROL  +2..+5 LBA0..LBA3 (write)
@@ -869,13 +789,6 @@ dsget:	dec c
 	pop bc
 	next
 
-;Z RDSIZE  -- ud    size of the RAM disk in sectors
-  head rdsize,6,'RDSIZE',docode
-	push bc
-	ld hl,RDSECS
-	push hl
-	ld bc,0
-	next
 
 ;Z DEVICES  -- addr n   storage units: n entries of read xt,
 ;                       write xt, size xt, kind (forth/storage)

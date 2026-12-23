@@ -14,3 +14,5 @@ editor
 blocks/[34][0-9]-disasm.fth
 # generated from the shared block system source (forth/storage)
 blocks/*-storage.fth
+# made by romwbw/mklib.py
+romwbw/FORTH.LIB

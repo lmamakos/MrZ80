@@ -22,14 +22,14 @@ From the top of the tree:
 |---------|--------------|
 | `make` | Brings everything up to date: the software below, then the FPGA core if any of its inputs changed |
 | `make software` | The software only: `forth`, `testing`, `utils`, `ssp` and `profile` |
-| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/blocks/forth.blk` |
+| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | `utils/mzinfo.com`, `utils/rtttl.com` |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
 | `make fpga` | `output_files/MrZ80.rbf`, rebuilt unconditionally |
-| `make romwbw` | `MRZ80_std.rom`, `MRZ80_debug.rom`, `hd1k_mrz80.img` and `hd1k_all.img` in the RomWBW tree (not part of `make`) |
+| `make romwbw` | copies `camel80wbw.bin` and `FORTH.LIB` to the RomWBW tree and builds `MRZ80_std.rom`, `MRZ80_debug.rom`, `hd1k_mrz80.img` and `hd1k_all.img` in the RomWBW tree (not part of `make`) |
 | `make dist` | `make software`, then assembles `dist/` (below) with the core as it is |
 | `make deploy` | `make dist`, then copies `dist/` to the MiSTer with `rsync`; unchanged files are not sent |
 | `make deploy-images` | also replaces the `.img` disk images on the MiSTer |

@@ -4,7 +4,7 @@ This guide explains how the MrZ80's Forths read and keep source code and data.
 There are two Forths on the machine:
 
 - **CamelFORTH** runs on the Z80, either on its own (*standalone*: `camel80.bin`
-  or `camelf.bin`) or as a CP/M program (`camel80cpm.com`).
+  or `camelf.bin`), as a CP/M program (`camel80cpm.com`), or from RomWBW's boot menu.
 - **Mecrisp-Quintus** runs on the SSP, the small RISC-V processor behind the
   debug monitor. You reach it by typing `F` in the monitor.
 
@@ -18,6 +18,7 @@ differs is where the source comes from, and whether you can write it back.
 [Units, slices and volumes](#units-slices-and-volumes) ·
 [The partition table (MBR) and labels](#the-partition-table-mbr-and-labels) ·
 [Common jobs: CamelFORTH standalone](#common-jobs-camelforth-standalone) ·
+[Common jobs: CamelFORTH from RomWBW](#common-jobs-camelforth-from-romwbw) ·
 [Common jobs: CamelFORTH under CP/M](#common-jobs-camelforth-under-cpm) ·
 [Common jobs: the SSP monitor](#common-jobs-the-ssp-monitor) ·
 [A library: many files in one](#a-library-many-files-in-one) ·
@@ -56,17 +57,20 @@ what to load from the index: [A library: many files in one](#a-library-many-file
 
 ## Which Forth has what
 
-| | CamelFORTH standalone | CamelFORTH under CP/M | SSP monitor (Mecrisp) |
-|---|---|---|---|
-| Source comes from | RAM disk, disk image, SD card | one CP/M file | one file picked in the OSD |
-| Block numbers | yes | yes | yes |
-| Classic 64 × 16 blocks: `LOAD` `THRU` `LIST` | yes | yes | yes |
-| Text lines: `LOADT` `LISTT` | yes | yes | yes |
-| Units | 0, 1 and 2 | only 0 | none |
-| Slices and labels | on units 1 and 2 | no | no |
-| Partition table (MBR) | on units 1 and 2 | no | no |
-| Writing: `UPDATE` `FLUSH` | yes | yes | no, read only |
-| Ready to use | after `0 LOAD 1 LOAD blocks` | after `0 LOAD 1 LOAD blocks` | always |
+| | CamelFORTH standalone | CamelFORTH from RomWBW | CamelFORTH under CP/M | SSP monitor (Mecrisp) |
+|---|---|---|---|---|
+| Source comes from | RAM disk, disk image, SD card | library in the ROM, disk image, SD card, RAM disk | one CP/M file | one file picked in the OSD |
+| Block numbers | yes | yes | yes | yes |
+| Classic 64 × 16 blocks: `LOAD` `THRU` `LIST` | yes | yes | yes | yes |
+| Text lines: `LOADT` `LISTT` | yes | yes | yes | yes |
+| Units | 0, 1 and 2 | 0, 1, 2 and 3 | only 0 | none |
+| Slices and labels | on units 1 and 2 | on units 1 and 2 | no | no |
+| Partition table (MBR) | on units 1 and 2 | on units 1 and 2 | no | no |
+| Writing: `UPDATE` `FLUSH` | yes | yes, but not on unit 0 | yes | no, read only |
+| Ready to use | after `0 LOAD 1 LOAD blocks` | always | after `0 LOAD 1 LOAD blocks` | always |
+
+*From RomWBW* means the CamelFORTH in RomWBW's ROM: `F` in its boot menu. A disk written
+by one version can be read by the other.
 
 If you only use the monitor, you can skip everything below about units, slices and
 partition tables: it has one file, and block numbers count from the start of it.
@@ -193,8 +197,8 @@ other source, up to four levels deep.
 
 ## Units, slices and volumes
 
-*Standalone CamelFORTH. Under CP/M there is only unit 0, and the monitor has none of
-this.*
+*CamelFORTH, standalone or from RomWBW. Under CP/M there is only unit 0, and the monitor
+has none of this.*
 
 A disk can be very large, while a block number only goes so far. So storage is divided
 in steps:
@@ -206,6 +210,9 @@ in steps:
   | 0 | the RAM disk, filled from `forth.ram` | not divided: one volume of 8192 blocks |
   | 1 | the image mounted with **SD card image** (`forth.img`) | a disk with slices |
   | 2 | the SD card in the I/O board's socket | a disk with slices |
+
+  In the CamelFORTH from RomWBW, units 1 and 2 are the same, but the RAM disk is
+  **unit 3**, and unit 0 is the library in the ROM: text, and read only.
 
 - A **slice** is an 8 MB piece of a disk: 8192 blocks, numbered 0 to 8191. Slices are
   numbered from 0 too.
@@ -251,7 +258,7 @@ unsaved changes, and `FLUSH` still puts each block where it came from.
 
 ## The partition table (MBR) and labels
 
-*Only disks: units 1 and 2 of standalone CamelFORTH.*
+*Only disks: units 1 and 2 of CamelFORTH, standalone or from RomWBW.*
 
 The first sector of a disk, the **MBR** (master boot record), holds a table of up to
 four **partitions**: which part of the disk belongs to whom. Forth keeps to one
@@ -297,11 +304,11 @@ number. Nothing changes it for you; `forthdisk.py gen` or `GEN!` sets it.
 
 ### Where each idea applies
 
-| | RAM disk (unit 0) | Image or SD card (units 1, 2) | CP/M block file | SSP source file |
+| | RAM disk (unit 0; from RomWBW, unit 3) | Image or SD card (units 1, 2) | CP/M block file | SSP source file |
 |---|---|---|---|---|
 | Block number | 0-8191 | 0-8191 in each slice | 0 to the end of the file | 0 to the end of the file |
 | Slice | always 0 | yes | always 0 | - |
-| `VOLUME` | `0 0 VOLUME` | `slice unit VOLUME` | not needed | - |
+| `VOLUME` | `0 0 VOLUME`, or `0 3 VOLUME` | `slice unit VOLUME` | not needed | - |
 | Label | - | one per slice | - (the file has a name) | - (the file has a name) |
 | Partition table | - | yes | - | - |
 
@@ -427,6 +434,60 @@ python3 forthdisk.py copy forth.img backup.img          # the whole Forth partit
 NUL and padding at the end. For `copy`, the destination must already exist and have a
 partition table; `create` makes one, with at least as many slices as the original.
 
+## Common jobs: CamelFORTH from RomWBW
+
+Press `F` in RomWBW's boot menu. The block system is ready when `ok` appears, so leave
+out `0 LOAD 1 LOAD blocks`. Everything under
+[CamelFORTH standalone](#common-jobs-camelforth-standalone) works in the same way on
+units 1 and 2; this is what differs.
+
+### Use your Forth disk
+
+The image mounted for RomWBW, such as `hd1k_all.img`, normally has no Forth partition.
+Pick `forth.img` with **SD card image** instead; you can do that while Forth is running.
+Then:
+
+```forth
+1 MOUNT                 \ look at the image that is mounted now
+0 1 VOLUME .SLICES
+```
+
+Before you go back to CP/M from that disk, `FLUSH` and mount the RomWBW image again.
+
+### Load the tools
+
+```forth
+0 LISTT                 \ what is in the ROM's library
+screen                  \ the full-screen editor
+```
+
+`see`, `disasm`, `editor`, `screen`, `timing`, `mmu` and `help` find the library
+themselves, so they work whichever volume you are on, and leave you there.
+
+You can't change unit 0. If you `UPDATE` one of its blocks by mistake, `FLUSH` says
+`BLOCK WRITE FAILED`; `EMPTY-BUFFERS` throws away the change, and any others that have
+not been written yet.
+
+### Use the RAM disk
+
+Load a file such as `forth.ram` with **8MB Disk Image**, and select unit 3:
+
+```forth
+0 3 VOLUME
+27 LIST
+```
+
+The quick reference in blocks 3 and 4 of `forth.ram` is for the standalone version, whose
+unit numbers differ. Here, type `help` instead.
+
+To copy from it to your disk, the word is as before, but for the unit:
+
+```forth
+: SAVE-BLOCK ( from to -- ) SWAP 0 3 VOLUME BLOCK
+  SWAP 0 1 VOLUME BUFFER  1024 CMOVE UPDATE ;
+27 100 SAVE-BLOCK  FLUSH      \ RAM disk block 27 -> block 100, slice 0, unit 1
+```
+
 ## Common jobs: CamelFORTH under CP/M
 
 Here the blocks are one ordinary CP/M file. There are no slices, labels or partition
@@ -526,7 +587,7 @@ python3 mkforthlib.py -o tools.fth greet.fth dos.fth
 | CamelFORTH, its own disk | `-o tools.img --image` | OSD → **SD card image**; `0 1 VOLUME`, `0 LISTT` |
 | CamelFORTH, a slice of your disk | `-o tools.fth`, then `forthdisk.py put` | `1 1 VOLUME`, `0 LISTT` |
 | CamelFORTH under CP/M | `-o work.blk --after forth.ram` | `CAMEL80CPM WORK.BLK`; `256 LISTT` |
-| CamelFORTH, the RAM disk | `-o work.ram --after forth.ram` | OSD → **8MB Disk Image**; `256 LISTT` |
+| CamelFORTH, the RAM disk | `-o work.ram --after forth.ram` | OSD → **8MB Disk Image**; `256 LISTT`. From RomWBW, `0 3 VOLUME` first |
 
 **As its own disk.** `--image` makes a complete Forth disk with one slice, labelled with
 the file's name. Only one image can be mounted at a time, so it takes the place of
@@ -550,8 +611,8 @@ slice, so give the library a slice of its own.
 
 **After the block library.** `--after forth.ram` makes one file with the standard blocks
 first and your library behind them, which is what CamelFORTH under CP/M needs, and it
-saves changing volume on the standalone kernel. The index is then at block 256, and its
-numbers already allow for that (`257 LOADT`). The script prints where it put the index.
+saves changing volume on the standalone kernel (from RomWBW, select unit 3). The index is
+then at block 256, and its numbers already allow for that (`257 LOADT`). The script prints where it put the index.
 
 ### Loading a set at once
 
@@ -588,12 +649,13 @@ of each.
 | `dup?`, `loadt?` | CamelFORTH doesn't know the word | check the case: `DUP`, `LOADT` |
 | `RS?` or another cut-off word, after `screen` or `see` | the library's block numbers were read from your own disk | `0 0 VOLUME`, then try again |
 | `VOLUME?`, `LOADT?` | the block system isn't loaded | `0 LOAD 1 LOAD blocks` |
+| `FORTH.LIB is not on the ROM disk.` | CamelFORTH from RomWBW started without its library, so it has only the kernel's words | use the `MRZ80_std.rom` of the distribution |
 | `LINE TOO LONG` | a line over 255 characters, or a classic block read as text | shorten it, or use `LOAD` |
 | `BLOCK OUTSIDE FILE` | the load starts past the end of the volume or file | check the number, the base and `VOL.` or `file-info` |
 | `BLOCK OUTSIDE VOLUME` | `BLOCK` or `BUFFER` past the end | the same |
 | `NO FILE` in `file-info` | no SSP source file is loaded | pick one in the OSD |
 | `DISK READ FAILED` | no image is mounted, no card is in the socket, or the read went past the card's end | mount the image or check the card. A card you have just put in takes a moment to be ready, so try again |
-| `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the card or image did not take the block: nothing mounted, a read-only image, or a card that is failing or write protected | a changed block stays in its buffer, so fix the cause and `FLUSH` again. If a card keeps doing it, copy off what you need and replace the card |
+| `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the card or image did not take the block: nothing mounted, a read-only image, unit 0 of the CamelFORTH from RomWBW, or a card that is failing or write protected | a changed block stays in its buffer, so fix the cause and `FLUSH` again. If a card keeps doing it, copy off what you need and replace the card |
 | `NO MBR` | the disk has no partition table | see [Preparing a disk](#preparing-a-disk) |
 | `NO FORTH PARTITION` | there is a table, but nothing in it for Forth | `n u MKPART`, then `u FORMAT` |
 | `NOT FORMATTED` | the Forth partition is new | `u FORMAT` |

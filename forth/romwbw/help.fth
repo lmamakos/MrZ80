@@ -1,0 +1,24 @@
+\ packages and storage words, shown by the word help
+\
+\ Load a package by name:
+\   see        SEE a word's definition
+\   disasm     addr n DISASM, Z-80 disassembler
+\   editor     line editor for blocks: n LIST, P DL CP MV L >> <<
+\   screen     full-screen block editor: n EDIT
+\   timing     MS@ US@ timed utimed times
+\   mmu        mmu. shows the MMU registers
+\ 0 LISTT      lists the library's files and their blocks
+\ bye          back to the RomWBW boot loader
+\
+\ Storage units:  0 FORTH.LIB (read only)  1 mounted image
+\                 2 SD card                3 RAM disk (forth.ram)
+\ .UNITS            each unit: kind, sectors, slices
+\ u MOUNT           (re)read unit u's MBR and Forth partition
+\ s u VOLUME        use slice s of unit u     0 3 VOLUME RAM disk
+\ 0 0 VOLUME        back to FORTH.LIB
+\ VOL.  .SLICES     the current volume; slices of its unit
+\ n LIST  n LOAD  a b THRU       16 x 64 blocks
+\ n LISTT  n LOADT               text, ending at a NUL
+\ UPDATE FLUSH EMPTY-BUFFERS     mark changed, write all, discard
+\
+\ Preparing a disk:  u NEWMBR  n u MKPART  u FORMAT  u .PARTS

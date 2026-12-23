@@ -26,6 +26,32 @@ Configuration is RomWBW's usual cascade: `cfg_MASTER.asm` defines every setting,
 `MRZ80_debug.asm` are the builds. Override with `.SET` in a config file, never
 by editing the master.
 
+`make romwbw` in this repository builds both ROMs, after copying the current CamelFORTH
+into the RomWBW tree.
+
+### CamelFORTH in the ROM
+
+The MrZ80 ROMs have their own CamelFORTH on the boot loader's `F` key
+([`forth/README.md`](../forth/README.md), "The RomWBW version"). Other platforms' ROMs do
+not change.
+
+- The kernel, `camel80wbw.bin`, is at the end of ROM bank 3 (`FTM_xxx` in `layout.inc`,
+  10 KB reserved, checked by the HBIOS `Makefile`). `romldr.asm` points the `F` entry
+  there when `PLATFORM` is `PLT_MRZ80`; the loader copies all 10 KB to `0200h` and jumps
+  there. RomWBW's own CamelForth is still in bank 2, where the layout is shared by all
+  platforms, but nothing starts it.
+- The ROM disk is `rom384_mrz80.dat` instead of `rom384_wbw.dat`: without `FDU.COM` and
+  `FLASH.COM`, and with `FORTH.LIB`, 33 KB, copied last so that it is in one piece.
+  `chkdisk.py` stops the build if it is not. About 12 KB is free.
+- Both files, committed in `Source/Forth/MrZ80/`, come from this repository. After
+  changing them here, `make romwbw` (or `make -C forth wbw-install`) copies them.
+
+`tools/wbwsim.py` boots a ROM image in an emulator with the MrZ80's MMU, consoles, timer
+interrupt, clock and disk devices, and types at it:
+`tools/wbwsim.py -e f -e '1 2 + .'`. `forth/romwbw/wbw_check.py` uses it to test the
+standard ROM. The debug ROM works too, but its trace messages do not match what
+the check expects.
+
 ## Memory
 
 | | |

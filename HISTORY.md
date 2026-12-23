@@ -5314,3 +5314,25 @@ Tests: `forth/console_check.py` (z80sim, which now models input on the video ter
 `sim/run_forth.sh` (T80 under GHDL, answering the question on the serial port). That
 bench's line `B4` needed 54 to 59 million clocks and the bench stops at 40 million, so
 its last two lines never finished; `B4` now loops 30,000 times instead of 300,000.
+
+---
+
+## CamelFORTH in the RomWBW ROM (2026-12-23)
+
+`F` in RomWBW's boot loader started the old CamelForth that RomWBW ships: no blocks, no
+disks. The MrZ80 ROMs now start a build of our kernel that uses HBIOS
+(`forth/plat-hbios.azm`), with a library on the ROM disk.
+
+- A 1 MB ROM was considered for the library and rejected (owner): it moves the RAM banks
+  and gains nothing the RAM disk does not already give. The essential words fit in the
+  384 KB ROM disk as text without comments, once `FDU.COM` and `FLASH.COM` are left out.
+- The kernel did not fit RomWBW's slot in ROM bank 2, whose layout is shared by all
+  platforms, so it has a new one at the end of bank 3. ROMs of other platforms stay
+  byte-identical (checked with `RCZ80_std.rom`).
+- The kernel reads the CP/M directory of the ROM disk only to find where `FORTH.LIB`
+  starts, and relies on the file being in one piece. The build puts it last and checks.
+- The RAM disk is the one device not reached through HBIOS, which cannot address it.
+
+Tests: `tools/wbwsim.py`, new, boots the real ROM in the Z-80 emulator with the MMU and
+interrupts; `forth/romwbw/wbw_check.py` runs eight groups on it, among them the storage
+scenario, which must match the bare-metal kernel. Not yet run on the board.

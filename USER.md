@@ -509,7 +509,7 @@ Resets; like the boot image it is sticky.
 **RomWBW** (Wayne Warthen's ROM firmware + HBIOS driver layer) is the
 machine's primary target: one firmware image multi-boots a family of Z-80
 operating systems — **CP/M 2.2 and CP/M 3.0**, ZSDOS, the Z-System/ZPM3
-environment, a bundled CamelFORTH, and others such as QP/M.
+environment, a bundled CamelFORTH (§9.3), and others such as QP/M.
 
 - The MrZ80 image is `MRZ80_std.rom` (512 KB: HBIOS banks plus a 384 KB ROM
   disk). Pick it with **Boot Rom Image**, or start the `MrZ80` launcher (§3.2).
@@ -541,6 +541,9 @@ units it found and waits at its loader prompt, `Boot [H=Help]:`.
 Once an OS is up, RomWBW's `ASSIGN` command (no arguments) shows which drive
 letter is which disk unit and slice. `ASSIGN D:=MRZ80SD0:2` maps drive `D:`
 to slice 2 of the mounted image.
+
+**Forth without a disk.** `F` at the loader prompt starts CamelFORTH from the ROM,
+with its library: see [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
 
 ### 9.2 The MrZ80 utilities disk: MZINFO, ringtones and music
 
@@ -700,7 +703,7 @@ plays them together as separate voices; when typing tunes in, put `|` between th
 
 ### 9.3 CamelFORTH (standalone and under CP/M)
 
-The core ships a port of the classic **CamelFORTH** for the Z-80. It runs two
+The core ships a port of the classic **CamelFORTH** for the Z-80. It runs three
 ways from the same dictionary:
 
 - **Standalone, bare metal** — a bootable `.BIN` with no OS: direct console
@@ -717,9 +720,12 @@ ways from the same dictionary:
   CP/M 2.2 or CP/M 3 program. Its blocks are a file:
   `CAMEL80CPM B:WORK.BLK` uses `WORK.BLK` on drive B, and with no name it
   opens `FORTH.BLK` on the current drive. `bye` returns to CP/M.
+- **From RomWBW's boot menu** — `F` at the loader prompt. It is in the ROM with its
+  library, so there is nothing to mount or load:
+  [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
 
-The easy way in is the `MrZ80-CamelFORTH` launcher, which loads everything. To do
-it by hand, load the block library, `forth.ram`, with **8MB Disk Image**, then pick
+The easy way into the standalone one is the `MrZ80-CamelFORTH` launcher, which loads
+everything. To do it by hand, load the block library, `forth.ram`, with **8MB Disk Image**, then pick
 a kernel with **Boot Rom Image**.
 
 The standalone kernel starts by asking which console to use, on the serial port and
@@ -733,7 +739,8 @@ With no answer in 10 seconds it is the serial port.
 The one you press the key on becomes the console, and the other shows a line saying
 which was chosen. Other keys are ignored. To change over later, type `1 CONSOLE` for
 the video terminal or `0 CONSOLE` for the serial port. `bye` restarts the kernel and
-asks again. (Under CP/M, Forth uses CP/M's console and does not ask.)
+asks again. (Under CP/M, Forth uses CP/M's console and does not ask. RomWBW's Forth
+is described [below](#camelforth-in-the-romwbw-rom).)
 
 You are now at the Forth prompt. Type:
 
@@ -776,7 +783,8 @@ the storage units are:
 | 1 | the disk image mounted as the image block device | a disk; the CamelFORTH launcher mounts `forth.img` |
 | 2 | the SD card | a disk |
 
-Under CP/M there is one unit, 0: the block file.
+Under CP/M there is one unit, 0: the block file. RomWBW's Forth numbers its units
+differently; see [below](#camelforth-in-the-romwbw-rom).
 
 A disk keeps Forth data in a partition of its own, so the same card or image
 can also carry RomWBW and CP/M. The partition is divided into **slices** of
@@ -839,6 +847,44 @@ HITS @ .        \ 0
 disasm          \ load the disassembler
 HEX 0 4 DISASM  \ disassemble four instructions from 0
 ```
+
+#### CamelFORTH in the RomWBW ROM
+
+`MRZ80_std.rom` contains CamelFORTH and its library, so it needs no disk and no
+`forth.ram`. Press `F` at RomWBW's `Boot [H=Help]:` prompt. It uses the console the
+boot loader is on, and takes ten to fifteen seconds to compile the library:
+
+```
+Loading Forth...
+Z80 CamelForth v1.02, MrZ80 RomWBW
+Loading FORTH.LIB .. done (help lists what is in it)
+```
+
+The utility words, `CASE` and the block system are then ready; there is no
+`0 LOAD 1 LOAD blocks` to type. `bye` returns to the boot loader. The other tools
+load by name, as above, from the ROM: `see`, `disasm`, `screen`, and also `editor`
+(the line editor), `timing` (`MS@`, `US@`, `timed`, `utimed`, `times`) and `mmu`.
+`help` shows this list. Benchmarks and `LIFE` are not in the ROM.
+
+The storage units are:
+
+| Unit | Device | |
+|------|--------|---|
+| 0 | `FORTH.LIB`, a file on RomWBW's ROM disk | text, read only; `0 LISTT` shows what is in it |
+| 1 | the disk image mounted as the image block device | a disk |
+| 2 | the SD card | a disk |
+| 3 | the RAM disk (`forth.ram`) | a single volume, 8192 blocks |
+
+So `0 3 VOLUME` selects the block library in the RAM disk, if you have loaded one, and
+`0 0 VOLUME` goes back to the ROM.
+
+`MS@` counts RomWBW's timer ticks here, so it moves in steps of 20 ms; `US@` is as
+precise as on the standalone kernel. The words `API`, `P@`, `P!`, `D.` and `M*/` of
+the Forth that RomWBW normally comes with are there as well.
+
+To make room for the library, the ROM disk of the MrZ80 ROM leaves out `FDU.COM` and
+`FLASH.COM`, which test floppy drives and program flash chips: hardware the MrZ80
+does not have.
 
 ### 9.4 Legacy BASIC (basmon)
 

@@ -1,0 +1,604 @@
+; plat-hbios.azm -- CamelFORTH platform: a RomWBW ROM application
+;
+; The RomWBW boot loader copies the kernel from ROM to 0200h of the
+; user bank and jumps to it.  Page 0 (the HBIOS entry at 0008h, the
+; interrupt vector at 0038h) and the top of memory belong to HBIOS.
+;
+; All I/O is by HBIOS calls, with one exception: the MrZ80's 8 MB RAM
+; disk is outside the memory HBIOS can address, so unit 3 reads it
+; through the MMU's direct-access port (ramdisk.azm).
+;
+; The words that other platforms load from blocks are in FORTH.LIB, a
+; file of text on the RomWBW ROM disk (forth/romwbw/mklib.py makes it).
+; COLD compiles its first part.  Included twice by camel80.azm; see the
+; platform contract there.
+
+ IF PLATSECT EQ 1
+; ==================================================================
+; Origin and end of RAM
+; ==================================================================
+        TITLE  CAMEL80 FORTH (ROMWBW)
+        ASEG
+        ORG 0200H
+        JP RESET
+
+; HBIOS keeps its proxy and stacks at the top of memory, FE00h and up.
+memtop  MACRO
+        ld hl,0FD00h
+        ENDM
+
+ ENDIF ; PLATSECT 1
+
+ IF PLATSECT EQ 2
+; ==================================================================
+; HBIOS calls
+; ==================================================================
+; RST 08 with the function in B and the unit in C; the status returns
+; in A, 0 = success.  HBIOS keeps IX, IY and the alternate registers,
+; so only BC (top of stack) and DE (IP) need saving here.
+
+CIOIN   EQU 00h             ; character input, output, input status
+CIOOUT  EQU 01h
+CIOIST  EQU 02h
+DIOSEEK EQU 12h             ; disk: seek, read, write, device, media,
+DIOREAD EQU 13h             ; capacity
+DIOWRIT EQU 14h
+DIODEV  EQU 17h
+DIOMED  EQU 18h
+DIOCAP  EQU 1Ah
+SYSRES  EQU 0F0h            ; reset
+SYSGBNK EQU 0F3h            ; get bank
+SYSGET  EQU 0F8h
+CONUNIT EQU 80h             ; the console, whichever unit that is
+
+HBMD    EQU 00h             ; device types: memory disk,
+HBMRZ   EQU 13h             ; MrZ80 image (0) and SD card (1)
+HBROM   EQU 4               ; media type of a ROM disk
+
+;Z API  hl de bc n -- hl de bc af    HBIOS call RST n (8)
+;   As in the Forth that RomWBW is supplied with; n is not used.
+    head API,3,'API',docode
+        exx
+        pop bc
+        pop de
+        pop hl
+        rst 8
+        push hl
+        push de
+        push bc
+        exx
+        push af
+        pop bc
+        next
+
+; ==================================================================
+; Console: the one the boot loader was using
+; ==================================================================
+
+;C EMIT     c --    output character to console
+    head EMIT,4,'EMIT',docode
+        push de
+        ld e,c
+        ld bc,CIOOUT*256+CONUNIT
+        rst 8
+        pop de
+        pop bc
+        next
+
+;X KEY?     -- f    return true if char waiting
+    head querykey,4,'KEY?',docode
+        push bc
+        push de
+        ld bc,CIOIST*256+CONUNIT
+        rst 8
+        pop de
+        ld bc,0
+        or a                ; characters waiting; negative = error
+        jr z,qkey1
+        jp m,qkey1
+        dec bc
+qkey1:  next
+
+;C KEY      -- c    get character from keyboard
+    head KEY,3,'KEY',docode
+        push bc
+        push de
+        ld bc,CIOIN*256+CONUNIT
+        rst 8
+        ld c,e
+        ld b,0
+        pop de
+        next
+
+;X BYE     i*x --    return to the RomWBW boot loader
+    head bye,3,'bye',docode
+        ld bc,SYSRES*256+1  ; warm start
+        rst 8
+        jp 0
+
+; platputs: print the 0-terminated string at HL
+platputs:
+        ld a,(hl)
+        or a
+        ret z
+        push hl
+        ld e,a
+        ld bc,CIOOUT*256+CONUNIT
+        rst 8
+        pop hl
+        inc hl
+        jr platputs
+
+platexit:
+        ld bc,SYSRES*256+1
+        rst 8
+        jr platexit
+
+; ==================================================================
+; Sectors
+; ==================================================================
+hbbank: DB 0                ; bank Forth runs in: where buffers are
+hbunit: DB 0                ; the transfer: HBIOS disk unit,
+hbfn:   DB 0                ;   DIOREAD or DIOWRIT,
+hbadr:  DW 0                ;   and address
+hbip:   DW 0                ; Forth's IP meanwhile
+
+NOUNIT  EQU 0FFh
+romunit: DB NOUNIT          ; HBIOS units: the ROM disk,
+imgunit: DB NOUNIT          ; the image device,
+sdunit: DB NOUNIT           ; the SD card
+
+; hbsect: move sector DE:HL (an lba below 2^31) as described above.
+; Z set if it worked.  Changes AF, BC, DE, HL.
+; Sector 0 is what MOUNT reads first, so then have HBIOS look at the
+; medium again: an image can be mounted or changed at any time.
+hbsect: ld a,(hbunit)
+        cp NOUNIT
+        jr z,hbsbad
+        bit 7,d
+        ret nz
+        ld a,d
+        or e
+        or h
+        or l
+        jr nz,hbs1
+        push de
+        push hl
+        call hbmed
+        pop hl
+        pop de
+        ret nz
+hbs1:   ld a,d              ; an lba, not cylinder/head/sector
+        or 80h
+        ld d,a
+        ld a,(hbunit)
+        ld c,a
+        ld b,DIOSEEK
+        rst 8
+        or a
+        ret nz
+        ld hl,(hbadr)
+        ld a,(hbbank)
+        ld d,a
+        ld e,1              ; one sector
+        ld bc,(hbunit)      ; C = unit, B = function
+        rst 8
+        or a
+        ret
+hbsbad: or a                ; NZ: A is not zero
+        ret
+
+; hbmed: have HBIOS look at the medium in hbunit; Z set if it is usable.
+hbmed:  ld a,(hbunit)
+        ld c,a
+        ld b,DIOMED
+        ld e,1
+        rst 8
+        or a
+        ret
+
+;Z IMGSEC@  ud addr -- ior   read sector of the mounted image
+;Z IMGSEC!  ud addr -- ior   write sector of the mounted image
+;Z SDSEC@   ud addr -- ior   read sector of the SD card
+;Z SDSEC!   ud addr -- ior   write sector of the SD card
+  head imgsecfetch,7,'IMGSEC@',docode
+        ld a,(imgunit)
+        ld h,DIOREAD
+        jr dksec
+  head imgsecstore,7,'IMGSEC!!',docode
+        ld a,(imgunit)
+        ld h,DIOWRIT
+        jr dksec
+  head sdsecfetch,6,'SDSEC@',docode
+        ld a,(sdunit)
+        ld h,DIOREAD
+        jr dksec
+  head sdsecstore,6,'SDSEC!!',docode
+        ld a,(sdunit)
+        ld h,DIOWRIT
+dksec:  ld l,a
+        ld (hbunit),hl      ; hbunit, hbfn
+        ld (hbadr),bc
+        ld (hbip),de
+        pop de              ; high cell of the sector number
+        pop hl              ; low cell
+hbsec1: call hbsect
+        ld de,(hbip)
+        ld bc,0
+        jr z,hbsec2
+        dec bc
+hbsec2: next
+
+;Z IMGSIZE  -- ud    size of the mounted image in sectors, 0 if none
+;Z SDSIZE   -- ud    size of the SD card in sectors, 0 if none
+  head imgsize,7,'IMGSIZE',docode
+        ld a,(imgunit)
+        jr dksize
+  head sdsize,6,'SDSIZE',docode
+        ld a,(sdunit)
+dksize: push bc
+        push de             ; IP
+        ld (hbunit),a
+        inc a               ; NOUNIT?
+        jr z,dksiz1
+        call hbmed
+        jr nz,dksiz1
+        ld a,(hbunit)
+        ld c,a
+        ld b,DIOCAP
+        rst 8               ; DE:HL = sectors
+        or a
+        jr z,dksiz2
+dksiz1: ld hl,0
+        ld d,h
+        ld e,l
+dksiz2: ld b,d              ; high cell
+        ld c,e
+        pop de
+        push hl             ; low cell
+        next
+
+; ==================================================================
+; FORTH.LIB on the ROM disk
+; ==================================================================
+; The ROM disk is a CP/M disk without boot tracks: a directory of 256
+; entries, then files in 2 KB blocks.  The file must be in one piece
+; (the ROM build checks that), so its first block is all that has to be
+; found; from then on it is read by sector.
+
+libstart: DW 0              ; its first sector on the ROM disk
+libsecs: DW 0               ; its length, 0 if there is no file
+libname: DB 'FORTH   LIB'
+
+; Buffers past the end of the kernel, not in the ROM image.
+RAMBUF  EQU 512+256
+secbuf  EQU enddict-RAMBUF  ; a sector: the directory, then text
+secend  EQU secbuf+512
+txtbuf  EQU secend          ; the line being compiled
+DIRSECS EQU 16
+
+; platinit: find the disk units and FORTH.LIB
+platinit:
+        ld bc,SYSGBNK*256
+        rst 8
+        ld a,c
+        ld (hbbank),a
+        ld bc,SYSGET*256+10h ; number of disk units
+        rst 8
+        ld a,e
+        or a
+        ret z
+        ld b,e
+pinit1: push bc
+        dec b
+        ld c,b              ; from the last unit down to 0
+        push bc
+        ld b,DIODEV         ; D = type, E = number, C = attributes
+        rst 8
+        ld l,c
+        pop bc
+        or a
+        jr nz,pinit4
+        ld a,d
+        cp HBMRZ
+        jr z,pinit3
+        cp HBMD
+        jr nz,pinit4
+        ld a,l
+        and 0Fh
+        cp HBROM
+        jr nz,pinit4
+        ld a,c
+        ld (romunit),a
+        jr pinit4
+pinit3: ld hl,imgunit       ; device 0 the image, 1 the SD card
+        ld d,0
+        add hl,de
+        ld a,e
+        cp 2
+        jr nc,pinit4
+        ld (hl),c
+pinit4: pop bc
+        djnz pinit1
+        ; fall through
+
+; findlib: set libstart and libsecs from the directory
+findlib:
+        ld a,(romunit)
+        ld l,a
+        ld h,DIOREAD
+        ld (hbunit),hl
+        ld hl,secbuf
+        ld (hbadr),hl
+        ld hl,0
+flib1:  push hl
+        ld de,0
+        call hbsect
+        jr nz,flib9
+        ld hl,secbuf
+        ld b,512/32
+flib2:  push bc
+        push hl
+        call flibent
+        pop hl
+        ld de,32
+        add hl,de
+        pop bc
+        djnz flib2
+        pop hl
+        inc hl
+        ld a,l
+        cp DIRSECS
+        jr c,flib1
+        ld hl,(libsecs)     ; so far in records of 128 bytes
+        ld bc,3
+        add hl,bc
+        srl h
+        rr l
+        srl h
+        rr l
+        ld (libsecs),hl
+        ret
+flib9:  pop hl
+        ret
+
+; flibent: look at the directory entry at HL.  A file has one entry for
+; every 32 KB; EX in the last one written and RC give its length.  The
+; entry for the start of the file has EX = 0, or 1 when it is full.
+; The top bits of the name are attributes (the build sets read-only).
+flibent:
+        ld a,(hl)           ; user 0; E5h is an unused entry
+        or a
+        ret nz
+        inc hl
+        ld de,libname
+        ld b,11
+fent1:  ld a,(de)
+        xor (hl)
+        and 7Fh
+        ret nz
+        inc hl
+        inc de
+        djnz fent1
+        ld c,(hl)           ; EX
+        inc hl
+        inc hl
+        inc hl
+        ld e,(hl)           ; RC, 0-128
+        inc hl              ; first block number
+        ld a,c
+        cp 2
+        jr nc,fent2
+        ld l,(hl)
+        ld h,0
+        add hl,hl           ; 4 sectors in a block
+        add hl,hl
+        ld (libstart),hl
+fent2:  ld h,c              ; EX * 128 + RC records
+        ld l,0
+        srl h
+        rr l
+        ld d,0
+        add hl,de
+        ex de,hl
+        ld hl,(libsecs)     ; keep the largest
+        or a
+        sbc hl,de
+        ret nc
+        ld (libsecs),de
+        ret
+
+;Z LIBSEC@  ud addr -- ior   read sector of FORTH.LIB
+  head libsecfetch,7,'LIBSEC@',docode
+        ld (hbadr),bc
+        ld (hbip),de
+        ld a,(romunit)
+        ld l,a
+        ld h,DIOREAD
+        ld (hbunit),hl
+        pop de              ; high cell
+        pop hl              ; low cell
+        ld a,d
+        or e
+        jr nz,libbad
+        call liblba
+        jr nc,libbad
+        jp hbsec1
+;Z LIBSEC!  ud addr -- ior   refuses: the ROM disk cannot be written
+  head libsecstore,7,'LIBSEC!!',docode
+        ld (hbip),de
+        pop hl
+        pop hl
+libbad: ld de,(hbip)
+        ld bc,-1
+        next
+
+; liblba: DE:HL = where sector HL of FORTH.LIB is on the ROM disk;
+; carry clear if the file has no such sector.
+liblba: ld de,(libsecs)
+        or a
+        sbc hl,de
+        ret nc
+        add hl,de
+        ld de,(libstart)
+        add hl,de
+        ld de,0
+        scf
+        ret
+
+;Z LIBSIZE  -- ud    size of FORTH.LIB in sectors, 0 if not found
+  head libsize,7,'LIBSIZE',docode
+        push bc
+        ld hl,(libsecs)
+        push hl
+        ld bc,0
+        next
+
+; ==================================================================
+; Loading text, until the library's own LOADT is there
+; ==================================================================
+; Lines end with LF, the text with a NUL, as for the block system's
+; loader.  This one keeps one position only: loaded text cannot itself
+; load other text with it.
+
+txtsec: DW 0                ; next sector of FORTH.LIB
+txtptr: DW 0                ; next character in secbuf
+
+;Z txtopen  n --     start reading text at block n of FORTH.LIB
+    head TXTOPEN,7,'txtopen',docode
+        ld h,b
+        ld l,c
+        add hl,hl
+        ld (txtsec),hl
+        ld hl,secend        ; nothing read yet
+        ld (txtptr),hl
+        pop bc
+        next
+
+;Z txtline  -- u c   read a line into txtbuf: length, and what ended
+;                    it, LF or 0 (NUL, end of file or a read error)
+    head TXTLINE,7,'txtline',docode
+        push bc
+        push de             ; IP
+        ld hl,(txtptr)
+        ld de,txtbuf
+        ld b,0              ; length; mklib.py allows 255 at most
+txtl1:  ld a,l
+        cp LOW secend
+        jr nz,txtl2
+        ld a,h
+        cp HIGH secend
+        jr nz,txtl2
+        call txtfill
+        ld a,0
+        jr nc,txtl3
+txtl2:  ld a,(hl)
+        inc hl
+        cp 0Ah
+        jr z,txtl3
+        or a
+        jr z,txtl3
+        ld (de),a
+        inc de
+        inc b
+        jr txtl1
+txtl3:  ld (txtptr),hl
+        pop de
+        ld l,b
+        ld h,0
+        push hl
+        ld c,a
+        ld b,0
+        next
+
+; txtfill: the next sector to secbuf, HL = secbuf; carry clear if there
+; is none.  Keeps BC and DE.
+txtfill:
+        push bc
+        push de
+        ld hl,secbuf
+        ld (hbadr),hl
+        ld a,(romunit)
+        ld l,a
+        ld h,DIOREAD
+        ld (hbunit),hl
+        ld hl,(txtsec)
+        call liblba
+        jr nc,txtf1
+        call hbsect
+        jr nz,txtf1         ; carry is clear
+        ld hl,(txtsec)
+        inc hl
+        ld (txtsec),hl
+        scf
+txtf1:  ld hl,secbuf
+        pop de
+        pop bc
+        ret
+
+;Z txtnum   -- a-addr   number of the line being compiled
+    head TXTNUM,6,'txtnum',dovar
+        DW 0
+
+;Z (loadt)  --       compile lines up to a NUL
+;   BEGIN  1 txtnum +!  txtline >R  txtbuf SWAP EVALUATE  R> 0= UNTIL ;
+    head XLOADT,7,'(loadt)',docolon
+XLDT1:  DW LIT,1,TXTNUM,PLUSSTORE
+        DW TXTLINE,TOR,LIT,txtbuf,SWOP,EVALUATE
+        DW RFROM,ZEROEQUAL,qbranch,XLDT1
+        DW EXIT
+
+;C LOADT    i*x n -- j*x    compile the text at block n of FORTH.LIB
+;   txtopen  0 txtnum !  ['] (loadt) CATCH ?DUP IF
+;       ." in line " txtnum @ . CR  THROW THEN ;
+    head LOADT,5,'LOADT',docolon
+        DW TXTOPEN,LIT,0,TXTNUM,STORE
+        DW LIT,XLOADT,CATCH,QDUP,qbranch,LOADT1
+        DW XSQUOTE
+        DB 8,'in line '
+        DW TYPE,TXTNUM,FETCH,DOT,CR,THROW
+LOADT1: DW EXIT
+
+;X INIT     --       compile the first file of the library, block 1
+    head INIT,4,'INIT',docolon
+        DW LIBSIZE,DROP,qbranch,INIT1
+        DW XSQUOTE
+        DB 21,'Loading FORTH.LIB .. '
+        DW TYPE,LIT,1,LOADT,XSQUOTE
+        DB 31,'done (help lists what is in it)'
+        DW TYPE,CR,EXIT
+INIT1:  DW XSQUOTE
+        DB 33,'FORTH.LIB is not on the ROM disk.'
+        DW TYPE,CR,EXIT
+
+; ==================================================================
+; The RAM disk, the storage units, sign-on
+; ==================================================================
+        INCLUDE ramdisk.azm
+
+;Z DEVICES  -- addr n   storage units: n entries of read xt,
+;                       write xt, size xt, kind (forth/storage)
+;   0 FORTH.LIB (the boot unit), 1 the image device, 2 the SD card,
+;   3 the RAM disk
+    head DEVICES,7,'DEVICES',docode
+        push bc
+        ld hl,devtab
+        push hl
+        ld bc,4
+        next
+devtab: DW libsecfetch,libsecstore,libsize,1
+        DW imgsecfetch,imgsecstore,imgsize,2
+        DW sdsecfetch,sdsecstore,sdsize,2
+        DW rdsecfetch,rdsecstore,rdsize,1
+
+;Z platcold  --        platform start-up run by COLD (nothing here)
+    head PLATCOLD,8,'platcold',docolon
+        DW EXIT
+
+;Z banner    -- c-addr u    sign-on text
+    head BANNER,6,'banner',docolon
+        DW XSQUOTE
+        DB 38,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 RomWBW',0Dh,0Ah
+        DW EXIT
+
+ ENDIF ; PLATSECT 2

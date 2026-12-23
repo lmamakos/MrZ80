@@ -742,7 +742,10 @@ QUIT0:  DW LATEST,FETCH,CFETCH,LIT,80H,aAND,qbranch,QUIT1
         DW FETCH,LATEST,STORE
 QUIT1:  DW L0,LP,STORE
         DW R0,RPSTORE,LIT,0,STATE,STORE
-        DW LIT,0,HANDLER,STORE,LIT,0,LDDEPTH,STORE
+        DW LIT,0,HANDLER,STORE
+    IFNDEF HBIOS
+        DW LIT,0,LDDEPTH,STORE
+    ENDIF
 QUIT2:  DW TIB,DUP,TIBSIZE,ACCEPT,SPACE
         DW LIT,INTERPRET,CATCH,QDUP,qbranch,QUIT3
         DW DOTERROR,S0,SPSTORE,branch,QUIT0
@@ -1163,6 +1166,7 @@ WDS1:   DW DUP,COUNT,TYPE,SPACE,NFATOLFA,FETCH
 DOTS1:  DW II,FETCH,UDOT,LIT,-2,XPLUSLOOP,DOTS1
 DOTS2:  DW EXIT
 
+    IFNDEF HBIOS
 ; BOOTSTRAP LOAD ================================
 ; Until the block system (forth/storage, loaded from blocks) is
 ; in place, LOAD reads the boot unit directly through the
@@ -1236,6 +1240,7 @@ LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
 ;X INIT     --          load blocks 0 and 1 of the boot unit
     head INIT,4,'INIT',docolon
         DW LIT,0,LOAD,LIT,1,LOAD,EXIT
+    ENDIF ; HBIOS
 
 ; STARTUP =======================================
 
@@ -1249,6 +1254,9 @@ LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
         DW PLATCOLD
         DW BANNER,TYPE
         DW LIT,0,HANDLER,STORE   ; no CATCH frame yet (also after RST 0)
+    IFDEF HBIOS
+        DW INIT        ; load the library from the ROM disk
+    ENDIF
 	DW ABORT       ; ABORT never returns
 	DW XSQUOTE
 	DB 26,  13,10,10,'COLD: ABORT returned!',13,10
@@ -1257,4 +1265,7 @@ LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
 ;Z HALT   --    halt the CPU
     head DOHALT,4,'HALT',docode
        HALT
+    IFDEF HBIOS
+       jr DOHALT       ; the timer interrupt ends a HALT
+    ENDIF
        

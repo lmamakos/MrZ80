@@ -21,11 +21,12 @@ contract a platform file meets is in the comment above the include.
 |-------|---------------|---------|
 | `camel80.bin`, `camelf.bin` | `plat-boot.azm` | bare metal at 0000h: serial or video console, chosen at start-up; RAM disk, image device (90h) and SD card (88h) |
 | `camel80cpm.com` (`-D CPM`) | `plat-cpm.azm` | a CP/M 2.2 or 3 program: BIOS console; one block file, named on the command line or `FORTH.BLK` |
+| `camel80wbw.bin` (`-D HBIOS`) | `plat-hbios.azm` | a RomWBW ROM application at 0200h: HBIOS console and disks; its library is text on the ROM disk |
 
-`make` builds all three.  Each platform's `DEVICES` table lists its
+`make` builds all four.  Each platform's `DEVICES` table lists its
 storage units, unit 0 being the one blocks 0 and 1 are loaded from.
 
-Start-up is the same everywhere: `0 LOAD 1 LOAD` (or `INIT`) loads the
+Start-up is the same on bare metal and CP/M: `0 LOAD 1 LOAD` (or `INIT`) loads the
 bootstrap words, then `blocks` loads the block system (`forth/storage`)
 and a simple line editor.  The larger tools load when you ask for them:
 `screen` (full-screen editor), `see` (decompiler) and `disasm`
@@ -35,6 +36,26 @@ The bare-metal kernel prints its start-up messages on both consoles and uses
 the one that sends a space or a carriage return first, or the serial port
 after ten seconds.  A script that boots it must answer, or wait.
 `console_check.py` tests this in the emulator.
+
+
+## The RomWBW version
+
+The kernel and its library `FORTH.LIB` are part of the MrZ80's RomWBW ROM.
+
+- `plat-hbios.azm` has no bootstrap `LOAD` of blocks.  At start-up it finds
+  `FORTH.LIB` in the directory of the ROM disk (a CP/M disk, read only) and
+  `INIT` compiles the text at its block 1.  The file must be in one piece.
+- `romwbw/mklib.py` makes `FORTH.LIB` from the same block sources as
+  `forth.blk`, without comments, plus the files in `romwbw/`.  To add a
+  package, add it to `PACKAGES` there; the loader word of that name is made
+  for you.  About 12 KB is free on the ROM disk.
+- Everything goes through HBIOS except the RAM disk (`ramdisk.azm`), which is
+  outside the memory HBIOS can address, and the microsecond timer.
+- Interrupts stay on, and page 0 and everything from FE00h up belong to HBIOS.
+- `make wbw-install` copies both files to the RomWBW tree, and `make romwbw` in
+  the project's top directory does that and builds the ROMs.
+- `romwbw/wbw_check.py` boots the finished standard ROM in `../tools/wbwsim.py`
+  and tests all of this in a few seconds.
 
 
 ## Storage

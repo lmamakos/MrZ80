@@ -318,7 +318,10 @@ are not specified by the ANS document; others are useful functions.
 
 ## Platform words
 
-Console words (`EMIT`, `KEY`, `KEY?`, `bye`) come from the platform file. The
+Console words (`EMIT`, `KEY`, `KEY?`, `bye`) come from the platform file.
+
+The table says which kernel has a word: *standalone*, *CP/M*, or *RomWBW* for the one in
+the MrZ80's RomWBW ROM ([`USER.md`](../USER.md) §9.3). The
 standalone kernel also has:
 
 | Word | Stack Effect | Description |
@@ -330,14 +333,31 @@ These are the storage drivers each platform provides. A sector driver moves one
 
 | Word | Stack Effect | Platform | Description |
 |------|--------------|----------|-------------|
-| `RDSEC@` `RDSEC!` | `ud addr -- ior` | standalone | RAM-disk sector |
-| `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone | sector of the mounted disk image (ports 90h-97h); `ior` is 0 if it worked |
-| `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone | sector of the SD card (ports 88h-8Fh); `SDSEC!` waits until the card has stored it |
-| `IMGSIZE` | `-- ud` | standalone | sectors in the mounted image, 0 if none |
-| `SDSIZE` | `-- ud` | standalone | sectors on the SD card, 0 if there is no card or its size is unknown |
-| `RDSIZE` | `-- ud` | standalone | sectors in the RAM disk |
+| `RDSEC@` `RDSEC!` | `ud addr -- ior` | standalone, RomWBW | RAM-disk sector |
+| `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone, RomWBW | sector of the mounted disk image (ports 90h-97h); `ior` is 0 if it worked |
+| `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone, RomWBW | sector of the SD card (ports 88h-8Fh); `SDSEC!` waits until the card has stored it |
+| `IMGSIZE` | `-- ud` | standalone, RomWBW | sectors in the mounted image, 0 if none |
+| `SDSIZE` | `-- ud` | standalone, RomWBW | sectors on the SD card, 0 if there is no card or its size is unknown |
+| `RDSIZE` | `-- ud` | standalone, RomWBW | sectors in the RAM disk |
 | `CPMSEC@` `CPMSEC!` | `ud addr -- ior` | CP/M | sector of the block file |
 | `CPMSIZE` | `-- ud` | CP/M | sectors in the block file |
+| `LIBSEC@` `LIBSEC!` | `ud addr -- ior` | RomWBW | sector of `FORTH.LIB`; `LIBSEC!` always fails |
+| `LIBSIZE` | `-- ud` | RomWBW | sectors in `FORTH.LIB`, 0 if it was not found |
+
+The RomWBW kernel and its library also have these. The library is compiled when the
+kernel starts, so the words of "Basics", "`CASE` and stack words" and "The block system"
+below are there at once.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `API` | `hl de bc n -- hl de bc af` | Call HBIOS with these registers; n is not used (8 by custom) |
+| `P@` `P!` | `port -- c`, `c port --` | Read or write an I/O port, like `PC@` and `PC!` |
+| `D.` `UD.` | `d --`, `ud --` | Print a double number, signed or unsigned |
+| `M*/` | `d1 n u -- d2` | d1 times n divided by u, with a triple-cell product; rounds towards zero |
+| `2>R` `2R>` | `x1 x2 --`, `-- x1 x2` | Move two cells to the return stack, and back |
+| `LIB` | `n --` | Compile the text at block n of `FORTH.LIB`, whatever the current volume |
+| `see` `disasm` `editor` `screen` `timing` `mmu` | `--` | Load that package from `FORTH.LIB` |
+| `help` | `--` | List the packages and the storage words |
 
 # Words Loaded from Blocks
 

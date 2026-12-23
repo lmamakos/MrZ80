@@ -277,6 +277,16 @@ fields of words compiled at run time are caught only where a `F_NEXT` or a
 reproduced real crashes (e.g. the RST 38 on a block that spans a `THRU`), so
 trust it for logic bugs; it cannot show hardware timing.
 
+### RomWBW ROMs: `tools/wbwsim.py`
+
+Boots `~/RomWBW/Binary/MRZ80_std.rom` (or `--rom`) with the MMU, both ACIAs and
+their interrupts, the HBIOS timer interrupt, clock, disk devices and RAM disk
+modelled; each `-e LINE` is typed at the machine, first at the boot loader's prompt:
+`tools/wbwsim.py -e f -e '.UNITS'`. After changing `forth/plat-hbios.azm`,
+`forth/ramdisk.azm`, the block sources or `forth/romwbw/`, run `make romwbw` and
+`python3 forth/romwbw/wbw_check.py` (seconds). It tests the ROM, not the
+files here, and fails if the two differ.
+
 ### Mecrisp-Quintus (RISC-V SSP): `tools/qforth.py`
 
 Drives the Mecrisp REPL of the SSP firmware under `qemu-system-riscv32`
@@ -319,7 +329,7 @@ disk layout: `forth/storage/README.md`. `python3 forth/storage/test/check.py`
 runs the same scenario in both Forths (z80sim with `--img`/`--sd` disk files,
 qforth with RAM disks) and requires identical transcripts. CamelFORTH's
 platform code is one file per platform (`forth/plat-boot.azm`,
-`forth/plat-cpm.azm`); the contract is in `forth/camel80.azm`.
+`forth/plat-cpm.azm`, `forth/plat-hbios.azm`); the contract is in `forth/camel80.azm`.
 `bench/life/cpmsim.py` runs `camel80cpm.com` with a host directory as its
 drive (`drive=`, `block=True`).
 

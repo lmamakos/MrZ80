@@ -111,6 +111,7 @@ rbf-mark:
 	@echo "Recorded $(MRBF) as current."
 
 romwbw: utils
+	$(MAKE) -C forth wbw-install ROMWBW=$(ROMWBW)
 	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=std bash Build.sh
 	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=debug bash Build.sh
 	$(MAKE) -C utils slice ROMWBW=$(ROMWBW)
