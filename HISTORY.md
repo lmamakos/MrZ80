@@ -5376,4 +5376,7 @@ master reset. The old UART fails 19 of these checks, the new one none.
 Full build: timing met at all corners (system clock setup slack 1.2 ns, HDMI 0.1 ns, both
 at -40 C). TimeQuest reports no unconstrained clocks any more; there were two. In
 simulation a Z-80 program sent and received characters through the looped-back serial
-port at 10, 16.7 and 25 MHz. Not yet tried on the board.
+port at 10, 16.7 and 25 MHz.
+
+On the board everything works as before, the serial console and SD card access from
+RomWBW included (owner, 2026-12-23). RTS/CTS flow control could not be tried there.

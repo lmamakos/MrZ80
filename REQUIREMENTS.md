@@ -637,3 +637,31 @@ out, data breakpoints are refused at speeds that are too fast for them.
 Breakpoints on instruction fetches need no slowdown as far as is known; check
 that at the new speeds. Programs run slower while such a breakpoint is armed, which
 the monitor's documentation should say.
+
+### 15. Future: merge the newer RomWBW version (recorded 2026-12-23)
+
+**Status.** Not started. The newer version changes serial I/O considerably, so the
+serial drivers of our copy stay as they are until then (owner).
+
+**To check after the merge: characters lost in unpaced input.** Text pasted at the
+CamelFORTH prompt in the RomWBW ROM without pauses loses characters after 40 to 50 of
+them at 115200 baud. The UART is not the cause. The ACIA driver empties it by
+interrupt into a ring buffer of 32 characters and discards what does not fit. An
+interrupt takes about 780 T-states and a character at 115200 arrives every 868, so
+Forth hardly runs meanwhile. RTS/CTS does not help: RTS follows the fill level of the
+UART's own 127-character buffer, which the driver keeps empty, and the UART ignores
+the RTS bits the driver sets in the control register.
+
+Measured in the emulator (`tools/wbwsim.py` with a timed model of the UART, characters
+back to back), with the present ROM and with one built with `ACIAINTS` FALSE, which
+leaves the characters in the UART until they are asked for:
+
+| | Interrupts (now) | Polled |
+|---|---|---|
+| 115200, no flow control | lost from the 34th | lost from the 155th |
+| 115200, RTS/CTS | lost from the 34th | none lost |
+| 38400, no flow control | lost from the 50th | none lost in 200 |
+| 19200, no flow control | none lost in 100 | none lost in 100 |
+
+If the new driver still loses characters, polling is the simple remedy. The polled ROM
+passes `forth/romwbw/wbw_check.py`. Until then: 19200 baud, or pauses in the input.
