@@ -617,7 +617,7 @@ developed in simulation without waiting for the V0 hardware check.
 | V1 (**done**; RomWBW, CP/M and the SSP screen switch and Turbo Pascal confirmed on hardware 2026-12-23) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
 | V2 (**done**, confirmed on hardware 2026-12-23; `vttest` menus 1, 2 and 8 checked in simulation) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 (built; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; hardware check open) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
-| V4 (built; `vttest` menu 4 checked in simulation 2026-12-23; hardware check open) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
+| V4 (done; double-size lines and bell confirmed on hardware 2026-12-23) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,
 `HARDWARE.md` (terminal section, with the sequence tables from §6),
