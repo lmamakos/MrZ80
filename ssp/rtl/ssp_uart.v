@@ -21,10 +21,11 @@
 //   is NEVER routed -- the relay deserializes from the raw pin and
 //   re-emits, so the Z80 sees each byte exactly once (worst case one
 //   mid-byte torn frame at OM toggle, tolerable: OM is a config switch).
-// * Relay TX has a 2-deep queue (R25/H8: survives an off-by-one fast
-//   sender: at incr 2416 the relay line runs ~0.8% slow vs the sender, so
-//   a one-tick inter-byte stretch is inserted after every 12 back-to-back
-//   bytes instead of silently dropping the 13th).
+// * Relay TX has a 2-deep queue and must keep up with a sender that leaves
+//   no pause between bytes and may be slightly faster than this divider.  A
+//   queued byte starts as soon as the one before it has ended; while two are
+//   queued the stop bit is a quarter bit shorter, which lets the relay run
+//   2.5% faster than the nominal rate until the queue has drained.
 // * RX FIFO is fed only while the monitor owns the console
 //   (console_own = fw_console_ok): bytes routed to the Z80 are not
 //   stolen from the Z80 by firmware.  While owned, ESC_CHAR is NOT
@@ -264,20 +265,18 @@ module ssp_uart #(
 
     // ------------------------------------------------ relay TX -----------
     // Re-serializes filtered RX bytes toward the Z80 while OM On.
-    // 2-deep queue + inter-byte stretch (R25/H8).
+    // 2-deep queue; the stop bit is shortened while both places are taken.
     reg         rel_hold_v, rel_hold2_v, rel_act;
     reg  [7:0]  rel_hold, rel_hold2;
     reg  [9:0]  rel_shift;              // {stop,d7..d0,start}, bit0 first
     reg  [15:0] rel_acc;
     reg  [7:0]  rel_tcnt;
-    reg  [3:0]  rel_run;                     // back-to-back run counter
-    reg         rel_stretch;                 // one-tick inter-byte pause active
     wire [16:0] rel_nsum = {1'b0, rel_acc} + {1'b0, baud_increment};
     wire        rel_tick = rel_nsum[16];
     wire        rel_q    = rel_hold_v | rel_hold2_v;
 
     assign relay_txd = rel_act ? rel_shift[0]
-                     : rel_q    ? 1'b0        // queued: hold line low (stretch)
+                     : rel_q    ? 1'b0        // queued: its start bit begins
                      : 1'b1;                  // idle
 
     always @(posedge clk) begin
@@ -285,7 +284,7 @@ module ssp_uart #(
             rel_hold_v <= 1'b0; rel_hold2_v <= 1'b0; rel_act <= 1'b0;
             rel_hold <= 8'd0; rel_hold2 <= 8'd0;
             rel_shift <= 10'h3FF; rel_acc <= 16'd0;
-            rel_tcnt <= 8'd0; rel_run <= 4'd0; rel_stretch <= 1'b0;
+            rel_tcnt <= 8'd0;
         end else if (en) begin
             rel_acc <= rel_nsum[15:0];
             // push completed, non-escaped bytes toward the Z80
@@ -298,7 +297,7 @@ module ssp_uart #(
                     rel_hold2   <= rx_byte;
                     rel_hold2_v <= 1'b1;
                 end
-                // 2-deep overrun: impossible at <=0.8%/8 skew -- ignore
+                // both places taken: only a sender over 2.5% fast gets here
             end
             if (!rel_act && rel_hold_v) begin
                 rel_shift   <= {1'b1, rel_hold, 1'b0};  // stop+d7..d0+start
@@ -312,23 +311,9 @@ module ssp_uart #(
                 rel_tcnt <= rel_tcnt + 8'd1;
                 if (rel_tcnt[3:0] == 4'd15)
                     rel_shift <= {1'b1, rel_shift[9:1]};
-                if (rel_tcnt == 8'd159) begin
-                    if (rel_q) begin
-                        if (rel_stretch) begin
-                            rel_stretch <= 1'b0;
-                            rel_act     <= 1'b0;   // pause done -> next start
-                        end else begin
-                            rel_run <= rel_run + 4'd1;
-                            if (rel_run >= 4'd12) begin
-                                rel_run     <= 4'd0;
-                                rel_stretch <= 1'b1; // one extra low tick now
-                            end
-                        end
-                    end else begin
-                        rel_run <= 4'd0;
-                        rel_act <= 1'b0;
-                    end
-                end
+                // end of the stop bit (early by 4 of its 16 ticks if two wait)
+                if (rel_tcnt == 8'd159 || (rel_tcnt == 8'd155 && rel_hold2_v))
+                    rel_act <= 1'b0;
             end
         end else begin
             rel_act <= 1'b0; rel_hold_v <= 1'b0; rel_hold2_v <= 1'b0;

@@ -3487,3 +3487,23 @@ remains as the authority: it compiles on the RTL and requires the same image.
 source, byte for byte, and equals the committed `forth_rom.mif`. Sources with an
 unknown word, a stack underflow, a register access, a kernel write or a wild jump
 while compiling are refused. Smoke Parts A and H, `dl-path`, `vdu` and `ssp-map` green.
+
+### R56 (2026-12-23) — The serial relay lost characters sent without pauses
+
+*Found.* With Serial Escape On, 40 characters sent back to back at 115200 with one stop
+bit gave 4 on the board; all 40 arrived with two stop bits or with pauses.
+`bufferedUART` was not at fault. In `ssp_uart.v` the relay's transmitter, on finding
+another byte queued at the end of a stop bit, did not start it: it ran its bit counter
+round 13 more times first, and the 2-deep queue dropped what arrived meanwhile.
+`[R25/H8 erratum: the inter-byte stretch did the opposite of what it was for.]`
+
+*Fix.* A queued byte starts as soon as the previous one has ended. While both places are
+taken the stop bit is a quarter bit shorter, so the relay can run 2.5% above the nominal
+rate until the queue has drained. Bytes consumed as escapes are unaffected.
+
+*Verification.* `sim/ssp/tb_uart_relay.v` (in `make -C sim uart-fifo`): 1000 bytes without
+pauses at the nominal rate and 1.5% fast and slow, two stop bits, pauses, an escape inside
+a burst, 9600 baud. The old code fails all seven cases. `bufferedUART` receives the relay's
+line without loss at the nominal rate and 1.5% fast (GHDL, one-off). Smoke, `vdu`,
+`dl-path` and the panel lane green. The earlier benches had missed it because the FIFO
+bench runs with the relay off and Part C sends only a few bytes.

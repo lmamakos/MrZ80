@@ -597,10 +597,9 @@ model, saves every screen as text or a picture, and replays the bytes through th
 **On hardware:** RomWBW on both consoles, WordStar and Turbo Pascal, CamelFORTH's
 editor, the SSP monitor, and the Dazzler demo. Then `vttest 24x80.132` from a Linux
 host, with the OSD at 24 rows, through `testing/termlink.asm`, which copies bytes
-between the serial port and the terminal. Set the host's port to two stop bits: with
-one, most characters sent without a pause were lost at 115200 baud on the board
-(4 of 40 arrived; all with two). The cause is not known; `bufferedUART` alone
-receives them in simulation.
+between the serial port and the terminal. With
+**Serial Escape** On, cores built before the relay fix of 2026-12-23
+(`SSP_DESIGN.md` §17 R56) need two stop bits on the host's port.
 
 **Terminfo:** `terminfo/mrz80.ti` with the entry `mrz80`, based on `vt220` with colours, alternate
 screen, 25 lines and this keyboard, plus `mrz80-w` for 132 columns.

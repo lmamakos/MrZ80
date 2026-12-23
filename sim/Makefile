@@ -188,7 +188,7 @@ cycle-golden:
 engine-golden: p1a
 	$(ROOT)/sim/ssp/p1a_engine_golden.sh
 
-# ssp_uart RX FIFO unit bench (iverilog, depth 8 and 128; D-41)
+# ssp_uart unit benches: RX FIFO (depth 8 and 128; D-41) and the relay to the Z80
 uart-fifo:
 	$(ROOT)/sim/ssp/run_uart_fifo.sh
 

@@ -336,8 +336,6 @@ Details worth knowing:
 - **Known limit:** the `DOWNLOAD.COM` serial-transfer program can drop
   characters over CP/M at high baud. 2400 and 9600 have proven reliable;
   115200 can drop characters even with flow control on.
-- If text sent to the machine at 115200 arrives garbled or incomplete, set the
-  sender to **two stop bits** (`stty -F /dev/ttyUSB0 cstopb`).
 
 ### 6.3 USER port pinout (hardware serial, front panel, expansion)
 

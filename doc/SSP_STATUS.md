@@ -1,6 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
+Updated: **2026-12-23** (the serial relay used with Serial Escape On lost most of a
+burst sent without pauses; fixed in `ssp_uart.v`, simulation-green, not yet on hardware —
+`SSP_DESIGN.md` §17 R56) · **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
 `Components/VT220/vt_core.vhd`, same byte ports; `doc/TERMINAL_DESIGN.md`,
 confirmed on hardware with V1 and V2) · **2026-12-22** (the monitor image is compiled in an emulator, in
 seconds, and no longer part of the FPGA build — §7.1, `SSP_DESIGN.md` §17 R55) ·
