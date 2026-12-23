@@ -553,11 +553,15 @@ architecture struct of MicrocomputerZ80CPM is
 	signal fpStaticBusData			: std_logic_vector(23 downto 0);
 	signal fpStaticDataBus			: std_logic_vector(7 downto 0);
 	signal serialClkCount				: unsigned(15 downto 0);
+	-- clk cycles per T-state: 5 = 10 MHz (4 = 12.5, 3 = 16.7, 2 = 25 MHz; 1 does
+	-- not work with the SDRAM state machine). MrZ80.sdc reads this line for its
+	-- multicycle constraints, so keep "constant CPU_DIV : ... := N;" on one line.
+	constant CPU_DIV				: integer range 2 to 63 := 5;
 	signal cpuClkCount				: std_logic_vector(5 downto 0) := (others => '0');
 	signal sdClkCount				: std_logic_vector(5 downto 0); 	
 	-- CPU clock enable. The T80 is clocked by clk (50 MHz) and advances
 	-- one T-state on each clk edge at which cpu_cen = '1': one clk cycle in
-	-- five (10 MHz). cpu_cen is high during the clk cycle in which
+	-- CPU_DIV. cpu_cen is high during the clk cycle in which
 	-- cpuClkCount = 2, so the T80 updates on the same clk edges as the
 	-- rising edge of the old fabric-derived cpuClock register did.
 	signal cpu_cen					: std_logic := '0';
@@ -1817,16 +1821,14 @@ process (clk)
 begin
 	if rising_edge(clk) then
 
-		if cpuClkCount < 4 then -- 4 = 10MHz, 3 = 12.5MHz, 2=16.6MHz, 1=25MHz
+		if cpuClkCount < CPU_DIV - 1 then
 			cpuClkCount <= cpuClkCount + 1;
 		else
 			cpuClkCount <= (others=>'0');
 		end if;
 		
-		-- One-clk-in-five CPU clock enable, high while cpuClkCount = 2 (set
-		-- on the edge at which the old count is 1). If the divider above is
-		-- changed, cpu_cen must still be high for exactly one clk per
-		-- count cycle.
+		-- One-clk-in-CPU_DIV CPU clock enable, set on the edge at which the old
+		-- count is 1: high for exactly one clk per count cycle.
 		if cpuClkCount = 1 then
 			cpu_cen <= '1';
 		else

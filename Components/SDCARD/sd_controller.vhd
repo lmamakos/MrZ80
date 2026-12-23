@@ -201,6 +201,14 @@ signal clkEn : std_logic;
 signal HighSpeed : std_logic := '0';		-- flag to switch to the HS_DIVIDER clock after init and back
 signal status : std_logic_vector(7 downto 0) := x"00";
 
+-- Register accesses, sampled by clk.  A write acts when its strobe starts; a
+-- data read is acknowledged when its strobe ends, because dout changes then.
+signal wr_q, wr_q2, rd_q : std_logic := '0';
+signal addr_q : std_logic_vector(2 downto 0) := "000";
+signal din_q : std_logic_vector(7 downto 0) := x"00";
+signal wr_start : std_logic;
+signal rd_end : std_logic;
+
 signal block_read : std_logic := '0';
 signal block_write : std_logic := '0';
 signal block_capacity : std_logic := '0';	-- "read capacity" requested
@@ -305,30 +313,48 @@ begin
 
 	clkEn <= '1' when ( HighSpeed = '0' and clkCount = 0 ) or ( HighSpeed = '1' and hsCount = 0 ) else '0';
 
-	wr_adrs_reg: process(n_wr, n_reset)
+	-- n_wr, n_rd, regAddr and dataIn are synchronous to clk; an access is one
+	-- low period of a strobe, however long.
+	sample_bus: process(clk)
+	begin
+		if rising_edge(clk) then
+			wr_q <= not n_wr;
+			wr_q2 <= wr_q;
+			rd_q <= not n_rd;
+			addr_q <= regAddr;
+			din_q <= dataIn;
+		end if;
+	end process;
+
+	wr_start <= wr_q and not wr_q2;
+	rd_end <= rd_q and n_rd;	-- addr_q is still the address of the read
+
+	wr_adrs_reg: process(clk)
 	begin
 	-- sdsc address 0..8 (first 9 bits) always zero because each sector is 512 bytes
-		if n_reset = '0' then
-			address <= (others => '0');
-		elsif rising_edge(n_wr) then
-			if sdhc = '0' then	-- SDSC card
-				if regAddr = "010" then
-					address(16 downto 9) <= dataIn;
-				elsif regAddr = "011" then
-					address(24 downto 17) <= dataIn;
-				elsif regAddr = "100" then
-					address(31 downto 25) <= dataIn(6 downto 0);
-				end if;
-			else	-- SDHC card
-			-- SDHC address is the 512 bytes block address. starts at bit 0
-				if regAddr = "010" then
-					address(7 downto 0) <= dataIn;	-- 128 k
-				elsif regAddr = "011" then
-					address(15 downto 8) <= dataIn;	-- 32 M
-				elsif regAddr = "100" then
-					address(23 downto 16) <= dataIn;	-- addresses upto 8 G
-				elsif regAddr = "101" then
-					address(31 downto 24) <= dataIn;	-- addresses upto 2 T
+		if rising_edge(clk) then
+			if n_reset = '0' then
+				address <= (others => '0');
+			elsif wr_start = '1' then
+				if sdhc = '0' then	-- SDSC card
+					if addr_q = "010" then
+						address(16 downto 9) <= din_q;
+					elsif addr_q = "011" then
+						address(24 downto 17) <= din_q;
+					elsif addr_q = "100" then
+						address(31 downto 25) <= din_q(6 downto 0);
+					end if;
+				else	-- SDHC card
+				-- SDHC address is the 512 bytes block address. starts at bit 0
+					if addr_q = "010" then
+						address(7 downto 0) <= din_q;	-- 128 k
+					elsif addr_q = "011" then
+						address(15 downto 8) <= din_q;	-- 32 M
+					elsif addr_q = "100" then
+						address(23 downto 16) <= din_q;	-- addresses upto 8 G
+					elsif addr_q = "101" then
+						address(31 downto 24) <= din_q;	-- addresses upto 2 T
+					end if;
 				end if;
 			end if;
 		end if;
@@ -357,40 +383,42 @@ begin
 	dbg_pins  <= sdMISO & cs_sig & sclk_sig & sdhc & sdCD & retries;
 	sdCS <= cs_sig;
 
-	wr_dat_reg: process(n_wr)
+	wr_dat_reg: process(clk)
 	begin
-		if rising_edge(n_wr) then
-			if (regAddr = "000") and (sd_write_flag = host_write_flag) then
-				din_latched <= dataIn;
+		if rising_edge(clk) then
+			if wr_start = '1' and addr_q = "000" and sd_write_flag = host_write_flag then
+				din_latched <= din_q;
 				host_write_flag <= not host_write_flag;
 			end if;
 		end if;
 	end process;
 
-	rd_dat_reg: process(n_rd)
+	rd_dat_reg: process(clk)
 	begin
-		if rising_edge(n_rd) then
-			if (regAddr = "000") and (sd_read_flag /= host_read_flag) then
+		if rising_edge(clk) then
+			if rd_end = '1' and addr_q = "000" and sd_read_flag /= host_read_flag then
 				host_read_flag <= not host_read_flag;
 			end if;
 		end if;
 	end process;
 
-	wr_cmd_reg: process(n_wr, block_start_ack,init_busy)
+	wr_cmd_reg: process(clk)
 	begin
-		if init_busy='1' or block_start_ack='1' then
-			block_read <= '0';
-			block_write <= '0';
-			block_capacity <= '0';
-		elsif rising_edge(n_wr) then
-			if regAddr = "001" and dataIn = "00000000" then
-				block_read <= '1';
-			end if;
-			if regAddr = "001" and dataIn = "00000001" then
-				block_write <= '1';
-			end if;
-			if regAddr = "001" and dataIn = "00000010" then
-				block_capacity <= '1';
+		if rising_edge(clk) then
+			if init_busy='1' or block_start_ack='1' then
+				block_read <= '0';
+				block_write <= '0';
+				block_capacity <= '0';
+			elsif wr_start = '1' and addr_q = "001" then
+				if din_q = "00000000" then
+					block_read <= '1';
+				end if;
+				if din_q = "00000001" then
+					block_write <= '1';
+				end if;
+				if din_q = "00000010" then
+					block_capacity <= '1';
+				end if;
 			end if;
 		end if;
 	end process;

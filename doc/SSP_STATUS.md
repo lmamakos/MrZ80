@@ -252,7 +252,7 @@ with post-fit runs).
 | T80 changes (R25) | `T80.vhd`/`T80_Pack.vhd`/`T80s.vhd`: `would_boundary` export + boundary park gate (BusAck only when the next state is M1; prefix-gated). Wired since R33: `n_BUSRQ <= ssp_busrq_n`; `FREEZE_req_n` is a dead port (R28 finding). With the SSP idle the core is unchanged (P-B) |
 | GHDL integration benches | `integ-park` (R-40: every park on an instruction boundary vs an unparked reference), `integ-mux` (R-42: mux + real T80 + engine model), `integ-core` (R-42 against the real SDRAM/BRAM/MMU fabric), `cycle-golden` + `engine-golden` (engine strobes == real T80, per T-state; committed `sim/ssp/golden_cycles.txt`), `tramp` (`G aaaa` vs the real T80, 176 checks) |
 | Verilator lanes | `p1a`: real `ssp_top` + behavioural Z80 (`sim/ssp/z80_bfm.v`, T80-contract model since R39) + pin-level serial + a mock physical client (R40) + an OSD mount model (R43) + an OSD-entry and SSP-terminal byte-port model (R44); `smoke-p1a` Parts A–H; `dl-path` (R43); `vdu` (R44); `tramp-p1a`; `uart-fifo` |
-| GHDL terminal bench | `terminal` (R44): the real video terminal's registers and keys + `ssp_vdu` + the serial ACIA's master reset (`sim/tb_terminal.vhd`); screen contents, titles and the title line: `vt220`; its indicators from a Z80 program: `indicators` |
+| GHDL terminal bench | `terminal` (R44): the real video terminal's registers and keys + `ssp_vdu` + the serial ACIA: master reset, transmit, receive, flow control (`sim/tb_terminal.vhd`); screen contents, titles and the title line: `vt220`; its indicators from a Z80 program: `indicators` |
 | Hygiene | Build dirs and waveform dumps untracked and ignored. History was purged once (R26; old→new hashes `513a539`→`9ef7346`, `ba6cc92`→`d3a8b33`, `07a4ee9`→`12ad50b`) |
 
 ---
@@ -880,7 +880,7 @@ make -C sim smoke-p1a             # operator-session smoke (Parts A-M: session, 
 make -C sim hist                   # ssp_hist unit bench (buffer layout, repeats, wrap, hold, clear, register ring; Verilator, seconds)
 make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
-make -C sim terminal              # video terminal + ssp_vdu + ACIA master reset (GHDL, R44), ~5 s
+make -C sim terminal              # video terminal + ssp_vdu + serial ACIA (GHDL, R44), ~15 s
 # (make -C sim fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)
 make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)

@@ -5338,3 +5338,42 @@ interrupts; `forth/romwbw/wbw_check.py` runs eight groups on it, among them the 
 scenario, which must match the bare-metal kernel.
 
 It works on the board (owner, 2026-12-23).
+
+---
+
+## Groundwork for a faster Z-80 (2026-12-23)
+
+An analysis of what limits the CPU (`REQUIREMENTS.md` item 14) found four things to
+put right before the clock is raised. The CPU still runs at 10 MHz.
+
+- **Serial ACIA** (`bufferedUART.vhd`). Its registers were clocked by the CPU strobes and
+  by the divided baud clock, none of them constrained, and its master reset was decoded
+  from the data bus without a clock. The bus changes together with the write strobe, so a
+  control write of another value could reset the UART for a moment. Everything now runs on
+  the system clock, with RXD and CTS through synchronisers.
+  A second fault went with it: a master reset after an odd number of characters sent the
+  last one again, because the reset cleared only one of the two "character waiting" flags.
+- **SD card controller** (`sd_controller.vhd`). The address, data and command registers
+  were clocked by the strobes too. They are sampled by the system clock now. Writes act
+  at the start of the strobe, reads are acknowledged at its end.
+- **Clock divider.** It is the constant `CPU_DIV` in `MicrocomputerZ80CPM.vhd`, and
+  `MrZ80.sdc` reads the constant from that file for its multicycle constraints. They used
+  to say 5 whatever the divider was, so a faster CPU would have passed timing analysis on
+  paths that were too slow. Without the constant no path is relaxed.
+- **SDRAM model** (`sim/sdram_cdc_fake.vhd`). It carried out every write twice, which does
+  not matter at 10 MHz but gives false errors above it. It follows `sdram2.sv` state for
+  state now. Only the simulation was wrong.
+
+This closes the follow-up of the T80 clock enable, step 1, about strobe-clocked processes.
+
+Tests: `make -C sim terminal` now drives the serial ACIA over its serial line: transmit
+with CTS, receive with RTS and a full buffer, a character arriving during a read, control
+writes in the middle of characters with the data bus settling 1 ns after the strobe, and
+master reset. The old UART fails 19 of these checks, the new one none.
+`sim/sim_unused_io.asm` still expected ports `A8`-`AF` to be unused, and so
+`sim/run_perf.sh` had failed since the title line's indicators were added.
+
+Full build: timing met at all corners (system clock setup slack 1.2 ns, HDMI 0.1 ns, both
+at -40 C). TimeQuest reports no unconstrained clocks any more; there were two. In
+simulation a Z-80 program sent and received characters through the looped-back serial
+port at 10, 16.7 and 25 MHz. Not yet tried on the board.

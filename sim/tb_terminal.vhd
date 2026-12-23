@@ -16,6 +16,12 @@
 --   H  keys go to the SSP monitor's screen while it is shown
 --   I  a byte arriving during a read is not lost
 --   J  the serial ACIA honours a master reset the same way
+--   K  serial transmit: every character once and in order; CTS holds one back
+--   L  serial receive: order, RTS, a full buffer
+--   M  a serial character arriving during a read is not lost
+--   N  control writes other than a master reset leave characters in progress
+--      alone, even when the data bus settles after the write strobe
+--   O  nothing is sent after a master reset
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -46,6 +52,16 @@ architecture tb of tb_terminal is
 
     signal u_n_wr, u_n_rd : std_logic := '1';
     signal u_dout  : std_logic_vector(7 downto 0);
+    constant BITT  : natural := 128;                    -- clocks per serial bit
+    signal u_div   : unsigned(2 downto 0) := "000";     -- 16 x the bit rate: clk / 8
+    signal u_rxd, u_txd, u_rts, u_nint : std_logic := '1';
+    signal u_cts   : std_logic := '0';
+    type bytes_t is array (0 to 255) of std_logic_vector(7 downto 0);
+    signal u_sent  : bytes_t := (others => x"00");      -- what the UART sent
+    signal u_nsent : natural := 0;
+    signal u_bad   : natural := 0;                      -- stop bits that were 0
+    signal u_feed  : std_logic_vector(7 downto 0) := x"00";
+    signal u_go, u_busy : boolean := false;             -- send u_feed to the UART
 
     -- bytes that reached the terminal core
     signal shown, sum : natural := 0;
@@ -77,9 +93,37 @@ begin
                   bsdel => bsdel, key => key, r_req => '0', r_addr => (others => '0'), r_cell => open,
                   r_row => (others => '0'), r_base => open, disp => s_disp);
     uart : entity work.bufferedUART
-        port map (clk => clk, n_wr => u_n_wr, n_rd => u_n_rd, n_int => open, regSel => reg_sel,
-                  dataIn => din, dataOut => u_dout, rxClock => clk, txClock => clk, rxd => '1',
-                  txd => open, n_rts => open, n_cts => '0', n_dcd => '0');
+        port map (clk => clk, n_wr => u_n_wr, n_rd => u_n_rd, n_int => u_nint, regSel => reg_sel,
+                  dataIn => din, dataOut => u_dout, rxClock => u_div(2), txClock => u_div(2),
+                  rxd => u_rxd, txd => u_txd, n_rts => u_rts, n_cts => u_cts, n_dcd => '0');
+
+    u_div <= u_div + 1 when rising_edge(clk);
+
+    -- the other end of the serial line
+    line_rx : process
+        variable b : std_logic_vector(7 downto 0);
+    begin
+        wait until falling_edge(u_txd);
+        wait for BITT * 30 ns;                          -- middle of the first bit
+        for i in 0 to 7 loop
+            b(i) := u_txd;
+            wait for BITT * 20 ns;
+        end loop;
+        if u_txd /= '1' then u_bad <= u_bad + 1; end if;
+        u_sent(u_nsent mod 256) <= b;
+        u_nsent <= u_nsent + 1;
+    end process;
+    line_tx : process
+    begin
+        wait until u_go'event;
+        u_busy <= true;
+        u_rxd <= '0'; wait for BITT * 20 ns;
+        for i in 0 to 7 loop
+            u_rxd <= u_feed(i); wait for BITT * 20 ns;
+        end loop;
+        u_rxd <= '1'; wait for BITT * 20 ns;
+        u_busy <= false;
+    end process;
 
     process (clk)
     begin
@@ -173,6 +217,45 @@ begin
         constant PAD     : codes_t(0 to 9) := (
             x"70", x"69", x"72", x"7A", x"6B", x"73", x"74", x"6C", x"75", x"7D");
         variable n0, want : natural;
+
+        -- the serial ACIA; skew: the data bus still holds 'before' when the
+        -- strobe falls and settles 1 ns later
+        procedure uwr(sel : std_logic; d : std_logic_vector(7 downto 0); len : natural := 15;
+                      skew : boolean := false; before : std_logic_vector(7 downto 0) := x"FF") is
+        begin
+            reg_sel <= sel; din <= d;
+            if skew then din <= before; end if;
+            clocks(2); u_n_wr <= '0';
+            wait for 1 ns; din <= d;
+            clocks(len); u_n_wr <= '1'; clocks(3);
+        end procedure;
+        procedure urd(sel : std_logic; d : out std_logic_vector(7 downto 0); len : natural := 15) is
+        begin
+            reg_sel <= sel;
+            clocks(2); u_n_rd <= '0'; clocks(len);
+            d := u_dout;
+            u_n_rd <= '1'; clocks(3);
+        end procedure;
+        procedure usend(d : std_logic_vector(7 downto 0)) is       -- wait for TDRE, write
+            variable s : std_logic_vector(7 downto 0);
+        begin
+            for i in 1 to 400 loop
+                urd('0', s);
+                exit when s(1) = '1';
+            end loop;
+            check(s(1) = '1', "serial: transmitter stays busy");
+            uwr('1', d);
+        end procedure;
+        procedure ufeed(d : std_logic_vector(7 downto 0); finish : boolean := true) is
+        begin
+            u_feed <= d; u_go <= not u_go;
+            clocks(2);
+            if finish then
+                if u_busy then wait until not u_busy; end if;
+                clocks(BITT);
+            end if;
+        end procedure;
+        variable got : natural;
     begin
         clocks(5); n_reset <= '1';
         clocks(8000);                       -- both pages are cleared
@@ -396,6 +479,104 @@ begin
         u_n_wr <= '0'; clocks(15); u_n_wr <= '1'; clocks(5);
         u_n_rd <= '0'; clocks(3); u_n_rd <= '1'; clocks(2);
         check((u_dout and x"0E") = x"02", "J: serial status after it " & to_hstring(u_dout));
+
+        -- K ------------------------------------------------------------------
+        uwr('0', x"16"); clocks(12 * BITT);
+        n0 := u_nsent;
+        for i in 0 to 20 loop usend(std_logic_vector(to_unsigned(65 + i, 8))); end loop;
+        clocks(25 * BITT);
+        check(u_nsent = n0 + 21, "K: " & integer'image(u_nsent - n0) & " characters sent");
+        for i in 0 to 20 loop
+            check(unsigned(u_sent(n0 + i)) = 65 + i, "K: character " & integer'image(i));
+        end loop;
+        u_cts <= '1'; clocks(5);
+        uwr('1', x"5A"); clocks(12 * BITT);
+        urd('0', st);
+        check(st(3) = '1' and st(1) = '0', "K: status with CTS off " & to_hstring(st));
+        check(u_nsent = n0 + 21, "K: sent with CTS off");
+        u_cts <= '0'; clocks(12 * BITT);
+        check(u_nsent = n0 + 22 and u_sent(n0 + 21) = x"5A", "K: sent when CTS came on");
+
+        -- L ------------------------------------------------------------------
+        uwr('0', x"96");
+        check(u_nint = '1', "L: interrupt with nothing waiting");
+        for i in 1 to 66 loop
+            if i = 9 then check(u_rts = '0', "L: RTS on with 8 characters"); end if;
+            ufeed(std_logic_vector(to_unsigned(100 + i, 8)));
+            if i = 1 then check(u_nint = '0', "L: receive interrupt"); end if;
+            if i = 9 then check(u_rts = '1', "L: RTS off with 9 characters"); end if;
+        end loop;
+        got := 0;
+        loop
+            urd('0', st);
+            exit when st(0) = '0' or got > 70;
+            check(st = x"83", "L: status " & to_hstring(st));
+            urd('1', st, 2 + got mod 14);
+            got := got + 1;
+            check(unsigned(st) = 100 + got, "L: character " & integer'image(got) & " " & to_hstring(st));
+        end loop;
+        check(got = 63, "L: " & integer'image(got) & " characters kept");
+        check(u_rts = '0' and u_nint = '1', "L: RTS and interrupt when empty");
+
+        -- M ------------------------------------------------------------------
+        for t in 0 to 24 loop
+            ufeed(x"31", false);
+            wait until falling_edge(clk) and u_busy;
+            got := 0;
+            -- reads back to back until the character is complete, shifted by one
+            -- clock each time
+            clocks(9 * BITT + 40 + t);
+            for i in 1 to 14 loop
+                urd('1', st, 12);
+                urd('0', st);
+                if st(0) = '1' then
+                    urd('1', st); got := got + 1;
+                    check(st = x"31", "M: character " & to_hstring(st));
+                end if;
+            end loop;
+            check(got <= 1, "M: returned twice, " & integer'image(t));
+            if u_busy then wait until not u_busy; end if;
+            clocks(BITT);
+            ufeed(x"32"); ufeed(x"33");
+            urd('1', st); check(st = x"32", "M: next character " & to_hstring(st));
+            urd('1', st); check(st = x"33", "M: the one after " & to_hstring(st));
+        end loop;
+
+        -- N ------------------------------------------------------------------
+        n0 := u_nsent;
+        for i in 0 to 7 loop
+            usend(x"A5");
+            clocks((2 * i + 3) * BITT / 2);
+            uwr('0', x"16", skew => true);
+            clocks(12 * BITT);
+            check(u_nsent = n0 + 1 + i and u_sent(u_nsent - 1) = x"A5",
+                  "N: transmit, control write in bit " & integer'image(i));
+            ufeed(x"5A", false);
+            clocks((2 * i + 3) * BITT / 2);
+            uwr('0', x"16", skew => true);
+            if u_busy then wait until not u_busy; end if;
+            clocks(BITT);
+            urd('0', st); check(st(0) = '1', "N: received, control write in bit " & integer'image(i));
+            urd('1', st); check(st = x"5A", "N: received " & to_hstring(st));
+            urd('0', st); check(st(0) = '0', "N: only one, " & integer'image(i));
+        end loop;
+        check(u_bad = 0, "N: a stop bit was missing");
+
+        -- O ------------------------------------------------------------------
+        for i in 1 to 2 loop
+            usend(x"41"); clocks(12 * BITT);
+            n0 := u_nsent;
+            uwr('0', x"03"); uwr('0', x"16"); clocks(12 * BITT);
+            check(u_nsent = n0, "O: sent again after a master reset");
+        end loop;
+        usend(x"55"); clocks(3 * BITT);
+        uwr('1', x"56");                    -- waits for the transmitter
+        uwr('0', x"03"); uwr('0', x"16"); clocks(24 * BITT);
+        n0 := u_nsent;
+        clocks(24 * BITT);
+        check(u_nsent = n0 and u_sent(n0 - 1) /= x"56", "O: the waiting character is dropped");
+        usend(x"57"); clocks(12 * BITT);
+        check(u_nsent = n0 + 1 and u_sent(n0) = x"57", "O: transmitting again");
 
         assert fails = 0 report "tb_terminal: " & integer'image(fails) & " of "
             & integer'image(checks) & " checks failed" severity failure;
