@@ -569,7 +569,8 @@ V3 is 21,894 ALMs and 445 M10K, the block RAM limit below, because the Unicode
 tables (1,024 × 30) take 3 blocks; its HDMI setup slack is 0.624 ns.
 V4 is 22,530 ALMs and the same block RAM. Its HDMI setup slack of 0.184 ns is
 positive but below the limit; as V2 and V3 show, it varies by several tenths of a
-nanosecond from build to build, so another `SEED` may recover it.
+nanosecond from build to build. With the serial relay fix it was 0.088 ns at `SEED` 1
+and is 0.349 ns at `SEED` 2 (22,569 ALMs), which `MrZ80.qsf` now uses.
 
 **Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
 and HDMI clock setup slack no worse than today's 0.254 ns.
