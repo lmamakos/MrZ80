@@ -5335,4 +5335,6 @@ disks. The MrZ80 ROMs now start a build of our kernel that uses HBIOS
 
 Tests: `tools/wbwsim.py`, new, boots the real ROM in the Z-80 emulator with the MMU and
 interrupts; `forth/romwbw/wbw_check.py` runs eight groups on it, among them the storage
-scenario, which must match the bare-metal kernel. Not yet run on the board.
+scenario, which must match the bare-metal kernel.
+
+It works on the board (owner, 2026-12-23).
