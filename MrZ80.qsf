@@ -353,7 +353,12 @@ set_global_assignment -name SDC_FILE MrZ80.sdc
 set_global_assignment -name VERILOG_FILE rtl/boot_hold.v
 set_global_assignment -name SYSTEMVERILOG_FILE MrZ80.sv
 set_global_assignment -name VHDL_FILE Components/VT220/vt_timing.vhd
-set_global_assignment -name VHDL_FILE Components/VT220/vt_testpattern.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_font_pkg.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_render.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_core.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_acia.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_keys.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_display.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80s.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_Reg.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_Pack.vhd
@@ -387,6 +392,7 @@ set_global_assignment -name VHDL_FILE ssp/rtl/z80_bus_mux.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_tramp.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_bp.vhd
 set_global_assignment -name VHDL_FILE ssp/rtl/ssp_mem_client.vhd
+set_global_assignment -name VHDL_FILE ssp/rtl/ssp_vdu.vhd
 set_global_assignment -name VHDL_FILE MicrocomputerZ80CPM.vhd
 # set_global_assignment -name VHDL_FILE MicrocomputerZ80Basic.vhd
 set_global_assignment -name SIGNALTAP_FILE "output_files/status13-stp1.stp"

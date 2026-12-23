@@ -1,6 +1,8 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-22** (the monitor image is compiled in an emulator, in
+Updated: **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
+`Components/VT220/vt_core.vhd`, same byte ports; `doc/TERMINAL_DESIGN.md` V1,
+simulation-green, not on hardware) · **2026-12-22** (the monitor image is compiled in an emulator, in
 seconds, and no longer part of the FPGA build — §7.1, `SSP_DESIGN.md` §17 R55) ·
 **2026-12-22** (the Life bench moved out of the monitor into a source
 file, `forth_rom.mif` rebuilt; `T`, `PANEL`, `R name value` and SSP Source File
@@ -246,7 +248,7 @@ with post-fit runs).
 | T80 changes (R25) | `T80.vhd`/`T80_Pack.vhd`/`T80s.vhd`: `would_boundary` export + boundary park gate (BusAck only when the next state is M1; prefix-gated). Wired since R33: `n_BUSRQ <= ssp_busrq_n`; `FREEZE_req_n` is a dead port (R28 finding). With the SSP idle the core is unchanged (P-B) |
 | GHDL integration benches | `integ-park` (R-40: every park on an instruction boundary vs an unparked reference), `integ-mux` (R-42: mux + real T80 + engine model), `integ-core` (R-42 against the real SDRAM/BRAM/MMU fabric), `cycle-golden` + `engine-golden` (engine strobes == real T80, per T-state; committed `sim/ssp/golden_cycles.txt`), `tramp` (`G aaaa` vs the real T80, 176 checks) |
 | Verilator lanes | `p1a`: real `ssp_top` + behavioural Z80 (`sim/ssp/z80_bfm.v`, T80-contract model since R39) + pin-level serial + a mock physical client (R40) + an OSD mount model (R43) + an OSD-entry and SSP-terminal byte-port model (R44); `smoke-p1a` Parts A–H; `dl-path` (R43); `vdu` (R44); `tramp-p1a`; `uart-fifo` |
-| GHDL terminal bench | `terminal` (R44): the real video terminal + `ssp_vdu` + the serial ACIA's master reset (`sim/tb_terminal.vhd`) |
+| GHDL terminal bench | `terminal` (R44): the real video terminal's registers and keys + `ssp_vdu` + the serial ACIA's master reset (`sim/tb_terminal.vhd`); screen contents: `vt220` |
 | Hygiene | Build dirs and waveform dumps untracked and ignored. History was purged once (R26; old→new hashes `513a539`→`9ef7346`, `ba6cc92`→`d3a8b33`, `07a4ee9`→`12ad50b`) |
 
 ---
@@ -932,7 +934,7 @@ FIFO push/pop, TXDATA writes). The `[p1a] done:` line counts whole-core resets a
   generating the copy with `sed` in the runner — propose to the owner).
 - `tb_inir_race` hitting the 20 ms cap with 0 mismatches is documented
   known-good partial behaviour (`sim/STATUS.md`).
-- Behavioural stand-ins available: `behav_ram_rom.vhd`, `behav_display.vhd`,
+- Behavioural stand-ins available: `behav_ram_rom.vhd`, `behav_vt_core.vhd`,
   `sdram_cdc_fake.vhd`. `testbenchs/` (sic) holds timing dumps, not HDL.
 - The p1a BFM is **not** cycle-exact T80: it accepts FREEZE only at its own
   instruction boundaries. The real gate is proven only by the GHDL

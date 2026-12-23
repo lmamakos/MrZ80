@@ -402,7 +402,7 @@ MiSTer practice.
 |---|---|---|
 | `Components/SDCARD/sd_controller.vhd` | 667 | Also built on Steven J. Merrifield's design (licence unknown). Do it with item 10's LBA3 change, sharing register logic with `hps_blockdev`. |
 | `Components/UART/bufferedUART.vhd` | 317 | 6850 ACIA with input buffer and RTS/CTS; keep the master-reset, status and interrupt behaviour RomWBW's ACIA driver relies on. |
-| `Components/TERMINAL/SBCTextDisplayRGB.vhd` | 1374 | Video terminal. Write a spec of the escape sequences and attributes it supports first. |
+| ~~`Components/TERMINAL/SBCTextDisplayRGB.vhd`~~ | | Video terminal: replaced by `Components/VT220/`, written from `doc/TERMINAL_DESIGN.md`. |
 | `MicrocomputerZ80CPM.vhd` | 1807 | Mostly rewritten already. Restructure into new modules (I/O decode, interrupts, memory client, SSP seam) until no Searle-derived code remains. |
 
 **Method.** Write each replacement from the behaviour documented in `HARDWARE.md`

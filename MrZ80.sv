@@ -448,8 +448,7 @@ parameter CONF_STR = {
 wire  [1:0] buttons;
 wire [127:0] status;
 
-wire PS2_CLK;
-wire PS2_DAT;
+wire [10:0] ps2_key;    // decoded key event: toggle, pressed, extended, scan code
 
 wire forced_scandoubler;
 
@@ -485,8 +484,7 @@ wire        ioctl_wait;
 wire [64:0] hps_rtc;
 
 hps_io #(
-	.CONF_STR(CONF_STR),
-	.PS2DIV (2000)
+	.CONF_STR(CONF_STR)
 	) hps_io
 (
 	.clk_sys(clk_sys),
@@ -496,8 +494,7 @@ hps_io #(
 	.status(status),
 	.forced_scandoubler(forced_scandoubler),
 
-	.ps2_kbd_clk_out(PS2_CLK),
-	.ps2_kbd_data_out(PS2_DAT),
+	.ps2_key(ps2_key),
 
 	.sd_lba(sd_lba),
 	.sd_rd(sd_rd),
@@ -1268,9 +1265,18 @@ wire        ssp_ph_req, ssp_ph_we, ssp_ph_done, ssp_ph_err;
 wire [27:0] ssp_ph_addr;
 wire [7:0]  ssp_ph_wdata, ssp_ph_rdata;
 
-// R48: Cromemco Dazzler page (doc/DAZZLER.md §17). The core renders the
-// snooped picture window as 8-bit RGB; the page mux below the
-// video_cleaner ranks SSP monitor > Dazzler > terminal.
+// Video (Components/VT220): vt_display draws the Z80's terminal, the SSP
+// monitor's screen or the Dazzler page (doc/DAZZLER.md) on one raster.  vt_key
+// is packed as described in MicrocomputerZ80CPM.vhd.
+wire [16:0] vt_key;
+wire [10:0] vt_hpos;
+wire  [9:0] vt_vpos;
+wire [12:0] vt_addr;
+wire  [4:0] vt_row;
+wire        z80_vt_req, ssp_vt_req;
+wire [39:0] z80_vt_cell, ssp_vt_cell;
+wire [12:0] z80_vt_base, ssp_vt_base;
+wire [23:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
 wire  [7:0] dz_r, dz_g, dz_b;
 
@@ -1279,8 +1285,18 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .N_RESET(~reset),
     .clk(clk_sys),
     .baud_increment(baud_increment),
-    .ps2Clk(PS2_CLK),
-    .ps2Data(PS2_DAT),
+    // video terminal: keys, OSD settings, screen contents for vt_display
+    .vt_key  (vt_key),
+    .vt_cfg  (5'b0),
+    .vt_req  (z80_vt_req),
+    .vt_addr (vt_addr),
+    .vt_cell (z80_vt_cell),
+    .vt_row  (vt_row),
+    .vt_base (z80_vt_base),
+    .vt_disp (z80_vt_disp),
+    .vt_bell (),
+    .vt_hpos (vt_hpos),
+    .vt_vpos (vt_vpos),
 	.sdCS		(sdss),
 	.sdMOSI		(sdmosi),
 	.sdMISO		(sdmiso),
@@ -1422,17 +1438,43 @@ reg  ssp_enter_q = 1'b0;
 always @(posedge clk_sys) ssp_enter_q <= status[21];
 wire ssp_osd_enter = status[21] & ~ssp_enter_q;
 
-// The SSP's own video terminal (R44, ssp/rtl/ssp_vdu.vhd): while the monitor
-// owns the console with video output, its screen replaces the Z80's terminal
-// on HDMI/VGA and it gets the keyboard (the Z80 terminal keeps no keys then).
-// Both terminals run identical video timing from clk_sys with free-running,
-// never-reset counters, so only the colour signals are switched.
+// The SSP's own screen (ssp/rtl/ssp_vdu.vhd): while the monitor owns the console
+// with video output, it is shown instead of the Z80's terminal and gets the
+// keyboard (the Z80's terminal keeps no keys then).
+ssp_vdu ssp_vdu
+(
+    .clk      (clk_sys),
+    .n_reset  (~reset_sys),
+    .show     (ssp_vdu_show),
+    .tx_valid (ssp_vdu_tx_valid),
+    .tx_data  (ssp_vdu_tx_data),
+    .tx_ready (ssp_vdu_tx_ready),
+    .rx_valid (ssp_vdu_rx_valid),
+    .rx_data  (ssp_vdu_rx_data),
+    .rx_take  (ssp_vdu_rx_take),
+    .bsdel    (1'b0),
+    .key      (vt_key),
+    .r_req    (ssp_vt_req),
+    .r_addr   (vt_addr),
+    .r_cell   (ssp_vt_cell),
+    .r_row    (vt_row),
+    .r_base   (ssp_vt_base),
+    .disp     (ssp_vt_disp)
+);
 
-// (The terminal is being replaced, doc/TERMINAL_DESIGN.md: until then its output
-// is accepted and dropped, and there are no keys.)
-assign ssp_vdu_tx_ready = 1'b1;
-assign ssp_vdu_rx_valid = 1'b0;
-assign ssp_vdu_rx_data  = 8'h00;
+vt_keys vt_keys
+(
+    .clk      (clk_sys),
+    .ps2_key  (ps2_key),
+    .k_valid  (vt_key[16]),
+    .k_kind   (vt_key[15:13]),
+    .k_code   (vt_key[12:5]),
+    .k_shift  (vt_key[4]),
+    .k_alt    (vt_key[3]),
+    .k_ctrl   (vt_key[2]),
+    .k_num    (vt_key[1]),
+    .k_repeat (vt_key[0])
+);
 
 // Instruction history (T command): HIST_AW = log2 of the entries kept (12 = 4096),
 // HIST_RW = log2 of how many of the newest also keep the Z80 registers (10 = 1024; 0 =
@@ -1545,42 +1587,35 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .dbg_bus_errs   ()
 );
 
-// The raster, common to every video source (Components/VT220/vt_timing.vhd),
-// and the picture shown on it: for now a test pattern.
-wire [10:0] vt_hpos;
-wire  [9:0] vt_vpos;
-wire        vt_hs, vt_vs, vt_hbl, vt_vbl, vt_frame;
-wire  [7:0] pat_r, pat_g, pat_b;
+wire [7:0] vt_r, vt_g, vt_b;
 
-vt_timing vt_timing
-(
-    .clk    (clk_sys),
-    .hpos   (vt_hpos),
-    .vpos   (vt_vpos),
-    .hsync  (vt_hs),
-    .vsync  (vt_vs),
-    .hblank (vt_hbl),
-    .vblank (vt_vbl),
-    .frame  (vt_frame)
-);
-
-vt_testpattern vt_testpattern
+vt_display vt_display
 (
     .clk      (clk_sys),
     .hpos     (vt_hpos),
     .vpos     (vt_vpos),
-    .hsync    (vt_hs),
-    .vsync    (vt_vs),
-    .hblank   (vt_hbl),
-    .vblank   (vt_vbl),
-    .frame    (vt_frame),
-    .r        (pat_r),
-    .g        (pat_g),
-    .b        (pat_b),
-    .hsync_o  (hs),
-    .vsync_o  (vs),
-    .hblank_o (hblank),
-    .vblank_o (vblank)
+    .z80_req  (z80_vt_req),
+    .z80_cell (z80_vt_cell),
+    .z80_base (z80_vt_base),
+    .z80_disp (z80_vt_disp),
+    .ssp_show (ssp_vdu_show),
+    .ssp_req  (ssp_vt_req),
+    .ssp_cell (ssp_vt_cell),
+    .ssp_base (ssp_vt_base),
+    .ssp_disp (ssp_vt_disp),
+    .addr     (vt_addr),
+    .row      (vt_row),
+    .dz_show  (dz_show),
+    .dz_r     (dz_r),
+    .dz_g     (dz_g),
+    .dz_b     (dz_b),
+    .r        (vt_r),
+    .g        (vt_g),
+    .b        (vt_b),
+    .hsync    (hs),
+    .vsync    (vs),
+    .hblank   (hblank),
+    .vblank   (vblank)
 );
 
 assign CE_PIXEL = 1'b1;
@@ -1590,9 +1625,9 @@ video_cleaner video_cleaner
     .clk_vid(CLK_VIDEO),
     .ce_pix(CE_PIXEL),
 
-    .R(pat_r),
-    .G(pat_g),
-    .B(pat_b),
+    .R(vt_r),
+    .G(vt_g),
+    .B(vt_b),
     .HSync(hs),
     .VSync(vs),
     .HBlank(hblank),

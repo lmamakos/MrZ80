@@ -31,7 +31,7 @@ rebuilt around two deliberate goals:
    the CPU including the shadow banks.
 
 Around those two goals sits a complete, practical microcomputer: 128 MB of
-SDRAM, an 80×25 color ANSI VGA terminal, hardware serial, SD-card and
+SDRAM, an 80×25 color VT220-class terminal, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
 millisecond-resolution counters, a programmable interval timer and interrupt
 source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
@@ -78,7 +78,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
-| `$80`–`$81` | VGA text terminal | 80×25 ANSI terminal: color (SGR) attributes, cursor positioning, line erasure; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
+| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
@@ -99,7 +99,7 @@ Three details programmers will care about:
   independent snapshot channels. Write to any port of a channel to latch it,
   read the four bytes back little-endian, idempotently; elapsed time is
   `end − start` mod 2³². The µs counter rolls after ~71.6 minutes, plenty.
-* **Color on the console.** The VGA terminal is an ANSI device: escape
+* **Color on the console.** The video terminal is an ANSI device: escape
   sequences for SGR color, cursor addressing and erasure, so CP/M software can
   be as vivid (or as WordStar-shaped) as you like. And because the terminal
   emulator is a state machine in the FPGA fabric rather than fixed silicon,
@@ -180,10 +180,9 @@ The MrZ80 OSD menu, and what it means:
 The console you type into is a choice: the classic route is a USB cable to the
 MiSTer and `screen /dev/ttyS0 115200` (or SSH into the MiSTer and run
 `screen` there); the purist route is a USB-serial adapter on the USER
-connector with real handshake lines. Meanwhile the **VGA/HDMI 80×25 ANSI
-terminal** works independently — the MiSTer framework takes your USB keyboard,
-synthesizes PS/2 scan codes, and the core's terminal decoder turns them back
-into characters, so the machine has a "screen and keyboard" even though neither
+connector with real handshake lines. Meanwhile the **HDMI 80×25 colour
+terminal** works independently — the MiSTer framework takes your USB keyboard
+and the core's terminal turns its key events into characters, so the machine has a "screen and keyboard" even though neither
 is physically attached to the core. Under RomWBW both are consoles at once: the
 serial port is unit 0, the screen and keyboard unit 1, and a key pressed on
 either at the boot loader prompt takes the console there. The arrow, Home/End,

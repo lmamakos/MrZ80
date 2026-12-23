@@ -248,18 +248,21 @@ pressed on either at the boot-loader prompt takes that console).
 
 ### 6.1 Video terminal and keyboard
 
-- An **80×25 colour ANSI terminal** on HDMI: colour (SGR) attributes,
-  cursor positioning, line erasure — CP/M software can be as vivid (or as
-  WordStar-shaped) as you like.
+- An **80×25 colour terminal** on HDMI, drawn at 960×540, which a 1080p display
+  shows at exactly twice the size. It obeys the VT220's control sequences and the
+  usual ANSI and xterm additions: cursor movement, scroll regions, inserting and
+  deleting lines and characters, 256 colours, bold, dim, italic, underline, blink
+  and reverse. Codes `80`–`FF` show the IBM PC (CP437) characters. The sequences
+  are listed in [`HARDWARE.md`](HARDWARE.md), "Control sequences".
+- **Reset** clears the screen and puts every terminal setting back to its default.
 - Your **USB keyboard** is the terminal's input: the MiSTer captures it and the
-  core decodes it into characters, so the machine has a screen and keyboard
-  even though neither is physically attached to the core. Ctrl and Caps Lock
-  apply (Caps Lock starts on). Up to 15 keys are buffered; if the buffer
-  fills, extra keys are dropped.
-- Special keys send the usual VT100/xterm sequences: arrows
+  core turns it into characters, in the US layout. Caps Lock starts on. Up to 63
+  bytes are buffered; keys that no longer fit are dropped.
+- Special keys send the usual VT220/xterm sequences: arrows
   (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
-  (`ESC [ 2~/5~/6~`), F1–F12. The keypad always sends digits (no Num Lock
-  handling). Esc sends `1B`, Delete sends `7F`.
+  (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms.
+  Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`,
+  Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
 - While the SSP monitor has its own video screen up (§12), this terminal keeps
   no keys; they resume for the Z80 after `G`.
 
@@ -1224,7 +1227,7 @@ differences from the original board, all in your favour:
 
 - **No DMA, no wait states** — the peripheral snoops the CPU's writes into a
   picture window, so drawing costs the CPU nothing (the original cost ~15 %).
-- **Digital colour on the core's VGA timing**, not NTSC composite.
+- **Digital colour** at the terminal's 960×540 resolution, not NTSC composite.
 - **A page, not a mode switch** — the picture replaces the terminal display
   while enabled (port `$0E` bit 7) and gives it straight back when disabled.
   The terminal keeps running underneath and keeps the keyboard: you can type

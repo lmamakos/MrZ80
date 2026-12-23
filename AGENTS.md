@@ -384,7 +384,9 @@ Console surfaces (R44): the serial port (`$82`/`$83`) and the video terminal
 ACIA driver detects; the SSP monitor can sit on its own video terminal
 (`ssp/rtl/ssp_vdu.vhd`), entered by OSD **Enter SSP Monitor** with **SSP
 Console** picking Serial/Video. Regression lanes: `make -C sim terminal`
-(real terminal RTL + `ssp_vdu` + ACIA master reset, GHDL) and
+(real terminal registers and keys + `ssp_vdu` + ACIA master reset, GHDL),
+`make -C sim vt220` (screen contents and pictures; specification:
+`doc/TERMINAL_DESIGN.md`) and
 `make -C sim vdu` (console routing on the p1a lane).
 
 ## What not to commit

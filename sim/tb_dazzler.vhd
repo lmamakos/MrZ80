@@ -2,7 +2,8 @@
 -- Lane: sim/run_dazzler.sh (make -C sim dazzler).
 -- Colour expectations per doc/DAZZLER.md §10: nybble bits D0=R D1=G D2=B D3=I,
 -- guns off $00 / low $55 / high $FF.  Geometry: normal-res 64-cell page in a
--- 2K buffer, cells 6x6 px in the 384-px box.
+-- 2K buffer, cells 8x8 px in the 512-px box, one pixel per clock, on a raster
+-- like that of Components/VT220/vt_timing.vhd.
 library ieee;
   use ieee.std_logic_1164.all;
   use ieee.numeric_std.all;
@@ -21,10 +22,28 @@ architecture sim of tb_dazzler is
   signal mem_wdata  : std_logic_vector(7 downto 0) := (others => '0');
   signal show       : std_logic;
   signal rr, gg, bb : std_logic_vector(7 downto 0);
+  signal hpos       : unsigned(10 downto 0) := (others => '0');
+  signal vpos       : unsigned(9 downto 0) := (others => '0');
+  signal short      : boolean := true;
   constant T : time := 20 ns;
 begin
+  -- the raster of vt_timing; while `short` is set, lines 26 to 659 are left out
+  raster : process (clk)
+  begin
+    if rising_edge(clk) then
+      hpos <= hpos + 1;
+      if hpos = 1249 then
+        hpos <= (others => '0');
+        vpos <= vpos + 1;
+        if vpos = 666 then vpos <= (others => '0');
+        elsif vpos = 25 and short then vpos <= to_unsigned(660, 10);
+        end if;
+      end if;
+    end if;
+  end process;
+
   uut : entity work.dazzler(rtl)
-    port map (clk, n_reset, addr, wdata, n_wr, rdata,
+    port map (clk, hpos, vpos, n_reset, addr, wdata, n_wr, rdata,
               mem_wr, mem_addr, mem_wdata, show, rr, gg, bb);
 
   clk <= not clk after T/2;
@@ -40,9 +59,9 @@ begin
       mem_addr <= a; mem_wdata <= d; mem_wr <= '1';
       wait for 100 ns; mem_wr <= '0'; wait for 20 ns;
     end procedure;
-    procedure wait_px(n : natural) is   -- n picture pixels = 2n clks
+    procedure wait_px(n : natural) is   -- n picture pixels = n clks
     begin
-      for i in 0 to n*2-1 loop wait until rising_edge(clk); end loop;
+      for i in 0 to n-1 loop wait until rising_edge(clk); end loop;
     end procedure;
     impure function magenta return boolean is
     begin return rr = x"55" and gg = x"00" and bb = x"55"; end function;
@@ -59,9 +78,8 @@ begin
         assert c report msg severity error;
     end procedure;
     variable ok         : boolean;
-    variable gap, best  : integer;
+    variable gap        : integer;
     variable pm         : boolean;
-    variable first      : boolean;
   begin
     n_reset <= '0'; wait for 200 ns; n_reset <= '1'; wait for 40 ns;
 
@@ -94,19 +112,23 @@ begin
     end loop;
     chk(ok, "cell(0,0) dark magenta never appeared");
 
-    -- cells are 6 px wide: magenta persists to px5, dark red from px6,
-    -- black px12 (cell2), white px18 (cell3)
-    wait_px(5);
+    -- the box starts at pixel 224 of line 14; the colours are 9 clocks late
+    chk(hpos = 224 + 9 and vpos = 14, "box starts at " & integer'image(to_integer(hpos))
+        & "," & integer'image(to_integer(vpos)));
+
+    -- cells are 8 px wide: magenta persists to px7, dark red from px8,
+    -- black px16 (cell2), white px24 (cell3)
+    wait_px(7);
     chk(magenta, "dark magenta did not persist across cell(0,0)");
     wait_px(1);
     chk(redok,  "cell(1,0) not dark red");
-    wait_px(6);
+    wait_px(8);
     chk(blk,    "cell(2,0) not black");
-    wait_px(6);
+    wait_px(8);
     chk(white,  "cell(3,0) not white");
 
-    -- TR cell (32,0): px192, i.e. 174 px after cell(3,0) at px18
-    wait_px(174);
+    -- TR cell (32,0): px256, i.e. 232 px after cell(3,0) at px24
+    wait_px(232);
     chk(cyanb,  "TR cell(32,0) not bright cyan");
     wait_px(3);
     chk(cyanb,  "TR cell did not persist");
@@ -126,7 +148,7 @@ begin
     chk(ok, "disabled-window write leaked / cell lost");
 
     -- wrap sanity: byte just below base ($01FF, offset 0xFFFF) must not
-    -- capture anywhere; cell(63,0) (px 378, TR-column 31 -> fb offset 543,
+    -- capture anywhere; cell(63,0) (px 504, TR-column 31 -> fb offset 543,
     -- never written) stays black
     outp(x"0E", x"00"); mw(x"01FF", x"FF"); outp(x"0E", x"81");
     ok := false;
@@ -135,59 +157,68 @@ begin
       if magenta then ok := true; exit; end if;
     end loop;
     chk(ok, "no magenta after re-enable (wrap test prep lost)");
-    wait_px(378);
+    wait_px(504);
     chk(blk, "out-of-window write appeared at cell(63,0)");
 
     -- Vertical cell-scan regression: byte $0210 (byte row 1 = cell row 1,
-    -- cpx=6) places bright cyan at cell(1,1).  Lock onto the dark-magenta
+    -- 8 lines) places bright cyan at cell(1,1).  Lock onto the dark-magenta
     -- pixel at cell(0,0) -- which only exists on cell-row-0 lines -- skip
-    -- exactly one cell row (6 lines x 1600 clk), and expect cyan at cell
-    -- x-pixel 6 on the first line of cell row 1.  If cellY were frozen at 0
-    -- (in_box gating bug), this line would replay row 0 and pixel 6 would
+    -- exactly one cell row (8 lines x 1250 clk), and expect cyan at cell
+    -- x-pixel 8 on the first line of cell row 1.  If cellY were frozen at 0
+    -- (in_box gating bug), this line would replay row 0 and pixel 8 would
     -- still be dark red, so the cyan check fails.
     ok := false;
-    for i in 0 to 54000 loop           -- > one full frame
+    for i in 0 to 900000 loop          -- > one full frame
       wait until rising_edge(clk);
       if magenta then ok := true; exit; end if;
     end loop;
     chk(ok, "no cell-row-0 line start for vertical test");
-    for i in 0 to 6*1600-1 loop wait until rising_edge(clk); end loop;
-    wait_px(6);
+    for i in 0 to 8*1250-1 loop wait until rising_edge(clk); end loop;
+    wait_px(8);
     chk(cyanb, "cell(1,1) bright cyan absent -- vertical cell scan broken");
-    wait_px(4);
+    wait_px(6);
     chk(cyanb, "cell(1,1) cyan did not persist across the cell");
     wait_px(2);
     chk(blk, "cell(2,1) not black after cell(1,1)");
 
-    -- Frame-period lock: SBCTextDisplayRGB wraps its vertical counter with
-    -- `> VERT_SCANLINES-1`, i.e. 526 lines per frame (off-by-one in the
-    -- reference design, but it is the authority: the syncs come from it).
-    -- The Dazzler must wrap identically or its page creeps ~1 line/frame
-    -- upward against the syncs while text stays put (hardware R48).
-    -- Observable: cell(0,0) magenta marks lines 83..88; the gap from the
-    -- last burst line (88) to the next frame's first (83) spans
-    -- (526-88)+83 = 521 lines = 833600 clks.  A 525-line frame gives
-    -- 520 lines = 832000.  The first edge is skipped (arbitrary scan phase).
-    gap := 0; best := 0; pm := false; first := true;
-    for i in 0 to 2_000_000 loop
+    -- Status over one frame: bit 6 is low outside the box's lines 14..525, i.e.
+    -- for 155 lines of 25 us; bit 7 is the parity of the cell row, held after it.
+    -- And nothing is drawn outside the box.
+    short <= false;
+    wait until rising_edge(clk) and vpos = 660 and hpos = 0;
+    gap := 0; ok := true; pm := true;
+    for i in 1 to 667*1250 loop
       wait until rising_edge(clk);
-      gap := gap + 1;
-      if magenta and not pm then
-        if first then first := false;
-        elsif best < gap then best := gap;
-        end if;
-        gap := 0;
-      end if;
-      pm := magenta;
+      if rdata(6) = '0' then gap := gap + 1; end if;
+      if (rdata(6) = '1') /= (vpos >= 14 and vpos <= 525) then ok := false; end if;
+      if vpos >= 14 and vpos <= 525 and hpos = 800
+         and (rdata(7) = '1') /= (((to_integer(vpos) - 14) / 8) mod 2 = 0) then ok := false; end if;
+      if not blk and (vpos < 14 or vpos > 525 or hpos < 224 + 9 or hpos >= 736 + 9) then pm := false; end if;
     end loop;
-    report "frame lock: longest burst gap =" & integer'image(best)
-      & " clk (expect 833600 = 521 lines on a 526-line frame;"
-      & " 525-line frame gives 832000)" severity note;
-    chk(best >= 833_596 and best <= 833_604,
-        "Dazzler frame period != terminal 526-line frame (page will creep)");
+    short <= true;
+    chk(gap = 155*1250, "end of frame lasts " & integer'image(gap) & " clocks, not 193750");
+    chk(ok, "IN $0E bits 6 and 7 do not follow the picture");
+    chk(pm, "drawn outside the box");
 
     -- status bits: low six always 1
     chk(rdata(5 downto 0) = "111111", "IN $0E low bits");
+
+    -- the other cell sizes: x4 resolution, 2K buffer: 128 cells of 4 px, white.
+    -- Byte 0 = 01 lights the first cell only
+    outp(x"0E", x"81"); outp(x"0F", x"7F");
+    mw(x"0200", x"01"); mw(x"0201", x"00");
+    wait until rising_edge(clk) and vpos = 14 and hpos = 224 + 9;
+    chk(white, "128 cells: first pixel");
+    wait_px(3); chk(white, "128 cells: fourth pixel");
+    wait_px(1); chk(blk, "128 cells: fifth pixel");
+    outp(x"0F", x"5F");                     -- 512 bytes: 64 cells of 8 px
+    wait until rising_edge(clk) and vpos = 14 and hpos = 224 + 9;
+    wait_px(7); chk(white, "64 cells: eighth pixel");
+    wait_px(1); chk(blk, "64 cells: ninth pixel");
+    outp(x"0F", x"10");                     -- normal, 512 bytes: 32 cells of 16 px
+    wait until rising_edge(clk) and vpos = 14 and hpos = 224 + 9;
+    wait_px(15); chk(redok, "32 cells: 16th pixel");
+    wait_px(1);  chk(blk, "32 cells: 17th pixel");
 
     report "PASS: tb_dazzler";
     wait;

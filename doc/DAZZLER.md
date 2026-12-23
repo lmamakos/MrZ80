@@ -23,8 +23,7 @@ three deliberate architecture changes from the original board:
    picture buffer. The CPU suffers **zero** slow-down (the original cost about
    15 %), and memory reads are completely untouched.
 2. **Digital RGB, not NTSC composite.** The picture is rendered in colour on
-   the core's existing 800×526 / 59.4 Hz VGA timing — the same raster as the
-   built-in video terminal — instead of encoding a 3.58 MHz composite signal.
+   the 960×540 / 60 Hz raster of the built-in video terminal instead of encoding a 3.58 MHz composite signal.
 3. **A "page" on the same screen.** The Dazzler picture *replaces* the video
    terminal display while it is enabled, and gives it back when disabled,
    exactly like the SSP monitor's video page. The terminal keeps
@@ -241,17 +240,16 @@ The core renders 8 bits per gun (§11), so:
 
 ## 11. What you see on the monitor
 
-The Dazzler page uses the terminal's raster: 800×526 pixels, ~59.41 Hz,
-4:3 through the framework scaler. The picture box is a fixed **384×384
-pixels centred** in the terminal's 640×400 text-active area (pixels
-x 288…671, y 83…466), so all four modes share one square frame and cells
-are **square** on-screen:
+The Dazzler page uses the terminal's raster: 960×540 pixels, 16:9, ~59.97 Hz.
+The picture box is a fixed **512×512 pixels centred** in it (x 224…735,
+y 14…525), so all four modes share one square frame and cells are **square**
+on-screen:
 
 | cells per side | cell size (screen px) |
 |---|---|
-| 128 | 3 × 3 |
-| 64 | 6 × 6 |
-| 32 | 12 × 12 |
+| 128 | 4 × 4 |
+| 64 | 8 × 8 |
+| 32 | 16 × 16 |
 
 ## 12. Deviations from the original board
 
@@ -259,10 +257,10 @@ are **square** on-screen:
 |---|---|---|
 | 1 | DMA with HOLD/HLDA, ~15 % CPU slow-down, 1 MB/s | Pure write-snoop; zero CPU cost, zero contention |
 | 2 | Display source = live RAM contents | Display source = write-captured buffer; **content existing before enable is not shown** (no priming). Reads always serve RAM, never the Dazzler |
-| 3 | NTSC composite video with 3.58 MHz subcarrier, imperfect interlace, ~68 %×77 % of active scan | Digital RGB, progressive, 384×384 box centred (≈60 %×96 % of the terminal's active box) |
+| 3 | NTSC composite video with 3.58 MHz subcarrier, imperfect interlace, ~68 %×77 % of active scan | Digital RGB, progressive, 512×512 box centred (≈53 %×95 % of the picture) |
 | 4 | "Clear" front-panel switch disables the Dazzler | OSD **Reset** clears it; OSD **Enter SSP Monitor** takes the screen back without a reset |
 | 5 | Two boards, genlock between them | N/A — single internal render |
-| 6 | `IN $0E`.D7 = TV line parity, D6 = ~4 ms EOF pulse | D7 = cell-row parity, D6 = low during the first ~60 scanlines (~3.84 ms) of vertical blank — same software use (frame/field hooks), progressive semantics |
+| 6 | `IN $0E`.D7 = TV line parity, D6 = ~4 ms EOF pulse | D7 = cell-row parity, D6 = low between the last line of the picture box and its first (155 lines, 3.875 ms) — same software use (frame/field hooks), progressive semantics |
 | 7 | Port decode ≈6-bit, ports repeat through the S-100 map | Full 8-bit decode: only `$0E` / `$0F` respond |
 
 ## 13. Quick-start (Z-80, um80 syntax)

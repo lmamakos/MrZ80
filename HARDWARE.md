@@ -302,7 +302,7 @@ source file for each device.
 | `0x50`-`0x51` | 2     | PSG device 1, YM2149/AY-3-8910 (`n_psg1SelCS`/`n_psg1DatCS`, `Components/PSG/MrZ80_PSG.sv`). `0x50` = register SELECT, `0x51` = DATA; both read the selected register. RomWBW `AYMODE_COLECO`. Also reaches the stereo mixers. See PSG sound below. |
 | `0x60`, `0x68` | 2    | PSG device 2 (`n_psg2DatCS`/`n_psg2SelCS`). `0x68` = register SELECT, `0x60` = DATA; both read the selected register (vibetune's "EB" second card). See PSG sound below. |
 | `0x70`-`0x71` | 2     | DS12887 real-time clock (`n_rtcCS`, `Components/RTC/ds12887.vhd`). AT-style index/data pair: `0x70` = register index, `0x71` = selected register. See below. |
-| `0x80`-`0x81` | 2     | SBCTextDisplayRGB (`n_interface1CS`). VGA/PS-2 text display, 6850 ACIA programming model. RomWBW video console (ACIA unit 1). See Serial-like devices below. |
+| `0x80`-`0x81` | 2     | Video terminal and keyboard (`n_interface1CS`, `Components/VT220/`), 6850 ACIA programming model. RomWBW video console (ACIA unit 1). See Serial-like devices below. |
 | `0x82`-`0x83` | 2     | bufferedUART (`n_interface2CS`). Serial console, 6850 ACIA programming model. RomWBW boot console (ACIA unit 0). See Serial-like devices below. |
 | `0x88`-`0x8F` | 8     | SPI SD card controller (`n_sdCardCS`, `sd_controller.vhd`). Talks only to the physical SD socket. Register offset via `cpuAddress(2 downto 0)`. See SD storage below. |
 | `0x90`-`0x97` | 8     | HPS image block device (`n_blockDevCS`, `Components/SDCARD/hps_blockdev.vhd`). Same register layout as the SD controller plus image-size registers; storage is an image file on the MiSTer Linux side, mounted from the OSD. See SD storage below. |
@@ -610,9 +610,9 @@ Software that never writes the control register is unaffected.
 
 #### Video Terminal Display Device
 
-The video display implements a VGA display resolution terminal.  It has
-a display resolution 80x25 characters.  It emulates a basic ANSI terminal
-with display attributes, cursor positioning, etc.
+A colour text terminal of 80 columns and 25 rows with a keyboard, in the class of
+the DEC VT220, with the common ANSI and xterm additions.  It is drawn at 960x540
+pixels, 60 Hz, in 12x20 character cells.
 
 ##### I/O Ports
 
@@ -624,17 +624,21 @@ with display attributes, cursor positioning, etc.
 ##### Status register 
 |  7   |  6 |  5  |  4  |  3  |  2  |  1  |  0  |
 |-----------------------------------------------|
-| nInt |  -  |  -  |  -  | nCTS | nDCD | TXDONE | RXRDY |
+| INT  |  0  |  0  |  0  |  0  |  0  | TXRDY | RXRDY |
 
 ##### Status Register Signal Descriptions
 
 | Signal | Description                              |
 |--------|------------------------------------------|
-| nInt   | active low Interrupt - interrupt pending if interrupts enabled. |
-| nCTS   | reads 0 (clear to send — always ready; there is no handshake) |
-| nDCD   | reads 0 (data carrier present — always ready) |
-| TXDONE | Ready to send more characters to display |
-| RXRDY  | Input character from keyboard ready      |
+| INT    | 1 = this device requests an interrupt |
+| TXRDY  | 1 = the display can take a byte.  It buffers 1,024; a byte written while this is 0 is dropped |
+| RXRDY  | 1 = a byte from the keyboard, or a reply to a request, is waiting |
+
+Bits 2 and 3 are a 6850's DCD and CTS; they read 0, i.e. always ready.
+
+Control register: bit 7 enables the receive interrupt, bits 6:5 = `01` the
+transmit interrupt (requested whenever TXRDY is 1), and bits 1:0 = `11` is the
+master reset.
 
 While the device is in 6850 **master reset** (control write `03`: bits 1:0 =
 `11`) the whole status reads `0x00` and display writes are ignored, until the
@@ -642,39 +646,113 @@ next control write.
 
 ##### Keyboard Input
 
-Keys are kept in a 16-entry ring buffer that holds up to 15 keys; when it is full, further keys are dropped
-(older keys are never overwritten).  Besides the ASCII keys (Ctrl and Caps Lock
-apply; Caps Lock starts on):
+Keys and replies share a 63-byte buffer.  Each enters it whole or, if there is no
+room, not at all.  Letters, digits and symbols send their ASCII codes in the US
+layout (Caps Lock starts on), and Ctrl with `@`, a letter, `[ \ ] ^ _` or Space
+sends `00`-`1F`.
 
 | Key | Sends |
 |---|---|
 | Esc | `1B` |
+| Enter / Tab / Shift-Tab | `0D` / `09` / `ESC [ Z` |
+| Backspace | `08`, or `7F` after `ESC [ ? 67 l` |
 | Delete | `7F` |
 | Up / Down / Right / Left | `ESC [ A` / `ESC [ B` / `ESC [ C` / `ESC [ D` |
 | Home / End | `ESC [ H` / `ESC [ F` |
 | Insert / Page Up / Page Down | `ESC [ 2 ~` / `ESC [ 5 ~` / `ESC [ 6 ~` |
 | F1–F4 | `ESC O P` … `ESC O S` |
 | F5–F12 | `ESC [ 15 ~`, `17`, `18`, `19`, `20`, `21`, `23`, `24 ~` |
+| Alt + key | `ESC`, then what the key sends |
+| Keypad, Num Lock on (as it starts) | digits and symbols |
+| Keypad, Num Lock off | as the cursor, page, Insert and Delete keys |
 
-The
-keypad keys always send digits (there is no Num Lock handling).  While the SSP
-monitor has its own screen up (see the SSP section), this terminal keeps no
-keys.
+- Shift, Alt and Ctrl on cursor, editing and function keys send the xterm form:
+  `ESC [ 1 ; m A`, `ESC [ 5 ; m ~`, `ESC [ 1 ; m P`, with *m* = 1 + Shift 1 +
+  Alt 2 + Ctrl 4.
+- After `ESC [ ? 1 h` the arrows, Home and End send `ESC O` instead of `ESC [`.
+  After `ESC =` the keypad sends `ESC O` sequences, as on a VT220.
+- While the SSP monitor has its own screen up (see the SSP section), this terminal
+  keeps no keys.
+- The keys come from the MiSTer's USB keyboard.  The MiSTer keeps some for itself,
+  such as F12, which opens the OSD.
 
-This module processes PS/2 keyboard input events.  Of course, on the
-MiSTer there are no PS/2 keyboards connected to the hardware.  The
-host Linux system takes keybaord input from a USB attached keyboard
-device and then synthesizes PS/2 keyboard events to pass to this
-terminal emulator.  This device then turns these events back into
-characters that appear as if they were received on a serial port.
+##### Control sequences
 
-There is no mapping for different keyboard layouts here; I believe
-that's a capability abstracted away to the general MiSTer platform to
-manage, rather than specific FPGA cores such as this one.
+`CSI` stands for `ESC [`; the single byte `9B` is a character here, not a `CSI`.
+A missing number counts as 1 for movements and 0 elsewhere.  Unknown sequences
+have no effect.
 
-##### ANSI Terminal Emulation
+| Control character | Action |
+|---|---|
+| `08` | cursor left, not past column 1 |
+| `09` | next tab stop |
+| `0A`, `0B` | line feed |
+| `0C` | clear the screen, cursor home |
+| `0D` | column 1 |
+| `18`, `1A` | abandon a sequence |
+| `7F` | back up one position and erase it |
+| other codes below `20` | ignored |
 
-The terminal emulates a basic ANSI terminal on output.
+| Cursor, scrolling, tabs | Action |
+|---|---|
+| `CSI n A` `B` `C` `D` | up, down, right, left |
+| `CSI n E` `F` | down, up *n* lines, to column 1 |
+| `CSI n G`, `` CSI n ` ``; `CSI n d` | to column *n*; to row *n* |
+| `CSI n a`; `CSI n e` | *n* columns right; *n* rows down |
+| `CSI r ; c H`, `f` | to row *r*, column *c* |
+| `ESC D` `E` `M` | down, next line, up; scroll at the margin |
+| `ESC 7` `8`, `CSI s` `u` | save, restore the cursor position and attributes |
+| `CSI t ; b r` | scroll region: rows *t* to *b* |
+| `CSI n S` `T` | scroll the region up, down |
+| `ESC H`; `CSI g`, `CSI 3 g` | set a tab stop; clear this one, all |
+| `CSI n I` `Z` | forward, back *n* tab stops |
+| `CSI n SP q` | cursor shape: 1-2 block, 3-4 underline, 5-6 bar; odd blinks |
+
+| Erasing and editing | Action |
+|---|---|
+| `CSI n J`; `CSI n K` | erase the screen; the line: 0 to the end, 1 from the start, 2 all.  `CSI 2 J` also homes the cursor |
+| `CSI ? n J`, `K` | the same, except protected characters |
+| `CSI 1 " q`, `CSI 0 " q` | write protected, normal characters |
+| `CSI n X` | erase *n* characters |
+| `CSI n @` `P` | insert, delete *n* characters |
+| `CSI n L` `M` | insert, delete *n* lines, within the scroll region; the cursor goes to column 1 |
+| `CSI n b` | repeat the last character *n* times |
+| `ESC # 8` | fill the screen with `E` |
+
+| `CSI ... m` parameter | Effect |
+|---|---|
+| 0 | all attributes off |
+| 1, 2, 22 | bold, dim, neither |
+| 3, 4, 21 | italic, underline, double underline; 23, 24 off |
+| 5, 7, 8, 9 | blink, reverse, conceal, strikethrough; 25, 27, 28, 29 off |
+| 30-37, 90-97, 39 | text colour 0-7, 8-15, default |
+| 40-47, 100-107, 49 | background 0-7, 8-15, default |
+| `38;5;n`, `48;5;n` | text, background colour *n* of 256 |
+| `38;2;r;g;b`, `48;2;r;g;b` | the nearest of the 216 cube colours |
+
+| `CSI ... h` sets, `CSI ... l` resets | At reset |
+|---|---|
+| `4` insert mode | off |
+| `20` line feed also returns to column 1 | off |
+| `? 1` application cursor keys | off |
+| `? 5` reverse screen | off |
+| `? 6` rows counted from the scroll region | off |
+| `? 7` wrap at the end of a line | on |
+| `? 8` key repeat | on |
+| `? 12`; `? 25` cursor blinks; is shown | on |
+| `? 66` application keypad (`ESC =`, `ESC >`) | off |
+| `? 67` Backspace sends `08`, not `7F` | on |
+
+| Request | Reply |
+|---|---|
+| `CSI c`, `ESC Z` | `CSI ? 62 ; 1 ; 6 ; 22 c` |
+| `CSI > c` | `CSI > 1 ; 10 ; 0 c` |
+| `CSI 5 n` | `CSI 0 n` |
+| `CSI 6 n` | `CSI r ; c R`, the cursor position |
+| `CSI 18 t` | `CSI 8 ; r ; c t`, the size of the screen |
+
+`CSI ! p` returns the modes, attributes and scroll region to their defaults and
+keeps the screen.  `ESC c` and a machine reset clear the screen too.
 
 #### ACIA UART
 

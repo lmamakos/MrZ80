@@ -36,9 +36,10 @@ everything under `sim/` is new.
   and FAILS if anything beyond the expected redirected line(s) differs.
   Run after any edit to the real files or their copies. `run.sh` calls
   this automatically before compiling.
-- `behav_ram_rom.vhd`, `behav_display.vhd` -- behavioral (non-megafunction)
-  stand-ins for `InternalRam64K` and
-  `SBCTextDisplayRGB`'s font/display-RAM chain, all of which are Quartus
+- `behav_vt_core.vhd` -- a `vt_core` that accepts every byte and shows nothing,
+  for the long lanes that do not look at the video terminal.
+- `behav_ram_rom.vhd` -- behavioral (non-megafunction) stand-ins for
+  `InternalRam64K` and the other Quartus
   MegaWizard `altsyncram` wrappers needing the Altera `altera_mf`
   simulation library (present as source under Quartus's `eda/sim_lib/` on
   `tycho`, but no simulator that can use it -- `ghdl`/`vsim`/`iverilog` are

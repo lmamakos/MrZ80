@@ -1,25 +1,23 @@
--- ssp_vdu.vhd -- the SSP monitor's own video terminal (R44, D-19 "HDMI
--- console").  A second SBCTextDisplayRGB instance, private to the SSP: the
--- monitor's console bytes are written to it and its keyboard bytes read back
--- through a byte-stream port, so the Z80's terminal (screen contents, cursor,
--- ANSI parser state, unread keys) is never touched.  MrZ80.sv shows this
--- instance's RGB instead of the Z80's while `show` is high; both instances run
--- the same video timing from the same clock (their counters have no reset and
--- start together at configuration), so only the colour signals are switched.
--- Both decode every PS/2 byte (modifier state stays consistent); only the
--- shown one keeps keys (kbEnable).
+-- SPDX-License-Identifier: GPL-3.0-or-later
+--
+-- ssp_vdu.vhd -- the SSP monitor's own screen and keyboard: a second terminal
+-- core (Components/VT220/vt_core.vhd), fixed at 80x25 and one page, so that the
+-- Z80's terminal (screen, cursor, parser state, unread keys) is never touched.
+-- vt_display draws it instead of the Z80's while `show` is high; it gets the
+-- keyboard for as long.
 --
 -- Byte port (clk_sys):
 --   tx_valid/tx_data/tx_ready  monitor output; a byte moves on a clock where
 --                              tx_valid and tx_ready are both high
 --   rx_valid/rx_data/rx_take   keyboard input; rx_take (one clock, only while
 --                              rx_valid) consumes rx_data
--- The adapter drives the terminal's 6850-style register port with clean
--- one-clock strobes, data register only (the control register is never
--- written).
+--
+-- key: the outputs of vt_keys, packed as in MicrocomputerZ80CPM.vhd; r_* and
+-- disp: see vt_display.vhd.
 
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 entity ssp_vdu is
     port (
@@ -32,92 +30,38 @@ entity ssp_vdu is
         rx_valid : out std_logic;
         rx_data  : out std_logic_vector(7 downto 0);
         rx_take  : in  std_logic;
-        ps2Clk   : in  std_logic;
-        ps2Data  : in  std_logic;
-        R        : out std_logic_vector(1 downto 0);  -- as the CPM core maps
-        G        : out std_logic_vector(1 downto 0);  -- videoX0 -> X(1),
-        B        : out std_logic_vector(1 downto 0)   -- videoX1 -> X(0)
+        bsdel    : in  std_logic;   -- OSD: Backspace sends 7F
+        key      : in  std_logic_vector(16 downto 0);
+        r_req    : in  std_logic;
+        r_addr   : in  std_logic_vector(12 downto 0);
+        r_cell   : out std_logic_vector(39 downto 0);
+        r_row    : in  std_logic_vector(4 downto 0);
+        r_base   : out std_logic_vector(12 downto 0);
+        disp     : out std_logic_vector(23 downto 0)
     );
 end entity ssp_vdu;
 
 architecture rtl of ssp_vdu is
-    signal n_wr_r, n_rd_r : std_logic := '1';
-    signal wdata          : std_logic_vector(7 downto 0) := (others => '0');
-    signal dout           : std_logic_vector(7 downto 0);
-    signal term_tx_ready  : std_logic;
-    signal term_kb_avail  : std_logic;
-    signal wcnt           : integer range 0 to 3 := 0;
-    signal rst            : integer range 0 to 7 := 0;
-    signal tx_ready_i     : std_logic;
+    signal k_valid : std_logic;
 begin
-    term : entity work.SBCTextDisplayRGB
-    generic map (
-        DEFAULT_ATT      => "00001010",     -- bright green on black: the
-        ANSI_DEFAULT_ATT => "00000010"      -- monitor's screen is recognisable
-    )
+    k_valid <= key(16) and show;
+
+    term : entity work.vt_core
+    generic map (COLS_MAX => 80, ROWS_MAX => 25, PAGES => 1, FIXED_SIZE => true)
     port map (
-        n_reset  => n_reset,
-        clk      => clk,
-        n_wr     => n_wr_r,
-        n_rd     => n_rd_r,
-        regSel   => '1',
-        dataIn   => wdata,
-        dataOut  => dout,
-        n_int    => open,
-        n_rts    => open,
-        videoR0  => R(1),
-        videoR1  => R(0),
-        videoG0  => G(1),
-        videoG1  => G(0),
-        videoB0  => B(1),
-        videoB1  => B(0),
-        hSync    => open,
-        vSync    => open,
-        hBlank   => open,
-        vBlank   => open,
-        cepix    => open,
-        video    => open,
-        sync     => open,
-        ps2Clk   => ps2Clk,
-        ps2Data  => ps2Data,
-        FNkeys   => open,
-        FNtoggledKeys => open,
-        kbEnable => show,
-        txReady  => term_tx_ready,
-        kbAvail  => term_kb_avail
+        clk => clk, n_reset => n_reset,
+        cfg_wide => '0', cfg_rows => "00", cfg_vt220 => '0', cfg_bsdel => bsdel,
+        tx_valid => tx_valid, tx_data => tx_data, tx_ready => tx_ready,
+        rx_valid => rx_valid, rx_data => rx_data, rx_take => rx_take, rx_flush => '0',
+        k_valid => k_valid, k_kind => key(15 downto 13), k_code => key(12 downto 5),
+        k_shift => key(4), k_alt => key(3), k_ctrl => key(2), k_num => key(1),
+        k_repeat => key(0), bell => open,
+        r_req => r_req, r_addr => unsigned(r_addr), r_cell => r_cell,
+        r_row => unsigned(r_row), std_logic_vector(r_base) => r_base,
+        d_wide => disp(0), std_logic_vector(d_rows) => disp(5 downto 1),
+        std_logic_vector(d_cx) => disp(13 downto 6),
+        std_logic_vector(d_cy) => disp(18 downto 14),
+        d_cursor => disp(19), d_blink => disp(20), d_shape => disp(22 downto 21),
+        d_reverse => disp(23)
     );
-
-    -- write: a one-clock n_wr pulse; the terminal commits at its trailing edge,
-    -- so hold off for three clocks before looking at its ready again
-    tx_ready_i <= '1' when wcnt = 0 and term_tx_ready = '1' else '0';
-    tx_ready   <= tx_ready_i;
-
-    -- read: wait two clocks after a key appears (the terminal registers its
-    -- read data every clock), offer it, pop it with a one-clock n_rd pulse,
-    -- then wait for the read pointer and the read data to move on
-    rx_valid <= '1' when rst = 2 else '0';
-    rx_data  <= dout;
-
-    process (clk)
-    begin
-        if rising_edge(clk) then
-            n_wr_r <= '1';
-            if wcnt /= 0 then
-                wcnt <= wcnt - 1;
-            elsif tx_valid = '1' and term_tx_ready = '1' then
-                wdata  <= tx_data;
-                n_wr_r <= '0';
-                wcnt   <= 3;
-            end if;
-
-            n_rd_r <= '1';
-            case rst is
-                when 0 => if term_kb_avail = '1' then rst <= 1; end if;
-                when 1 => rst <= 2;
-                when 2 => if rx_take = '1' then n_rd_r <= '0'; rst <= 3; end if;
-                when 6 => rst <= 0;
-                when others => rst <= rst + 1;
-            end case;
-        end if;
-    end process;
 end architecture rtl;

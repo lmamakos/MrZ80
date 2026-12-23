@@ -1,23 +1,32 @@
 #!/bin/bash
 # run_vt220.sh - the video terminal of Components/VT220 under GHDL.
-#   raster: sync and blanking positions of vt_timing, and the test pattern
-#   fonts:  vt_font_pkg.vhd is what tools/vt_font.py generates
-# Pictures and work files go to the work directory (first argument).
-# Exits non-zero on any failure.
+#   fonts     vt_font_pkg.vhd is what tools/vt_font.py generates
+#   raster    sync and blanking positions of vt_timing
+#   core      scripted and random byte streams through vt_core, checked against
+#             sim/vt220/vtmodel.py and the expectations in sim/vt220/test_core.py
+#   pictures  frames drawn by vt_render, compared pixel by pixel
+# The registers and the keyboard are tested by run_terminal.sh.
+# Usage: sim/run_vt220.sh [workdir] [random streams]
+# Runs up to 5 simulations at once.  Exits non-zero on any failure; the frames
+# are left in the work directory as picture_*.png.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 WORKDIR="${1:-/tmp/sim_vt220_build}"
-rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"
+mkdir -p "$WORKDIR"
+WORKDIR="$(cd "$WORKDIR" && pwd)"
+SEEDS="${2:-60}"
 GHDL_FLAGS=(--std=08 --workdir="$WORKDIR")
 
 tools/vt_font.py --check
+V=Components/VT220
+ghdl -a "${GHDL_FLAGS[@]}" $V/vt_font_pkg.vhd $V/vt_timing.vhd $V/vt_core.vhd $V/vt_render.vhd \
+    sim/tb_vt_timing.vhd sim/vt220/tb_vt_core.vhd sim/vt220/tb_vt_picture.vhd
 
-for f in Components/VT220/vt_font_pkg.vhd Components/VT220/vt_timing.vhd Components/VT220/vt_testpattern.vhd \
-         sim/tb_vt_timing.vhd; do
-    ghdl -a "${GHDL_FLAGS[@]}" "$f"
-done
-ghdl -e "${GHDL_FLAGS[@]}" -o "$WORKDIR/tb_vt_timing" tb_vt_timing 2>/dev/null \
-    || ghdl -e "${GHDL_FLAGS[@]}" tb_vt_timing
-ghdl -r "${GHDL_FLAGS[@]}" tb_vt_timing -gPPM="$WORKDIR/vt_testpattern.ppm" \
-    --assert-level=failure
+fail=0
+ghdl -r "${GHDL_FLAGS[@]}" tb_vt_timing --assert-level=failure &
+timing=$!
+python3 sim/vt220/test_picture.py "$WORKDIR" || fail=1
+wait $timing || fail=1
+python3 sim/vt220/test_core.py "$WORKDIR" --seeds "$SEEDS" || fail=1
+if [ $fail = 0 ]; then echo "run_vt220: OK"; else echo "run_vt220: FAILED"; exit 1; fi

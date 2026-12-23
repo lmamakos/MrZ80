@@ -72,9 +72,6 @@ architecture sim of tb_inir_race is
     --      "open" isn't legal, i.e. never -- all of these are just probes
     --      we don't inspect) ----
     signal txd1, rts1, txd2, rts2               : std_logic;
-    signal videoSync, video                     : std_logic;
-    signal R, G, B                              : std_logic_vector(1 downto 0);
-    signal HS, VS, hBlank, vBlank, cepix         : std_logic;
     signal sdCS, sdMOSI, sdSCLK, driveLED        : std_logic;
     signal fpLED_serial                          : std_logic;
 
@@ -177,11 +174,7 @@ begin
             rxd1 => '1', txd1 => txd1, rts1 => rts1, cts1 => '0',
             rxd2 => '1', txd2 => txd2, rts2 => rts2,
 
-            videoSync => videoSync, video => video,
-            R => R, G => G, B => B,
-            HS => HS, VS => VS, hBlank => hBlank, vBlank => vBlank, cepix => cepix,
 
-            ps2Clk => '1', ps2Data => '1',
 
             sdCS => sdCS, sdMOSI => sdMOSI, sdMISO => '1', sdSCLK => sdSCLK,
             driveLED => driveLED,

@@ -36,20 +36,23 @@ entity MicrocomputerZ80CPM is
 		txd2			: out std_logic;
 		rts2			: out std_logic;
 		
-		videoSync		: out std_logic;
-		video			: out std_logic;
-
-		R       		: out std_logic_vector(1 downto 0);
-		G       		: out std_logic_vector(1 downto 0);
-		B       		: out std_logic_vector(1 downto 0);
-		HS		  		: out std_logic;
-		VS 				: out std_logic;
-		hBlank			: out std_logic;
-		vBlank			: out std_logic;
-		cepix  			: out std_logic;
-
-		ps2Clk			: in std_logic;
-		ps2Data			: in std_logic;
+		-- Video terminal $80/$81 (Components/VT220).  vt_key: the outputs of
+		-- vt_keys: 16 valid, 15:13 kind, 12:5 code, 4 shift, 3 alt, 2 ctrl,
+		-- 1 Num Lock, 0 repeat.  vt_cfg: the OSD's settings: 4 132 columns,
+		-- 3:2 rows, 1 VT220 profile, 0 Backspace sends 7F.  The rest connects
+		-- to vt_display, which draws the screen.
+		vt_key			: in std_logic_vector(16 downto 0) := (others => '0');
+		vt_cfg			: in std_logic_vector(4 downto 0) := (others => '0');
+		vt_req			: in std_logic := '0';
+		vt_addr			: in std_logic_vector(12 downto 0) := (others => '0');
+		vt_cell			: out std_logic_vector(39 downto 0);
+		vt_row			: in std_logic_vector(4 downto 0) := (others => '0');
+		vt_base			: out std_logic_vector(12 downto 0);
+		vt_disp			: out std_logic_vector(23 downto 0);
+		vt_bell			: out std_logic;
+		-- raster position, for the Dazzler
+		vt_hpos			: in std_logic_vector(10 downto 0) := (others => '0');
+		vt_vpos			: in std_logic_vector(9 downto 0) := (others => '0');
 
 		sdCS			: out std_logic;
 		sdMOSI			: out std_logic;
@@ -344,6 +347,11 @@ architecture struct of MicrocomputerZ80CPM is
 	
 	signal n_internalRam1CS			: std_logic :='1';
 	signal n_interface1CS			: std_logic :='1';
+	signal term_key_valid			: std_logic;	-- key for this terminal, not the SSP's
+	signal term_tx_valid, term_tx_ready	: std_logic;
+	signal term_rx_valid, term_rx_take	: std_logic;
+	signal term_rx_flush			: std_logic;
+	signal term_tx_data, term_rx_data	: std_logic_vector(7 downto 0);
 	signal n_interface2CS			: std_logic :='1';
 	signal n_sdCardCS				: std_logic :='1';
 	signal n_blockDevCS				: std_logic :='1';   -- hps_blockdev at $90-$97
@@ -824,30 +832,78 @@ port map
 -- INPUT/OUTPUT DEVICES GO HERE	
 
 
--- No video terminal at $80/$81 yet.  The status always reads "ready to send,
--- nothing received", so software that polls it neither hangs nor sees keys,
--- and RomWBW's ACIA detection (master reset must read 00) finds no device.
-interface1DataOut <= x"02";
-n_int1    <= '1';
-videoSync <= '0';
-video     <= '0';
-R         <= "00";
-G         <= "00";
-B         <= "00";
-HS        <= '0';
-VS        <= '0';
-hBlank    <= '0';
-vBlank    <= '0';
-cepix     <= '0';
+-- Video terminal: 6850 registers, and the terminal behind them.  While the SSP
+-- monitor's screen is up, the keys go there.
+term_key_valid <= vt_key(16) and not ssp_vdu_own;
 
--- Cromemco "TV Dazzler" colour graphics (R48, doc/DAZZLER.md). Port
--- pair $0E/$0F; the renderer draws its snooped frame buffer as an
--- alternate 8-bit video page (dz_* outputs) that MrZ80.sv muxes in
--- after video_cleaner, below the SSP monitor and above the terminal.
+io1 : entity work.vt_acia
+port map (
+	clk => clk,
+	n_reset => N_RESET,
+	n_wr => n_interface1CS or n_ioWR,
+	n_rd => n_interface1CS or n_ioRD,
+	reg_sel => cpuAddress(0),
+	data_in => cpuDataOut,
+	data_out => interface1DataOut,
+	n_int => n_int1,
+	tx_valid => term_tx_valid,
+	tx_data => term_tx_data,
+	tx_ready => term_tx_ready,
+	rx_valid => term_rx_valid,
+	rx_data => term_rx_data,
+	rx_take => term_rx_take,
+	rx_flush => term_rx_flush
+);
+
+term1 : entity work.vt_core
+port map (
+	clk => clk,
+	n_reset => N_RESET,
+	cfg_wide => vt_cfg(4),
+	cfg_rows => vt_cfg(3 downto 2),
+	cfg_vt220 => vt_cfg(1),
+	cfg_bsdel => vt_cfg(0),
+	tx_valid => term_tx_valid,
+	tx_data => term_tx_data,
+	tx_ready => term_tx_ready,
+	rx_valid => term_rx_valid,
+	rx_data => term_rx_data,
+	rx_take => term_rx_take,
+	rx_flush => term_rx_flush,
+	k_valid => term_key_valid,
+	k_kind => vt_key(15 downto 13),
+	k_code => vt_key(12 downto 5),
+	k_shift => vt_key(4),
+	k_alt => vt_key(3),
+	k_ctrl => vt_key(2),
+	k_num => vt_key(1),
+	k_repeat => vt_key(0),
+	bell => vt_bell,
+	r_req => vt_req,
+	r_addr => ieee.numeric_std.unsigned(vt_addr),
+	r_cell => vt_cell,
+	r_row => ieee.numeric_std.unsigned(vt_row),
+	std_logic_vector(r_base) => vt_base,
+	d_wide => vt_disp(0),
+	std_logic_vector(d_rows) => vt_disp(5 downto 1),
+	std_logic_vector(d_cx) => vt_disp(13 downto 6),
+	std_logic_vector(d_cy) => vt_disp(18 downto 14),
+	d_cursor => vt_disp(19),
+	d_blink => vt_disp(20),
+	d_shape => vt_disp(22 downto 21),
+	d_reverse => vt_disp(23)
+);
+
+-- Cromemco "TV Dazzler" colour graphics (doc/DAZZLER.md). Port pair
+-- $0E/$0F; draws its snooped frame buffer on the common raster as an
+-- alternate video page (dz_* outputs), which vt_display shows below the SSP
+-- monitor and above the terminal.
 -- Keyboard stays with the terminal: the Dazzler has no input side.
 dazzler1 : entity work.dazzler
 port map (
 	clk => clk,
+	hpos => ieee.numeric_std.unsigned(vt_hpos),
+	vpos => ieee.numeric_std.unsigned(vt_vpos),
 	n_reset => N_RESET,
 	addr => cpuAddress(7 downto 0),
 	wdata => cpuDataOut,

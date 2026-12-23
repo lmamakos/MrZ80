@@ -17,6 +17,6 @@ for f in Components/DAZZLER/dazzler.vhd sim/tb_dazzler.vhd; do
     ghdl -a "${GHDL_FLAGS[@]}" "$f"
 done
 ghdl -e "${GHDL_FLAGS[@]}" tb_dazzler
-ghdl -r "${GHDL_FLAGS[@]}" tb_dazzler --assert-level=error --stop-time=150ms 2>&1 \
+ghdl -r "${GHDL_FLAGS[@]}" tb_dazzler --assert-level=error --stop-time=250ms 2>&1 \
     | tee "$WORKDIR/run.log" | grep -E 'FAIL|PASS|error' || true
 grep -q 'PASS: tb_dazzler' "$WORKDIR/run.log"

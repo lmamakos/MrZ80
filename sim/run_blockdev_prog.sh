@@ -31,7 +31,8 @@ FILES=(
     Components/Z80/T80s.vhd
     Components/MMU/MMU.vhd
     sim/behav_ram_rom.vhd
-    sim/behav_display.vhd
+    sim/behav_vt_core.vhd
+    Components/VT220/vt_acia.vhd
     sim/bufferedUART_sim.vhd
     sim/sd_controller_sim.vhd
     Components/SDCARD/hps_blockdev.vhd

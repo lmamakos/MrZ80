@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests of vt_core: scripted streams through tb_vt_core (GHDL), checked cell by
+cell against vtmodel.py and, for the named cases, against expectations written
+here from doc/TERMINAL_DESIGN.md.
+
+  test_core.py WORKDIR [--seeds N] [--only JOB]     (the bench is already compiled there)
+"""
+import concurrent.futures
+import os
+import random
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from vtmodel import Model, PROT                                     # noqa: E402
+
+CHAR, ENTER, TAB, BS, CURSOR, TILDE, PF, PAD = range(8)
+PC, VT = (0, 0, 0, 0), (0, 0, 1, 0)
+
+
+def attr(cell):
+    """(foreground, background, flags) of a cell; None = default colour"""
+    names = {28: 'bold', 29: 'dim', 30: 'italic', 31: 'ul', 32: 'dul', 33: 'blink',
+             34: 'rev', 35: 'conceal', 36: 'strike', 37: 'prot'}
+    return (None if cell >> 26 & 1 else cell >> 10 & 255,
+            None if cell >> 27 & 1 else cell >> 18 & 255,
+            ' '.join(n for b, n in names.items() if cell >> b & 1))
+
+
+PLAIN = (None, None, '')
+FULL = ''.join('\x1b[%d;1H%d' % (r, r) for r in range(1, 26))      # row numbers
+
+# name, stream, expectations: rows {n: text}, cur (row, col), out bytes,
+# attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)], ...
+CASES = [
+    # ---- what the old terminal got wrong (section 13)
+    ('hide cursor', 'a\x1b[?25lb', dict(rows={1: 'ab'}, show=0)),
+    ('save and restore', 'ab\x1b7\x1b[5;5Hx\x1b8c', dict(rows={1: 'abc', 5: '    x'}, cur=(1, 4))),
+    ('EL 2', 'hello\x1b[2Kx', dict(rows={1: '     x'})),
+    ('CUP, row only', '\x1b[5Hx', dict(rows={5: 'x'})),
+    ('tabs', 'a\tb\tc', dict(rows={1: 'a       b       c'})),
+    ('256 colours', '\x1b[38;5;123mx\x1b[48;5;200my', dict(
+        attr={(1, 1): (123, None, ''), (1, 2): (123, 200, '')})),
+    ('more than four parameters', '\x1b[1;3;4;31;42;9mx', dict(
+        attr={(1, 1): (1, 2, 'bold italic ul strike')})),
+    ('IL 3', FULL + '\x1b[5;4H\x1b[3Lx', dict(rows={4: '4', 5: 'x', 7: '', 8: '5', 25: '22'})),
+    ('colour survives IL and DL', '\x1b[31m\x1b[2;1Hx\x1b[L\x1b[M\x1b[3;1Hy', dict(
+        attr={(2, 1): (1, None, ''), (3, 1): (1, None, '')})),
+    ('IL and DL on the bottom row', FULL + '\x1b[25;1H\x1b[L', dict(rows={24: '24', 25: ''})),
+    ('DL on the bottom row', FULL + '\x1b[25;1H\x1b[M', dict(rows={24: '24', 25: ''})),
+    ('bottom right cell', 'top\x1b[25;80Hx', dict(rows={1: 'top', 25: ' ' * 79 + 'x'}, cur=(25, 80))),
+    ('bottom right cell, one more', 'top\x1b[25;80Hxy', dict(rows={1: '', 24: ' ' * 79 + 'x', 25: 'y'})),
+    ('HVP', '\x1b[3;4fx', dict(rows={3: '   x'})),
+    # ---- control characters
+    ('BS stops', 'ab\b\b\b\bx', dict(rows={1: 'xb'})),
+    ('LF keeps the column', 'ab\ncd', dict(rows={1: 'ab', 2: '  cd'})),
+    ('LNM', '\x1b[20hab\ncd', dict(rows={2: 'cd'})),
+    ('VT', 'ab\x0bc', dict(rows={2: '  c'})),
+    ('FF, PC', 'ab\x0cc', dict(rows={1: 'c'})),
+    ('FF, VT220', 'ab\x0cc', dict(cfg=VT, rows={1: 'ab', 2: '  c'})),
+    ('DEL, PC', 'abc\x7f', dict(rows={1: 'ab'}, cur=(1, 3))),
+    ('DEL, VT220', 'abc\x7f', dict(cfg=VT, rows={1: 'abc'}, cur=(1, 4))),
+    ('ignored controls', 'a\x00\x01\x05\x0e\x0f\x11\x13\x1c\x1fb', dict(rows={1: 'ab'})),
+    ('bell', '\x07\x07', dict(bells=2)),
+    ('scroll by LF', FULL + '\n', dict(rows={1: '2', 24: '25', 25: ''})),
+    ('tab at the end', '\x1b[78G\t\tx', dict(rows={1: ' ' * 79 + 'x'}, cur=(1, 80))),
+    # ---- parser
+    ('CAN', '\x1b[3\x18Ax', dict(rows={1: 'Ax'})),
+    ('SUB', '\x1b]0;t\x1aAx', dict(rows={1: 'Ax'})),
+    ('control inside a sequence', '\x1b[3\r\n;5Hx', dict(rows={3: '    x'})),
+    ('ESC aborts', '\x1b[3\x1b[2;2Hx', dict(rows={2: ' x'})),
+    ('title', '\x1b]0;a title\x07x\x1b]2;other\x1b\\y', dict(rows={1: 'xy'})),
+    ('DCS APC PM SOS', '\x1bPq#0\x07\x1b\\a\x1b_x\x1b\\b\x1b^x\x1b\\c\x1bXx\x1b\\d', dict(rows={1: 'abcd'})),
+    ('endless string', '\x1bP' + 'z' * 4096 + 'ok', dict(rows={1: 'ok'})),
+    ('unsupported', '\x1b[?2004h\x1b[>4;1m\x1b[<u\x1b[=1c\x1b[5$x\x1b%G\x1b(0\x1b[1?hab', dict(
+        rows={1: 'ab'}, attr={(1, 1): PLAIN})),
+    ('17 parameters', '\x1b[' + ';' * 15 + '1;31mx', dict(attr={(1, 1): (None, None, 'bold')})),
+    ('huge parameter', '\x1b[99999999999;99999999Hx', dict(cur=(25, 80))),
+    ('8-bit controls', 'a\x9b5;5Hb\x9d0;t\x9cc\x84d', dict(cfg=VT, rows={5: '    bc', 6: '      d'})),
+    ('8-bit characters, PC', '\x80\x9b\xff', dict(glyphs={(1, 1): 0x80, (1, 2): 0x9B, (1, 3): 0xFF})),
+    # ---- cursor
+    ('CUU CUD CUF CUB', '\x1b[10;10H\x1b[3A\x1b[2C\x1b[B\x1b[4Dx', dict(rows={8: '       x'})),
+    ('CUU stops at the margin', '\x1b[5;10r\x1b[7;1H\x1b[20Ax\x1b[20By', dict(rows={5: 'x', 10: ' y'})),
+    ('CUU above the margin', '\x1b[5;10r\x1b[3;1H\x1b[20Ax', dict(rows={1: 'x'})),
+    ('CNL CPL', '\x1b[5;5H\x1b[2Ex\x1b[3Fy', dict(rows={7: 'x', 4: 'y'})),
+    ('CHA HPA VPA HPR VPR', '\x1b[5Ga\x1b[9`b\x1b[3dc\x1b[2ad\x1b[2ee', dict(
+        rows={1: '    a   b', 3: '         c  d', 5: ' ' * 13 + 'e'})),
+    ('IND NEL RI', '\x1b[3;3Ha\x1bDb\x1bEc\x1bMd', dict(rows={3: '  a', 4: ' d b', 5: 'c'})),
+    ('RI scrolls', FULL + '\x1b[H\x1bMx', dict(rows={1: 'x', 2: '1', 25: '24'})),
+    ('region', FULL + '\x1b[3;5r\x1b[5;1H\n\x1b[3;9H\x1bM', dict(rows={2: '2', 3: '', 4: '4', 5: '5', 6: '6'})),
+    ('LF below the region', FULL + '\x1b[3;5r\x1b[25;1H\n', dict(rows={1: '1', 3: '3', 25: '25'}, cur=(25, 1))),
+    ('bad region', '\x1b[5;5H\x1b[9;3r', dict(cur=(5, 5))),
+    ('SU SD', FULL + '\x1b[2S\x1b[T', dict(rows={1: '', 2: '3', 24: '25', 25: ''})),
+    ('SU 99', FULL + '\x1b[99S', dict(rows={1: '', 25: ''})),
+    ('origin', '\x1b[5;10r\x1b[?6h\x1b[2;3Hx\x1b[99;1Hy\x1b[6n', dict(
+        rows={6: '  x', 10: 'y'}, out=b'\x1b[6;2R')),
+    ('HTS TBC', '\x1b[3g\x1b[5G\x1bH\r\tx\r\x1b[5G\x1b[g\r\ty', dict(rows={1: '    x' + ' ' * 74 + 'y'})),
+    ('CHT CBT', '\x1b[3Ix\x1b[2Zy', dict(rows={1: ' ' * 16 + 'y' + ' ' * 7 + 'x'})),
+    ('wrap', 'x' * 80 + 'y', dict(rows={1: 'x' * 80, 2: 'y'})),
+    ('wrap is cancelled', 'x' * 80 + '\x1b[Dy', dict(rows={1: 'x' * 78 + 'yx', 2: ''})),
+    ('no autowrap', '\x1b[?7l' + 'x' * 80 + 'yz', dict(rows={1: 'x' * 79 + 'z', 2: ''})),
+    ('restore, nothing saved', '\x1b[4;4H\x1b[31m\x1b8x', dict(rows={1: 'x'}, attr={(1, 1): PLAIN})),
+    ('save covers origin mode', '\x1b[5;9r\x1b[?6h\x1b7\x1b[?6l\x1b8\x1b[2;2Hx', dict(rows={6: ' x'})),
+    ('save covers attributes and wrap', '\x1b[31m' + 'x' * 80 + '\x1b7\x1b[m\x1b[9;9H\x1b8y', dict(
+        rows={2: 'y'}, attr={(2, 1): (1, None, '')})),
+    ('CSI s u', '\x1b[3;3H\x1b[s\x1b[H\x1b[ux', dict(rows={3: '  x'})),
+    ('cursor shapes', '\x1b[4 q', dict(shape=0, blink=0)),
+    ('cursor block', '\x1b[1 q', dict(shape=1, blink=1)),
+    ('cursor bar', '\x1b[6 q', dict(shape=2, blink=0)),
+    # ---- editing
+    ('ED 0', FULL + '\x1b[3;2H\x1b[J', dict(rows={2: '2', 3: '3', 4: ''})),
+    ('ED 1', FULL + '\x1b[13;1H\x1b[1J', dict(rows={12: '', 13: ' 3', 14: '14'})),
+    ('ED 2, PC', 'abc\x1b[2J', dict(rows={1: ''}, cur=(1, 1))),
+    ('ED 2, VT220', 'abc\x1b[2J', dict(cfg=VT, rows={1: ''}, cur=(1, 4))),
+    ('ED 3', 'abc\x1b[3J', dict(rows={1: 'abc'})),
+    ('EL', 'abcdef\x1b[3G\x1b[K\nabcdef\x1b[5G\x1b[1K', dict(rows={1: 'ab', 2: '     def'[:0] + ' ' * 5 + 'def'[0:3]})),
+    ('erase colour', '\x1b[1;4;31;44m\x1b[K', dict(attr={(1, 1): (None, 4, ''), (1, 80): (None, 4, '')})),
+    ('ECH', 'abcdef\x1b[2G\x1b[3X', dict(rows={1: 'a   ef'}, cur=(1, 2))),
+    ('ICH DCH', 'abcdef\x1b[2G\x1b[2@xy\x1b[5G\x1b[2P', dict(rows={1: 'axybef'[:4] + 'ef'})),
+    ('ICH 99', 'abcdef\x1b[3G\x1b[99@', dict(rows={1: 'ab'})),
+    ('DCH 99', 'abcdef\x1b[3G\x1b[99P', dict(rows={1: 'ab'})),
+    ('insert mode', 'abc\x1b[2G\x1b[4hxy\x1b[4lz', dict(rows={1: 'axyzc'})),
+    ('REP', 'ab\x1b[5bc', dict(rows={1: 'abbbbbbc'})),
+    ('REP wraps', '-\x1b[99b', dict(rows={1: '-' * 80, 2: '-' * 20})),
+    ('protected', 'a\x1b[1"qb\x1b[0"qc\x1b[?2K', dict(rows={1: ' b'}, attr={(1, 2): (None, None, 'prot')})),
+    ('protected, EL', 'a\x1b[1"qb\x1b[2K', dict(rows={1: ''})),
+    ('DECSED', '\x1b[1"qa\x1b[2"q\n\x1b[?2J', dict(rows={1: 'a'})),
+    ('DECALN', '\x1b[3;5r\x1b#8', dict(rows={1: 'E' * 80, 25: 'E' * 80}, cur=(1, 1))),
+    # ---- attributes
+    ('SGR flags', '\x1b[1;2;3;4;5;7;8;9mx\x1b[22;23;24;25;27;28;29my\x1b[21mz\x1b[mw', dict(attr={
+        (1, 1): (None, None, 'bold dim italic ul blink rev conceal strike'),
+        (1, 2): PLAIN, (1, 3): (None, None, 'dul'), (1, 4): PLAIN})),
+    ('SGR colours', '\x1b[97;107mx\x1b[39;49my', dict(attr={(1, 1): (15, 15, ''), (1, 2): PLAIN})),
+    ('SGR rgb', '\x1b[38;2;255;0;0;48;2;0;0;95;1mx', dict(attr={(1, 1): (196, 17, 'bold')})),
+    ('SGR rgb, nearest levels', ''.join('\x1b[38;2;%d;0;0mx' % v for v in
+                                        (47, 48, 114, 115, 154, 155, 194, 195, 234, 235)), dict(
+        attr={(1, i + 1): (16 + 36 * n, None, '') for i, n in enumerate((0, 1, 1, 2, 2, 3, 3, 4, 4, 5))})),
+    ('SGR colons', '\x1b[38:5:9mx\x1b[38:2:255:0:0my\x1b[38:2::0:255:0;4mz', dict(attr={
+        (1, 1): (9, None, ''), (1, 2): (196, None, ''), (1, 3): (46, None, 'ul')})),
+    ('SGR underline styles', '\x1b[4:3mx\x1b[4:2my\x1b[4:0mz', dict(attr={
+        (1, 1): (None, None, 'ul'), (1, 2): (None, None, 'dul'), (1, 3): PLAIN})),
+    ('SGR 58', '\x1b[58;5;1;58:2::1:2:3;59;3mx', dict(attr={(1, 1): (None, None, 'italic')})),
+    ('colon elsewhere', '\x1b[5:5Hx', dict(rows={1: 'x'})),
+    # ---- modes and sizes
+    ('alternate page', 'main\x1b[?1049h\x1b[Halt\x1b[?1049l!', dict(rows={1: 'main!'})),
+    ('alternate page, shown', 'main\x1b[?1049h\x1b[Halt', dict(rows={1: 'alt'})),
+    ('1047 clears on leaving', 'm\x1b[?1047ha\x1b[?1047l\x1b[?47h', dict(rows={1: ''})),
+    ('47 keeps', 'm\x1b[?47ha\x1b[?47l\x1b[?47h', dict(rows={1: ' a'})),
+    ('several modes', '\x1b[?25;5;12h\x1b[?25;12l', dict(show=0, blink=0, rev=1)),
+    ('DECCOLM', 'ab\x1b[5;9r\x1b[?3hx', dict(size=(132, 25), rows={1: 'x'})),
+    ('DECCOLM locked', 'ab\x1b[?40l\x1b[?3hx', dict(size=(80, 25), rows={1: 'abx'})),
+    ('132 columns wrap', '\x1b[?3h' + 'x' * 133, dict(rows={1: 'x' * 132, 2: 'x'})),
+    ('tabs after DECCOLM', '\x1b[?3h' + '\t' * 15 + 'x', dict(rows={1: ' ' * 120 + 'x'})),
+    ('24 rows', '\x1b[24t\x1b[99;1Hx\x1b[18t', dict(size=(80, 24), rows={24: 'x'}, out=b'\x1b[8;24;80t')),
+    ('27 x 132', '\x1b[8;27;132t\x1b[99;999Hx', dict(size=(132, 27), cur=(27, 132))),
+    ('size, zero keeps', '\x1b[27t\x1b[8;0;132t', dict(size=(132, 27))),
+    ('unsupported size', 'ab\x1b[8;50;80t\x1b[26t', dict(size=(80, 25), rows={1: 'ab'})),
+    ('speed: 27 x 132', '\n' * 40 + '\x1b[H\x1b[4h' + 'x' * 140, dict(cfg=(1, 2, 0, 0), limit=200)),
+    ('speed: 27 x 132, all', '\x1b[?2J\x1b[2J\x1b[99S\x1b[99T', dict(cfg=(1, 2, 0, 0), limit=5000)),
+    ('OSD size', '', dict(cfg=(1, 2, 0, 0), size=(132, 27))),
+    # ---- resets
+    ('DECSTR', '\x1b[?3h\x1b[3;3Hx\x1b[1m\x1b[?7;25l\x1b[4h\x1b[!py', dict(
+        size=(132, 25), rows={3: '  xy'}, show=1, attr={(3, 4): PLAIN})),
+    ('RIS', '\x1b[?3h\x1b[62"pabc\x1bcab\x0cx', dict(size=(80, 25), rows={1: 'x'})),
+    ('DECSCL', 'a\x1b[62;1"pb\x0cc', dict(rows={1: 'ab', 2: '  c'})),
+    ('VT100 level', '\x1b[61"p\xe1\x9bx', dict(rows={2: '', 1: 'a'})),
+    # ---- replies
+    ('DA', '\x1b[c\x1bZ\x1b[0c', dict(out=b'\x1b[?62;1;6;22c' * 3)),
+    ('DA 2', '\x1b[>c', dict(out=b'\x1b[>1;10;0c')),
+    ('DSR', '\x1b[5n\x1b[?15n\x1b[?25n', dict(out=b'\x1b[0n\x1b[?13n\x1b[?21n')),
+    ('CPR', '\x1b[?3h\x1b[999;999H\x1b[6n\x1b[?6n', dict(out=b'\x1b[25;132R\x1b[?25;132R')),
+    ('8-bit replies', '\x1b G\x1b[5n\x1b F\x1b[5n', dict(out=b'\x9b0n\x1b[0n')),
+    # ---- speed (section 4), in clocks of 20 ns
+    ('speed: characters', 'x' * 79 + '\r' + 'y' * 79, dict(limit=8)),
+    ('speed: scroll', '\x1b[8;27;132t\x1b[27H', dict()),
+    ('speed: scroll 80', '\n' * 40, dict(limit=200)),
+    ('speed: insert mode', '\x1b[4h' + 'x' * 100, dict(limit=200)),
+    ('speed: DECSED', '\x1b[?2J', dict(limit=5000)),
+    ('buffer full', '\x1b[c' * 5, dict(out=b'\x1b[?62;1;6;22c' * 4)),
+]
+
+K = [
+    ('letters', '', [(CHAR, 'a'), (CHAR, 3)], b'a\x03'),
+    ('Alt', '', [(CHAR, 'x', 'a'), (ENTER, 0, 'a'), (BS, 0, 'a')], b'\x1bx\x1b\r\x1b\x08'),
+    ('Enter, Tab', '', [(ENTER, 0), (TAB, 0), (TAB, 0, 's')], b'\r\t\x1b[Z'),
+    ('Enter with LNM', '\x1b[20h', [(ENTER, 0)], b'\r\n'),
+    ('Backspace', '', [(BS, 0)], b'\x08'),
+    ('Backspace, DECBKM', '\x1b[?67l', [(BS, 0)], b'\x7f'),
+    ('Backspace, set again', '\x1b[?67l\x1b[?67h', [(BS, 0)], b'\x08'),
+    ('cursor', '', [(CURSOR, 'A'), (CURSOR, 'H')], b'\x1b[A\x1b[H'),
+    ('cursor, DECCKM', '\x1b[?1h', [(CURSOR, 'A'), (CURSOR, 'F')], b'\x1bOA\x1bOF'),
+    ('cursor, modified', '\x1b[?1h', [(CURSOR, 'C', 'c'), (CURSOR, 'D', 'sac')], b'\x1b[1;5C\x1b[1;8D'),
+    ('editing keys', '', [(TILDE, 2), (TILDE, 5), (TILDE, 24), (TILDE, 5, 's')],
+     b'\x1b[2~\x1b[5~\x1b[24~\x1b[5;2~'),
+    ('F1-F4', '', [(PF, 'P'), (PF, 'S', 'a')], b'\x1bOP\x1b[1;3S'),
+    ('keypad, Num Lock', '', [(PAD, '7', 'n'), (PAD, '.', 'n'), (PAD, 13, 'n')], b'7.\r'),
+    ('keypad, no Num Lock', '', [(PAD, c) for c in '0123456789.+'],
+     b'\x1b[2~\x1b[F\x1b[B\x1b[6~\x1b[D\x1b[C\x1b[H\x1b[A\x1b[5~\x7f+'),
+    ('keypad, application', '\x1b=', [(PAD, c, 'n') for c in '09.+-*/\r'],
+     b'\x1bOp\x1bOy\x1bOn\x1bOk\x1bOm\x1bOj\x1bOo\x1bOM'),
+    ('keypad, back to numbers', '\x1b=\x1b>', [(PAD, '0', 'n')], b'0'),
+    ('8-bit keys', '\x1b[?1h\x1b G', [(CURSOR, 'A'), (TILDE, 5)], b'\x8fA\x9b5~'),
+    ('repeat', '', [(CHAR, 'a'), (CHAR, 'a', 'r')], b'aa'),
+    ('no repeat', '\x1b[?8l', [(CHAR, 'a'), (CHAR, 'a', 'r')], b'a'),
+]
+for name, stream, keys, out in K:
+    CASES.append(('key: ' + name, stream, dict(keys=keys, out=out, model=False)))
+CASES.append(('key: Backspace from the OSD', '', dict(
+    cfg=(0, 0, 0, 1), keys=[(BS, 0), (CHAR, 127)], out=b'\x7f\x7f', model=False)))
+
+SSP_CASES = [c for c in CASES if not {'size', 'cfg'} & set(c[2])
+             and '\x1b[?3h' not in c[1] and 'page' not in c[0] and '47' not in c[0]]
+SSP_CASES += [
+    ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
+    ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
+    ('OSD size ignored', 'ab', dict(cfg=(1, 2, 0, 0), size=(80, 25), rows={1: 'ab'})),
+]
+
+
+# ---- random streams --------------------------------------------------------------
+
+def random_stream(rng, n):
+    out = []
+    finals = '@ABCDEFGHIJKLMPSTXZ`abdefghlmnrsu'
+    for _ in range(n):
+        k = rng.random()
+        num = lambda: rng.choice(['', '0', '1', '2', '3', '5', '9', str(rng.randrange(30)),
+                                  str(rng.randrange(140)), str(rng.randrange(300)), '99999'])
+        if k < .35:
+            out.append(bytes(rng.randrange(32, 256) for _ in range(rng.randrange(1, 90))))
+        elif k < .5:
+            out.append(bytes([rng.randrange(0, 32)]))
+        elif k < .72:
+            out.append(('\x1b[' + ';'.join(num() for _ in range(rng.randrange(4)))
+                        + rng.choice(finals)).encode())
+        elif k < .80:
+            ps = [rng.choice(['0', '1', '2', '3', '4', '5', '7', '8', '9', '21', '22', '24', '27', '31',
+                              '42', '95', '103', '39', '49', '38;5;%d' % rng.randrange(260),
+                              '48;2;%d;%d;%d' % tuple(rng.randrange(256) for _ in range(3)),
+                              '38:5:%d' % rng.randrange(256), '48:2::%d:0:%d' % (rng.randrange(256), 99),
+                              '4:%d' % rng.randrange(6), '58;5;3', '38', '48;5', '38;2;1'])
+                  for _ in range(rng.randrange(8))]
+            out.append(('\x1b[' + ';'.join(ps) + 'm').encode())
+        elif k < .88:
+            ms = [rng.choice(['1', '5', '6', '7', '12', '25', '40', '47', '66', '1047', '1048', '1049', '3', '99'])
+                  for _ in range(rng.randrange(1, 3))]
+            out.append(('\x1b[?' + ';'.join(ms) + rng.choice('hl')).encode())
+        elif k < .91:
+            out.append(('\x1b[' + rng.choice(['1"q', '0"q', '!p', '62;1"p', '62"p', '61"p', '3 q', '?J', '?1K',
+                                             '?2J', '24t', '25t', '27t', '8;24;132t', '8;;80t', '18t', '>c'])).encode())
+        elif k < .95:
+            out.append(b'\x1b' + rng.choice([b'D', b'E', b'M', b'H', b'7', b'8', b'c', b'Z', b'#8', b' F', b' G',
+                                             b'=', b'>', b'(0', b'%G', b']0;abc\x07', b'P1$q\x1b\\']))
+        else:       # truncated and mangled sequences
+            s = bytearray(('\x1b[' + num() + ';' + num() + rng.choice(finals)).encode())
+            s[rng.randrange(len(s))] = rng.randrange(256)
+            out.append(bytes(s[:rng.randrange(1, len(s) + 1)]))
+    return b''.join(out)
+
+
+# ---- running ----------------------------------------------------------------------
+
+def run(work, name, cases, ssp=False):
+    """cases: (name, bytes, expectations).  Returns a list of failures."""
+    script = os.path.join(work, name + '.in')
+    dump = os.path.join(work, name + '.out')
+    last = PC
+    with open(script, 'w') as f:
+        for _, stream, want in cases:
+            cfg = want.get('cfg', PC)
+            if cfg != last:
+                f.write('c %d %d %d %d\n' % cfg)
+            last = cfg
+            f.write('r\n')
+            f.writelines('b %d\n' % b for b in stream)
+            for kind, code, *mods in want.get('keys', []):
+                m = mods[0] if mods else ''
+                code = ord(code) if isinstance(code, str) else code
+                f.write('k %d %d %d %d %d %d %d\n' % (kind, code, *(c in m for c in 'sacnr')))
+            f.write('d\n')
+    r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
+                        '-gSSP=' + str(ssp).lower(), '--assert-level=failure', '--ieee-asserts=disable'],
+                       capture_output=True, text=True, cwd=work)
+    if r.returncode:
+        return ['%s: simulation failed: %s' % (name, (r.stdout + r.stderr)[-600:])], 0
+    lines = iter(open(dump).read().split('\n'))
+    bad, slowest = [], 0
+    for title, stream, want in cases:
+        cols, rows, x, y, show, blink, shape, rev, clocks, bells = map(int, next(lines).split()[1:])
+        scr = [[int(c, 16) for c in next(lines).split()] for _ in range(rows)]
+        out = bytes(int(c, 16) for c in next(lines).split()[1:])
+        text = lambda r: ''.join(chr(c & 1023) for c in scr[r - 1]).rstrip()
+        errs = []
+
+        def check(what, got, exp):
+            if got != exp:
+                errs.append('%s: got %r, expected %r' % (what, got, exp))
+        for r_, t in want.get('rows', {}).items():
+            check('row %d' % r_, text(r_), t.rstrip())
+        for (r_, c_), a in want.get('attr', {}).items():
+            check('attributes at %d;%d' % (r_, c_), attr(scr[r_ - 1][c_ - 1]), a)
+        for (r_, c_), g in want.get('glyphs', {}).items():
+            check('glyph at %d;%d' % (r_, c_), scr[r_ - 1][c_ - 1] & 1023, g)
+        got = dict(cur=(y + 1, x + 1), out=out, size=(cols, rows), show=show, blink=blink,
+                   shape=shape, rev=rev, bells=bells)
+        for key in got:
+            if key in want:
+                check(key, got[key], want[key])
+        slowest = max(slowest, clocks)
+        if clocks > want.get('limit', 10000) and b'b' not in stream:
+            errs.append('slow: %d clocks' % clocks)
+
+        if want.get('model', True):
+            m = Model(ssp)
+            m.cfg = want.get('cfg', PC)
+            m.reset()
+            m.feed(stream)
+            # section 4: 100 us, or 200 us when both pages are cleared; REP takes a
+            # character time per repeat
+            if clocks > 5000 and not m.resized and b'b' not in stream:
+                errs.append('slow: %d clocks' % clocks)
+            check('size (model)', (cols, rows), (m.cols, m.rows))
+            check('cursor (model)', (x, y), (m.x, m.y))
+            check('modes (model)', (show, blink, shape, rev),
+                  (int(m.show), int(m.blink), m.shape, int(m.rev)))
+            check('replies (model)', out, bytes(m.out))
+            if (cols, rows) == (m.cols, m.rows):
+                diff = [(r_ + 1, c_ + 1) for r_ in range(rows) for c_ in range(cols)
+                        if scr[r_][c_] != m.scr[r_][c_]]
+                if diff:
+                    r_, c_ = diff[0]
+                    errs.append('%d cells differ from the model, first %d;%d: %010x, expected %010x'
+                                % (len(diff), r_, c_, scr[r_ - 1][c_ - 1], m.scr[r_ - 1][c_ - 1]))
+        bad += ['%s / %s: %s' % (name, title, e) for e in errs]
+        if errs and stream and title.startswith('random'):
+            open(os.path.join(work, title.replace(' ', '_') + '.bin'), 'wb').write(stream)
+    return bad, slowest
+
+
+def timed(job):
+    start = time.time()
+    return run(os.path.abspath(sys.argv[1]), *job) + (time.time() - start,)
+
+
+def main():
+    seeds = int(sys.argv[sys.argv.index('--seeds') + 1]) if '--seeds' in sys.argv else 120
+    raw = lambda cs: [(n, s.encode('latin-1'), w) for n, s, w in cs]
+    rnd = []
+    for seed in range(seeds):
+        rng = random.Random(seed)
+        rnd.append(('random %d' % seed, random_stream(rng, rng.randrange(1, 60)),
+                    dict(cfg=(rng.randrange(2), rng.randrange(3), rng.randrange(2), 0))))
+    directed = raw(CASES)
+    jobs = [('directed0', directed[::2], False), ('directed1', directed[1::2], False),
+            ('ssp', raw(SSP_CASES) + rnd[:seeds // 6], True),
+            ('random0', rnd[::2], False), ('random1', rnd[1::2], False)]
+    if '--only' in sys.argv:
+        jobs = [j for j in jobs if j[0].startswith(sys.argv[sys.argv.index('--only') + 1])]
+    failed = False
+    with concurrent.futures.ProcessPoolExecutor(5) as pool:
+        for (name, cases, _), (bad, slowest, secs) in zip(jobs, pool.map(timed, jobs)):
+            failed |= bool(bad)
+            print('%-10s %3d cases, %3d errors, slowest byte %4d clocks, %3d s'
+                  % (name, len(cases), len(bad), slowest, secs))
+            for b in bad[:25]:
+                print('   ', b)
+    sys.exit(failed)
+
+
+if __name__ == '__main__':
+    main()

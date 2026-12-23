@@ -9,15 +9,11 @@
 --   the enabled picture window is snooped into a 2 KB internal buffer;
 --   memory itself still receives the write as usual, and reads are never
 --   disturbed (doc/DAZZLER.md §5, §15).
--- * The renderer draws the buffer as an alternate video "page" on the same
---   free-running raster as the video terminal: 1600 clk x 526 lines at
---   50 MHz = 800 px x 526 lines @ ~59.41 Hz.  The terminal's vertical
---   counter wraps with `> VERT_SCANLINES-1`, i.e. 526 lines, not 525 --
---   the Dazzler must mirror that exact wrap (identical constants,
---   never-reset counters -- the R44 lock trick), else the page creeps
---   ~1 line/s against the syncs. The final
---   8-bit page mux lives in MrZ80.sv after video_cleaner, with the SSP
---   monitor taking precedence (doc/DAZZLER.md §17).
+-- * The renderer draws the buffer as an alternate video "page" on the raster
+--   all video sources share (Components/VT220/vt_timing.vhd: 960x540 visible,
+--   one pixel per clock).  hpos and vpos are the raster position; the colours
+--   leave LATENCY clocks later, together with the text renderer's.
+--   Components/VT220/vt_display.vhd selects the page to show.
 --
 -- Single clock domain (clk = clk_sys, 50 MHz). Port and frame-buffer
 -- writes are idempotent at the CPU's write rate; no wait states are ever
@@ -37,10 +33,13 @@ entity dazzler is
     NYBBLE_LEFT_IS_LOW : boolean := true;
     -- V-2 flip candidate (doc/DAZZLER.md §8): 2K quadrant ordering for
     -- ascending byte offsets. true = TL, TR, BL, BR.
-    QUADS_ASCEND_LR_TB : boolean := true
+    QUADS_ASCEND_LR_TB : boolean := true;
+    LATENCY : positive := 9     -- clocks from hpos/vpos to r, g, b
   );
   port (
     clk       : in  std_logic;                      -- clk_sys 50 MHz
+    hpos      : in  unsigned(10 downto 0);          -- raster position
+    vpos      : in  unsigned(9 downto 0);
     n_reset   : in  std_logic;                      -- SYSTEM reset domain
       -- (N_RESET at the top: OSD Reset / RESET SYSTEM clears the Dazzler;
       --  RESET CPU leaves it running, as on the original board)
@@ -67,24 +66,13 @@ end entity;
 architecture rtl of dazzler is
 
   -- ------------------------------------------------------------------
-  -- Raster constants: identical to the SBCTextDisplayRGB instance in the
-  -- core (50 MHz clocks). Counters never reset; both start at 0 at FPGA
-  -- configuration, which keeps them locked forever.
+  -- Picture box: 512 x 512 pixels, centred in the 960x540 picture.  Its
+  -- horizontal position includes the delay of the outputs; the last of the
+  -- LATENCY clocks is the read of the frame buffer.
   -- ------------------------------------------------------------------
-  constant CPS      : natural := 1600;   -- clocks per scanline
-  constant VSL      : natural := 525;   -- last line index; frame = 526 lines
-                                        -- (mirrors the terminal's `> VSL-1`)
-
-  -- Picture box: fixed 384 px x 384 lines centred in the terminal's
-  -- 640x400 active area (which starts at clock 320 / scanline 75).
-  constant BOX_X0_CLK : natural := 320 + 2*(640-384)/2;  -- 576
-  constant BOX_X1_CLK : natural := BOX_X0_CLK + 2*384;    -- 1344
-  constant BOX_Y0     : natural := 75  + (400-384)/2;     -- 83
-  constant BOX_Y1     : natural := BOX_Y0 + 384 - 1;      -- 466
-
-  -- End-of-frame window (IN $0E bit 6 low): first 60 scanlines of the
-  -- vertical blank, approx. the original's 4 ms (57 lines @ 15.6 kHz).
-  constant EOF_LINES  : natural := 60;
+  constant BOX_SIZE : natural := 512;
+  constant BOX_X0   : natural := 224 + LATENCY - 1;
+  constant BOX_Y0   : natural := 14;
 
   -- ------------------------------------------------------------------
   -- Port registers (reset by n_reset = system reset)
@@ -98,22 +86,12 @@ architecture rtl of dazzler is
   signal fmt_colour : std_logic;   -- D4: colour (else B&W)
   signal fmt_word   : std_logic_vector(3 downto 0); -- D3..D0 int/B/G/R
 
-  -- Cells per side and cell size in pixels (== lines, square cells):
-  -- 32/64/128 cells -> 12/6/3 px (doc/DAZZLER.md §9/§11)
-  signal ncells : natural range 32 to 128;
-  signal cpx    : natural range 3 to 12;
-
-  -- ------------------------------------------------------------------
-  -- Free-running raster counters (never reset)
-  -- ------------------------------------------------------------------
-  signal hz     : unsigned(10 downto 0) := (others => '0');
-  signal vln    : unsigned(9 downto 0)  := (others => '0');
-
-  -- Cell scan position (self-aligning: reset at every line / frame edge)
-  signal cellX  : unsigned(6 downto 0) := (others => '0');
-  signal cellY  : unsigned(6 downto 0) := (others => '0');
-  signal cx_clk : natural range 0 to 23 := 0;  -- clocks into current cell
-  signal cy_ln  : natural range 0 to 11 := 0;  -- lines into current cell
+  -- Position within the box, and the cell there: 32, 64 or 128 cells a side
+  -- of 16, 8 or 4 pixels (doc/DAZZLER.md §9/§11)
+  signal boxX   : unsigned(8 downto 0);
+  signal boxY   : unsigned(8 downto 0);
+  signal cellX  : unsigned(6 downto 0);
+  signal cellY  : unsigned(6 downto 0);
 
   signal in_box : std_logic;
 
@@ -167,14 +145,6 @@ begin
   fmt_colour <= reg_fmt(4);
   fmt_word   <= reg_fmt(3 downto 0);
 
-  ncells <= 128 when (fmt_x4 = '1' and fmt_big = '1') else
-             64 when (fmt_x4 = '1' or  fmt_big = '1') else
-             32;
-
-  cpx <= 12 when ncells = 32 else
-          6  when ncells = 64 else
-          3;
-
   show <= reg_en;
 
   -- ==================================================================
@@ -221,69 +191,26 @@ begin
   end process;
 
   -- ==================================================================
-  -- Raster timing (free-running) + cell scan
+  -- Position in the box and cell
   -- ==================================================================
-  raster : process (clk)
-    variable line_end : boolean;
+  in_box <= '1' when (hpos >= BOX_X0 and hpos < BOX_X0 + BOX_SIZE and
+                      vpos >= BOX_Y0 and vpos < BOX_Y0 + BOX_SIZE) else '0';
+  boxX <= resize(hpos - BOX_X0, 9);
+  boxY <= resize(vpos - BOX_Y0, 9);
+
+  cells : process (boxX, boxY, fmt_x4, fmt_big)
   begin
-    if rising_edge(clk) then
-      -- hz is in 50 MHz clock units, exactly like the terminal's own
-      -- horizCount: 1600 clocks per line, pixel = hz/2.
-      line_end := false;
-      if hz = CPS-1 then
-        hz <= (others => '0');
-        line_end := true;
-      else
-        hz <= hz + 1;
-      end if;
-
-      -- horizontal cell tracking (2*cpx clocks per cell: cpx pixels)
-      if line_end then
-        cellX  <= (others => '0');
-        cx_clk <= 0;
-      elsif in_box = '1' then
-        if cx_clk = 2*cpx-1 then
-          cx_clk <= 0;
-          if cellX = ncells-1 then cellX <= (others => '0');
-          else cellX <= cellX + 1;
-          end if;
-        else
-          cx_clk <= cx_clk + 1;
-        end if;
-      end if;
-
-      -- vertical cell tracking (advance at line-ends).  The gate must be the
-      -- line index, NOT in_box: in_box includes the hz window, and a
-      -- line-end is by definition at hz = CPS-1, outside it.
-      if line_end then
-        -- Match the terminal's wrap arithmetic exactly: SBCTextDisplayRGB
-        -- counts 0..VERT_SCANLINES (`> VSL-1`), i.e. 526 lines per frame,
-        -- not 525.  A 525-line frame here would restart one scanline early
-        -- every frame -- the page creeps upward ~1 line/s against the
-        -- syncs while terminal text stays put (hardware observation R48).
-        if vln >= VSL then
-          vln   <= (others => '0');
-          cellY <= (others => '0');
-          cy_ln <= 0;
-        else
-          vln <= vln + 1;
-          if vln >= BOX_Y0 and vln <= BOX_Y1 then  -- the line just completed was in-box
-            if cy_ln = cpx-1 then
-              cy_ln <= 0;
-              if cellY = ncells-1 then cellY <= (others => '0');
-              else cellY <= cellY + 1;
-              end if;
-            else
-              cy_ln <= cy_ln + 1;
-            end if;
-          end if;
-        end if;
-      end if;
+    if fmt_x4 = '1' and fmt_big = '1' then      -- 128
+      cellX <= boxX(8 downto 2);
+      cellY <= boxY(8 downto 2);
+    elsif fmt_x4 = '1' or fmt_big = '1' then    -- 64
+      cellX <= '0' & boxX(8 downto 3);
+      cellY <= '0' & boxY(8 downto 3);
+    else                                        -- 32
+      cellX <= "00" & boxX(8 downto 4);
+      cellY <= "00" & boxY(8 downto 4);
     end if;
   end process;
-
-  in_box <= '1' when (hz >= BOX_X0_CLK and hz < BOX_X1_CLK and
-                      vln >= BOX_Y0    and vln <= BOX_Y1) else '0';
 
   -- ==================================================================
   -- Byte address + sub-cell select for the current pixel
@@ -421,7 +348,9 @@ begin
     end if;
   end process;
 
-  st_eof <= '1' when vln >= EOF_LINES else '0';
+  -- end of frame: low between the box's last line and its next first line,
+  -- 155 lines of 25 us = 3.875 ms
+  st_eof <= '1' when vpos >= BOX_Y0 and vpos < BOX_Y0 + BOX_SIZE else '0';
 
   rdata <= (7 => st_row_even, 6 => st_eof, others => '1');
 

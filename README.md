@@ -106,10 +106,11 @@ terms before reusing it.
 | 16K paged MMU | **William R. Sowerbutts** (2013-2014), from his *socz80* Z80 FPGA computer. [sowerbutts.com/socz80](https://sowerbutts.com/socz80/). Extended with physical addressing, a direct-access window and the block-RAM page. | `Components/MMU/MMU.vhd` |
 | SDRAM controller | **Sorgelig** (2015-2019), modified by **Stan Hodge** (Oct 2021). Taken from the [MiSTer CoCo3 core](https://github.com/MiSTer-devel/CoCo3_MiSTer) (`rtl/sdram/sdram2.sv`). Parts derive from the [Hamsterworks Simple SDRAM Controller](http://hamsterworks.co.nz/mediawiki/index.php/Simple_SDRAM_Controller). | `Components/SDRAM/sdram2.sv` |
 | SPI SD-card controller | Adapted from a design by **Steven J. Merrifield** (2008); read states derived from the Apple II emulator by **Stephen Edwards**; Grant Searle's 2013 modifications; SDHC support and 25 MHz SPI clock by **Rienk Koolstra**. | `Components/SDCARD/sd_controller.vhd` |
-| ACIA UART and VGA text terminal | **Grant Searle** (2013-2014), MultiComp. Reworked here for RomWBW (6850 master reset, VT100 key sequences). | `Components/UART/`, `Components/TERMINAL/` |
+| ACIA UART | **Grant Searle** (2013-2014), MultiComp. Reworked here for RomWBW (6850 master reset). | `Components/UART/` |
+| Terminal fonts | X11 *misc-fixed* 10×20 and 7×14, public domain, with line-drawing characters added here. | `Components/VT220/fonts/` |
 | MiST-to-MiSTer lineage of the top level | Based on Grant Searle's MultiComp and **WiSo**'s MiST port write-up: [part 1](https://ws0.org/building-your-own-custom-computer-with-the-mist-fpga-board-part-1/), [part 2](https://ws0.org/building-your-own-custom-computer-with-the-mist-fpga-board-part-2/). | `MrZ80.sv` |
 | MiSTer framework | **Alexey Melnikov (Sorgelig)** and the MiSTer-devel contributors, including **Till Harbaum**, **Ludvig Strigeus** (hq2x), **Kitrinx** (mt32pi), **Grabulosaure** (video_freak) and **bellwood420** (f2sdram terminator). [Main_MiSTer](https://github.com/MiSTer-devel/Main_MiSTer), [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer). Maintained externally and never modified here. | `sys/` |
-| Intel/Altera generated IP | PLL and block-RAM/ROM wrappers produced by Quartus MegaWizard under Intel's licence. | `rtl/`, `Components/INTERNALRAM/`, `Components/TERMINAL/` |
+| Intel/Altera generated IP | PLL and block-RAM/ROM wrappers produced by Quartus MegaWizard under Intel's licence. | `rtl/`, `Components/INTERNALRAM/` |
 | YM2149 / AY-3-8910 PSG system | **epsilon537** ([YM2149_PSG_system](https://github.com/epsilon537/YM2149_PSG_system)), with enhancements by **BrianHG** and **nockieboy**; built on **Jose Tejada**'s [jt49](https://github.com/jotego/jt49) core (GPLv3). Dual PSG, programmable stereo mixer with bass/treble, DC filter, 8-10-bit exponential DAC and I2S transmitter. Full provenance in `Components/YM2149/README.md`. Vendored unmodified; wrapped by `Components/PSG/` (with a generated Quartus 17 replacement for `BHG_jt49_exp.sv`). | `Components/YM2149/`, `Components/PSG/` |
 
 **System Support Processor cores** (the upstream files are kept unmodified, with
@@ -155,7 +156,7 @@ on-FPGA block RAM. Peripherals:
 |-------|-----------|-------|
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
 | ACIA UART (6850 model) | `$82`–`$83` | Console — MiSTer `/dev/ttyS0` or the USER-port hardware serial |
-| VGA text terminal (80×25 ANSI) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
+| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate colour cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |

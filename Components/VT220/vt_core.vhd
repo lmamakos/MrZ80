@@ -1,0 +1,1430 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+--
+-- vt_core.vhd -- a VT220-class terminal without its picture: parser, executor,
+-- screen memory, replies and key encoding.  Specification:
+-- doc/TERMINAL_DESIGN.md (section numbers below refer to it).
+--
+--   * tx_*   bytes from the host; one moves when tx_valid and tx_ready are high
+--   * rx_*   bytes to the host: keys and replies.  rx_take consumes rx_data;
+--            rx_flush empties the buffer
+--   * k_*    key events from vt_keys
+--   * r_*    the renderer's access to the screen: r_cell is the cell at r_addr
+--            one clock after r_req; r_base is the address of the first cell of
+--            logical row r_row, two clocks after r_row
+--   * d_*    what the renderer needs to know besides the cells
+--
+-- Cell, 40 bits (12.2): 9:0 glyph, 17:10 foreground, 25:18 background, 26 / 27
+-- default foreground / background, 28 bold, 29 dim, 30 italic, 31 underline,
+-- 32 double underline, 33 blink, 34 reverse, 35 conceal, 36 strikethrough,
+-- 37 protected.
+--
+-- A row of the screen is found through the row map (rmap), so scrolling moves
+-- map entries and not cells.
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity vt_core is
+    generic (
+        COLS_MAX   : natural := 132;
+        ROWS_MAX   : natural := 27;
+        PAGES      : natural := 2;
+        FIXED_SIZE : boolean := false     -- 80x25, whatever the host asks for
+    );
+    port (
+        clk       : in  std_logic;
+        n_reset   : in  std_logic;
+        -- OSD settings (11)
+        cfg_wide  : in  std_logic;                      -- 132 columns
+        cfg_rows  : in  std_logic_vector(1 downto 0);   -- 0: 25, 1: 24, 2: 27
+        cfg_vt220 : in  std_logic;                      -- profile
+        cfg_bsdel : in  std_logic;                      -- Backspace sends 7F
+        -- host
+        tx_valid  : in  std_logic;
+        tx_data   : in  std_logic_vector(7 downto 0);
+        tx_ready  : out std_logic;
+        rx_valid  : out std_logic;
+        rx_data   : out std_logic_vector(7 downto 0);
+        rx_take   : in  std_logic;
+        rx_flush  : in  std_logic;
+        -- keyboard (vt_keys)
+        k_valid   : in  std_logic;
+        k_kind    : in  std_logic_vector(2 downto 0);
+        k_code    : in  std_logic_vector(7 downto 0);
+        k_shift   : in  std_logic;
+        k_alt     : in  std_logic;
+        k_ctrl    : in  std_logic;
+        k_num     : in  std_logic;
+        k_repeat  : in  std_logic;
+        bell      : out std_logic;
+        -- renderer
+        r_req     : in  std_logic;
+        r_addr    : in  unsigned(12 downto 0);
+        r_cell    : out std_logic_vector(39 downto 0);
+        r_row     : in  unsigned(4 downto 0);
+        r_base    : out unsigned(12 downto 0);
+        d_wide    : out std_logic;
+        d_rows    : out unsigned(4 downto 0);
+        d_cx      : out unsigned(7 downto 0);
+        d_cy      : out unsigned(4 downto 0);
+        d_cursor  : out std_logic;                      -- cursor visible
+        d_blink   : out std_logic;                      -- cursor blinks
+        d_shape   : out std_logic_vector(1 downto 0);   -- 0 underline, 1 block, 2 bar
+        d_reverse : out std_logic                       -- DECSCNM
+    );
+end entity vt_core;
+
+architecture rtl of vt_core is
+    -- key kinds (vt_keys)
+    constant K_CHAR   : std_logic_vector(2 downto 0) := "000"; -- code = the byte
+    constant K_ENTER  : std_logic_vector(2 downto 0) := "001";
+    constant K_TAB    : std_logic_vector(2 downto 0) := "010";
+    constant K_BS     : std_logic_vector(2 downto 0) := "011";
+    constant K_CURSOR : std_logic_vector(2 downto 0) := "100"; -- code = final letter
+    constant K_TILDE  : std_logic_vector(2 downto 0) := "101"; -- code = number
+    constant K_PF     : std_logic_vector(2 downto 0) := "110"; -- code = final letter
+    constant K_PAD    : std_logic_vector(2 downto 0) := "111"; -- code = character
+
+    -- ---- memories ----------------------------------------------------------
+    constant CELLS : natural := COLS_MAX * ROWS_MAX * PAGES;
+    type cells_t is array (0 to CELLS-1) of std_logic_vector(39 downto 0);
+    signal store : cells_t;
+    attribute ramstyle  : string;
+    attribute max_depth : natural;
+    attribute ramstyle  of store : signal is "M10K, no_rw_check";
+    attribute max_depth of store : signal is 256;
+
+    signal q       : std_logic_vector(39 downto 0);
+    signal rd_addr : unsigned(12 downto 0);
+    signal we      : std_logic := '0';
+    signal waddr   : unsigned(12 downto 0) := (others => '0');
+    signal wdata   : std_logic_vector(39 downto 0) := (others => '0');
+
+    -- page & logical row -> physical row
+    type rmap_t is array (0 to 63) of unsigned(5 downto 0);
+    signal rmap    : rmap_t := (others => (others => '0'));
+    signal er      : unsigned(4 downto 0) := (others => '0');  -- row the executor works on
+    signal er_phys : unsigned(5 downto 0);
+    signal ebase, cbase, rbase : unsigned(12 downto 0) := (others => '0');
+    signal cphys, rphys : unsigned(5 downto 0) := (others => '0');
+
+    function row_base(p : unsigned(5 downto 0)) return unsigned is
+    begin
+        return resize(p * to_unsigned(COLS_MAX, 8), 13);
+    end function;
+
+    -- ---- terminal state ----------------------------------------------------
+    subtype col_t is natural range 0 to COLS_MAX-1;
+    subtype row_t is natural range 0 to ROWS_MAX-1;
+    subtype attr_t is std_logic_vector(37 downto 10);
+    -- default colours, nothing else
+    constant ATTR_DEFAULT : attr_t := (26 => '1', 27 => '1', others => '0');
+
+    signal wide    : std_logic := '0';
+    signal last_c  : col_t := 79;           -- last column
+    signal last_r  : row_t := 24;           -- last row
+    signal page    : std_logic := '0';
+    signal cx      : col_t := 0;
+    signal cy      : row_t := 0;
+    signal wrap    : std_logic := '0';      -- wrap pending
+    signal top     : row_t := 0;
+    signal bot     : row_t := 24;
+    signal at      : attr_t := ATTR_DEFAULT;
+
+    signal m_irm, m_lnm, m_ckm, m_rev, m_org, m_kpam, m_bkm : std_logic := '0';
+    signal m_awm, m_arm, m_cblink, m_cshow, m_allow : std_logic := '1';
+    signal shape   : std_logic_vector(1 downto 0) := "00";
+    signal prof    : std_logic := '0';      -- 1 = VT220 profile
+    signal eight   : std_logic := '0';      -- replies with 8-bit controls
+    signal strip   : std_logic := '0';      -- VT100 level: 7-bit input
+    signal tabs    : std_logic_vector(COLS_MAX-1 downto 0) := (others => '0');
+
+    type saved_t is record
+        cx   : col_t;
+        cy   : row_t;
+        wrap : std_logic;
+        org  : std_logic;
+        at   : attr_t;
+    end record;
+    constant SAVED_DEFAULT : saved_t := (0, 0, '0', '0', ATTR_DEFAULT);
+    type saved2_t is array (0 to 1) of saved_t;
+    signal saved : saved2_t := (others => SAVED_DEFAULT);
+
+    -- ---- parser ------------------------------------------------------------
+    type parser_t is (P_GROUND, P_ESC, P_ESCINT, P_ENTRY, P_PARAM, P_INTER,
+                      P_IGNORE, P_STRING);
+    signal ps     : parser_t := P_GROUND;
+    type params_t is array (0 to 15) of unsigned(13 downto 0);
+    signal p      : params_t := (others => (others => '0'));
+    signal pi     : natural range 0 to 16 := 0;     -- parameter being read; 16 = too many
+    signal colon  : std_logic_vector(16 downto 0) := (others => '0');  -- follows a ':'
+    signal priv   : std_logic_vector(7 downto 0) := x"00";  -- one of < = > ?
+    signal inter  : std_logic_vector(7 downto 0) := x"00";  -- FF: more than one
+    signal osc    : std_logic := '0';               -- string also ends at BEL
+    signal strlen : unsigned(12 downto 0) := (others => '0');
+    signal byte   : std_logic_vector(7 downto 0) := x"00";
+    signal final  : std_logic_vector(7 downto 0) := x"00";
+    signal glyph  : unsigned(9 downto 0) := to_unsigned(32, 10);
+
+    -- ---- executor ----------------------------------------------------------
+    type state_t is (
+        S_RIS, S_SIZE, S_MAP, S_WIPE,           -- power-up state; new size
+        S_IDLE, S_BYTE, S_C0, S_ESC, S_CSI,
+        S_PRINT, S_PUT, S_REP, S_INDEX, S_RINDEX,
+        S_FILL, S_FILL1, S_FILL2, S_FILL3,      -- erase a stretch of cells
+        S_SCROLL, S_ROT0, S_ROT, S_ROTEND,      -- scroll a region
+        S_COPY1, S_COPY2, S_COPY, S_COPYEND,    -- shift part of a row
+        S_TABF, S_TABB, S_MODE, S_LEAVE, S_SGR, S_SGRX, S_SGRC,
+        S_REPLY);
+    signal st   : state_t := S_RIS;
+    -- where the shared operations return to
+    signal ret_fill   : state_t := S_IDLE;      -- S_FILL and S_COPY1
+    signal ret_scroll : state_t := S_IDLE;      -- S_SCROLL and S_INDEX
+    signal ret_print  : state_t := S_IDLE;      -- S_PRINT
+    signal ret_size   : state_t := S_IDLE;      -- S_SIZE
+
+    signal cfg_q    : std_logic_vector(2 downto 0) := "000";
+    signal cfg_new  : std_logic;
+    signal cfg_v, cfg_b : std_logic := '0';
+    signal new_wide : std_logic := '0';
+    signal new_rows : unsigned(4 downto 0) := to_unsigned(25, 5);
+    signal mp       : natural range 0 to 1 := 0;
+    signal wipe     : unsigned(12 downto 0) := (others => '0');
+
+    signal f_row, f_erow : row_t := 0;
+    signal f_col, f_ecol : col_t := 0;
+    signal f_sel    : std_logic := '0';         -- spare protected cells
+    signal f_glyph  : unsigned(9 downto 0) := to_unsigned(32, 10);
+    signal s_top, s_bot : row_t := 0;
+    signal s_up     : std_logic := '0';
+    signal s_n      : natural range 0 to 31 := 0;
+    signal s_tmp    : unsigned(5 downto 0) := (others => '0');
+    signal c_src, c_dst : integer range -1 to COLS_MAX := 0;
+    signal c_n      : natural range 0 to COLS_MAX := 0;     -- cells still to read
+    signal c_up     : std_logic := '0';
+    signal count    : natural range 0 to 4095 := 0;
+    signal idx      : natural range 0 to 16 := 0;           -- parameter being used
+
+    -- reads by the executor: valid data in q one clock after rd_go
+    signal rd_go, rd_q, rd_sel : std_logic := '0';
+    signal rd_x     : unsigned(12 downto 0);
+    signal rd_dst   : unsigned(12 downto 0) := (others => '0');
+
+    -- extended colour (38, 48, 58)
+    type ext_t is array (0 to 4) of unsigned(13 downto 0);
+    signal ext      : ext_t := (others => (others => '0'));
+    signal ext_n    : natural range 0 to 15 := 0;
+    signal ext_w    : natural range 0 to 15 := 0;
+    signal ext_c    : std_logic := '0';                     -- ':' form
+    signal ext_what : std_logic_vector(1 downto 0) := "00"; -- 0 fg, 1 bg, 2 skip
+
+    -- ---- bytes to the host -------------------------------------------------
+    type rxmem_t is array (0 to 63) of std_logic_vector(7 downto 0);
+    signal rxm      : rxmem_t := (others => (others => '0'));
+    signal rx_rp, rx_wp, rx_wt : unsigned(5 downto 0) := (others => '0');
+    signal rx_over  : std_logic := '0';
+
+    -- What to send, as text: C = CSI, S = SS3, A / B = numbers, # = the byte in
+    -- o_fin, L = line feed, space = end; anything else is sent as it is.
+    type text_t is array (0 to 14) of string(1 to 13);
+    constant TEXTS : text_t := (
+        "C?62;1;6;22c ", "C>1;10;0c    ", "C0n          ", "CA;BR        ",
+        "C?A;BR       ", "C?13n        ", "C?21n        ", "C8;A;Bt      ",
+        "C#           ", "S#           ", "C1;A#        ", "CA~          ",
+        "CA;B~        ", "#            ", "#L           ");
+    constant O_DA1    : natural := 0;
+    constant O_DA2    : natural := 1;
+    constant O_OK     : natural := 2;
+    constant O_CPR    : natural := 3;
+    constant O_XCPR   : natural := 4;
+    constant O_NOPRN  : natural := 5;
+    constant O_UDK    : natural := 6;
+    constant O_SIZE   : natural := 7;
+    constant O_CSI    : natural := 8;
+    constant O_SS3    : natural := 9;
+    constant O_CSIMOD : natural := 10;
+    constant O_TILDE  : natural := 11;
+    constant O_TILMOD : natural := 12;
+    constant O_BYTE   : natural := 13;
+    constant O_CRLF   : natural := 14;
+
+    signal q_req    : std_logic := '0';                 -- reply waiting
+    signal q_text   : natural range 0 to 14 := 0;
+    signal q_a, q_b : natural range 0 to 255 := 0;
+    signal kp       : std_logic := '0';                 -- key waiting
+    signal kp_kind  : std_logic_vector(2 downto 0) := "000";
+    signal kp_code  : std_logic_vector(7 downto 0) := x"00";
+    signal kp_mod   : unsigned(2 downto 0) := "000";    -- ctrl, alt, shift
+    signal kp_num   : std_logic := '0';
+    type out_t is (O_IDLE, O_ESC, O_RUN, O_SECOND, O_END);
+    signal o_st     : out_t := O_IDLE;
+    signal o_text   : natural range 0 to 14 := 0;
+    signal o_pos    : natural range 1 to 14 := 1;
+    signal o_a, o_b : natural range 0 to 255 := 0;
+    signal o_fin    : std_logic_vector(7 downto 0) := x"00";
+    signal o_2nd    : std_logic_vector(7 downto 0) := x"00";
+    signal o_dig    : natural range 0 to 2 := 0;
+
+    signal rst_q    : std_logic_vector(1 downto 0) := "00";
+
+    -- ---- small helpers -----------------------------------------------------
+    function least(a : unsigned; b : natural) return natural is
+    begin   -- min(a, b)
+        if a > b then return b; else return to_integer(a(7 downto 0)); end if;
+    end function;
+
+    function one_up(a : unsigned(13 downto 0)) return unsigned is
+    begin   -- a missing or zero count means one
+        if a = 0 then return to_unsigned(1, 14); else return a; end if;
+    end function;
+
+    -- nearest of the cube's levels 00 5F 87 AF D7 FF
+    function level(a : unsigned(13 downto 0)) return natural is
+    begin
+        if    a < 48  then return 0;
+        elsif a < 115 then return 1;
+        elsif a < 155 then return 2;
+        elsif a < 195 then return 3;
+        elsif a < 235 then return 4;
+        else               return 5;
+        end if;
+    end function;
+
+    function chr(c : character) return std_logic_vector is
+    begin
+        return std_logic_vector(to_unsigned(character'pos(c), 8));
+    end function;
+
+    function default_tabs return std_logic_vector is
+        variable t : std_logic_vector(COLS_MAX-1 downto 0) := (others => '0');
+    begin
+        for i in 1 to COLS_MAX-1 loop
+            if i mod 8 = 0 then t(i) := '1'; end if;
+        end loop;
+        return t;
+    end function;
+begin
+    assert COLS_MAX * ROWS_MAX * PAGES <= 8192 and PAGES <= 2 and ROWS_MAX <= 27
+        report "vt_core: size not supported" severity failure;
+
+    -- ---- memories ----------------------------------------------------------
+    rd_addr <= r_addr when r_req = '1' else rd_x;
+
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            if we = '1' then
+                store(to_integer(waddr)) <= wdata;
+            end if;
+            -- synthesis translate_off
+            if to_integer(rd_addr) >= CELLS then
+                q <= (others => 'X');
+            else
+            -- synthesis translate_on
+            q <= store(to_integer(rd_addr));
+            -- synthesis translate_off
+            end if;
+            -- synthesis translate_on
+        end if;
+    end process;
+    r_cell <= q;
+
+    er_phys <= rmap(to_integer(page & er));
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            ebase <= row_base(er_phys);
+            cbase <= row_base(rmap(to_integer(page & to_unsigned(cy, 5))));
+            rphys <= rmap(to_integer(page & r_row));
+            rbase <= row_base(rphys);
+        end if;
+    end process;
+    r_base <= rbase;
+
+    -- reads by the executor; the renderer comes first
+    rd_x  <= ebase + to_unsigned(f_col, 8) when st = S_FILL3
+             else resize(ebase + unsigned(to_signed(c_src, 9)(7 downto 0)), 13);
+    rd_go <= not r_req when (st = S_FILL3 and f_sel = '1')
+                         or (st = S_COPY and c_n /= 0) else '0';
+
+    -- ---- status ------------------------------------------------------------
+    -- a new OSD size goes before the next byte
+    cfg_new   <= '1' when not FIXED_SIZE and cfg_q /= cfg_wide & cfg_rows else '0';
+    tx_ready  <= '1' when st = S_IDLE and cfg_new = '0' and rst_q(1) = '1' else '0';
+    d_wide    <= wide;
+    d_rows    <= to_unsigned(last_r + 1, 5);
+    d_cx      <= to_unsigned(cx, 8);
+    d_cy      <= to_unsigned(cy, 5);
+    d_cursor  <= m_cshow;
+    d_blink   <= m_cblink;
+    d_shape   <= shape;
+    d_reverse <= m_rev;
+    rx_valid  <= '1' when rx_rp /= rx_wp else '0';
+    rx_data   <= rxm(to_integer(rx_rp));
+
+    -- ========================================================================
+    main : process (clk)
+        variable b      : std_logic_vector(7 downto 0);
+        variable c1     : std_logic;
+        variable n      : unsigned(13 downto 0);
+        variable np     : natural range 0 to 16;
+        variable v      : unsigned(13 downto 0);
+        variable mul    : unsigned(17 downto 0);
+        variable r, lim : integer range -32 to 63;
+        variable x      : integer range -256 to 511;
+        variable blank  : std_logic_vector(39 downto 0);
+        variable setting : std_logic;
+        variable colour : unsigned(7 downto 0);
+        variable okay   : boolean;
+        variable cur    : natural range 0 to 1;
+
+        procedure soft_reset is
+        begin
+            m_irm <= '0'; m_lnm <= '0'; m_ckm <= '0'; m_rev <= '0';
+            m_org <= '0'; m_kpam <= '0'; m_awm <= '1'; m_cblink <= '1';
+            m_cshow <= '1'; m_allow <= '1'; shape <= "00";
+            top <= 0; bot <= last_r;
+            at <= ATTR_DEFAULT;
+            saved <= (others => SAVED_DEFAULT);
+        end procedure;
+
+        procedure home is
+        begin
+            cx <= 0;
+            wrap <= '0';
+            if m_org = '1' then cy <= top; else cy <= 0; end if;
+        end procedure;
+
+        -- absolute row from a parameter, inside the region in origin mode
+        procedure set_row(a : unsigned(13 downto 0)) is
+            variable t : natural range 0 to 63;
+        begin
+            t := least(one_up(a) - 1, 31);
+            if m_org = '1' then
+                t := t + top;
+                if t > bot then t := bot; end if;
+            elsif t > last_r then
+                t := last_r;
+            end if;
+            cy <= t;
+            wrap <= '0';
+        end procedure;
+
+        procedure set_col(a : unsigned(13 downto 0)) is
+        begin
+            cx <= least(one_up(a) - 1, last_c);
+            wrap <= '0';
+        end procedure;
+
+        procedure move_down(a : unsigned(13 downto 0); stop : natural) is
+            variable t : natural range 0 to 63;
+        begin
+            t := cy + least(a, 31);
+            if t > stop then t := stop; end if;
+            cy <= t;
+            wrap <= '0';
+        end procedure;
+
+        procedure move_up(a : unsigned(13 downto 0); stop : natural) is
+            variable t : integer range -32 to 63;
+        begin
+            t := cy - least(a, 31);
+            if t < stop then t := stop; end if;
+            cy <= t;
+            wrap <= '0';
+        end procedure;
+
+        -- erase from (r0, k0) to (r1, k1), then go to state "after"
+        procedure erase(r0, k0, r1, k1 : natural; after_that : state_t) is
+        begin
+            f_row <= r0; f_col <= k0; f_erow <= r1; f_ecol <= k1;
+            f_glyph <= to_unsigned(32, 10);
+            ret_fill <= after_that;
+            st <= S_FILL;
+        end procedure;
+
+        procedure scroll(t, bo : natural; up : std_logic; a : unsigned(13 downto 0);
+                         after_that : state_t) is
+        begin
+            s_top <= t; s_bot <= bo; s_up <= up;
+            s_n <= least(a, bo - t + 1);
+            f_sel <= '0';
+            ret_scroll <= after_that;
+            st <= S_SCROLL;
+        end procedure;
+
+        procedure resize_to(w : std_logic; rows : unsigned(4 downto 0);
+                            after_that : state_t) is
+        begin
+            new_wide <= w;
+            new_rows <= rows;
+            ret_size <= after_that;
+            st <= S_SIZE;
+        end procedure;
+
+        procedure reply(t : natural; a, bb : natural) is
+        begin
+            q_text <= t; q_a <= a; q_b <= bb;
+            st <= S_REPLY;
+        end procedure;
+
+        procedure save_cursor is
+        begin
+            saved(cur) <= (cx, cy, wrap, m_org, at);
+        end procedure;
+
+        procedure restore_cursor(s : natural) is
+        begin   -- the screen may have become smaller since
+            if saved(s).cx > last_c then cx <= last_c; else cx <= saved(s).cx; end if;
+            if saved(s).cy > last_r then cy <= last_r; else cy <= saved(s).cy; end if;
+            wrap <= saved(s).wrap;
+            m_org <= saved(s).org;
+            at <= saved(s).at;
+        end procedure;
+
+        procedure start_string(is_osc : std_logic) is
+        begin
+            ps <= P_STRING; osc <= is_osc; strlen <= (others => '0');
+        end procedure;
+
+        procedure start_csi is
+        begin
+            ps <= P_ENTRY;
+            p <= (others => (others => '0'));
+            pi <= 0; colon <= (others => '0');
+            priv <= x"00"; inter <= x"00";
+        end procedure;
+
+        function rows_of(c : std_logic_vector(1 downto 0)) return unsigned is
+        begin
+            case c is
+                when "01"   => return to_unsigned(24, 5);
+                when "10"   => return to_unsigned(27, 5);
+                when others => return to_unsigned(25, 5);
+            end case;
+        end function;
+
+        procedure send(c : std_logic_vector(7 downto 0)) is
+        begin
+            if rx_wt + 1 = rx_rp then
+                rx_over <= '1';
+            else
+                rxm(to_integer(rx_wt)) <= c;
+                rx_wt <= rx_wt + 1;
+            end if;
+        end procedure;
+
+        variable ch  : character;
+        variable num : natural range 0 to 255;
+        variable kk  : std_logic_vector(2 downto 0);
+        variable kc  : std_logic_vector(7 downto 0);
+    begin
+        if rising_edge(clk) then
+            rst_q <= rst_q(0) & n_reset;
+            bell  <= '0';
+            we    <= '0';
+            if page = '1' then cur := 1; else cur := 0; end if;
+
+            -- a blank in the current background colour (6.4)
+            blank := (others => '0');
+            blank(9 downto 0)   := std_logic_vector(f_glyph);
+            blank(25 downto 18) := at(25 downto 18);
+            blank(26)           := '1';
+            blank(27)           := at(27);
+
+            -- the second half of an executor read
+            rd_q <= rd_go;
+            if st = S_FILL3 then
+                rd_sel <= '1';
+                rd_dst <= rd_x;
+            else
+                rd_sel <= '0';
+                rd_dst <= ebase + to_unsigned(c_dst mod 256, 8);
+            end if;
+            if rd_q = '1' then
+                waddr <= rd_dst;
+                if rd_sel = '1' then
+                    we <= not q(37);
+                    wdata <= blank;
+                else
+                    we <= '1';
+                    wdata <= q;
+                end if;
+            end if;
+
+            n  := one_up(p(0));
+            if pi = 16 then np := 16; else np := pi + 1; end if;
+
+            case st is
+            -- ---- power-up state, sizes -----------------------------------------
+            when S_RIS =>
+                soft_reset;
+                ps     <= P_GROUND;
+                page   <= '0';
+                m_arm  <= '1';
+                eight  <= '0';
+                strip  <= '0';
+                prof   <= cfg_vt220;
+                m_bkm  <= cfg_bsdel;
+                cfg_v  <= cfg_vt220;
+                cfg_b  <= cfg_bsdel;
+                cfg_q  <= cfg_wide & cfg_rows;
+                tabs   <= default_tabs;
+                glyph  <= to_unsigned(32, 10);
+                resize_to(cfg_wide, rows_of(cfg_rows), S_IDLE);
+
+            when S_SIZE =>
+                if FIXED_SIZE then
+                    wide <= '0'; last_c <= 79; last_r <= 24; bot <= 24;
+                else
+                    wide <= new_wide;
+                    if new_wide = '1' then last_c <= COLS_MAX-1; else last_c <= 79; end if;
+                    last_r <= to_integer(new_rows) - 1;
+                    bot    <= to_integer(new_rows) - 1;
+                end if;
+                top <= 0; cx <= 0; cy <= 0; wrap <= '0';
+                f_glyph <= to_unsigned(32, 10);
+                er <= (others => '0'); mp <= 0;
+                wipe <= (others => '0');
+                st <= S_MAP;
+
+            when S_MAP =>
+                rmap(mp * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 6);
+                if er = ROWS_MAX-1 then
+                    er <= (others => '0');
+                    if mp = PAGES-1 then st <= S_WIPE; else mp <= 1; end if;
+                else
+                    er <= er + 1;
+                end if;
+
+            when S_WIPE =>
+                we <= '1'; waddr <= wipe; wdata <= blank;
+                wipe <= wipe + 1;
+                if wipe = CELLS-1 then st <= ret_size; end if;
+
+            -- ---- the parser (6.1) ----------------------------------------------
+            when S_IDLE =>
+                f_sel <= '0';
+                if cfg_new = '1' then
+                    cfg_q <= cfg_wide & cfg_rows;
+                    resize_to(cfg_wide, rows_of(cfg_rows), S_IDLE);
+                elsif tx_valid = '1' and rst_q(1) = '1' then
+                    byte <= tx_data;
+                    if strip = '1' then byte(7) <= '0'; end if;
+                    st <= S_BYTE;
+                end if;
+                if cfg_v /= cfg_vt220 then
+                    cfg_v <= cfg_vt220; prof <= cfg_vt220; strip <= '0';
+                end if;
+                if cfg_b /= cfg_bsdel then
+                    cfg_b <= cfg_bsdel; m_bkm <= cfg_bsdel;
+                end if;
+
+            when S_BYTE =>
+                st <= S_IDLE;
+                b  := byte;
+                c1 := '0';
+                if prof = '1' and b(7 downto 5) = "100" then c1 := '1'; end if;
+                final <= b;
+                if b = x"18" or b = x"1A" then
+                    ps <= P_GROUND;
+                elsif b = x"1B" then
+                    ps <= P_ESC; inter <= x"00";
+                elsif c1 = '1' then
+                    ps <= P_GROUND;
+                    case b is
+                        when x"90" | x"98" | x"9E" | x"9F" => start_string('0');
+                        when x"9D"  => start_string('1');
+                        when x"9B"  => start_csi;
+                        when others =>          -- as ESC and a letter
+                            inter <= x"00";
+                            final <= '0' & '1' & b(5 downto 0);
+                            st <= S_ESC;
+                    end case;
+                elsif ps = P_STRING then
+                    strlen <= strlen + 1;
+                    if strlen = 4095 or (osc = '1' and b = x"07") then
+                        ps <= P_GROUND;
+                    end if;
+                elsif b(7 downto 5) = "000" then
+                    st <= S_C0;                 -- also inside a sequence
+                elsif ps = P_GROUND then
+                    if b = x"7F" then
+                        if prof = '0' and cx /= 0 then
+                            cx <= cx - 1; wrap <= '0';
+                            erase(cy, cx - 1, cy, cx - 1, S_IDLE);
+                        end if;
+                    else
+                        glyph <= resize(unsigned(b), 10);
+                        ret_print <= S_IDLE;
+                        st <= S_PRINT;
+                    end if;
+                elsif b = x"7F" or b(7) = '1' then
+                    null;                       -- no part of any sequence
+                else
+                    case ps is
+                    when P_ESC | P_ESCINT =>
+                        if b(7 downto 4) = x"2" then
+                            if ps = P_ESC then inter <= b; else inter <= x"FF"; end if;
+                            ps <= P_ESCINT;
+                        else
+                            ps <= P_GROUND;
+                            if ps = P_ESC and b = chr('[') then
+                                start_csi;
+                            elsif ps = P_ESC and b = chr(']') then
+                                start_string('1');
+                            elsif ps = P_ESC and (b = chr('P') or b = chr('X')
+                                                  or b = chr('^') or b = chr('_')) then
+                                start_string('0');
+                            else
+                                st <= S_ESC;
+                            end if;
+                        end if;
+                    when P_ENTRY | P_PARAM =>
+                        if b(7 downto 4) = x"3" then
+                            ps <= P_PARAM;
+                            if b(3 downto 0) <= x"9" then
+                                if pi < 16 then
+                                    mul := resize(p(pi) * to_unsigned(10, 4), 18)
+                                           + unsigned(b(3 downto 0));
+                                    if mul > 16383 then mul := to_unsigned(16383, 18); end if;
+                                    p(pi) <= mul(13 downto 0);
+                                end if;
+                            elsif b = x"3A" or b = x"3B" then
+                                if pi < 16 then
+                                    pi <= pi + 1;
+                                    if b = x"3A" then colon(pi + 1) <= '1'; end if;
+                                end if;
+                            elsif ps = P_ENTRY then
+                                priv <= b;
+                            else
+                                ps <= P_IGNORE;
+                            end if;
+                        elsif b(7 downto 4) = x"2" then
+                            inter <= b;
+                            ps <= P_INTER;
+                        else
+                            ps <= P_GROUND;
+                            st <= S_CSI;
+                        end if;
+                    when P_INTER =>
+                        if b(7 downto 4) = x"2" then
+                            inter <= x"FF";
+                        elsif b(7 downto 4) = x"3" then
+                            ps <= P_IGNORE;
+                        else
+                            ps <= P_GROUND;
+                            st <= S_CSI;
+                        end if;
+                    when others =>              -- P_IGNORE: wait for the final byte
+                        if b(6) = '1' then ps <= P_GROUND; end if;
+                    end case;
+                end if;
+
+            -- ---- control characters (6.2) ------------------------------------
+            when S_C0 =>
+                st <= S_IDLE;
+                case byte is
+                    when x"07" => bell <= '1';
+                    when x"08" =>
+                        wrap <= '0';
+                        if cx /= 0 then cx <= cx - 1; end if;
+                    when x"09" => count <= 1; st <= S_TABF;
+                    when x"0A" | x"0B" | x"0C" =>
+                        if byte = x"0C" and prof = '0' then
+                            home;
+                            erase(0, 0, last_r, last_c, S_IDLE);
+                        else
+                            if m_lnm = '1' then cx <= 0; end if;
+                            ret_scroll <= S_IDLE;
+                            st <= S_INDEX;
+                        end if;
+                    when x"0D" => cx <= 0; wrap <= '0';
+                    when others => null;
+                end case;
+
+            -- ---- ESC sequences -----------------------------------------------
+            when S_ESC =>
+                st <= S_IDLE;
+                if inter = x"00" then
+                    case final is
+                        when x"44" => ret_scroll <= S_IDLE; st <= S_INDEX;            -- D  IND
+                        when x"45" => cx <= 0; ret_scroll <= S_IDLE; st <= S_INDEX;   -- E  NEL
+                        when x"4D" => st <= S_RINDEX;                           -- M  RI
+                        when x"48" => tabs(cx) <= '1';                          -- H  HTS
+                        when x"37" => save_cursor;                              -- 7  DECSC
+                        when x"38" => restore_cursor(cur);                      -- 8  DECRC
+                        when x"3D" => m_kpam <= '1';                            -- =  DECKPAM
+                        when x"3E" => m_kpam <= '0';                            -- >  DECKPNM
+                        when x"5A" => reply(O_DA1, 0, 0);                       -- Z  DECID
+                        when x"63" => st <= S_RIS;                              -- c  RIS
+                        when others => null;
+                    end case;
+                elsif inter = x"23" and final = x"38" then      -- # 8  DECALN
+                    top <= 0; bot <= last_r;
+                    cx <= 0; cy <= 0; wrap <= '0';
+                    at <= ATTR_DEFAULT;
+                    erase(0, 0, last_r, last_c, S_IDLE);
+                    f_glyph <= to_unsigned(character'pos('E'), 10);
+                elsif inter = x"20" and final = x"46" then      -- SP F  S7C1T
+                    eight <= '0';
+                elsif inter = x"20" and final = x"47" then      -- SP G  S8C1T
+                    if strip = '0' then eight <= '1'; end if;
+                end if;
+
+            -- ---- CSI sequences -----------------------------------------------
+            when S_CSI =>
+                st  <= S_IDLE;
+                idx <= 0;
+                if final = x"6D" and priv = x"00" and inter = x"00" then
+                    st <= S_SGR;
+                elsif colon /= (colon'range => '0') then
+                    null;
+                elsif priv = x"3F" and inter = x"00" then
+                    case final is
+                        when x"68" | x"6C" => st <= S_MODE;
+                        when x"4A" | x"4B" =>
+                            f_sel <= '1';
+                            if final = x"4A" then lim := last_r; else lim := cy; end if;
+                            r := cy;
+                            if final = x"4A" then r := 0; end if;
+                            if p(0) = 0 then
+                                erase(cy, cx, lim, last_c, S_IDLE);
+                            elsif p(0) = 1 then
+                                erase(r, 0, cy, cx, S_IDLE);
+                            elsif p(0) = 2 then
+                                erase(r, 0, lim, last_c, S_IDLE);
+                            end if;
+                        when x"6E" =>
+                            if p(0) = 6 then
+                                if m_org = '1' then r := cy - top; else r := cy; end if;
+                                reply(O_XCPR, r + 1, cx + 1);
+                            elsif p(0) = 15 then reply(O_NOPRN, 0, 0);
+                            elsif p(0) = 25 then reply(O_UDK, 0, 0);
+                            end if;
+                        when others => null;
+                    end case;
+                elsif priv = x"3E" and inter = x"00" then
+                    if final = x"63" and p(0) = 0 then reply(O_DA2, 0, 0); end if;
+                elsif priv /= x"00" then
+                    null;
+                elsif inter = x"21" then
+                    if final = x"70" then soft_reset; end if;               -- DECSTR
+                elsif inter = x"22" then
+                    if final = x"71" then                                   -- DECSCA
+                        if p(0) = 1 then at(37) <= '1';
+                        elsif p(0) = 0 or p(0) = 2 then at(37) <= '0';
+                        end if;
+                    elsif final = x"70" and (p(0) = 61 or p(0) = 62) then   -- DECSCL
+                        soft_reset;
+                        prof <= '1';
+                        if p(0) = 61 then
+                            strip <= '1'; eight <= '0';
+                        else
+                            strip <= '0';
+                            if p(1) = 1 then eight <= '0'; else eight <= '1'; end if;
+                        end if;
+                    end if;
+                elsif inter = x"20" then
+                    if final = x"71" and p(0) <= 6 then                     -- DECSCUSR
+                        case p(0)(2 downto 0) is
+                            when "000"         => shape <= "00";
+                            when "001" | "010" => shape <= "01";
+                            when "011" | "100" => shape <= "00";
+                            when others        => shape <= "10";
+                        end case;
+                        if p(0) = 0 then m_cblink <= '1'; else m_cblink <= p(0)(0); end if;
+                    end if;
+                elsif inter = x"00" then
+                    case final is
+                        when x"41" =>                                       -- A  CUU
+                            if cy >= top then move_up(n, top); else move_up(n, 0); end if;
+                        when x"42" =>                                       -- B  CUD
+                            if cy <= bot then move_down(n, bot); else move_down(n, last_r); end if;
+                        when x"43" | x"61" =>                               -- C a  CUF HPR
+                            x := cx + least(n, 255);
+                            if x > last_c then x := last_c; end if;
+                            cx <= x; wrap <= '0';
+                        when x"44" =>                                       -- D  CUB
+                            x := cx - least(n, 255);
+                            if x < 0 then x := 0; end if;
+                            cx <= x; wrap <= '0';
+                        when x"45" =>                                       -- E  CNL
+                            if cy <= bot then move_down(n, bot); else move_down(n, last_r); end if;
+                            cx <= 0;
+                        when x"46" =>                                       -- F  CPL
+                            if cy >= top then move_up(n, top); else move_up(n, 0); end if;
+                            cx <= 0;
+                        when x"47" | x"60" => set_col(p(0));                -- G `  CHA HPA
+                        when x"64" => set_row(p(0));                        -- d  VPA
+                        when x"65" =>                                       -- e  VPR
+                            if m_org = '1' then move_down(n, bot); else move_down(n, last_r); end if;
+                        when x"48" | x"66" => set_row(p(0)); set_col(p(1)); -- H f  CUP HVP
+                        when x"49" => count <= least(n, 255); st <= S_TABF; -- I  CHT
+                        when x"5A" => count <= least(n, 255); st <= S_TABB; -- Z  CBT
+                        when x"67" =>                                       -- g  TBC
+                            if p(0) = 0 then tabs(cx) <= '0';
+                            elsif p(0) = 3 then tabs <= (others => '0');
+                            end if;
+                        when x"72" =>                                       -- r  DECSTBM
+                            r := least(n, 32) - 1;
+                            lim := least(p(1), last_r + 1) - 1;
+                            if lim < 0 then lim := last_r; end if;
+                            if r < lim then
+                                top <= r; bot <= lim;
+                                cx <= 0; wrap <= '0';
+                                if m_org = '1' then cy <= r; else cy <= 0; end if;
+                            end if;
+                        when x"53" => scroll(top, bot, '1', n, S_IDLE);     -- S  SU
+                        when x"54" => scroll(top, bot, '0', n, S_IDLE);     -- T  SD
+                        when x"4C" | x"4D" =>                               -- L M  IL DL
+                            if cy >= top and cy <= bot then
+                                scroll(cy, bot, final(0), n, S_IDLE);
+                                cx <= 0; wrap <= '0';
+                            end if;
+                        when x"4A" =>                                       -- J  ED
+                            if p(0) = 0 then
+                                erase(cy, cx, last_r, last_c, S_IDLE);
+                            elsif p(0) = 1 then
+                                erase(0, 0, cy, cx, S_IDLE);
+                            elsif p(0) = 2 then
+                                if prof = '0' then home; end if;
+                                erase(0, 0, last_r, last_c, S_IDLE);
+                            end if;
+                        when x"4B" =>                                       -- K  EL
+                            if p(0) = 0 then erase(cy, cx, cy, last_c, S_IDLE);
+                            elsif p(0) = 1 then erase(cy, 0, cy, cx, S_IDLE);
+                            elsif p(0) = 2 then erase(cy, 0, cy, last_c, S_IDLE);
+                            end if;
+                        when x"58" =>                                       -- X  ECH
+                            x := cx + least(n, 255) - 1;
+                            if x > last_c then x := last_c; end if;
+                            erase(cy, cx, cy, x, S_IDLE);
+                        when x"40" | x"50" =>                               -- @ P  ICH DCH
+                            wrap <= '0';
+                            x := least(n, last_c - cx + 1);
+                            f_row <= cy; f_erow <= cy;
+                            f_glyph <= to_unsigned(32, 10);
+                            c_n <= last_c - cx + 1 - x;
+                            er <= to_unsigned(cy, 5);
+                            if final = x"40" then
+                                c_up <= '0'; c_src <= last_c - x; c_dst <= last_c;
+                                f_col <= cx; f_ecol <= cx + x - 1;
+                            else
+                                c_up <= '1'; c_src <= cx + x; c_dst <= cx;
+                                f_col <= last_c + 1 - x; f_ecol <= last_c;
+                            end if;
+                            ret_fill <= S_IDLE;
+                            st <= S_COPY1;
+                        when x"62" =>                                       -- b  REP
+                            count <= to_integer(resize(n, 12));
+                            if n > (last_c + 1) * (last_r + 1) then
+                                count <= (last_c + 1) * (last_r + 1);
+                            end if;
+                            st <= S_REP;
+                        when x"68" | x"6C" => st <= S_MODE;                 -- h l  SM RM
+                        when x"6E" =>                                       -- n  DSR
+                            if p(0) = 5 then
+                                reply(O_OK, 0, 0);
+                            elsif p(0) = 6 then
+                                if m_org = '1' then r := cy - top; else r := cy; end if;
+                                reply(O_CPR, r + 1, cx + 1);
+                            end if;
+                        when x"63" =>                                       -- c  DA
+                            if p(0) = 0 then reply(O_DA1, 0, 0); end if;
+                        when x"73" => save_cursor;                          -- s
+                        when x"75" => restore_cursor(cur);                  -- u
+                        when x"74" =>                                       -- t  size (6.7)
+                            if p(0) = 18 then
+                                reply(O_SIZE, last_r + 1, last_c + 1);
+                            elsif FIXED_SIZE then
+                                null;
+                            elsif p(0) = 24 or p(0) = 25 or p(0) = 27 then
+                                resize_to(wide, p(0)(4 downto 0), S_IDLE);
+                            elsif p(0) = 8 then
+                                okay := p(1) = 0 or p(1) = 24 or p(1) = 25 or p(1) = 27;
+                                setting := wide;
+                                if p(2) = 80 then setting := '0';
+                                elsif p(2) = 132 then setting := '1';
+                                elsif p(2) /= 0 then okay := false;
+                                end if;
+                                if setting /= wide and m_allow = '0' then okay := false; end if;
+                                if okay then
+                                    if p(1) = 0 then
+                                        resize_to(setting, to_unsigned(last_r + 1, 5), S_IDLE);
+                                    else
+                                        resize_to(setting, p(1)(4 downto 0), S_IDLE);
+                                    end if;
+                                end if;
+                            end if;
+                        when others => null;
+                    end case;
+                end if;
+
+            -- ---- printing ----------------------------------------------------
+            when S_PRINT =>
+                if wrap = '1' then
+                    wrap <= '0';
+                    if m_awm = '1' then
+                        cx <= 0;
+                        ret_scroll <= S_PRINT;
+                        st <= S_INDEX;
+                    end if;
+                elsif m_irm = '1' and cx /= last_c then
+                    er <= to_unsigned(cy, 5);
+                    c_up <= '0'; c_src <= last_c - 1; c_dst <= last_c;
+                    c_n <= last_c - cx;
+                    f_row <= cy; f_erow <= cy; f_col <= cx; f_ecol <= cx;
+                    ret_fill <= S_PUT;
+                    st <= S_COPY1;
+                else
+                    st <= S_PUT;
+                end if;
+
+            when S_PUT =>
+                we <= '1';
+                waddr <= cbase + to_unsigned(cx, 8);
+                wdata <= "00" & at & std_logic_vector(glyph);
+                if cx = last_c then
+                    wrap <= m_awm;
+                else
+                    cx <= cx + 1;
+                end if;
+                st <= ret_print;
+
+            when S_REP =>
+                if count = 0 then
+                    st <= S_IDLE;
+                else
+                    count <= count - 1;
+                    ret_print <= S_REP;
+                    st <= S_PRINT;
+                end if;
+
+            -- ---- one line down or up, scrolling at the margin ------------------
+            when S_INDEX =>
+                wrap <= '0';
+                if cy = bot then
+                    s_top <= top; s_bot <= bot; s_up <= '1'; s_n <= 1;
+                    st <= S_SCROLL;
+                else
+                    if cy /= last_r then cy <= cy + 1; end if;
+                    st <= ret_scroll;
+                end if;
+
+            when S_RINDEX =>
+                wrap <= '0';
+                st <= S_IDLE;
+                if cy = top then
+                    scroll(top, bot, '0', to_unsigned(1, 14), S_IDLE);
+                elsif cy /= 0 then
+                    cy <= cy - 1;
+                end if;
+
+            -- ---- erase cells ---------------------------------------------------
+            when S_FILL =>
+                er <= to_unsigned(f_row, 5);
+                st <= S_FILL1;
+            when S_FILL1 => st <= S_FILL2;      -- er -> ebase
+            when S_FILL2 => st <= S_FILL3;
+            when S_FILL3 =>
+                if f_sel = '0' or r_req = '0' then
+                    if f_sel = '0' then
+                        we <= '1'; waddr <= rd_x; wdata <= blank;
+                    end if;
+                    if f_row = f_erow and f_col = f_ecol then
+                        st <= ret_fill;
+                    elsif f_col = last_c then
+                        f_col <= 0;
+                        f_row <= f_row + 1;
+                        st <= S_FILL;
+                    else
+                        f_col <= f_col + 1;
+                    end if;
+                end if;
+
+            -- ---- scroll s_top..s_bot by s_n lines --------------------------------
+            when S_SCROLL =>
+                f_glyph <= to_unsigned(32, 10);
+                if s_n = 0 then
+                    st <= ret_scroll;
+                else
+                    s_n <= s_n - 1;
+                    if s_up = '1' then er <= to_unsigned(s_top, 5);
+                    else er <= to_unsigned(s_bot, 5); end if;
+                    st <= S_ROT0;
+                end if;
+            when S_ROT0 =>
+                s_tmp <= er_phys;
+                if s_top = s_bot then
+                    st <= S_ROTEND;
+                else
+                    if s_up = '1' then er <= er + 1; else er <= er - 1; end if;
+                    st <= S_ROT;
+                end if;
+            when S_ROT =>
+                if s_up = '1' then
+                    rmap(to_integer(page & (er - 1))) <= er_phys;
+                    if er = s_bot then st <= S_ROTEND; else er <= er + 1; end if;
+                else
+                    rmap(to_integer(page & (er + 1))) <= er_phys;
+                    if er = s_top then st <= S_ROTEND; else er <= er - 1; end if;
+                end if;
+            when S_ROTEND =>                    -- er is the exposed row
+                rmap(to_integer(page & er)) <= s_tmp;
+                f_row <= to_integer(er); f_erow <= to_integer(er);
+                f_col <= 0; f_ecol <= last_c;
+                ret_fill <= S_SCROLL;
+                st <= S_FILL;
+
+            -- ---- shift cells within row er, then erase f_col..f_ecol ------------
+            when S_COPY1 => st <= S_COPY2;      -- er -> ebase
+            when S_COPY2 => st <= S_COPY;
+            when S_COPY =>
+                if c_n = 0 then
+                    st <= S_COPYEND;
+                elsif r_req = '0' then
+                    c_n <= c_n - 1;
+                    if c_up = '1' then
+                        c_src <= c_src + 1; c_dst <= c_dst + 1;
+                    else
+                        c_src <= c_src - 1; c_dst <= c_dst - 1;
+                    end if;
+                end if;
+            when S_COPYEND =>
+                st <= S_FILL;
+
+            -- ---- tabs ------------------------------------------------------------
+            when S_TABF =>
+                if count = 0 or cx = last_c then
+                    st <= S_IDLE;
+                else
+                    cx <= cx + 1; wrap <= '0';
+                    if tabs(cx + 1) = '1' then count <= count - 1; end if;
+                end if;
+            when S_TABB =>
+                wrap <= '0';
+                if count = 0 or cx = 0 then
+                    st <= S_IDLE;
+                else
+                    cx <= cx - 1;
+                    if tabs(cx - 1) = '1' then count <= count - 1; end if;
+                end if;
+
+            -- ---- modes (6.6), one parameter per pass ----------------------------
+            when S_MODE =>
+                if final = x"68" then setting := '1'; else setting := '0'; end if;
+                if idx = np or idx = 16 then
+                    st <= S_IDLE;
+                else
+                    idx <= idx + 1;
+                    v := p(idx);
+                    if priv = x"00" then
+                        if v = 4 then m_irm <= setting;
+                        elsif v = 20 then m_lnm <= setting;
+                        end if;
+                    else
+                        case to_integer(v) is
+                            when 1  => m_ckm <= setting;
+                            when 3  =>
+                                if m_allow = '1' and not FIXED_SIZE then
+                                    resize_to(setting, to_unsigned(last_r + 1, 5), S_MODE);
+                                end if;
+                            when 5  => m_rev <= setting;
+                            when 6  =>
+                                m_org <= setting;
+                                cx <= 0; wrap <= '0';
+                                if setting = '1' then cy <= top; else cy <= 0; end if;
+                            when 7  =>
+                                m_awm <= setting;
+                                if setting = '0' then wrap <= '0'; end if;
+                            when 8  => m_arm <= setting;
+                            when 12 => m_cblink <= setting;
+                            when 25 => m_cshow <= setting;
+                            when 40 => m_allow <= setting;
+                            when 66 => m_kpam <= setting;
+                            when 67 => m_bkm <= not setting;
+                            when 47 =>
+                                if PAGES = 2 then page <= setting; end if;
+                            when 1047 =>
+                                if PAGES = 2 then
+                                    if setting = '0' and page = '1' then
+                                        erase(0, 0, last_r, last_c, S_LEAVE);
+                                    else
+                                        page <= setting;
+                                    end if;
+                                end if;
+                            when 1048 =>
+                                if setting = '1' then save_cursor; else restore_cursor(cur); end if;
+                            when 1049 =>
+                                if PAGES = 2 then
+                                    if setting = '1' then
+                                        save_cursor;
+                                        page <= '1';
+                                        erase(0, 0, last_r, last_c, S_MODE);
+                                    else
+                                        page <= '0';
+                                        restore_cursor(0);
+                                    end if;
+                                end if;
+                            when others => null;
+                        end case;
+                    end if;
+                end if;
+
+            when S_LEAVE =>                     -- the alternate page, once cleared
+                page <= '0';
+                st <= S_MODE;
+
+            -- ---- attributes (6.5), one parameter per pass -----------------------
+            when S_SGR =>
+                ext_n <= 0;
+                if idx = np or idx = 16 then
+                    st <= S_IDLE;
+                else
+                    v := p(idx);
+                    idx <= idx + 1;
+                    if colon(idx) = '1' then
+                        null;                   -- belongs to something not known
+                    elsif v >= 128 then
+                        null;
+                    else
+                        case to_integer(v(6 downto 0)) is
+                            when 0  => at <= ATTR_DEFAULT; at(37) <= at(37);
+                            when 1  => at(28) <= '1';
+                            when 2  => at(29) <= '1';
+                            when 3  => at(30) <= '1';
+                            when 4  =>
+                                at(31) <= '1'; at(32) <= '0';
+                                if idx < 15 and colon(idx + 1) = '1' then
+                                    if p(idx + 1) = 0 then at(31) <= '0';
+                                    elsif p(idx + 1) = 2 then at(31) <= '0'; at(32) <= '1';
+                                    end if;
+                                end if;
+                            when 5  => at(33) <= '1';
+                            when 7  => at(34) <= '1';
+                            when 8  => at(35) <= '1';
+                            when 9  => at(36) <= '1';
+                            when 21 => at(31) <= '0'; at(32) <= '1';
+                            when 22 => at(29 downto 28) <= "00";
+                            when 23 => at(30) <= '0';
+                            when 24 => at(32 downto 31) <= "00";
+                            when 25 => at(33) <= '0';
+                            when 27 => at(34) <= '0';
+                            when 28 => at(35) <= '0';
+                            when 29 => at(36) <= '0';
+                            when 30 to 37 =>
+                                at(17 downto 10) <= std_logic_vector(resize(v - 30, 8)); at(26) <= '0';
+                            when 90 to 97 =>
+                                at(17 downto 10) <= std_logic_vector(resize(v - 82, 8)); at(26) <= '0';
+                            when 39 =>
+                                at(17 downto 10) <= x"00"; at(26) <= '1';
+                            when 40 to 47 =>
+                                at(25 downto 18) <= std_logic_vector(resize(v - 40, 8)); at(27) <= '0';
+                            when 100 to 107 =>
+                                at(25 downto 18) <= std_logic_vector(resize(v - 92, 8)); at(27) <= '0';
+                            when 49 =>
+                                at(25 downto 18) <= x"00"; at(27) <= '1';
+                            when 38 => ext_what <= "00"; ext_c <= colon(idx + 1); ext_w <= 1; st <= S_SGRX;
+                            when 48 => ext_what <= "01"; ext_c <= colon(idx + 1); ext_w <= 1; st <= S_SGRX;
+                            when 58 => ext_what <= "10"; ext_c <= colon(idx + 1); ext_w <= 1; st <= S_SGRX;
+                            when others => null;
+                        end case;
+                    end if;
+                end if;
+
+            when S_SGRX =>      -- collect the arguments of 38, 48 and 58
+                if idx = np or idx = 16 or (ext_c = '1' and colon(idx) = '0')
+                   or (ext_c = '0' and ext_n = ext_w) then
+                    st <= S_SGRC;
+                else
+                    if ext_n < 5 then ext(ext_n) <= p(idx); end if;
+                    if ext_n = 0 then
+                        if p(idx) = 5 then ext_w <= 2;
+                        elsif p(idx) = 2 then ext_w <= 4;
+                        end if;
+                    end if;
+                    ext_n <= ext_n + 1;
+                    idx <= idx + 1;
+                end if;
+
+            when S_SGRC =>
+                st <= S_SGR;
+                okay := false;
+                colour := (others => '0');
+                if ext(0) = 5 and ext_n >= 2 then
+                    okay := ext(1) < 256;
+                    colour := ext(1)(7 downto 0);
+                elsif ext(0) = 2 and ext_n >= 4 then
+                    okay := true;
+                    if ext_c = '1' and ext_n >= 5 then
+                        colour := to_unsigned(16 + 36 * level(ext(2)) + 6 * level(ext(3))
+                                              + level(ext(4)), 8);
+                    else
+                        colour := to_unsigned(16 + 36 * level(ext(1)) + 6 * level(ext(2))
+                                              + level(ext(3)), 8);
+                    end if;
+                end if;
+                if okay and ext_what = "00" then
+                    at(17 downto 10) <= std_logic_vector(colour); at(26) <= '0';
+                elsif okay and ext_what = "01" then
+                    at(25 downto 18) <= std_logic_vector(colour); at(27) <= '0';
+                end if;
+
+            when S_REPLY =>
+                if q_req = '0' then
+                    q_req <= '1';
+                    st <= S_IDLE;
+                end if;
+            end case;
+
+            -- ================================================================
+            -- Bytes to the host (7, 8).  A key or reply is written behind the
+            -- buffer's end and becomes visible when complete, or not at all.
+            -- ================================================================
+            if rx_take = '1' and rx_rp /= rx_wp then
+                rx_rp <= rx_rp + 1;
+            end if;
+            if k_valid = '1' and (k_repeat = '0' or m_arm = '1') then
+                kp <= '1';
+                kp_kind <= k_kind; kp_code <= k_code; kp_num <= k_num;
+                kp_mod <= k_ctrl & k_alt & k_shift;
+            end if;
+
+            case o_st is
+            when O_IDLE =>
+                o_pos <= 1; o_dig <= 0; rx_over <= '0';
+                rx_wt <= rx_wp;
+                if q_req = '1' then
+                    q_req <= '0';
+                    o_text <= q_text; o_a <= q_a; o_b <= q_b;
+                    o_st <= O_RUN;
+                elsif kp = '1' then
+                    kp <= '0';
+                    o_st <= O_RUN;
+                    kk := kp_kind;
+                    kc := kp_code;
+                    if kk = K_PAD and m_kpam = '0' then
+                        kk := K_CHAR;
+                        if kc = x"0D" then
+                            kk := K_ENTER;
+                        elsif kp_num = '0' then     -- the keypad's other legends
+                            kk := K_CURSOR;
+                            case kc is
+                                when x"30" => kk := K_TILDE; kc := x"02";   -- 0 Insert
+                                when x"31" => kc := chr('F');               -- 1 End
+                                when x"32" => kc := chr('B');
+                                when x"33" => kk := K_TILDE; kc := x"06";   -- 3 Page Down
+                                when x"34" => kc := chr('D');
+                                when x"36" => kc := chr('C');
+                                when x"37" => kc := chr('H');
+                                when x"38" => kc := chr('A');
+                                when x"39" => kk := K_TILDE; kc := x"05";   -- 9 Page Up
+                                when x"2E" => kk := K_CHAR; kc := x"7F";    -- . Delete
+                                when others => kk := K_CHAR;
+                            end case;
+                            if kp_code = x"35" then o_st <= O_IDLE; end if; -- 5 has none
+                        end if;
+                    end if;
+                    o_fin <= kc;
+                    o_a <= to_integer(kp_mod) + 1;
+                    o_b <= to_integer(kp_mod) + 1;
+                    o_text <= O_BYTE;
+                    case kk is
+                        when K_ENTER =>
+                            o_fin <= x"0D";
+                            if m_lnm = '1' then o_text <= O_CRLF; end if;
+                        when K_TAB =>
+                            o_fin <= x"09";
+                            if kp_mod(0) = '1' then o_fin <= chr('Z'); o_text <= O_CSI; end if;
+                        when K_BS =>
+                            if m_bkm = '1' then o_fin <= x"7F"; else o_fin <= x"08"; end if;
+                        when K_CURSOR =>
+                            if kp_mod /= 0 then o_text <= O_CSIMOD;
+                            elsif m_ckm = '1' then o_text <= O_SS3;
+                            else o_text <= O_CSI;
+                            end if;
+                        when K_PF =>
+                            if kp_mod /= 0 then o_text <= O_CSIMOD; else o_text <= O_SS3; end if;
+                        when K_TILDE =>
+                            o_a <= to_integer(unsigned(kc));
+                            if kp_mod /= 0 then o_text <= O_TILMOD; else o_text <= O_TILDE; end if;
+                        when K_PAD =>
+                            o_text <= O_SS3;
+                            if kc = x"0D" then o_fin <= chr('M');
+                            else o_fin <= std_logic_vector(unsigned(kc) + 64);  -- 0 -> p, . -> n
+                            end if;
+                        when others => null;
+                    end case;
+                    -- Alt sends ESC first, unless the sequence carries the modifiers
+                    if kp_mod(1) = '1' and (kk = K_CHAR or kk = K_ENTER or kk = K_BS
+                                            or kk = K_TAB) and not (kp_code = x"35"
+                                            and kp_kind = K_PAD and kp_num = '0') then
+                        o_st <= O_ESC;
+                    end if;
+                end if;
+
+            when O_ESC =>
+                send(x"1B");
+                o_st <= O_RUN;
+
+            when O_RUN =>
+                ch := TEXTS(o_text)(o_pos);
+                o_pos <= o_pos + 1;
+                case ch is
+                    when ' ' => o_st <= O_END; o_pos <= o_pos;
+                    when 'C' | 'S' =>
+                        if eight = '1' then
+                            if ch = 'C' then send(x"9B"); else send(x"8F"); end if;
+                        else
+                            send(x"1B");
+                            if ch = 'C' then o_2nd <= chr('['); else o_2nd <= chr('O'); end if;
+                            o_st <= O_SECOND;
+                        end if;
+                    when 'A' | 'B' =>
+                        if ch = 'A' then num := o_a; else num := o_b; end if;
+                        o_pos <= o_pos;
+                        if o_dig = 0 then
+                            if num >= 100 then send(x"31"); end if;
+                            o_dig <= 1;
+                        elsif o_dig = 1 then
+                            if num >= 10 then
+                                send(std_logic_vector(to_unsigned(48 + (num / 10) mod 10, 8)));
+                            end if;
+                            o_dig <= 2;
+                        else
+                            send(std_logic_vector(to_unsigned(48 + num mod 10, 8)));
+                            o_dig <= 0;
+                            o_pos <= o_pos + 1;
+                        end if;
+                    when '#' => send(o_fin);
+                    when 'L' => send(x"0A");
+                    when others => send(chr(ch));
+                end case;
+
+            when O_SECOND =>
+                send(o_2nd);
+                o_st <= O_RUN;
+
+            when O_END =>
+                if rx_over = '0' then rx_wp <= rx_wt; end if;
+                o_st <= O_IDLE;
+            end case;
+
+            if rx_flush = '1' then
+                rx_rp <= (others => '0'); rx_wp <= (others => '0');
+                rx_wt <= (others => '0');
+                o_st <= O_IDLE; kp <= '0'; q_req <= '0';
+            end if;
+
+            if rst_q(1) = '0' then
+                st <= S_RIS; ps <= P_GROUND;
+                rd_q <= '0';
+                rx_rp <= (others => '0'); rx_wp <= (others => '0');
+                rx_wt <= (others => '0');
+                o_st <= O_IDLE; kp <= '0'; q_req <= '0';
+            end if;
+        end if;
+    end process;
+end architecture rtl;

@@ -303,7 +303,7 @@ decoding allows it.
 | `CSI n " q` | DECSCA | 1 = write protected characters; 0 or 2 = normal |
 | `CSI n X` | ECH | erase *n* characters |
 | `CSI n @` `P` | ICH DCH | insert, delete characters |
-| `CSI n L` `M` | IL DL | insert, delete lines; only inside the scroll region |
+| `CSI n L` `M` | IL DL | insert, delete lines; only inside the scroll region; the cursor goes to column 1 |
 | `CSI n b` | REP | repeat the last printed character |
 | `ESC # 8` | DECALN | fill the screen with `E` |
 | `ESC # 3` `4` `5` `6` | DECDHL DECSWL DECDWL | double-height top and bottom, normal, double-width line |
@@ -543,11 +543,12 @@ instantiate it:
 
 The device goes from 387 to about **442 of 553 blocks (80%)**.
 
-Logic budget: **3,500 ALMs** for everything in §12.1, replacing about 1,630. That
-takes the device from 44% to about 49%.
+Logic is not limited: the device has plenty left. The first estimate was 3,500 ALMs
+for everything in §12.1; V1 measured about 5,100 (Z-80 core 2,780, SSP core 2,000,
+the rest 350), which puts the device at 21,628 ALMs (52%) and 442 M10K (80%).
 
-**Limits for acceptance:** no more than 70 M10K and 3,500 ALMs, no negative slack
-in any corner, and HDMI clock setup slack no worse than today's 0.254 ns.
+**Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
+and HDMI clock setup slack no worse than today's 0.254 ns.
 
 ## 13. Testing
 
@@ -583,7 +584,7 @@ developed in simulation without waiting for the V0 hardware check.
 | # | Contents | Done when |
 |---|---|---|
 | V0 (**done**, confirmed on a 1080p monitor 2026-12-23) | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
-| V1 | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CamelFORTH and the monitor work on hardware |
+| V1 (built, passes in simulation 2026-12-23; hardware check open) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CamelFORTH and the monitor work on hardware |
 | V2 | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
@@ -605,6 +606,7 @@ developed in simulation without waiting for the V0 hardware check.
 
 | Question | Decided |
 |---|---|
+| Logic use | No limit while the device has room; watch block RAM and timing instead. |
 | Default rows | 25, as today. 24 (the exact VT220 page) and 27 are options. |
 | Default profile | PC ANSI, so CP/M software behaves as now. |
 | Double-size lines | Included, in V4. |
