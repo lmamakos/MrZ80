@@ -33,7 +33,8 @@ PLAIN = (None, None, '')
 FULL = ''.join('\x1b[%d;1H%d' % (r, r) for r in range(1, 26))      # row numbers
 
 # name, stream, expectations: rows {n: text}, cur (row, col), out bytes,
-# attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)], ...
+# attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)],
+# then (new cfg, more stream): the OSD is changed after the first stream and keys, ...
 CASES = [
     # ---- what the old terminal got wrong (section 13)
     ('hide cursor', 'a\x1b[?25lb', dict(rows={1: 'ab'}, show=0)),
@@ -160,6 +161,20 @@ CASES = [
     ('speed: 27 x 132', '\n' * 40 + '\x1b[H\x1b[4h' + 'x' * 140, dict(cfg=(1, 2, 0, 0), limit=200)),
     ('speed: 27 x 132, all', '\x1b[?2J\x1b[2J\x1b[99S\x1b[99T', dict(cfg=(1, 2, 0, 0), limit=5000)),
     ('OSD size', '', dict(cfg=(1, 2, 0, 0), size=(132, 27))),
+    # ---- the OSD changes while the machine runs
+    ('OSD, wider', 'ab\x1b[31m\x1b[5;9r', dict(then=((1, 0, 0, 0), 'x\x1b[18t'), size=(132, 25),
+        rows={1: 'x'}, attr={(1, 1): (1, None, '')}, out=b'\x1b[8;25;132t')),
+    ('OSD, 24 rows', FULL, dict(then=((0, 1, 0, 0), '\x1b[99;99Hx'), size=(80, 24), cur=(24, 80), rows={1: ''})),
+    ('OSD, 27 rows', FULL, dict(then=((0, 2, 0, 0), '\x1b[99Hx'), size=(80, 27), rows={25: '', 27: 'x'})),
+    ('OSD, back to 80', 'ab', dict(cfg=(1, 2, 0, 0), then=(PC, 'c'), size=(80, 25), rows={1: 'c'})),
+    ('OSD, size locked for the host', 'ab\x1b[?40l', dict(then=((1, 0, 0, 0), 'c\x1b[?3l'), size=(132, 25),
+        rows={1: 'c'})),
+    ('OSD, over the host', '\x1b[?3h\x1b[27tab', dict(then=((0, 1, 0, 0), 'c'), size=(80, 24), rows={1: 'c'})),
+    ('OSD, type keeps the screen', 'ab', dict(then=((0, 0, 1, 0), '\x0cc'), rows={1: 'ab', 2: '  c'})),
+    ('OSD, type back', 'ab', dict(cfg=VT, then=(PC, '\x0cc'), rows={1: 'c'})),
+    ('OSD, Backspace Key keeps the screen', 'ab', dict(then=((0, 0, 0, 1), 'c'), rows={1: 'abc'})),
+    ('OSD, then RIS', '\x1b[27tab', dict(then=((1, 1, 0, 0), 'c\x1b[8;25;80td\x1bce'), size=(132, 24),
+        rows={1: 'e'})),
     # ---- resets
     ('DECSTR', '\x1b[?3h\x1b[3;3Hx\x1b[1m\x1b[?7;25l\x1b[4h\x1b[!py', dict(
         size=(132, 25), rows={3: '  xy'}, show=1, attr={(3, 4): PLAIN})),
@@ -210,7 +225,7 @@ for name, stream, keys, out in K:
 CASES.append(('key: Backspace from the OSD', '', dict(
     cfg=(0, 0, 0, 1), keys=[(BS, 0), (CHAR, 127)], out=b'\x7f\x7f', model=False)))
 
-SSP_CASES = [c for c in CASES if not {'size', 'cfg'} & set(c[2])
+SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then'} & set(c[2])
              and '\x1b[?3h' not in c[1] and 'page' not in c[0] and '47' not in c[0]]
 SSP_CASES += [
     ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
@@ -279,6 +294,10 @@ def run(work, name, cases, ssp=False):
                 m = mods[0] if mods else ''
                 code = ord(code) if isinstance(code, str) else code
                 f.write('k %d %d %d %d %d %d %d\n' % (kind, code, *(c in m for c in 'sacnr')))
+            if 'then' in want:
+                last = want['then'][0]
+                f.write('c %d %d %d %d\n' % last)
+                f.writelines('b %d\n' % b for b in want['then'][1].encode('latin-1'))
             f.write('d\n')
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
                         '-gSSP=' + str(ssp).lower(), '--assert-level=failure', '--ieee-asserts=disable'],
@@ -317,6 +336,9 @@ def run(work, name, cases, ssp=False):
             m.cfg = want.get('cfg', PC)
             m.reset()
             m.feed(stream)
+            if 'then' in want:
+                m.configure(*want['then'][0])
+                m.feed(want['then'][1].encode('latin-1'))
             # section 4: 100 us, or 200 us when both pages are cleared; REP takes a
             # character time per repeat
             if clocks > 5000 and not m.resized and b'b' not in stream:

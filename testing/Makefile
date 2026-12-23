@@ -1,4 +1,4 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  bnktest.com
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  termlink.bin  bnktest.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
 
 all:	${PROGS}

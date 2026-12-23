@@ -40,6 +40,7 @@ SCENES = [
     ('80x25', SAMPLER + b'\x1b[25;80HZ\x1b[12;5H', 7, 30),
     ('132x27', b'\x1b[8;27;132t' + SAMPLER + b'\x1b[27;132HZ\x1b[1;1H\x1b[2 q', 7, 30),
     ('reverse', b'\x1b[24t\x1b[?5h' + SAMPLER + b'\x1b[24;80H\x1b[6 q', 2, 30),
+    ('132x25', b'\x1b[?3h' + SAMPLER + b'\x1b[25;132HZ\x1b[6 q', 7, 30),
     ('blink', b'\x1b[5mblinking\x1b[0m steady', 7, 1),
 ]
 
@@ -123,7 +124,7 @@ FONTS = vt_font.build()[1]
 def main():
     work = os.path.abspath(sys.argv[1])
     failed = False
-    with concurrent.futures.ProcessPoolExecutor(4) as pool:
+    with concurrent.futures.ProcessPoolExecutor(5) as pool:
         for name, err in pool.map(scene, [(work, s) for s in SCENES]):
             print('picture %-8s %s' % (name, err or 'OK'))
             failed |= bool(err)

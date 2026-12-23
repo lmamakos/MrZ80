@@ -196,8 +196,8 @@ What to try first, depending on the image you picked:
 The OSD is drawn by the MiSTer (the board's Linux side), not the core: it is
 where boot, storage, serial and debug options live, it remembers your choices
 between sessions, and it re-applies them at power-up. Open it with F12 (or the
-OSD button). The menu has a main page and two further pages, **SSP Monitor** and
-**Settings**; select one to open it, and **Back** at the bottom to return.
+OSD button). The menu has a main page and three further pages, **SSP Monitor**,
+**Settings** and **Terminal**; select one to open it, and **Back** at the bottom to return.
 
 **Main page**
 
@@ -211,6 +211,7 @@ OSD button). The menu has a main page and two further pages, **SSP Monitor** and
 | **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
 | **SSP Monitor** | (page) | Opens the page for the debug monitor, below. |
 | **Settings** | (page) | Opens the page for the serial port, sound and front panel, below. |
+| **Terminal** | (page) | Opens the page for the video terminal, below. |
 | **Reset** | (action) | Restarts the loaded boot image (SDRAM contents survive); the peripherals and the SSP monitor are reset with it (§7). |
 
 While no boot image is loaded, the main page also shows the line *Load a Boot ROM
@@ -240,6 +241,18 @@ to start*: the Z80 is held in reset until you pick one.
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
+**Terminal page** (§6.1)
+
+| Item | Options | What it does |
+|------|---------|--------------|
+| **Terminal Width** | 80, 132 | Columns on the screen. |
+| **Terminal Rows** | 25, 24, 27 | Rows on the screen: 24 is a VT220's page, 27 fills the display. |
+| **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
+| **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH needs `08`. Delete always sends `7F`. |
+
+These act at once. Changing the width or the rows **clears the screen**. Programs can
+change the size and type too; a reset brings back what the OSD says.
+
 ## 6. Consoles: screen, keyboard and serial
 
 The machine has two console surfaces, and software can use both at once
@@ -248,7 +261,8 @@ pressed on either at the boot-loader prompt takes that console).
 
 ### 6.1 Video terminal and keyboard
 
-- An **80×25 colour terminal** on HDMI, drawn at 960×540, which a 1080p display
+- A **colour terminal** on HDMI, 80×25 characters unless you choose 132 columns or
+  24 or 27 rows in the OSD (**Terminal** page, §5). It is drawn at 960×540, which a 1080p display
   shows at exactly twice the size. It obeys the VT220's control sequences and the
   usual ANSI and xterm additions: cursor movement, scroll regions, inserting and
   deleting lines and characters, 256 colours, bold, dim, italic, underline, blink
@@ -261,8 +275,8 @@ pressed on either at the boot-loader prompt takes that console).
 - Special keys send the usual VT220/xterm sequences: arrows
   (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
   (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms.
-  Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`,
-  Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
+  Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`
+  (or `7F`, OSD **Backspace Key**), Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
 - While the SSP monitor has its own video screen up (§12), this terminal keeps
   no keys; they resume for the Z80 after `G`.
 
@@ -826,6 +840,7 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14) |
+| `diags/termlink.bin` | connects the video terminal to the serial port, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
 | `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |

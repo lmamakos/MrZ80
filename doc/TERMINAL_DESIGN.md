@@ -546,6 +546,7 @@ The device goes from 387 to about **442 of 553 blocks (80%)**.
 Logic is not limited: the device has plenty left. The first estimate was 3,500 ALMs
 for everything in §12.1; V1 measured about 5,100 (Z-80 core 2,780, SSP core 2,000,
 the rest 350), which puts the device at 21,628 ALMs (52%) and 442 M10K (80%).
+V2 is the same size, with an HDMI setup slack of 0.189 ns (V1: 0.523 ns).
 
 **Limits for acceptance:** no more than 70 M10K, no negative slack in any corner,
 and HDMI clock setup slack no worse than today's 0.254 ns.
@@ -566,9 +567,12 @@ parameters, `ESC[nL` with *n* > 1, keeping colour across IL and DL, IL and DL on
 the bottom row, and a character written to the bottom right cell. CamelFORTH's
 `AT-XY` is another: it ends its sequence with `f`.
 
+**`vttest` in simulation:** `sim/vt220/run_vttest.py` runs the real program against the
+model, saves every screen as text or a picture, and replays the bytes through the RTL.
+
 **On hardware:** RomWBW on both consoles, WordStar and Turbo Pascal, CamelFORTH's
-editor, the SSP monitor, and the Dazzler demo. Then `vttest` from a Linux host in
-both widths, through a small new Z-80 program in `testing/` that copies bytes
+editor, the SSP monitor, and the Dazzler demo. Then `vttest 24x80.132` from a Linux
+host, with the OSD at 24 rows, through `testing/termlink.asm`, which copies bytes
 between the serial port and the terminal.
 
 **Terminfo:** a source entry `mrz80`, based on `vt220` with colours, alternate
@@ -585,7 +589,7 @@ developed in simulation without waiting for the V0 hardware check.
 |---|---|---|
 | V0 (**done**, confirmed on a 1080p monitor 2026-12-23) | `vt_timing` with a test pattern, on a branch | the MiSTer shows a sharp 960×540 picture at 1080p, with working OSD and scaler |
 | V1 (**done**; RomWBW, CP/M and the SSP screen switch confirmed on hardware 2026-12-23, full-screen programs not tried yet) | Core at 80×25: ACIA, keyboard, full parser, §6.2–6.6 less the items listed for later milestones, replies, profiles; SSP screen; Dazzler moved | the regressions and existing lanes pass, and RomWBW, CP/M and the monitor work on hardware |
-| V2 | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
+| V2 (built; `vttest` menus 1, 2 and 8 checked in simulation 2026-12-23; hardware check open) | 132 columns, 24 and 27 rows, size control, OSD page (Backspace Key included) | `vttest` cursor and screen tests pass in both widths |
 | V3 | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 

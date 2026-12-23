@@ -387,7 +387,7 @@ assign AUDIO_MIX = 0;
 `include "build_id.v"
 parameter CONF_STR = {
 	"MrZ80;;",
-	// Three pages: the main page, P1 and P2.  A page holds 15 lines and a line 28
+	// Four pages: the main page, P1, P2 and P3.  A page holds 15 lines and a line 28
 	// characters ("Label:value" at most 27); a longer label is cut off.  An item
 	// keeps its status bits and file index wherever it is placed.
 	// File and mount items MUST be on the main page: older MiSTer releases do not
@@ -403,6 +403,7 @@ parameter CONF_STR = {
 	"-;",
 	"P1,SSP Monitor;",
 	"P2,Settings;",
+	"P3,Terminal;",
 	"-;",
 	"H0-,Load a Boot ROM to start;",                  // status_menumask[0]: hidden once a boot image is loaded
 	"R0,Reset;",                                     // status[0]: OSD Reset (CPU reset only; keeps loaded image)
@@ -427,6 +428,11 @@ parameter CONF_STR = {
 	"P2OST,Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
 	"P2-;",
 	"P2OD,Boot Load Target,SDRAM,Block RAM;",        // status[13]: 0=BIN->SDRAM (default), 1=BIN->block RAM (debug, manual load only; NOT valid with "FC" auto-load)
+
+	"P3O1,Terminal Width,80,132;",                   // status[1]: video terminal ($80/$81); this page's items act when changed,
+	"P3O23,Terminal Rows,25,24,27;",                 // status[3:2]   at ESC c and at a reset.  A new size clears the screen
+	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
+	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"V,v",`BUILD_DATE
 };
 
@@ -435,8 +441,10 @@ parameter CONF_STR = {
 // 0         1         2         3          4         5         6   
 // 01234567890123456789012345678901 23456789012345678901234567890123
 // 0123456789ABCDEFGHIJKLMNOPQRSTUV 0123456789ABCDEFGHIJKLMNOPQRSTUV
-// X     XXXXXXX XX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
+// XXXXXX   XXXXXX     (bit 0 = Reset via "R0"; bit 13 = Boot Load Target ("OD"); bit 14 = Flow Control; bit 15 unused, but may be set in
 //                       a saved configuration from an earlier core: do not reuse it without a new default)
+// bit 1 = Terminal Width ("O1"), bits 2-3 = Terminal Rows ("O23"): 0 = 25, 1 = 24, 2 = 27 (3 unused, treated as 25),
+// bit 4 = Terminal Type ("O4"), bit 5 = Backspace Key ("O5"); bit 6 is reserved for the terminal's bell
 // bits 16-19 = Panel Profile ("OGJ"): 0 = Software, 1..8 = profile 0..7
 // bit 20 = SSP Enable ("OK"), bit 21 = Enter SSP Monitor (trigger "RL"), bit 22 = Serial Escape ("OM"),
 // bit 23 = Reset SSP (trigger "TN"), bit 24 = SSP Console Serial/Video ("OO")
@@ -1287,7 +1295,7 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .baud_increment(baud_increment),
     // video terminal: keys, OSD settings, screen contents for vt_display
     .vt_key  (vt_key),
-    .vt_cfg  (5'b0),
+    .vt_cfg  ({status[1], status[3:2], status[4], status[5]}),
     .vt_req  (z80_vt_req),
     .vt_addr (vt_addr),
     .vt_cell (z80_vt_cell),
@@ -1452,7 +1460,7 @@ ssp_vdu ssp_vdu
     .rx_valid (ssp_vdu_rx_valid),
     .rx_data  (ssp_vdu_rx_data),
     .rx_take  (ssp_vdu_rx_take),
-    .bsdel    (1'b0),
+    .bsdel    (status[5]),
     .key      (vt_key),
     .r_req    (ssp_vt_req),
     .r_addr   (vt_addr),

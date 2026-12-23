@@ -610,9 +610,13 @@ Software that never writes the control register is unaffected.
 
 #### Video Terminal Display Device
 
-A colour text terminal of 80 columns and 25 rows with a keyboard, in the class of
-the DEC VT220, with the common ANSI and xterm additions.  It is drawn at 960x540
-pixels, 60 Hz, in 12x20 character cells.
+A colour text terminal with a keyboard, in the class of the DEC VT220, with the
+common ANSI and xterm additions.  It is drawn at 960x540 pixels, 60 Hz.
+
+The screen has 80 columns (12x20 pixels a character) or 132 (7x20), and 25, 24 or
+27 rows, in any combination.  The OSD's Terminal page sets the size, and a program
+can change it.  Any change of size, even to the same width with `CSI ? 3`, clears the
+screen, homes the cursor and removes the scroll region.
 
 ##### I/O Ports
 
@@ -655,7 +659,7 @@ sends `00`-`1F`.
 |---|---|
 | Esc | `1B` |
 | Enter / Tab / Shift-Tab | `0D` / `09` / `ESC [ Z` |
-| Backspace | `08`, or `7F` after `ESC [ ? 67 l` |
+| Backspace | `08` or `7F`: OSD **Backspace Key**, or `ESC [ ? 67 h`, `l` |
 | Delete | `7F` |
 | Up / Down / Right / Left | `ESC [ A` / `ESC [ B` / `ESC [ C` / `ESC [ D` |
 | Home / End | `ESC [ H` / `ESC [ F` |
@@ -678,19 +682,29 @@ sends `00`-`1F`.
 
 ##### Control sequences
 
-`CSI` stands for `ESC [`; the single byte `9B` is a character here, not a `CSI`.
-A missing number counts as 1 for movements and 0 elsewhere.  Unknown sequences
-have no effect.
+The OSD item **Terminal Type** chooses between two behaviours:
+
+| | PC ANSI (default) | VT220 |
+|---|---|---|
+| `0C` (FF) | clears the screen, cursor home | line feed |
+| `7F` (DEL) | backs up one position and erases it | ignored |
+| `CSI 2 J` | also homes the cursor | leaves the cursor |
+| `80`-`9F` | CP437 characters | control codes: `9B` is `CSI` |
+
+A program selects the VT220 with `CSI 62 " p`; `ESC c` returns to the OSD's choice.
+
+`CSI` stands for `ESC [`.  A missing number counts as 1 for movements and 0
+elsewhere.  Unknown sequences have no effect.
 
 | Control character | Action |
 |---|---|
 | `08` | cursor left, not past column 1 |
 | `09` | next tab stop |
 | `0A`, `0B` | line feed |
-| `0C` | clear the screen, cursor home |
+| `0C` | see above |
 | `0D` | column 1 |
 | `18`, `1A` | abandon a sequence |
-| `7F` | back up one position and erase it |
+| `7F` | see above |
 | other codes below `20` | ignored |
 
 | Cursor, scrolling, tabs | Action |
@@ -710,7 +724,7 @@ have no effect.
 
 | Erasing and editing | Action |
 |---|---|
-| `CSI n J`; `CSI n K` | erase the screen; the line: 0 to the end, 1 from the start, 2 all.  `CSI 2 J` also homes the cursor |
+| `CSI n J`; `CSI n K` | erase the screen; the line: 0 to the end, 1 from the start, 2 all |
 | `CSI ? n J`, `K` | the same, except protected characters |
 | `CSI 1 " q`, `CSI 0 " q` | write protected, normal characters |
 | `CSI n X` | erase *n* characters |
@@ -741,7 +755,16 @@ have no effect.
 | `? 8` key repeat | on |
 | `? 12`; `? 25` cursor blinks; is shown | on |
 | `? 66` application keypad (`ESC =`, `ESC >`) | off |
-| `? 67` Backspace sends `08`, not `7F` | on |
+| `? 67` Backspace sends `08`, not `7F` | from the OSD |
+| `? 3` 132 columns, not 80 | from the OSD |
+| `? 40` programs may change the width | on |
+
+| Size | Action |
+|---|---|
+| `CSI 24 t`, `CSI 25 t`, `CSI 27 t` | set the rows |
+| `CSI 8 ; r ; c t` | set rows and columns; 0 or missing keeps the present number |
+
+Other sizes are ignored.
 
 | Request | Reply |
 |---|---|
@@ -752,7 +775,8 @@ have no effect.
 | `CSI 18 t` | `CSI 8 ; r ; c t`, the size of the screen |
 
 `CSI ! p` returns the modes, attributes and scroll region to their defaults and
-keeps the screen.  `ESC c` and a machine reset clear the screen too.
+keeps the screen.  `ESC c` and a machine reset clear the screen too, and take the
+size, type and Backspace code from the OSD.
 
 #### ACIA UART
 
