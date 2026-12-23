@@ -162,6 +162,9 @@ a = cells()
 assert send('DZ-INIT') and send('9 SEED') and send('50 SPARK')
 assert a == cells() and len(a) == 50, 'seed reproducibility'
 assert send('DZ-INIT') and send('0 SPARK') and not cells()
+assert f.periph.dz_en == 1, 'Dazzler on after DZ-INIT'
+assert send('DZOFF') and f.periph.dz_en == 0, 'DZOFF'
+assert send('DZ-INIT') and f.periph.dz_en == 1, 'Dazzler on again'
 print('RUN COUNT / SEED REPRODUCIBLE / 0 SPARK OK')
 
 # speed (stock kernel; the hardware kernel with custom NEXT is faster)

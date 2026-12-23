@@ -725,7 +725,7 @@ want for yourself:
 | `see` | **`SEE`**, which turns a compiled word back into source: `SEE SQUARE` |
 | `screen` | the full-screen **block editor**: `n EDIT` |
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
-| `50 55 THRU` | Conway's Game of **LIFE** |
+| `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
 
 These names are lowercase, and CamelFORTH cares: `disasm` loads the tool, `DISASM`
 uses it.

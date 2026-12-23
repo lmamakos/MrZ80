@@ -18,6 +18,7 @@ LB-ALL
 | `LB-DZ` | the two Dazzler cases |
 | `LB-FP` | the two front panel cases |
 | `n LBN !` | generations per case (default 10) |
+| `DZOFF` | Dazzler display off (`LB-DZ` and `LB-ALL` do this themselves) |
 
 Each case prints `us total` and `ms/gen`.  The blocks run unchanged on both
 kernels; `camelf.bin`, which uses the core's custom instructions, takes
