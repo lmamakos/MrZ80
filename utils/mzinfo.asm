@@ -22,6 +22,7 @@
 ;   MZINFO TIMER        uptime counter, interval timer state
 ;   MZINFO RTC          DS12887 real-time clock
 ;   MZINFO ALL          all of the above
+;   MZINFO DZOFF        Dazzler display off: back to the normal screen
 ;   MZINFO HELP
 ; Keywords may be shortened to any prefix (P = PANEL, PS = PSG, S = SYS).
 ;
@@ -34,8 +35,9 @@
 ; Physical address of 32K bank index I, offset O:  I * 8000h + O, where
 ;     index = ROM bank ID, or RAM bank ID - 80h + (number of ROM banks).
 ; The MMU frame registers (B0h-B7h) are read back, never written, and
-; the program only reads the other ports (the PSG select latch, the RTC
+; the reports only read the other ports (the PSG select latch, the RTC
 ; index and the interval-timer tick latch are touched, with interrupts off).
+; Only the PANEL and PSG settings and DZOFF change anything.
 ;
 ; BUILD: make -C utils      (um80/ul80, origin 100h) -> utils/mzinfo.com
 ; ============================================================================
@@ -51,6 +53,7 @@ TMSC	equ	0C0h		; benchmark channel 0 (ms)
 TIMRV	equ	0D0h		; interval timer INTERVAL lo/hi, STATUS at D2
 TIMTK	equ	0D4h		; interval timer tick latch
 RTCIX	equ	70h
+DZCTL	equ	0Eh		; Dazzler: bit 7 = on, bits 6:0 = picture address
 RTCDT	equ	71h
 FPA0	equ	0A0h		; front-panel control window A0h-A7h
 FPSNS	equ	0F8h		; sense ports F8h-FFh
@@ -183,6 +186,8 @@ cmds:	db	'WHERE',0
 	dw	cmd_rtc
 	db	'ALL',0
 	dw	cmd_all
+	db	'DZOFF',0
+	dw	cmd_dzoff
 	db	'HELP',0
 	dw	cmd_help
 	db	'?',0
@@ -204,9 +209,19 @@ cmd_help:
 	db	'  TIMER          uptime counter and interval timer',13,10
 	db	'  RTC            real-time clock',13,10
 	db	'  ALL            everything',13,10
+	db	'  DZOFF          Dazzler display off, back to the normal screen',13,10
 	db	'Commands may be shortened (P=PANEL, PS=PSG, S=SYS).',13,10
 	db	'Addresses are hex.  Physical addresses are the 7-digit form the',13,10
 	db	'SSP monitor uses after PHY:  B 0 0270100 X',13,10,0
+	ret
+
+; DZOFF: the picture address in bits 6:0 is not used while the display is off,
+; so it does not matter what it was (the port does not read it back)
+cmd_dzoff:
+	xor	a
+	out	(DZCTL),a
+	call	print
+	db	'Dazzler display off.',13,10,0
 	ret
 
 cmd_all:

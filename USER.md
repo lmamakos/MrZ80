@@ -597,6 +597,7 @@ There is much more to it:
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
 | `MZINFO PSG` | Every register of both sound chips and the stereo mixers |
 | `MZINFO ALL` | Everything above in one go |
+| `MZINFO DZOFF` | Turns the Dazzler display off (§14) and returns to the normal screen, if a program left its picture up |
 | `MZINFO HELP` | The command summary |
 
 You can shorten the words: `S` is `SYS`, `P` is `PANEL`, `PS` is `PSG`. Addresses
@@ -627,8 +628,8 @@ leave the value off, and takes `+` or `-` to nudge it:
 For example, `MZINFO PSG TONE 1 A 440` sounds a concert A until you type
 `MZINFO PSG OFF`.
 
-`MZINFO` runs only on the MrZ80. Apart from the `PANEL` and `PSG` settings you ask
-it to change, it only looks.
+`MZINFO` runs only on the MrZ80. Apart from `DZOFF` and the `PANEL` and `PSG`
+settings you ask it to change, it only looks.
 
 #### `RTTTL`: ringtones!
 

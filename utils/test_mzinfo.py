@@ -727,9 +727,15 @@ def main():
     s, t = run(com, 'ALL')
     check('all', t, 'MMU frames', 'RomWBW 3.5.1', 'Front panel sense', 'PSG 1', 'PSG 2',
           'Uptime counter', 'Real-time clock')
+    check('all leaves the Dazzler alone', str([w for w in s.writes if w[0] in (0x0E, 0x0F)]), '[]')
+
+    for arg in ('DZOFF', 'dzoff'):
+        s, t = run(com, arg)
+        check(arg, t, 'Dazzler display off.')
+        check(arg + ': one write, port 0E = 0', str(s.writes), '[(14, 0)]')
 
     s, t = run(com, 'HELP')
-    check('help', t, 'Usage: MZINFO', 'BANK bb oooo')
+    check('help', t, 'Usage: MZINFO', 'BANK bb oooo', 'DZOFF')
     s, t = run(com, 'FROB')
     check('unknown command', t, 'Unknown command.', 'Usage: MZINFO')
     s, t = run(com, 'PANELX')

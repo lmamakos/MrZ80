@@ -38,7 +38,8 @@ three deliberate architecture changes from the original board:
 ```
 
 * The screen switches to the picture as soon as software sets the enable bit
-  (port `$0E`, bit 7). Clearing it gives the screen straight back.
+  (port `$0E`, bit 7). Clearing it gives the screen straight back; under
+  RomWBW CP/M, `MZINFO DZOFF` does that if a program has left its picture up.
 * Switching pages never disturbs sync: all three candidates run identical
   free-running timing off the same 50 MHz clock, so only the colour signals
   swap.
