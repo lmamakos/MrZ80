@@ -241,8 +241,8 @@ Camel's `word?` error text, so grep the transcript for it when that matters.
 ### CamelFORTH (Z-80): `tools/z80sim.py`
 
 Runs the bootable kernel in the Python `z80` emulator (`pip install --user
-z80`; not preinstalled) with the console (ports 82h/83h) and the RAM-disk
-MMU ports (B8h..BCh) modelled, so the kernel's own `LOAD`/`BLOCK` read the
+z80`; not preinstalled) with both consoles (serial 82h/83h, video 80h/81h) and the
+RAM-disk MMU ports (B8h..BCh) modelled, so the kernel's own `LOAD`/`BLOCK` read the
 real `forth/blocks/forth.blk`. A whole session takes seconds.
 
 ```sh
@@ -258,6 +258,12 @@ f = Z80Forth(build_kernel(), blk='forth/blocks/forth.blk')
 text, ok = f.send('1 2 + .')      # ok=False: no prompt (hung/crashed)
 f.poke(0x9000, b'\xf3\xc3'); f.peek(0x9000, 2)    # 64 KB flat RAM
 ```
+
+The kernel asks at start-up which console to use; `z80sim.py` answers for the
+serial port, or for the video terminal with `--console video` (library:
+`console='video'`; `console=None` leaves it at the question). On hardware a script
+must send a space, or wait ten seconds. After changing the console code in
+`forth/plat-boot.azm`, run `forth/console_check.py` (seconds).
 
 `--img FILE` and `--sd FILE` back the image block device (90h) and the SD
 card (88h) with host files (written through). Kernels built with

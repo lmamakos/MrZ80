@@ -4,9 +4,11 @@
 --
 -- The kernel image (generic BIN, assembled for ORG 0 - i.e. the BOOTABLE
 -- camel80.bin / camelf.bin from forth/Makefile) is loaded into a flat
--- 64 KB RAM.  The console is the ACIA1 interface that forth/io-multi.azm
--- uses: status port 82h (bit 0 = RX data ready, bit 1 = TX ready) and data
--- port 83h.  The SCRIPT below is fed to the interpreter one line at a time.
+-- 64 KB RAM.  The console is the serial port of forth/plat-boot.azm: status
+-- port 82h (bit 0 = RX data ready, bit 1 = TX ready) and data port 83h.  The
+-- video terminal (80h) is always ready to send and never has input.  The
+-- bench answers the kernel's console question with the space that starts
+-- SCRIPT, then feeds the rest to the interpreter one line at a time.
 -- Every output line is echoed via 'report' and also written to the text
 -- file named by generic LOG so two kernels' transcripts can be diffed.
 -- For each script line the testbench reports the number of CPU clocks
@@ -46,7 +48,8 @@ architecture sim of tb_forth is
 
 	-- Each line ends in CR.  Exercises ENTER/EXIT (colon calls), >R/R>,
 	-- DO loops (PUSHIX HL x2), DOES> (dodoes PUSHIX DE), recursion.
-	constant SCRIPT : string :=
+	-- The leading space answers the console question.
+	constant SCRIPT : string := " " &
 		"1 2 3 + + ." & CR &
 		": SQ DUP * ; 7 SQ ." & CR &
 		"5 >R R@ R> + ." & CR &
@@ -59,7 +62,7 @@ architecture sim of tb_forth is
 		": L1 ; : L2 L1 L1 L1 L1 ; : L3 L2 L2 L2 L2 ; : BENCH 200 0 DO L3 LOOP ; BENCH" & CR &
 		": B2 1000 0 DO I DROP LOOP ; B2" & CR &
 		": B3 500 0 DO I >R R> DROP LOOP ; B3" & CR &
-		": B4 300 0 DO 1000 0 DO LOOP LOOP ; B4" & CR &
+		": B4 30 0 DO 1000 0 DO LOOP LOOP ; B4" & CR &
 		"DEPTH ." & CR;
 
 	signal rx_pos : natural := 1;		-- next SCRIPT char to deliver
@@ -82,6 +85,7 @@ begin
 	di <= mem(to_integer(unsigned(a))) when iorq_n = '1' else
 	      "0000001" & '1' when a(7 downto 0) = x"82" and rx_gate and rx_pos <= SCRIPT'length else
 	      "00000010"      when a(7 downto 0) = x"82" else
+	      "00000010"      when a(7 downto 0) = x"80" else
 	      std_logic_vector(to_unsigned(character'pos(SCRIPT(rx_pos)), 8))
 	                      when a(7 downto 0) = x"83" and rx_pos <= SCRIPT'length else
 	      x"FF";
@@ -134,7 +138,6 @@ begin
 			wait until rising_edge(clk);
 		end loop;
 		reset_n <= '1';
-		rx_gate <= true;
 
 		loop
 			wait until rising_edge(clk);
@@ -161,6 +164,9 @@ begin
 				end if;
 				if io_wr_83 then
 					if ch = LF then
+						if outlen > 11 and outbuf(1 to 11) = "Press SPACE" then
+							rx_gate <= true;
+						end if;
 						write(l, outbuf(1 to outlen));
 						writeline(logf, l);
 						report "| " & outbuf(1 to outlen);

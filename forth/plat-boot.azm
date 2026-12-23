@@ -1,10 +1,10 @@
 ; plat-boot.azm -- CamelFORTH platform: bare metal on the MrZ80 core
 ;
 ; The kernel is loaded at 0000h and runs with no operating system.
-; Console on the serial port (6850-style ACIA at 82h/83h); storage on
-; the RAM disk in SDRAM, the image block device (90h) and the SD card
-; (88h).  Included twice by camel80.azm; see the platform contract
-; there.
+; The console is the serial port (82h/83h) or the video terminal
+; (80h/81h), chosen at start-up; storage is on the RAM disk in SDRAM,
+; the image block device (90h) and the SD card (88h).  Included twice
+; by camel80.azm; see the platform contract there.
 
  IF PLATSECT EQ 1
 ; ==================================================================
@@ -86,17 +86,30 @@ memtop  MACRO
 
  IF PLATSECT EQ 2
 ; ==================================================================
-; Console: serial port ACIA
+; Console: the serial port or the video terminal
 ; ==================================================================
-ACIA1$D         equ 083H
-ACIA1$C         equ 082H
+; Both have the registers of a 6850 ACIA: status/control, then data at
+; the next port.  Status bit 0 = a character is waiting, bit 1 = ready
+; to send.  Bit 3 of the serial port is its CTS input; the send-ready
+; bit already takes flow control into account.
+SERC    EQU 82H             ; serial port status/control
+VIDC    EQU 80H             ; video terminal status/control
+SERBIT  EQU 1               ; their bits in conmask
+VIDBIT  EQU 2
+CONWAIT EQU 10000           ; ms to wait for a console to be chosen
+CONTMO  EQU 100             ; ms a message waits for a device to take
+                            ; a character (4 ms at 2400 baud)
+
+conport: DB SERC            ; status port of the console
+conmask: DB SERBIT+VIDBIT   ; devices the start-up messages go to
 
 ;C EMIT     c --    output character to console
     head EMIT,4,'EMIT',docode
         LD B,C              ; character to transmit, from TOS
-        LD C,ACIA1$C
+        LD A,(conport)
+        LD C,A
 emit1:  IN A,(C)
-        AND 0AH             ; n_cts and TX busy bits
+        AND 02H             ; ready to send?
         JR Z,emit1
         INC C               ; data port
         OUT (C),B
@@ -106,7 +119,9 @@ emit1:  IN A,(C)
 ;X KEY?     -- f    return true if char waiting
     head querykey,4,'KEY?',docode
         PUSH BC             ; raise stack
-        IN A,(ACIA1$C)
+        LD A,(conport)
+        LD C,A
+        IN A,(C)
         LD BC,0
         AND 01h             ; bit zero is data ready
         JR Z,qkey1
@@ -116,12 +131,27 @@ qkey1:	NEXT
 ;C KEY      -- c    get character from keyboard
     head KEY,3,'KEY',docode
 	PUSH BC		    ; raise stack
-key1:   IN A,(ACIA1$C)
+        LD A,(conport)
+        LD C,A
+key1:   IN A,(C)
         AND 01h             ; bit zero is data ready
         JR Z,key1
-        IN A,(ACIA1$D)
-        LD C,A
+        INC C               ; data port
+        IN C,(C)
         LD B,0
+        NEXT
+
+;X CONSOLE  n --    use console n: 0 serial port, 1 video terminal
+;   Characters already waiting on that device are discarded.
+    head CONSOLE,7,'CONSOLE',docode
+        LD A,B
+        OR C
+        LD BC,SERBIT*256+SERC
+        JR Z,cons0
+        LD BC,VIDBIT*256+VIDC
+cons0:  CALL conset
+        CALL condrn
+        POP BC              ; new TOS
         NEXT
 
 ;X BYE     i*x --    re-enable the ROM and restart
@@ -134,14 +164,96 @@ key1:   IN A,(ACIA1$C)
 ; Start-up and debugging output (routines, not Forth words)
 ; ------------------------------------------------------------------
 
-; platinit: sign on and show the registers COLD starts with
+; platinit: sign on and show the registers COLD starts with, on both
+; devices, then have the user choose the console.
 platinit:
+        push bc
+        ld a,SERBIT+VIDBIT
+        ld (conmask),a
+        ld a,16h            ; 6850: no interrupts, not in reset
+        out (SERC),a
+        out (VIDC),a
+        ld c,SERC
+        call condrn
+        ld c,VIDC
+        call condrn
+        pop bc
         push hl
         ld hl,hello
         call puts
-        call introdump
         pop hl
+        call introdump
+        ; fall through
+
+; consel: the first device to send a space or a carriage return becomes
+; the console; with neither in CONWAIT ms, the serial port does.  Other
+; characters are ignored.  The device not chosen is told about it.
+consel: ld hl,askmsg
+        call puts
+        call msnow
+        ex de,hl            ; DE = start of the wait
+cons1:  ld bc,SERBIT*256+SERC
+        call conchk
+        jr z,cons2
+        ld bc,VIDBIT*256+VIDC
+        call conchk
+        jr z,cons2
+        call msnow
+        or a
+        sbc hl,de           ; ms so far
+        ld bc,CONWAIT
+        or a
+        sbc hl,bc
+        jr c,cons1
+        ld bc,SERBIT*256+SERC
+cons2:  ld hl,conmask       ; tell the other device, unless it has
+        ld a,b              ; stopped taking characters
+        cpl
+        and (hl)
+        ld (hl),a
+        ld hl,sermsg
+        ld a,c
+        cp SERC
+        jr z,cons3
+        ld hl,vidmsg
+cons3:  call puts
+        ; fall through
+
+; conset: make the device with status port C, conmask bit B the console.
+conset: ld a,c
+        ld (conport),a
+        ld a,b
+        ld (conmask),a
         ret
+
+; conchk: Z set if the device at C has sent a space or a carriage return.
+conchk: in a,(c)
+        cpl
+        and 1
+        ret nz              ; nothing waiting
+        inc c
+        in a,(c)
+        dec c
+        cp ' '
+        ret z
+        cp 0Dh
+        ret
+
+; condrn: discard the characters waiting on the device at C.
+condrn: ld b,0              ; at most 256
+condr1: in a,(c)
+        and 1
+        ret z
+        inc c
+        in a,(c)
+        dec c
+        djnz condr1
+        ret
+
+askmsg: db 13,10,"Press SPACE or ENTER on the terminal to use as the console."
+        db 13,10,"With no answer in 10 seconds it is the serial port.",13,10,0
+sermsg: db 13,10,"The console is the serial port.",13,10,0
+vidmsg: db 13,10,"The console is the video terminal.",13,10,0
 
 platputs EQU puts
 
@@ -151,15 +263,64 @@ platexit:
 platx1: halt
         jr platx1
 
+; putc: send A to the devices in conmask: both until the console is
+; chosen, then the console.  A device that does not take the character
+; in CONTMO ms (flow control with nothing connected) is dropped from
+; conmask, so it cannot hold up the start.  Keeps all registers.
 putc:
-                push    af
-pc_wait:
-                in      a,(ACIA1$C)
-                and     02h
-                jr      z,pc_wait
-                pop     af
-                out     (ACIA1$D),a
-                ret
+        push af
+        push bc
+        push hl
+        ld b,a
+        ld hl,conmask
+        bit 0,(hl)
+        jr z,putc1
+        ld c,SERC
+        call putdev
+        jr nc,putc1
+        res 0,(hl)
+putc1:  bit 1,(hl)
+        jr z,putc2
+        ld c,VIDC
+        call putdev
+        jr nc,putc2
+        res 1,(hl)
+putc2:  pop hl
+        pop bc
+        pop af
+        ret
+
+; putdev: send B to the device with status port C; carry set if it did
+; not take it.  Changes A and C.
+putdev: in a,(c)
+        and 2
+        jr nz,putd3
+        push hl
+        push de
+        call msnow
+        ex de,hl            ; DE = start of the wait
+putd1:  in a,(c)
+        and 2
+        jr nz,putd2
+        call msnow
+        or a
+        sbc hl,de           ; ms so far
+        ld a,h
+        or a
+        jr nz,putd4
+        ld a,l
+        cp CONTMO
+        jr c,putd1
+putd4:  pop de              ; timed out
+        pop hl
+        scf
+        ret
+putd2:  pop de
+        pop hl
+putd3:  inc c
+        out (c),b
+        or a
+        ret
 
 puts:
                 ld      a,(hl)

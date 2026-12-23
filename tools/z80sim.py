@@ -12,8 +12,8 @@ T80) is the reference for them.
 Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
   port 82h  console status: bit0 = RX byte ready, bit1 = TX ready (always)
   port 83h  console data
-  port 80h  video-terminal status: TX ready, never any RX (input is on 82h)
-  port 81h  video-terminal data (sink; captured in periph.vidout)
+  port 80h  video-terminal status, as 82h
+  port 81h  video-terminal data (output captured in periph.vidout)
   B8h..BBh  MMU direct-access pointer, bytes 0..3, little-endian
   BCh       direct-access data port, pointer post-increments
   C0h..CFh  Benchmark timers: OUT latches a channel (ch0/1 = ms, ch2/3 = us,
@@ -36,6 +36,8 @@ Command line:
     -e LINE   send LINE (+CR) to the console       (repeatable)
     -f FILE   send each line of FILE               (repeatable)
               (-e and -f are sent in command-line order)
+    --console serial|video   the console to choose at the kernel's start-up
+              question; -e and -f lines and the output use it (default serial)
     --echo    print the whole transcript (default: only output after boot)
   e.g.  tools/z80sim.py --build --blk forth/blocks/forth.blk \\
             -e '0 LOAD' -e '1 LOAD' -e 'blocks' -e '30 49 THRU'
@@ -45,6 +47,10 @@ As a library (tools/ on sys.path):
   f = Z80Forth('forth/camel80.bin', blk='forth/blocks/forth.blk')
   out = f.send('1 2 + .')           # -> text the line produced
   f.poke(0x9000, b'\\xf3\\xc3'); f.peek(0x9000, 2)
+With console=None the kernel is left at the start-up question: type with
+f.inq (serial) and f.vinq (video), read f.out and f.periph.vidout.  A device
+in f.txstall ('serial', 'video') is not ready to send; for the serial port
+that is CTS held off.
 """
 import argparse, os, subprocess, sys, tempfile
 
@@ -403,7 +409,8 @@ class BlockDev:
 
 class Z80Forth:
     def __init__(self, binfile, blk=None, rd_base=RD_BASE, ram=None,
-                 custom=False, img=None, img_ro=False, sd=None):
+                 custom=False, img=None, img_ro=False, sd=None,
+                 console='serial', txstall=()):
         try:
             import z80
         except ImportError:
@@ -416,8 +423,11 @@ class Z80Forth:
         self.blk = bytearray(open(blk, 'rb').read()) if blk else bytearray()
         self.blk.extend(bytes(max(0, RD_SIZE - len(self.blk))))
         self.ptr = [0, 0, 0, 0]
-        self.inq = bytearray()
+        self.inq = bytearray()              # serial port
         self.out = bytearray()
+        self.vinq = bytearray()             # video terminal keyboard
+        self.txstall = set(txstall)
+        self.console = console
         self.idle = 0
         self.tracker = TickTracker(self.m)
         if custom:
@@ -428,6 +438,19 @@ class Z80Forth:
         self.m.set_input_callback(self._in)
         self.m.set_output_callback(self._out)
         self.settle()                       # boot banner + first prompt
+        if console and self.ASK in self.out + self.periph.vidout:
+            self._queue().extend(b' ')      # choose the console
+            self.settle()
+
+    ASK = b'Press SPACE'                    # the start-up console question
+
+    def _queue(self):
+        """The input queue of the console in use."""
+        return self.vinq if self.console == 'video' else self.inq
+
+    def _screen(self):
+        """The output of the console in use."""
+        return self.periph.vidout if self.console == 'video' else self.out
 
     # ---- I/O model ---------------------------------------------------
     def _p(self):
@@ -442,11 +465,15 @@ class Z80Forth:
         if p == 0x82:
             if not self.inq:
                 self.idle += 1
-            return (1 if self.inq else 0) | 2
+            return (1 if self.inq else 0) | (8 if 'serial' in self.txstall else 2)
         if p == 0x83:
             return self.inq.pop(0) if self.inq else 0
-        if p == 0x80:                       # video terminal: TX ready, no RX
-            return 2
+        if p == 0x80:                       # video terminal
+            if not self.vinq:
+                self.idle += 1
+            return (1 if self.vinq else 0) | (0 if 'video' in self.txstall else 2)
+        if p == 0x81:
+            return self.vinq.pop(0) if self.vinq else 0
         if p == 0xBC:
             a = self._p() - self.rd_base
             self._setp(self._p() + 1)
@@ -468,8 +495,9 @@ class Z80Forth:
         if p == 0x83:
             self.out.append(v)
             self.idle = 0                   # TX also polls 82h: not "idle"
-        elif p == 0x81:                     # video terminal data: sink
+        elif p == 0x81:                     # video terminal data
             self.periph.vidout.append(v)
+            self.idle = 0
         elif 0xB8 <= p <= 0xBB:
             self.ptr[p - 0xB8] = v
         elif p == 0xBC:
@@ -501,16 +529,17 @@ class Z80Forth:
         for i in range(limit):
             self.m.ticks_to_stop = chunk
             self.m.run()
-            if not self.inq and self.idle > quiet_polls:
+            if not self._queue() and self.idle > quiet_polls:
                 return i
         return -1
 
     def send(self, line, limit=None):
         """Type LINE + CR; return (text, settled_ok).  limit: as settle()."""
-        n = len(self.out)
-        self.inq.extend(line.encode() + b'\r')
+        out = self._screen()
+        n = len(out)
+        self._queue().extend(line.encode() + b'\r')
         ok = (self.settle(limit=limit) if limit else self.settle()) >= 0
-        return bytes(self.out[n:]).decode('latin1').replace('\r', ''), ok
+        return bytes(out[n:]).decode('latin1').replace('\r', ''), ok
 
     def peek(self, addr, n=1):
         return bytes(self.m.memory[addr:addr + n])
@@ -557,15 +586,17 @@ def main():
     ap.add_argument('--sd', help='image file standing in for the SD card (88h)')
     ap.add_argument('-e', dest='todo', action=Seq, default=[], metavar='LINE')
     ap.add_argument('-f', dest='todo', action=Seq, default=[], metavar='FILE')
+    ap.add_argument('--console', choices=('serial', 'video'), default='serial',
+                    help="the console to choose at the kernel's start-up question")
     ap.add_argument('--echo', action='store_true', help='include the boot banner')
     a = ap.parse_args()
     if not a.bin and not a.build:
         ap.error('give --bin FILE or --build')
     binfile = build_kernel(a.custom) if a.build else a.bin
     f = Z80Forth(binfile, a.blk, a.rd_base, custom=a.custom, img=a.img,
-                 img_ro=a.img_ro, sd=a.sd)
+                 img_ro=a.img_ro, sd=a.sd, console=a.console)
     if a.echo:
-        sys.stdout.write(bytes(f.out).decode('latin1').replace('\r', ''))
+        sys.stdout.write(bytes(f._screen()).decode('latin1').replace('\r', ''))
     todo = []
     for kind, v in a.todo:                   # command-line order is kept
         todo += [v] if kind == '-e' else open(v).read().split('\n')[:-1]

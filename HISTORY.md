@@ -5289,3 +5289,28 @@ only. For one they do not find they use the first menu item, so `profile.fpp` an
 the main page, and `sim/check_osd.py` (`make -C sim osd-check`) requires it.
 
 The corrected core works on the board (owner, 2026-12-22).
+
+---
+
+## Standalone CamelFORTH asks for its console (2026-12-23)
+
+The bare-metal kernel used the serial port only. It now prints its start-up messages
+on the serial port and the video terminal, and the first to send a space or a carriage
+return becomes the console; after ten seconds without an answer the serial port does
+(owner). The other device is told which was chosen. The sign-on banner appears only on
+the console. New word `CONSOLE` changes over later; `COLD` keeps the console and `bye`
+asks again.
+
+A start-up message waits at most 100 ms for a device to take a character. After that the
+device gets no more messages, though a key on it still counts. Otherwise a serial port
+with RTS/CTS on and nothing connected would stop the start.
+
+`EMIT` tested `TXDONE OR nCTS` and so overwrote characters while the host held CTS off.
+It now tests `TXDONE`, which already includes flow control. `HARDWARE.md` said nCTS was
+tied low; it follows the CTS input when flow control is on. `ACCEPT` takes `7F` as
+Backspace as well as `08`, on every platform.
+
+Tests: `forth/console_check.py` (z80sim, which now models input on the video terminal),
+`sim/run_forth.sh` (T80 under GHDL, answering the question on the serial port). That
+bench's line `B4` needed 54 to 59 million clocks and the bench stops at 40 million, so
+its last two lines never finished; `B4` now loops 30,000 times instead of 300,000.

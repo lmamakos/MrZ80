@@ -902,7 +902,7 @@ and it is easy to damage those I/O pins.
 | Signal | Description                              |
 |--------|------------------------------------------|
 | nInt   | active low Interrupt - interrupt pending if interrupts enabled. |
-| nCTS   | active low CTS signal, tied low (always clear to send) |
+| nCTS   | active low CTS signal: the CTS input when the OSD's **Flow Control** is RTS/CTS, otherwise 0 (clear to send). While it is 1 a character waits in the transmitter and TXDONE stays 0, so software need only test TXDONE |
 | nDCD   | active low DCD signal, tied low (carrier always present) |
 | TXDONE | Transmit holding register empty — ready for the next character |
 | RXRDY  | Received character ready                 |

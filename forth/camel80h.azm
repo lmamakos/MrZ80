@@ -313,6 +313,7 @@ UMAX1:  DW DROP,EXIT
 ;C ACCEPT  c-addr +n -- +n'  get line from term'l
 ;   OVER + 1- OVER      -- sa ea a
 ;   BEGIN KEY           -- sa ea a c
+;       DUP 7F = IF  DROP 8  THEN     Delete is Backspace
 ;   DUP 0D <> WHILE
 ;       DUP EMIT        -- sa ea a c
 ;       DUP 8 = IF  DROP 1-    >R OVER R> UMAX
@@ -322,7 +323,8 @@ UMAX1:  DW DROP,EXIT
 ;   DROP NIP SWAP - ;
     head ACCEPT,6,'ACCEPT',docolon
         DW OVER,PLUS,ONEMINUS,OVER
-ACC1:   DW KEY,DUP,LIT,0DH,NOTEQUAL,QBRANCH,ACC5
+ACC1:   DW KEY,DUP,LIT,7FH,EQUAL,QBRANCH,ACC2,DROP,LIT,8
+ACC2:   DW DUP,LIT,0DH,NOTEQUAL,QBRANCH,ACC5
         DW DUP,EMIT,DUP,LIT,8,EQUAL,QBRANCH,ACC3
         DW DROP,ONEMINUS,TOR,OVER,RFROM,UMAX
         DW BRANCH,ACC4

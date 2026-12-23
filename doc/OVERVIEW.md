@@ -303,8 +303,9 @@ runs two ways, from the same dictionary:
   being merely a programming environment and becomes the **diagnostic and
   exploration monitor** for the hardware.
 
-Boot the standalone kernel from the OSD and you have a full ANS Forth REPL at
-the console within a blink. Because Forth is live on the bare hardware,
+Boot the standalone kernel from the OSD, press the space bar on the serial
+terminal or the keyboard to say which is the console, and you have a full ANS
+Forth REPL there within a blink. Because Forth is live on the bare hardware,
 diagnostics are one line long:
 
 * `PC@` / `PC!` expose raw `IN`/`OUT` port access — poke the RTC, snapshot

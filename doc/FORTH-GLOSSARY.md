@@ -318,8 +318,14 @@ are not specified by the ANS document; others are useful functions.
 
 ## Platform words
 
-Console words (`EMIT`, `KEY`, `KEY?`, `bye`) come from the platform file;
-these are the storage drivers each provides. A sector driver moves one
+Console words (`EMIT`, `KEY`, `KEY?`, `bye`) come from the platform file. The
+standalone kernel also has:
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `CONSOLE` | `n --` | Use another console: 0 the serial port, 1 (or any other number) the video terminal. Characters already waiting there are discarded |
+
+These are the storage drivers each platform provides. A sector driver moves one
 512-byte sector, `ud addr -- ior` (ior 0 = done, -1 = failed).
 
 | Word | Stack Effect | Platform | Description |

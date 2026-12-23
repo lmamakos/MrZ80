@@ -184,8 +184,8 @@ What to try first, depending on the image you picked:
 
 - **BASIC/monitor (`CPMBOOT.BIN`)** → a BASIC prompt on the console; type
   programs directly (§9.4).
-- **CamelFORTH (`camel80.bin`)** → a `ok`-style Forth prompt; try `5 3 + .`
-  and `.S` (§9.3).
+- **CamelFORTH (`camel80.bin`)** → press the space bar on the console you want to
+  use, then try `5 3 + .` and `.S` (§9.3).
 - **RomWBW (`MRZ80_std.rom`)** → the RomWBW banner and boot menu; it
   multi-boots CP/M and friends (§9.1).
 - **Your own Z-80 program** → any `.BIN` assembled to run from `$0000` is a
@@ -249,7 +249,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **Terminal Rows** | 25, 24, 27 | Rows on the screen: 24 is a VT220's page, 27 fills the display. |
 | **Title Line** | On, Off | The line at the top of the picture with a title and 16 indicators (§6.1). While it is on, 27 rows become 26. |
 | **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
-| **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH needs `08`. Delete always sends `7F`. |
+| **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH (§9.3) takes either. Delete always sends `7F`. |
 | **Terminal Bell** | On, Off | Whether the bell character (`07`) sounds a short 800 Hz tone, for both the terminal and the SSP monitor's screen. |
 
 These act at once. Changing the width or the rows **clears the screen**; so does
@@ -720,7 +720,22 @@ ways from the same dictionary:
 
 The easy way in is the `MrZ80-CamelFORTH` launcher, which loads everything. To do
 it by hand, load the block library, `forth.ram`, with **8MB Disk Image**, then pick
-a kernel with **Boot Rom Image**. Either way you land at a Forth prompt. Type:
+a kernel with **Boot Rom Image**.
+
+The standalone kernel starts by asking which console to use, on the serial port and
+on the video terminal at once:
+
+```
+Press SPACE or ENTER on the terminal to use as the console.
+With no answer in 10 seconds it is the serial port.
+```
+
+The one you press the key on becomes the console, and the other shows a line saying
+which was chosen. Other keys are ignored. To change over later, type `1 CONSOLE` for
+the video terminal or `0 CONSOLE` for the serial port. `bye` restarts the kernel and
+asks again. (Under CP/M, Forth uses CP/M's console and does not ask.)
+
+You are now at the Forth prompt. Type:
 
 ```forth
 0 LOAD 1 LOAD blocks
@@ -1348,6 +1363,8 @@ IO), and try toggling **Flow Control**. For the USER port, recheck the pinout
 The console software drives may be on the serial port (RomWBW's boot console
 is unit 0 by default); connect there, or press a key on the keyboard at the
 boot-loader prompt to take the video console (RomWBW's `AUTOCON`).
+Standalone CamelFORTH asks at start-up and settles on the serial port after ten
+seconds; restart it and press the space bar on the keyboard (§9.3).
 
 **CP/M cannot access storage.**
 For the mounted image: is one mounted (**SD card image**)? Try **Reset after

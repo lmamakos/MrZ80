@@ -19,7 +19,7 @@ contract a platform file meets is in the comment above the include.
 
 | Build | Platform file | Runs as |
 |-------|---------------|---------|
-| `camel80.bin`, `camelf.bin` | `plat-boot.azm` | bare metal at 0000h: serial console; RAM disk, image device (90h) and SD card (88h) |
+| `camel80.bin`, `camelf.bin` | `plat-boot.azm` | bare metal at 0000h: serial or video console, chosen at start-up; RAM disk, image device (90h) and SD card (88h) |
 | `camel80cpm.com` (`-D CPM`) | `plat-cpm.azm` | a CP/M 2.2 or 3 program: BIOS console; one block file, named on the command line or `FORTH.BLK` |
 
 `make` builds all three.  Each platform's `DEVICES` table lists its
@@ -30,6 +30,11 @@ bootstrap words, then `blocks` loads the block system (`forth/storage`)
 and a simple line editor.  The larger tools load when you ask for them:
 `screen` (full-screen editor), `see` (decompiler) and `disasm`
 (disassembler).  The user guide, `../USER.md` section 9.3, has the details.
+
+The bare-metal kernel prints its start-up messages on both consoles and uses
+the one that sends a space or a carriage return first, or the serial port
+after ten seconds.  A script that boots it must answer, or wait.
+`console_check.py` tests this in the emulator.
 
 
 ## Storage
