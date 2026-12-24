@@ -5423,5 +5423,5 @@ and need about 17. The first build missed one hold check in the framework's HDMI
 
 **Confirmed on the board (owner, 2026-12-24):** `sdramstress` without errors at various
 speeds, on the serial port and the video terminal; RomWBW; speed changes while sound plays;
-in the SSP monitor single-stepping, execute and read breakpoints. Not reported separately:
-write breakpoints and the SD card at the higher speeds.
+in the SSP monitor single-stepping, execute, read and write breakpoints; at 25 MHz, RomWBW
+file copies from and to the same SD card with write verification.
