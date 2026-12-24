@@ -22,7 +22,7 @@ yourself from source is described separately, in
 
 | | |
 |---|---|
-| CPU | T80 Z-80, 10 MHz; 16.7 or 25 MHz with the OSD's **CPU Speed** (§5) |
+| CPU | T80 Z-80, 25 MHz; 16.7 or 10 MHz with the OSD's **CPU Speed** (§5) |
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
@@ -239,7 +239,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
-| **CPU Speed** | 10, 16.7, 25 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
+| **CPU Speed** | 25, 16.7, 10 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
 **CPU Speed.** Above 10 MHz an 8 KB cache holds what was last read from SDRAM. Programs
@@ -248,17 +248,16 @@ whose loops and data fit in it run up to 1.7 times as fast at 16.7 MHz and 2.5 t
 less. Block RAM always gets the full gain. The cache needs no attention from
 software. Programs can choose the speed as well (port `$D8`, [`HARDWARE.md`](HARDWARE.md)):
 `MZINFO SPEED 25` or RomWBW's `CPUSPD DOUBLE` does it from CP/M (§9.2) and `2 CPU!` from
-Forth (§9.3). Changing
-this item takes the choice back, and so does a reset; it does not show what a program
-has chosen. Things to know above 10 MHz:
+Forth (§9.3). Changing this item takes the choice back, and so does a reset; it does
+not show what a program has chosen. Things to know above 10 MHz:
 
 - I/O instructions keep the bus timing they have at 10 MHz, so devices, baud rates,
   timers and sound are not affected.
-- Software that times itself by counting instructions runs too fast. RomWBW itself
-  follows the speed, also when you change it here while it runs: it reports it, and its
-  delays and the time it waits for a disk stay the same. A program that asked RomWBW for
-  the speed when it started (a file transfer program, for example) keeps that answer
-  until it is started again.
+- Software that times itself by counting instructions runs too fast; select 10 MHz for
+  it. RomWBW itself follows the speed, also when you change it here while it runs: it
+  reports it, and its delays and the time it waits for a disk stay the same. A program
+  that asked RomWBW for the speed when it started (a file transfer program, for example)
+  keeps that answer until it is started again.
 - With an SSP breakpoint on reading or writing memory set (`B n aaaa R` or `W`), the
   Z-80 runs at 10 MHz until it is cleared, because such a breakpoint could stop one
   instruction late otherwise. Breakpoints on execution do not slow it down.
@@ -1406,7 +1405,9 @@ for a stock Z-80 or for this core, and the custom kernels verify at startup
 that the CPU really implements them. The gain depends on the program: `F_NEXT` and
 the `IX` stack instructions made a simple Forth loop about 30 % faster on the
 board, and `F_ENTER` and `F_DOVAR` took a further 12–13 % off the time of a Game
-of Life benchmark. Details and cycle-level comparison:
+of Life benchmark. These gains were measured with the CPU at 10 MHz; it now runs at
+25 MHz by default, which speeds up both sides of the comparison. Details and
+cycle-level comparison:
 `HARDWARE.md`, "Custom CPU instructions", and
 `doc/custom-forth-instructions.md`.
 

@@ -14,7 +14,7 @@ needs.
 
 | Block | Ports | What it does |
 |-------|-------|--------------|
-| Z-80 CPU | — | The processor, 10 MHz (16.7 or 25 MHz with *CPU Speed* in the on-screen menu). Runs CP/M 2.2 and 3 under RomWBW, and the CamelFORTH port. |
+| Z-80 CPU | — | The processor, 25 MHz (16.7 or 10 MHz with *CPU Speed* in the on-screen menu). Runs CP/M 2.2 and 3 under RomWBW, and the CamelFORTH port. |
 | Service monitor | — | A second, independent processor inside the same FPGA image, with its own Forth monitor. It can stop the Z-80 at an instruction boundary, single-step it, and read and write its memory while it is stopped. |
 | Memory | `$B0-$BF` | 64 KB of on-chip RAM plus 128 MB of board SDRAM. The CPU sees 64 KB at a time as four 16 KB frames, each mapped to any page of the big space; `$B0-$BF` sets the mapping and also gives a direct window onto any physical byte. |
 | Text screen and keyboard | `$80-$81` | 80 × 25 colour text on HDMI, with the USB keyboard as its input. |

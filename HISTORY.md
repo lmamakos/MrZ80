@@ -5536,3 +5536,15 @@ and keeps the speed it reports, its delay routines and the timeouts of the disk 
   without the changes.
 
 Confirmed on the board (owner, 2026-12-24).
+
+---
+
+## 25 MHz by default (2026-12-24)
+
+**CPU Speed** in the OSD now lists 25, 16.7 and 10 MHz, and `MrZ80.sv` turns the item's number
+into the speed the machine takes. A setting that was never saved is 0, hence the order. A
+configuration saved with 25 MHz before this now means 10 MHz, and the other way round; it has to
+be set and saved once more. Port `$D8`, `MZINFO`, `CPUSPD` and Forth keep their numbers.
+
+FPGA: all timing checks met, worst slack 0.047 ns. Not yet tested on the board. The user guide and
+`doc/custom-forth-instructions.md` now say that their benchmark results were taken at 10 MHz.

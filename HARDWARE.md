@@ -262,8 +262,9 @@ framing described in `ssp/rtl/fp_capture.v`.
 
 The net clocking, as built: `clk_sys` = 50 MHz for the whole computer (CPU, MMU,
 peripherals, sound, SSP and `hps_io`), `clk_ram` = 100 MHz for the SDRAM
-controller alone, and the Z-80 enabled one `clk_sys` cycle in five, three or two:
-10, 16.7 or 25 MHz, chosen by the OSD's **CPU Speed** or by software (see "CPU speed" below).
+controller alone, and the Z-80 enabled one `clk_sys` cycle in two, three or five:
+25 MHz by default, 16.7 or 10 MHz, chosen by the OSD's **CPU Speed** or by software (see
+"CPU speed" below).
 
 #### CPU speed
 

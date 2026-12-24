@@ -39,8 +39,18 @@ instructions, `PUSHIX` and `POPIX`.  This post describes both.
 
 The measurements in this post are mostly given in **T-states**.  A
 T-state ("timing state") is one period of the CPU clock, the smallest
-unit of time in which a Z80 does anything.  MrZ80 runs its CPU at
-10 MHz, so one T-state is 100 ns, and 10 T-states are one microsecond.
+unit of time in which a Z80 does anything.  At 10 MHz one T-state is
+100 ns, and 10 T-states are one microsecond.
+
+> **The CPU has become faster since.** Unless another speed is given,
+> the times and benchmark results in this post were taken with the CPU
+> at 10 MHz, the only speed MrZ80 had then. It now runs at 25 MHz unless
+> 16.7 or 10 MHz is selected (**CPU Speed** in the OSD), so programs
+> finish sooner than the times given here: the Life benchmark below runs
+> about 2.5 times as fast at 25 MHz. Counts in T-states are the same at
+> every speed. The percentages compare two kernels at the same speed and
+> should hold approximately at the others, but they have not been
+> measured again.
 
 The T-states an instruction takes come from the steps it performs:
 fetching each opcode byte (normally 4 T-states), reading or writing each
@@ -398,7 +408,8 @@ counts below were measured on the simulated core and match the Z80
 datasheet figures for the stock instructions.
 
 Per FORTH primitive, in T-states (including each primitive's own
-trailing `NEXT`, and the `CALL` that enters `ENTER` and `DODOES`):
+trailing `NEXT`, and the `CALL` that enters `ENTER` and `DODOES`;
+these counts do not depend on the clock speed):
 
 | Primitive | Stock Z80 | Custom `NEXT` | `NEXT` + `PUSHIX`/`POPIX` |
 |---|---:|---:|---:|
@@ -425,6 +436,8 @@ primitives benefits mainly from `NEXT`.
 
 ## FORTH performance with `NEXT` instruction on MiSTer
 
+*Measured with the CPU at 10 MHz; it now runs at 25 MHz by default.*
+
 On the MiSTer, timing with the custom `NEXT` alone showed running
 FORTH code completing roughly **20% faster** than the same code under
 the stock macro.  The custom build is also a more compact image: every
@@ -448,7 +461,8 @@ Running a different synthetic benchmark on the actual MiSTer hardware..
 ..is about **30% faster** when running the FORTH kernel with the
 custom `NEXT` instruction as well as the improved `ENTER/EXIT`
 sequences and improved `LOOP` implementation.  This program completes
-in approximately 9 seconds.
+in approximately 9 seconds with the CPU at 10 MHz, and in less at the
+present default of 25 MHz.
 
 ### Real-world FORTH workload
 
@@ -457,7 +471,7 @@ FORTH code from a RAM disk yielded **36.8% better** performance.  This
 workload required more string parsing and much more complex FORTH code
 to perform the compiling step.  In Camel Forth, dictionary lookups of
 words referenced in new definitions is implemented in FORTH words and
-is a linear search of a linked-list.
+is a linear search of a linked-list.  This, too, was measured at 10 MHz.
 
 These results are very encouraging, and validated the premise as well
 as justification of the implementation effort.  The low-hanging fruit
@@ -468,7 +482,8 @@ has been harvested!
 The Life benchmark in `bench/life/forth/` runs the same high-level Forth on
 both kernels, `camel80` (stock) and `camelf`, here with custom `NEXT` and
 `PUSHIX`/`POPIX` only (the code fields of the next section came later).
-Milliseconds per generation at 10 MHz, from emulation:
+Milliseconds per generation at 10 MHz, from emulation (the CPU now runs at
+25 MHz by default):
 
 | Case | `camel80` | `camelf` | Time saved |
 |---|---:|---:|---:|
@@ -564,10 +579,20 @@ emulation (`tools/z80sim.py --custom` carries out the new instructions too):
 | 32×8 panel, random soup | 78 | 50 | 44 | 12 % |
 | 32×8 panel, R-pentomino | 54 | 33 | 29 | 12 % |
 
-On the board the new kernel runs the four cases in 289.6, 222.2, 43.4 and
+On the board at 10 MHz the new kernel runs the four cases in 289.6, 222.2, 43.4 and
 28.8 ms, about 1 % under these figures and 12-13 % under the previous
 `camelf` measured there (332.9, 255.6, 49.2, 32.7).  Loading the block
 system (`INIT blocks`), which is mostly compiling, is about 3 % faster.
+
+At the higher clock speeds the board runs the same four cases, with
+`camelf`, in these times (milliseconds per generation):
+
+| Case | 10 MHz | 16.7 MHz | 25 MHz |
+|---|---:|---:|---:|
+| 64×64 Dazzler, random soup | 289.6 | 172.8 | 117.4 |
+| 64×64 Dazzler, R-pentomino | 222.2 | 132.6 | 90.2 |
+| 32×8 panel, random soup | 43.4 | 25.9 | 17.6 |
+| 32×8 panel, R-pentomino | 28.8 | 17.2 | 11.8 |
 
 The two instructions help different code.  `F_ENTER` pays off in code
 built from small colon definitions: a recursive Fibonacci runs 8 % faster

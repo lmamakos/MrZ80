@@ -1028,7 +1028,7 @@ overrun), CTRL `+0x12C`.
 - `MrZ80.sv`: `module emu`; OSD config string ~line 380–400; status bits in
   use: 0 (reset), 9–11 (baud O9B), 12 (serial port select), 13 (boot-load
   target), 14 (flow control), 15 (retired: may be set in saved settings), 16–19 (panel
-  profile), 33:32 (CPU speed; `CONF_STR` letter `o`). Serial routing ~lines 698–749. `MicrocomputerZ80CPM` instance
+  profile), 33:32 (CPU speed, 0 = 25 MHz; `CONF_STR` letter `o`). Serial routing ~lines 698–749. `MicrocomputerZ80CPM` instance
   ~line 987.
 - `MicrocomputerZ80CPM.vhd`: T80s instance `cpu1` ~line 384; FREEZE tie-off
   ~407; `n_BUSRQ <= '1'` ~416; `cpu_wait_n` ~475; capture chain

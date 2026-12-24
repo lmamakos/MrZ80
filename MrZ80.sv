@@ -448,7 +448,7 @@ parameter CONF_STR = {
 	"P2OGJ,Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
 	"P2OST,Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
 	"P2-;",
-	"P2o01,CPU Speed,10 MHz,16.7 MHz,25 MHz;",       // status[33:32]: acts at once
+	"P2o01,CPU Speed,25 MHz,16.7 MHz,10 MHz;",       // status[33:32]: acts at once; see cpu_speed
 	"P2OD,Boot Load Target,SDRAM,Block RAM;",        // status[13]: 0=BIN->SDRAM (default), 1=BIN->block RAM (debug, manual load only; NOT valid with "FC" auto-load)
 
 	"P3O1,Terminal Width,80,132;",                   // status[1]: video terminal ($80/$81); this page's items act when changed,
@@ -1318,12 +1318,17 @@ wire  [7:0] fp_ind_level;
 wire        fp_ind_used;
 wire  [7:0] dz_r, dz_g, dz_b;
 
+// CPU speed for the machine: 0 = 10 MHz, 1 = 16.7 MHz, 2 = 25 MHz.  The OSD item
+// lists them the other way round, because a setting that was never saved is 0
+// and the default is 25 MHz.
+wire  [1:0] cpu_speed = {status[33:32] == 2'd0, status[33:32] == 2'd1};
+
 MicrocomputerZ80CPM MicrocomputerZ80CPM
 (
     .N_RESET(~reset),
     .clk(clk_sys),
     .baud_increment(baud_increment),
-    .cpu_speed(status[33:32]),
+    .cpu_speed(cpu_speed),
     // video terminal: keys, OSD settings, screen contents for vt_display
     .vt_key  (vt_key),
     .vt_title_on (vt_title_on),
