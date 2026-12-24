@@ -84,15 +84,15 @@ def main():
     q = QForth(loads=loads)
     failures = []
 
-    def send(text):
-        return q.line(text)[0]
+    def send(text, quiet=0.4):
+        return q.line(text, quiet=quiet)[0]
 
     def use(name):
         at, size = where[name]
         send('ld-whole $%x t-base ! %d t-size ! 1 t-gen +!' % (at, size))
 
     def expect(cmd, *wanted, absent=()):
-        out = send(cmd)
+        out = send(cmd, 10 if 'ok.' in wanted else 0.4)     # long comments load silently
         shown = out[len(cmd):]                  # past the echo
         for w in wanted:
             if w not in shown:

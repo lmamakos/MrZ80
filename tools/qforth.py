@@ -84,9 +84,10 @@ class QForth:
                 break
         return buf.decode('latin1').replace('\r', ''), False
 
-    def line(self, text, timeout=30):
+    def line(self, text, timeout=30, quiet=0.4):
         """Send TEXT + CR, paced by the kernel's echo.  Returns (output,
-        ok) where ok means the line finished with `ok.`."""
+        ok) where ok means the line finished with `ok.`.  A line that works
+        silently for longer than `quiet` seconds needs a larger value."""
         out = b''
         for ch in text.encode():
             os.write(self.fd, bytes([ch]))
@@ -95,7 +96,7 @@ class QForth:
                 got = self._read(0.01)
             out += got
         os.write(self.fd, b'\r')
-        rest, ok = self._read_until_ok(timeout)
+        rest, ok = self._read_until_ok(timeout, quiet)
         return out.decode('latin1').replace('\r', '') + rest, ok
 
     def close(self):
