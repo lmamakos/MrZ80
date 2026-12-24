@@ -11,13 +11,15 @@ Modelled, besides what z80sim.py provides (disk devices, benchmark timers):
             interrupts
   D0h..D3h  the interval timer, whose interrupt is the HBIOS tick
   70h/71h   the clock/calendar, standing still
+  D8h       the CPU speed (speed_port=False: a core without it); `speed` is
+            the OSD's setting and `w.periph.set_osd(n)` changes it
 Everything else reads as FFh.  Interrupts are taken between slices of 1000
-T-states.  There is no contention and no wait state, so times are lower
+T-states, and time follows the CPU speed.  There is no contention and no wait state, so times are lower
 bounds.
 
 Command line:
   tools/wbwsim.py [--rom FILE] [--ram forth.ram] [--img F] [--sd F]
-                  [--console serial|video] [-e LINE]...
+                  [--console serial|video] [--speed 0|1|2] [-e LINE]...
     boots to the boot loader's prompt; each -e sends LINE and waits until the
     machine is waiting for input again (as seen from its HBIOS calls).  Prints everything on the console.
   e.g.  tools/wbwsim.py -e f -e '1 2 + .'
@@ -37,7 +39,7 @@ from z80sim import BlockDev, Peripherals, TickTracker, RD_BASE, RD_SIZE, \
 PAGE = 16384
 PHYS = 3 << 20
 SLICE = 1000
-HZ = 10_000_000
+MS = 1_000_000                          # ns
 CIOIN, CIOIST = 0, 2
 ROM = os.path.expanduser('~/RomWBW/Binary/MRZ80_std.rom')
 
@@ -75,7 +77,7 @@ class Acia:
 
 class Wbw:
     def __init__(self, rom=ROM, ram=None, img=None, sd=None, console='serial',
-                 img_ro=False):
+                 img_ro=False, speed=0, speed_port=True):
         import z80
         self.m = z80.Z80Machine()
         self.phys = bytearray(PHYS)
@@ -90,6 +92,8 @@ class Wbw:
         self.con = self.video if console == 'video' else self.serial
         self.tracker = TickTracker(self.m)
         self.periph = Peripherals(self.m, self.tracker)
+        self.periph.set_osd(speed)
+        self.speed_port = speed_port
         self.img = BlockDev(img, readonly=img_ro)
         self.sd = BlockDev(sd, sd=True)
         self.interval, self.trun, self.tie, self.expired = 0, False, False, False
@@ -166,6 +170,8 @@ class Wbw:
             return self.sd.read(p - 0x88)
         if p == 0x71:
             return self.rtc[self.rtcreg]
+        if p == 0xD8 and self.speed_port:
+            return self.periph.speed
         return 0xFF
 
     def _out(self, port, v):
@@ -194,7 +200,7 @@ class Wbw:
             self.interval = self.interval & ~(0xFF << s) | v << s
         elif p == 0xD2:
             if v & 1 and not self.trun:
-                self.tnext = self.tracker.now() + max(1, self.interval) * HZ // 1000
+                self.tnext = self.periph._ns() + max(1, self.interval) * MS
             self.trun, self.tie = bool(v & 1), bool(v & 2)
         elif p == 0xD3:
             if v & 2:
@@ -208,6 +214,8 @@ class Wbw:
         elif 0x88 <= p <= 0x8F:
             self.sd.write(p - 0x88, v)
             self.idle = 0
+        elif p == 0xD8 and self.speed_port:
+            self.periph.set_speed(v)
         elif p == 0x70:
             self.rtcreg = v & 0x7F
         elif p == 0x71:
@@ -225,9 +233,9 @@ class Wbw:
             self.m.ticks_to_stop = SLICE
         self.serial.arrive()
         self.video.arrive()
-        now = self.tracker.now()
+        now = self.periph._ns()
         if self.trun and now >= self.tnext:
-            self.tnext += max(1, self.interval) * HZ // 1000
+            self.tnext += max(1, self.interval) * MS
             self.expired = True
         if ((self.expired and self.tie) or self.serial.irq() or self.video.irq()) \
                 and self.m.iff1:
@@ -238,20 +246,23 @@ class Wbw:
         """Run until all input has been read and for `ms` the machine has done
         nothing but ask HBIOS for console input or its status; False if that
         has not happened after `limit` ms."""
-        self.idle = 0
-        for _ in range(limit * HZ // 1000 // SLICE):
+        self.idle = 0                   # since when, 0 = busy
+        end = self.periph._ns() + limit * MS
+        while self.periph._ns() < end:
             self.step()
             busy = self.con.typed or self.con.rx or self.call not in (CIOIN, CIOIST)
-            self.idle = 0 if busy else self.idle + 1
-            if self.idle * SLICE >= ms * HZ // 1000:
+            self.idle = 0 if busy else self.idle or self.periph._ns()
+            if self.idle and self.periph._ns() - self.idle >= ms * MS:
                 return True
         return False
 
     def wait(self, text, limit=60000):
         """Run until text is on the console (from now on); False if not."""
         start, want = len(self.con.out), text.encode()
-        for i in range(limit * HZ // 1000 // SLICE):
+        end, i = self.periph._ns() + limit * MS, 0
+        while self.periph._ns() < end:
             self.step()
+            i += 1
             if i % 50 == 0 and want in self.con.out[start:]:
                 return True
         return False
@@ -287,9 +298,11 @@ def main():
     ap.add_argument('--img')
     ap.add_argument('--sd')
     ap.add_argument('--console', choices=('serial', 'video'), default='serial')
+    ap.add_argument('--speed', type=int, choices=(0, 1, 2), default=0,
+                    help="the OSD's CPU Speed: 10, 16.7, 25 MHz")
     ap.add_argument('-e', action='append', default=[], metavar='LINE')
     a = ap.parse_args()
-    w = Wbw(a.rom, ram=a.ram, img=a.img, sd=a.sd, console=a.console)
+    w = Wbw(a.rom, ram=a.ram, img=a.img, sd=a.sd, console=a.console, speed=a.speed)
     w.boot()
     ok = True
     for line in a.e:

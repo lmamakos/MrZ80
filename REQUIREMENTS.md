@@ -606,17 +606,13 @@ with only the RAM disk, and not need a host or the SSP.
 (`HISTORY.md`, "Groundwork for a faster Z-80", "CPU speed option", "SDRAM cache", "CPU speed
 port").
 
-**Open.** RomWBW is built for `CPUOSC` = 10 MHz. At a higher speed its delay loops and the
-polling timeouts of the SD card driver are shorter. HBIOS is to report and select the speed
-through port `$D8` (`SYSGET`/`SYSSET` `CPUSPD`; its three speeds, 0 to 2, are called half,
-full and double) and to follow it in `CB_CPUMHZ`/`CB_CPUKHZ` and the delay scaler (owner,
-2026-12-24: later, after the port). To be done with item 15.
+HBIOS follows, reports and sets the speed (`HISTORY.md`, "HBIOS and the CPU speed"). Its changes
+are to be carried over when the newer RomWBW version is merged (item 15).
 
 **Planned.** 25 MHz as the default speed, once testing has concluded (owner, 2026-12-24). An
 OSD setting that was never saved reads 0, so 25 MHz has to become value 0 of status bits
 33:32, that is the first choice in `CONF_STR`; a speed saved before then changes its meaning.
-Port `$D8` keeps its numbers. Until HBIOS follows the speed, RomWBW runs with short delays
-and timeouts by default.
+Port `$D8` keeps its numbers.
 
 ### 15. Future: merge the newer RomWBW version (recorded 2026-12-23)
 

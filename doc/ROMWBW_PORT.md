@@ -60,7 +60,7 @@ the check expects.
 | **ROM** | `ROMSIZE=512`: the `.BIN` the core preloads into SDRAM at physical address 0. The core starts the Z80 at `$0000` with the boot ROM already disabled, so RomWBW never writes the `$38` ROM-disable port. |
 | **RAM** | `RAMSIZE=2048`: the SDRAM directly above the ROM image. |
 | **Banks** | 16 ROM banks (12 are the 384 KB ROM disk), 64 RAM banks (48 are the 1536 KB RAM disk), 11 application banks. The common top 32 KB is the last two pages of RAM. |
-| **CPU** | `CPUOSC=10000000` (50 MHz ÷ 5), the core's default speed. With the OSD's **CPU Speed** at 16.7 or 25 MHz HBIOS still counts on 10 MHz: its delays and polling timeouts are shorter. |
+| **CPU** | `CPUOSC=10000000` (50 MHz ÷ 5) is only the speed of a core without the CPU speed port. With the port HBIOS follows the real speed, described under "The CPU speed". |
 | **Bank copy, peek, poke** | `MRZ80DAENABLE` (on in `cfg_MRZ80.asm`, off for every other platform): `HB_BNKCPY` maps the destination bank and pulls the source through the MMU direct-access port with `INIR`, with no bounce buffer; `HBX_PEEK`/`HBX_POKE` are one pointer load and one `IN`/`OUT`. The copy returns like `LDIR` (HL/DE past the data, BC = 0), which CP/M 3's `?MOVE` depends on. Measured on hardware with `testing/bnktest.asm`: 1992 µs/KB against 4160 for the bounce copy (2.09×); a peek through HBIOS 108 µs against 119. |
 
 ## Drivers and ports
@@ -122,6 +122,29 @@ its sticky OVERFLOW status bit, but the missed tick is not made up, so
 `HB_TICKS` would lag a little. While the SSP single-step sequencer is armed `INT`
 is masked at the CPU, so ticks are not delivered during a trace; the timer keeps
 counting and the next interrupt arrives when stepping ends.
+
+## The CPU speed
+
+`MRZ80SPENABLE` (on in `cfg_MRZ80.asm`, off for every other platform) has HBIOS use the
+CPU speed port `MRZ80SPIO` = `$D8` (`HARDWARE.md`, "CPU speed").
+
+- **Following.** The speed can change at any time, in the OSD or by a program that writes
+  the port. `HB_SPDSYNC` in `hbios.asm` reads the port on every tick, at start-up and
+  when a program asks for the speed. If it has changed, it updates `CB_CPUMHZ` and
+  `CB_CPUKHZ` in the HCB and the scaler of `DELAY`, `VDELAY` and `LDELAY`. So HBIOS is at most
+  one tick (20 ms) behind.
+- **Reporting.** `SYSGET CPUINFO` returns 10, 17 or 25 MHz, and 10000, 16667 or 25000 kHz; the
+  oscillator is 50000 kHz. `SYSGET CPUSPD` returns 0, 1 or 2 for 10, 16.7 and 25 MHz, which
+  RomWBW calls half, full and double, and `$FF` for both wait states (unknown).
+- **Setting.** `SYSSET CPUSPD` takes 0, 1 or 2, or `$FF` for no change, and ignores the wait states;
+  3 (quad) is an error. This is what `CPUSPD.COM` calls. It cannot give the speed back to
+  the OSD: write 0 to the port for that, or change the OSD's item.
+- **Timeouts.** `mrz80sd.asm` scales its polling loops by `CB_CPUMHZ`.
+- **SSP data breakpoints** hold the CPU at 10 MHz. HBIOS goes on using the speed that is set,
+  so its delays are longer than asked for meanwhile, never shorter.
+- **No port** (it reads `$FF`): HBIOS counts on 10 MHz, and both `CPUSPD` calls return an error.
+
+`forth/romwbw/wbw_check.py` tests all this on the finished ROM.
 
 ## `ACIAINTS`: interrupt-driven or polled ACIA receive
 

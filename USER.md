@@ -247,15 +247,18 @@ whose loops and data fit in it run up to 1.7 times as fast at 16.7 MHz and 2.5 t
 25 MHz. SDRAM itself does not get faster, so work on more data than that gains
 less. Block RAM always gets the full gain. The cache needs no attention from
 software. Programs can choose the speed as well (port `$D8`, [`HARDWARE.md`](HARDWARE.md)):
-`MZINFO SPEED 25` does it from CP/M (§9.2) and `2 CPU!` from Forth (§9.3). Changing
+`MZINFO SPEED 25` or RomWBW's `CPUSPD DOUBLE` does it from CP/M (§9.2) and `2 CPU!` from
+Forth (§9.3). Changing
 this item takes the choice back, and so does a reset; it does not show what a program
 has chosen. Things to know above 10 MHz:
 
 - I/O instructions keep the bus timing they have at 10 MHz, so devices, baud rates,
   timers and sound are not affected.
-- Software that times itself by counting instructions runs too fast. RomWBW is built
-  for 10 MHz: it goes on reporting 10 MHz, and its delay loops and the time it waits
-  for an SD card get shorter.
+- Software that times itself by counting instructions runs too fast. RomWBW itself
+  follows the speed, also when you change it here while it runs: it reports it, and its
+  delays and the time it waits for a disk stay the same. A program that asked RomWBW for
+  the speed when it started (a file transfer program, for example) keeps that answer
+  until it is started again.
 - With an SSP breakpoint on reading or writing memory set (`B n aaaa R` or `W`), the
   Z-80 runs at 10 MHz until it is cleared, because such a breakpoint could stop one
   instruction late otherwise. Breakpoints on execution do not slow it down.
@@ -626,7 +629,7 @@ There is much more to it:
 | `MZINFO BANK bb oooo` | The physical address of offset `oooo` in RomWBW bank `bb` |
 | `MZINFO SYS` | HBIOS version, platform, CPU clock (what HBIOS believes and what it is), memory and bank counts |
 | `MZINFO SPEED` | The CPU speed, and whether the OSD or a program chose it |
-| `MZINFO SPEED n` | Run at 10, 16.7 or 25 MHz; `+` and `-` go one step, `OSD` goes back to the menu's **CPU Speed** |
+| `MZINFO SPEED n` | Run at 10, 16.7 or 25 MHz; `+` and `-` go one step, `OSD` goes back to the menu's **CPU Speed**. RomWBW's own `CPUSPD` does the same with `HALF` (10 MHz), `FULL` (16.7) and `DOUBLE` (25) |
 | `MZINFO TIMER` | Time since the core was loaded, and the interval timer's state |
 | `MZINFO RTC` | The real-time clock |
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |

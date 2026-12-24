@@ -242,6 +242,7 @@ class Peripherals:
         # CPU speed port ($D8): the time per T-state follows it.  Memory
         # wait states and the longer I/O strobes are not modelled.
         self.speed = 0x00
+        self.osd = 0                        # the OSD's CPU Speed
         self.ns, self.ns_at = 0, 0          # time and tick of the last change
         # Front panel ($A0-$A7): brightness, pointer, mode, profile, map,
         # colour stream and framebuffer (reset values per the README).
@@ -265,7 +266,12 @@ class Peripherals:
 
     def set_speed(self, v):
         self.ns, self.ns_at = self._ns(), self.tracker.now()
-        self.speed = (0x80 | min(v & 3, 2)) if v & 0x80 else 0x00   # OSD: 10 MHz
+        self.speed = (0x80 | min(v & 3, 2)) if v & 0x80 else self.osd
+
+    def set_osd(self, n):
+        """The user picks a speed in the OSD: that ends the software's."""
+        self.osd = n
+        self.set_speed(0)
 
     def timer_read(self, ch, i):
         return (self.tlatch[ch] >> (8 * i)) & 0xFF

@@ -5516,3 +5516,23 @@ all for each load; the other times did not change.
 
 An SSP deposit into a variable that a Forth loop was reading and printing at 25 MHz: the loop
 printed the new value after `G`, so the cache did not keep the old one.
+
+---
+
+## HBIOS and the CPU speed (2026-12-24)
+
+RomWBW counted on 10 MHz whatever the speed was. Now HBIOS reads port `$D8` on its 50 Hz tick
+and keeps the speed it reports, its delay routines and the timeouts of the disk driver right;
+`SYSGET`/`SYSSET` `CPUSPD` report and select it (`doc/ROMWBW_PORT.md`, "The CPU speed"). RomWBW's
+`CPUSPD.COM` works with it as it is. The serial drivers were not touched.
+
+- Waiting for a missing SD card took 65, 39 and 26 ms at the three speeds in the emulator; now it
+  takes the same time at each.
+- The new RomWBW version is not expected soon, so this was done before it (owner).
+- `tools/wbwsim.py` models the port and runs its clocks by the CPU speed; `wbw_check.py` has a
+  test `speed`: start at each speed, changes in the OSD and by calls, delays, timeouts, and a core
+  without the port. The old ROM fails it.
+- The ROMs of three other platforms (RCZ80, SBC, SCZ180) are the same, byte for byte, with and
+  without the changes.
+
+Not yet tested on the board.

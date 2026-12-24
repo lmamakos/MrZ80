@@ -8,6 +8,8 @@ tools/wbwsim.py, starts Forth from the boot loader's menu and checks:
     disk's directory entries moved around;
   - every word of the bare-metal version's utility and block words is there;
   - each package, the words from RomWBW's own Forth, and the timers;
+  - HBIOS and the CPU speed port: the speed it reports, sets and follows, its
+    delays and timeouts, and a core without the port;
   - the units, with and without media, read-only media, and BYE;
   - the storage scenario of forth/storage/test on the image and the SD card,
     which must give the same transcript as the bare-metal kernel.
@@ -155,6 +157,79 @@ def t_packages(tmp):
     return f.bad, f.log
 
 
+def t_speed(tmp):
+    """HBIOS follows the CPU speed, reports it and sets it."""
+    bad, log = [], []
+    mhz, khz = (10, 17, 25), (10000, 16667, 25000)
+    waits = []
+
+    def hcb(f):
+        """What HBIOS believes, from its bank: MHz, kHz and the delay scaler."""
+        def b(a):
+            mem, i = f.w._where(0x80000 + a)
+            return mem[i]
+        # DELAY: LD A,(CPUSCL) / DEC A / JR NZ,$-1 / RET
+        for a in range(0x200, 0x7FF0):
+            if b(a) == 0x3A and [b(a + i) for i in range(3, 7)] == [0x3D, 0x20, 0xFD, 0xC9]:
+                scale = b(b(a + 1) | b(a + 2) << 8)
+                break
+        else:
+            scale = None
+        return b(0x108), b(0x109) | b(0x10A) << 8, scale
+
+    def follows(f, n, what):
+        if hcb(f) != (mhz[n], khz[n], mhz[n] - 2):
+            f.bad.append('%s: HBIOS believes %r' % (what, hcb(f)))
+
+    info = '0 0 63728 8 API DROP DROP U. 255 AND .'
+    get = '0 0 63731 8 API 8 RSHIFT . DROP DROP 255 AND .'
+    put = '%d 0 63987 8 API 8 RSHIFT . DROP 2DROP'
+    for n in range(3):
+        f = Forth(speed=n)
+        f.started()
+        if '@ %d.%03dMHz' % divmod(khz[n], 1000) not in f.w.text():
+            f.bad.append('speed %d: the banner says something else' % n)
+        follows(f, n, 'start at %d' % n)
+        f.expect(info, '%d %d' % (khz[n], mhz[n]))
+        f.expect(get, '0 %d' % n)
+        # No SD card: HBIOS waits a set time for it
+        f.expect("CREATE B1 512 ALLOT : W 0 0 B1 SDSEC@ DROP ;", '')
+        f.send('timing')
+        ms = f.out("' W utimed 1 1000 M*/ D.")
+        waits.append(int(ms) if ms.isdigit() else 0)
+        bad += f.bad
+        log += f.log
+    if max(waits) > 1.25 * min(waits) or min(waits) < 50:
+        bad.append('waiting for an SD card: %r ms at the three speeds' % waits)
+    # Changes while it runs; between OSD and calls the latest counts
+    f = Forth()
+    for n in (2, 0, 1, 2, 1, 0):
+        f.w.periph.set_osd(n)
+        f.w.settle(ms=45)
+        follows(f, n, 'OSD to %d' % n)
+        f.expect(get, '0 %d' % n)
+        f.expect(put % ((n + 1) % 3), '0')
+        follows(f, (n + 1) % 3, 'set from %d' % n)
+        f.expect(info, '%d %d' % (khz[(n + 1) % 3], mhz[(n + 1) % 3]))
+        if f.w.periph.speed != 0x80 | (n + 1) % 3:
+            f.bad.append('set from %d: the port reads %02X' % (n, f.w.periph.speed))
+    f.expect(put % 255, '0')                      # no change
+    f.expect(put % 3, '255')                       # there is no quad speed
+    f.expect(get, '0 1')
+    f.expect('0 216 P!', '')                      # a program gives the speed back
+    f.w.settle(ms=45)
+    follows(f, 0, 'back to the OSD')
+    bad += f.bad
+    log += f.log
+    f = Forth(speed_port=False)
+    follows(f, 0, 'no port')
+    f.expect(info, '10000 10')
+    f.expect('0 0 63731 8 API 8 RSHIFT . 2DROP DROP', '255')
+    f.expect(put % 2, '255')
+    follows(f, 0, 'no port, after a set')
+    return bad + f.bad, log + f.log
+
+
 def t_units(tmp):
     """No media, then the RAM disk, the ROM disk and BYE."""
     f = Forth()
@@ -295,7 +370,7 @@ def t_storage(tmp):
     return f.bad, f.log
 
 
-TESTS = [t_image, t_words, t_packages, t_units, t_readonly, t_video, t_library, t_storage]
+TESTS = [t_image, t_words, t_packages, t_speed, t_units, t_readonly, t_video, t_library, t_storage]
 
 
 def run(test):
