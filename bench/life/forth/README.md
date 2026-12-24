@@ -36,6 +36,15 @@ speed back and prints milliseconds per generation, how many times as fast the hi
 are, and whether the final boards are the same. `L3.` prints the table again. 100
 generations take about two minutes with `camelf.bin`.
 
+`100 LIFE3` on the board, `camelf.bin`, milliseconds per generation:
+
+| Case | 10 MHz | 16.7 MHz | 25 MHz |
+|---|---:|---:|---:|
+| Dazzler soup | 259.7 | 155.0 (1.68x) | 105.4 (2.46x) |
+| Dazzler R-pent | 225.6 | 134.7 (1.68x) | 91.6 (2.46x) |
+| Panel soup | 39.0 | 23.3 (1.67x) | 15.9 (2.46x) |
+| Panel R-pent | 26.9 | 16.1 (1.67x) | 11.0 (2.45x) |
+
 ## Results
 
 Milliseconds per generation on the 10 MHz emulator; on the board `camelf.bin`

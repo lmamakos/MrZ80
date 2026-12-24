@@ -5493,3 +5493,18 @@ framework's HDMI clock by 0.148 ns at -40 C.
 
 Found on the way, not changed: on the T80 a taken `DJNZ` takes 11 T-states and a `JR` 10, where a
 Z-80 takes 13 and 12.
+
+**Confirmed on the board (owner, 2026-12-24):** `100 LIFE3` with `camelf.bin`, in SDRAM,
+milliseconds per generation; the final boards were the same at all speeds:
+
+| Case | 10 MHz | 16.7 MHz | 25 MHz |
+|---|---:|---:|---:|
+| Dazzler soup | 259.7 | 155.0 (1.68x) | 105.4 (2.46x) |
+| Dazzler R-pent | 225.6 | 134.7 (1.68x) | 91.6 (2.46x) |
+| Panel soup | 39.0 | 23.3 (1.67x) | 15.9 (2.46x) |
+| Panel R-pent | 26.9 | 16.1 (1.67x) | 11.0 (2.45x) |
+
+So the cache holds what this Forth program uses: at 25 MHz it runs at 98 % of the clock ratio.
+16.7 MHz gives a little more than the ratio of 1.67 because at 10 MHz, without the cache, reads
+sometimes wait for a refresh. `10 LIFE3` gives the same figures at 10 MHz as before the cache
+(289.6 / 222.2 / 43.4 / 28.8). Not reported: `MZINFO SPEED`.
