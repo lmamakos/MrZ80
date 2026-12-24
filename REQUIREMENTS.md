@@ -599,10 +599,11 @@ with only the RAM disk, and not need a host or the SSP.
   loaded from blocks, like the editors.
 - **The SSP monitor** could later show the same text through its own loader.
 
-### 14. Future: a faster Z-80 (analysis 2026-12-23)
+### 14. A faster Z-80 (analysis 2026-12-23)
 
-**Status.** The groundwork is done (`HISTORY.md`, "Groundwork for a faster
-Z-80"). The speed option and the cache are not started.
+**Status.** The groundwork and the OSD speed option (10, 16.7, 25 MHz) are done
+(`HISTORY.md`, "Groundwork for a faster Z-80" and "CPU speed option"). The cache is
+not started.
 
 **Findings.** About half of all T-states are memory cycles, and an SDRAM read
 takes 180–200 ns, so a faster clock alone gains little. Simulation and a model
@@ -610,33 +611,19 @@ fed with bus traces of CamelFORTH and Life (small programs) gave, against 10 MHz
 
 | Change | Speed |
 |---|---|
-| 12.5 MHz | 1.02–1.06x |
 | 16.7 MHz | 1.2–1.3x |
 | 25 MHz | 1.4–1.55x |
 | 25 MHz and an 8 KB cache | about 2.5x |
 
-At 50 MHz (`CPU_DIV` = 1) the SDRAM state machine returns wrong data. No FPGA
-build has been made at any speed but 10 MHz.
+At 50 MHz the SDRAM state machine returns wrong data.
 
-**Plan.**
+**Open.**
 
-1. An OSD speed option, 10 MHz by default. I/O strobes keep their present length.
-   RomWBW's `CPUOSC` has to match the speed. `MrZ80.sdc` takes `CPU_DIV` as the
-   fixed number of clocks per T-state: with a speed that changes at run time it
-   must be the smallest divider that can be selected.
-2. An 8 KB write-through cache for SDRAM, on physical addresses, about 12 M10K
+1. An 8 KB write-through cache for SDRAM, on physical addresses, about 12 M10K
    blocks. SSP memory writes and OSD file loads must update or invalidate it.
-
-**SSP data breakpoints** need the hold to reach the CPU before the next
-instruction starts. In `sim/tb_bp.vhd` there are three clocks to spare at 10 MHz,
-one at 16.7 MHz and none at 25 MHz. So the CPU is to slow down while a data
-breakpoint is armed (owner, 2026-12-23): the speed is set by the clock enable
-`cpu_cen`, not by a clock of its own, so the divider can change between T-states.
-Use 10 MHz, or 16.7 MHz if one spare clock proves enough. If that does not work
-out, data breakpoints are refused at speeds that are too fast for them.
-Breakpoints on instruction fetches need no slowdown as far as is known; check
-that at the new speeds. Programs run slower while such a breakpoint is armed, which
-the monitor's documentation should say.
+2. RomWBW is built for `CPUOSC` = 10 MHz. At a higher speed its delay loops and the
+   polling timeouts of the SD card driver are shorter. HBIOS could measure the speed
+   with the benchmark timers at start-up; to be looked at with item 15.
 
 ### 15. Future: merge the newer RomWBW version (recorded 2026-12-23)
 

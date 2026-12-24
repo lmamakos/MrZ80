@@ -261,8 +261,31 @@ framing described in `ssp/rtl/fp_capture.v`.
 
 The net clocking, as built: `clk_sys` = 50 MHz for the whole computer (CPU, MMU,
 peripherals, sound, SSP and `hps_io`), `clk_ram` = 100 MHz for the SDRAM
-controller alone, and the Z-80 enabled one `clk_sys` cycle in five for a 10 MHz
-core.
+controller alone, and the Z-80 enabled one `clk_sys` cycle in five, three or two:
+10, 16.7 or 25 MHz, chosen by the OSD's **CPU Speed** (see "CPU speed" below).
+
+#### CPU speed
+
+The T80 is clocked by `clk_sys` and advances one T-state at each clock at which its
+enable is high. The length of every T-state is decided while it runs, so the speed can
+change at any time. Two kinds of T-state are five clocks (100 ns) long at every speed:
+
+- the one in which an I/O strobe (`IORQ` with `RD` or `WR`) is active, and the one of
+  an interrupt acknowledge. A device sees the same strobes as at 10 MHz; the address
+  is valid for one T-state, at least 40 ns, before and after them;
+- all of them while the SSP has the Z-80 parked, steps it, loads its registers or
+  starts a program through the reset vector, and while a read or write breakpoint is
+  armed.
+
+Memory strobes get shorter with the T-state. SDRAM holds the CPU with `WAIT` for as
+long as a read takes, 180 to 200 ns: rarely one wait state at 10 MHz, one or two at
+16.7 MHz, three or four at 25 MHz, and a few more when the SDRAM is refreshing or still
+writing. Writes are completed in the background and seldom wait. Block RAM needs no
+wait states at any speed.
+
+The smallest divider is the constant `CPU_DIV_MIN` in `MicrocomputerZ80CPM.vhd`.
+`MrZ80.sdc` reads it from there for the timing constraints, so no speed may use a
+smaller one. `make -C sim cpu-speed` tests all this on the whole machine.
 
 `sim/run_psg.sh` defines the same two sound macros as the `.qsf`, which is what
 keeps the simulation lane testing the configuration the hardware is built with.
@@ -1302,7 +1325,7 @@ mixer output that is held off for those first 200 ms.
   level-sensitive writes. The CPU always has priority on that bus; the
   panning sequencer writes only in idle clock cycles. Register reads are
   registered and valid about 2 clocks after the address settles, well
-  inside a 10 MHz Z-80 I/O cycle.
+  inside a Z-80 I/O cycle (100 ns at every CPU speed).
 - `YM2149_PSG_system.sv` takes its build options from the build, not the
   file (upstream sets them from a manifest): `MrZ80.qsf` defines
   `USE_STEREO` and `USE_DUAL_PSG` as `VERILOG_MACRO`s, and `sim/run_psg.sh`

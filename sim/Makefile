@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
+.PHONY: cpu-speed direct-port bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -120,6 +120,16 @@ mem-client:
 # R-42 (SDRAM/BRAM/MMU half): engine through the real CPM fabric (GHDL)
 integ-core:
 	$(ROOT)/sim/run_integ_core.sh
+
+# The CPU speed setting on the whole machine: T-state and I/O strobe lengths, speed
+# changes at random moments, 10 MHz where the SSP needs it (GHDL, ~1 min)
+cpu-speed:
+	$(ROOT)/sim/run_cpu_speed.sh
+
+# The MMU's direct-access port at the three CPU speeds: bursts, read-after-write,
+# pointer carries, from block RAM and from SDRAM (GHDL, ~1 min)
+direct-port:
+	$(ROOT)/sim/run_direct_port.sh
 
 # IntervalTimer ($D0-$D3, REQUIREMENTS.md item 7): unit bench, then INT through the
 # real fabric into a Z80 program in interrupt modes 0 and 1 (GHDL, ~1 min)

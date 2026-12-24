@@ -22,7 +22,7 @@ yourself from source is described separately, in
 
 | | |
 |---|---|
-| CPU | T80 Z-80, 10 MHz (clock-enabled from the 50 MHz system clock) |
+| CPU | T80 Z-80, 10 MHz; 16.7 or 25 MHz with the OSD's **CPU Speed** (§5) |
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
@@ -239,7 +239,22 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
+| **CPU Speed** | 10, 16.7, 25 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
+
+**CPU Speed.** SDRAM does not get faster with the CPU, so programs in it run about
+1.3 times as fast at 16.7 MHz and 1.5 times at 25 MHz, not 1.7 and 2.5 times. Code
+and data in block RAM get the full gain. Things to know above 10 MHz:
+
+- I/O instructions keep the bus timing they have at 10 MHz, so devices, baud rates,
+  timers and sound are not affected.
+- Software that times itself by counting instructions runs too fast. RomWBW is built
+  for 10 MHz: it goes on reporting 10 MHz, and its delay loops and the time it waits
+  for an SD card get shorter.
+- With an SSP breakpoint on reading or writing memory set (`B n aaaa R` or `W`), the
+  Z-80 runs at 10 MHz until it is cleared, because such a breakpoint could stop one
+  instruction late otherwise. Breakpoints on execution do not slow it down.
+  Single-stepping is at 10 MHz, too.
 
 **Terminal page** (§6.1)
 
@@ -1107,7 +1122,7 @@ but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
 | `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port while the CPU is parked. |
 | `MAP` | The four MMU frames: logical range → physical page. |
 | `PHY` / `LOG` | Switch examine/deposit between the Z80's **logical** 64 KB view (default) and the **28-bit physical** SDRAM view (`0000000`–`7FFFFFF`, bypassing the MMU). The 64 KB block-RAM page at physical `0x8000000` is reachable through the logical view only. |
-| `B [n aaaa [t] [word]]` | **Breakpoints** — four hardware slots. Bare `B` lists them. `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read/wrote it). The hardware compares **physical** addresses, so the same logical address in another bank never matches. A hit parks the Z80 and prints `BREAK n T @ppppppp PC=aaaa`; `G` steps off and carries on. Naming a Forth **hook word** last makes a hit call that word instead of stopping (see below). |
+| `B [n aaaa [t] [word]]` | **Breakpoints** — four hardware slots. Bare `B` lists them. `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read/wrote it; the Z-80 runs at 10 MHz while an `R` or `W` slot is set). The hardware compares **physical** addresses, so the same logical address in another bank never matches. A hit parks the Z80 and prints `BREAK n T @ppppppp PC=aaaa`; `G` steps off and carries on. Naming a Forth **hook word** last makes a hit call that word instead of stopping (see below). |
 | `BC [n]` | Clear breakpoint slot `n`, or all four. |
 | `PANEL …` | **Virtual front panel** — a stand-in for the (not-yet-built) panel board: `PANEL ON`/`OFF`, `PANEL SW xxxxxxxx` (32 toggles), levers by name (`PANEL EXAMINE`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+` … `F9-`), `PANEL ENC` / `PUSH` / `ESC` (encoder and escape toggle). Each lever shows the panel engine's result line. |
 | `RESET CPU` | Reset the **Z80 only** (its own `/RESET`: restarts at `$0000`; the MMU map, peripherals and memory keep their state). |

@@ -5,7 +5,8 @@
 # accesses cost (histogram per cycle type) and the total run time in
 # T-states and checks its checksum; sdram_stress.asm checks SDRAM
 # correctness in awkward access orderings (RESULT = error count, 0). See sim/tb_sdram_perf.vhd.
-# Usage: sim/run_perf.sh [workdir] [generic overrides, e.g. -gCLK_RAM_KHZ=112000]
+# Usage: sim/run_perf.sh [workdir] [generic overrides, e.g. -gCLK_RAM_KHZ=112000,
+#        or -gSPEED=2 for a 25 MHz CPU]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

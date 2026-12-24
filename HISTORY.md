@@ -5380,3 +5380,43 @@ port at 10, 16.7 and 25 MHz.
 
 On the board everything works as before, the serial console and SD card access from
 RomWBW included (owner, 2026-12-23). RTS/CTS flow control could not be tried there.
+
+---
+
+## CPU speed option (2026-12-24)
+
+The OSD's Settings page has **CPU Speed**: 10 (default), 16.7 or 25 MHz (status bits 33:32,
+`CONF_STR` letter `o`). It may be changed while a program runs.
+
+The divider in `MicrocomputerZ80CPM.vhd` decides the length of each T-state while it runs,
+5, 3 or 2 clocks. Two decisions:
+
+- **I/O strobes stay 5 clocks long.** The T-state with the strobe is stretched, rather than
+  wait states added, so the devices see what they saw before. Without it the test program
+  gets wrong data at 25 MHz.
+- **The SSP works at 10 MHz.** While the CPU is parked, steps, loads its registers or starts
+  through the reset vector, and while a data breakpoint is armed (owner: slow down rather
+  than give up data breakpoints), every T-state is 5 clocks. At 25 MHz a data breakpoint has
+  no clock to spare in `sim/tb_bp.vhd`; with 3 clocks more delay it stops one instruction
+  late at 16.7 MHz, too. Execute breakpoints need no slowdown: the CPU spins on an injected
+  `JR $` until it is parked.
+
+`MrZ80.sdc` now takes the smallest divider, `CPU_DIV_MIN` = 2, for its multicycle constraints.
+
+In simulation programs in SDRAM run 1.3 times as fast at 16.7 MHz and 1.5 times at 25 MHz
+(`sdram_perf`, `sdram_stress`).
+
+Tests: `make -C sim cpu-speed`, new, on the whole machine: the length of every T-state and
+I/O strobe, random speed changes during SDRAM, I/O and interrupt traffic, the SSP cases above.
+`run_integ_core.sh` also runs with 25 MHz selected.
+
+The MMU's direct-access port (`$B8`-`$BC`) needed no change. Its strobe is an I/O strobe, so
+it keeps its length, and the dead times of the SDRAM state machine are counted in `clk_sys`
+cycles, not T-states. `make -C sim direct-port`, new, runs bursts, reads of a byte just
+written, pointer carries and block RAM accesses through the port at all three speeds, from
+block RAM and from SDRAM. The INIR race test (`sim/run.sh`) has no mismatches at 16.7 and
+25 MHz either.
+
+FPGA timing: at 25 MHz the paths inside the CPU, through memory decoding and back, have 40 ns
+and need about 17. The first build missed one hold check in the framework's HDMI clock by
+0.007 ns at -40 C, which has nothing to do with the CPU; so the placement seed is 3 now.

@@ -881,6 +881,8 @@ make -C sim hist                   # ssp_hist unit bench (buffer layout, repeats
 make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
 make -C sim terminal              # video terminal + ssp_vdu + serial ACIA (GHDL, R44), ~15 s
+make -C sim cpu-speed             # OSD CPU speed on the whole machine; 10 MHz for the SSP (GHDL), ~1.5 min
+make -C sim direct-port           # MMU direct-access port at the three CPU speeds (GHDL), ~1.5 min
 # (make -C sim fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)
 make -C sim integ-park integ-mux cycle-golden   # GHDL, real T80 (seconds each)
@@ -1024,7 +1026,7 @@ overrun), CTRL `+0x12C`.
 - `MrZ80.sv`: `module emu`; OSD config string ~line 380–400; status bits in
   use: 0 (reset), 9–11 (baud O9B), 12 (serial port select), 13 (boot-load
   target), 14 (flow control), 15 (retired: may be set in saved settings), 16–19 (panel
-  profile). Serial routing ~lines 698–749. `MicrocomputerZ80CPM` instance
+  profile), 33:32 (CPU speed; `CONF_STR` letter `o`). Serial routing ~lines 698–749. `MicrocomputerZ80CPM` instance
   ~line 987.
 - `MicrocomputerZ80CPM.vhd`: T80s instance `cpu1` ~line 384; FREEZE tie-off
   ~407; `n_BUSRQ <= '1'` ~416; `cpu_wait_n` ~475; capture chain

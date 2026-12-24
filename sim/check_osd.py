@@ -46,15 +46,15 @@ for item in conf_items():
         files[key] = f[2]
         if page:
             bad.append('%s: a file item must be on the main page' % item)
-    elif p[0] in 'ORT':
-        b = [B32.index(c) for c in f[0][1:]]
-        if p[0] == 'O' and len(b) == 2:
+    elif p[0] in 'ORTort':              # lower case: status bits 32-63
+        b = [B32.index(c) + 32 * p[0].islower() for c in f[0][1:]]
+        if p[0] in 'Oo' and len(b) == 2:
             b = range(min(b), max(b) + 1)
         for n in b:
             if n in bits:
                 bad.append('%s: status bit %d is also used by %s' % (item, n, bits[n]))
             bits[n] = f[1]
-        if p[0] == 'O':     # the MiSTer cuts label + ':' + value to 27
+        if p[0] in 'Oo':    # the MiSTer cuts label + ':' + value to 27
             text = ' %s:%s' % (f[1], max(f[2:], key=len))
     if len(text) > WIDTH:
         bad.append('%r is longer than %d characters' % (text, WIDTH))

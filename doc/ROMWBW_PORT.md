@@ -60,7 +60,7 @@ the check expects.
 | **ROM** | `ROMSIZE=512`: the `.BIN` the core preloads into SDRAM at physical address 0. The core starts the Z80 at `$0000` with the boot ROM already disabled, so RomWBW never writes the `$38` ROM-disable port. |
 | **RAM** | `RAMSIZE=2048`: the SDRAM directly above the ROM image. |
 | **Banks** | 16 ROM banks (12 are the 384 KB ROM disk), 64 RAM banks (48 are the 1536 KB RAM disk), 11 application banks. The common top 32 KB is the last two pages of RAM. |
-| **CPU** | `CPUOSC=10000000`, fixed speed (50 MHz ÷ 5). |
+| **CPU** | `CPUOSC=10000000` (50 MHz ÷ 5), the core's default speed. With the OSD's **CPU Speed** at 16.7 or 25 MHz HBIOS still counts on 10 MHz: its delays and polling timeouts are shorter. |
 | **Bank copy, peek, poke** | `MRZ80DAENABLE` (on in `cfg_MRZ80.asm`, off for every other platform): `HB_BNKCPY` maps the destination bank and pulls the source through the MMU direct-access port with `INIR`, with no bounce buffer; `HBX_PEEK`/`HBX_POKE` are one pointer load and one `IN`/`OUT`. The copy returns like `LDIR` (HL/DE past the data, BC = 0), which CP/M 3's `?MOVE` depends on. Measured on hardware with `testing/bnktest.asm`: 1992 µs/KB against 4160 for the bounce copy (2.09×); a peek through HBIOS 108 µs against 119. |
 
 ## Drivers and ports

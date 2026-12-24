@@ -26,6 +26,9 @@ entity MicrocomputerZ80CPM is
 		N_RESET	   		: in std_logic;
 		clk				: in std_logic;
 		baud_increment	: in std_logic_vector(15 downto 0);
+		-- CPU speed: 00 = 10 MHz, 01 = 16.7 MHz, 1x = 25 MHz.  It may change at
+		-- any time.
+		cpu_speed		: in std_logic_vector(1 downto 0) := "00";
 
 		rxd1			: in std_logic;
 		txd1			: out std_logic;
@@ -553,17 +556,21 @@ architecture struct of MicrocomputerZ80CPM is
 	signal fpStaticBusData			: std_logic_vector(23 downto 0);
 	signal fpStaticDataBus			: std_logic_vector(7 downto 0);
 	signal serialClkCount				: unsigned(15 downto 0);
-	-- clk cycles per T-state: 5 = 10 MHz (4 = 12.5, 3 = 16.7, 2 = 25 MHz; 1 does
-	-- not work with the SDRAM state machine). MrZ80.sdc reads this line for its
-	-- multicycle constraints, so keep "constant CPU_DIV : ... := N;" on one line.
-	constant CPU_DIV				: integer range 2 to 63 := 5;
+	-- clk cycles per T-state at the three speeds. MrZ80.sdc reads the smallest,
+	-- CPU_DIV_MIN, for its multicycle constraints: no speed may use fewer, and
+	-- "constant CPU_DIV_MIN : ... := N;" must stay on one line. 1 does not work
+	-- with the SDRAM state machine.
+	constant CPU_DIV_10MHZ			: integer range 2 to 63 := 5;
+	constant CPU_DIV_MID			: integer range 2 to 63 := 3;
+	constant CPU_DIV_MIN			: integer range 2 to 63 := 2;
 	signal cpuClkCount				: std_logic_vector(5 downto 0) := (others => '0');
+	signal cpu_div					: integer range 2 to 63 := CPU_DIV_10MHZ;	-- the speed asked for
+	signal cpu_slow					: std_logic := '1';	-- the SSP needs 10 MHz
+	signal cpu_data_bp				: std_logic;		-- a data breakpoint is armed
+	signal cpu_tdiv					: integer range 2 to 63;	-- clk cycles of this T-state
 	signal sdClkCount				: std_logic_vector(5 downto 0); 	
 	-- CPU clock enable. The T80 is clocked by clk (50 MHz) and advances
-	-- one T-state on each clk edge at which cpu_cen = '1': one clk cycle in
-	-- CPU_DIV. cpu_cen is high during the clk cycle in which
-	-- cpuClkCount = 2, so the T80 updates on the same clk edges as the
-	-- rising edge of the old fabric-derived cpuClock register did.
+	-- one T-state on each clk edge at which cpu_cen = '1'; see SYSTEM CLOCKS.
 	signal cpu_cen					: std_logic := '0';
 	signal serialClock				: std_logic;
 	signal sdClock					: std_logic;
@@ -1817,22 +1824,46 @@ end process;
 serialClock <= serialClkCount(15);
 --sdClock <= clk;
 
+-- CPU clock enable.  The length of every T-state is decided while it runs, so
+-- the speed can change from one to the next.  Two things run at 10 MHz whatever
+-- the speed is:
+--   * the T-state in which an I/O strobe is low (IORQ_n falls with RD_n/WR_n on
+--     the edge that starts it): strobes keep their length for the devices, and
+--     an interrupt acknowledge its own;
+--   * everything the SSP has a hand in: the CPU parked (the SSP's own bus
+--     cycles are timed by cpu_cen), stepping, the settle step of a register
+--     write, the start of a program through the reset vector, and running with a
+--     data breakpoint armed.  A data breakpoint has to stop the CPU within the
+--     instruction that made the access (ssp_bp; sim/tb_bp.vhd, HOLD_LAT).
+cpu_data_bp <= ssp_bp_arm and
+               ((ssp_bp_cfg(28)  and (ssp_bp_cfg(29)  or ssp_bp_cfg(30)))  or
+                (ssp_bp_cfg(60)  and (ssp_bp_cfg(61)  or ssp_bp_cfg(62)))  or
+                (ssp_bp_cfg(92)  and (ssp_bp_cfg(93)  or ssp_bp_cfg(94)))  or
+                (ssp_bp_cfg(124) and (ssp_bp_cfg(125) or ssp_bp_cfg(126))));
+
+cpu_tdiv <= CPU_DIV_10MHZ when cpu_slow = '1' or n_IORQ = '0' else cpu_div;
+
 process (clk)
 begin
 	if rising_edge(clk) then
+		case cpu_speed is
+			when "00"   => cpu_div <= CPU_DIV_10MHZ;
+			when "01"   => cpu_div <= CPU_DIV_MID;
+			when others => cpu_div <= CPU_DIV_MIN;
+		end case;
+		cpu_slow <= (not n_BUSRQ) or (not n_BUSAK) or ssp_int_hold or
+		            ssp_reg_nop_inj or tramp_active or cpu_data_bp;
 
-		if cpuClkCount < CPU_DIV - 1 then
+		-- cpuClkCount: clk edges since the one that ended the last T-state.
+		-- cpu_cen goes high for one clk, one edge before this T-state ends.
+		if cpu_cen = '1' then
+			cpuClkCount <= "000001";
+			cpu_cen     <= '0';
+		else
 			cpuClkCount <= cpuClkCount + 1;
-		else
-			cpuClkCount <= (others=>'0');
-		end if;
-		
-		-- One-clk-in-CPU_DIV CPU clock enable, set on the edge at which the old
-		-- count is 1: high for exactly one clk per count cycle.
-		if cpuClkCount = 1 then
-			cpu_cen <= '1';
-		else
-			cpu_cen <= '0';
+			if not (cpuClkCount < cpu_tdiv - 1) then
+				cpu_cen <= '1';
+			end if;
 		end if;
 
 		if sdClkCount < 16 then -- 5MHz

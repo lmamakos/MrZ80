@@ -5,6 +5,7 @@
 # testbench's preload process opens "sim/sim_inir_race.bin" as a relative
 # path). See sim/sim_compat_pkg.vhd for why sim/*_sim.vhd copies exist,
 # and sim/tb_inir_race.vhd for the overall testbench architecture.
+# SPEED=1 or 2 in the environment: at 16.7 or 25 MHz instead of 10.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -64,4 +65,4 @@ echo "-- elaborating tb_inir_race"
 ghdl -e "${GHDL_FLAGS[@]}" tb_inir_race
 
 echo "-- running tb_inir_race"
-ghdl -r "${GHDL_FLAGS[@]}" tb_inir_race --stop-time=25ms
+ghdl -r "${GHDL_FLAGS[@]}" tb_inir_race -gSPEED="${SPEED:-0}" --stop-time=25ms

@@ -44,9 +44,9 @@ the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### The CPU and memory in one paragraph
 
-A single **T80** Z-80-compatible core runs at **10 MHz** (the FPGA generates
-a clock-enable pulse one cycle in five from its 50 MHz system clock, so the
-CPU sees true Z80 T-states). It sits on a banked memory system:
+A single **T80** Z-80-compatible core runs at **10 MHz**, or at 16.7 or 25 MHz
+if the OSD says so (the FPGA generates a clock-enable pulse one cycle in five,
+three or two from its 50 MHz system clock, so the CPU sees true Z80 T-states). It sits on a banked memory system:
 
 * **128 MB of SDRAM** — main RAM, physical addresses `0x0000000`–`0x7FFFFFF`,
   at essentially block-RAM speed (§8).
@@ -155,6 +155,7 @@ The MrZ80 OSD menu, and what it means:
 * **SD card image** (`.IMG`) — mounts a disk image on
   the HPS block device (`$90`); you can swap images at any time — an in-flight
   transfer simply aborts.
+* **CPU Speed** (10 / 16.7 / 25 MHz) — the Z-80's clock, at once
 * **Serial Port / Baud Rate / Flow Control** — console port (`/dev/ttyS0` over
   USB or SSH) versus the USER-connector hardware UART; 2400–115200; optional
   RTS/CTS. *Remember the USER port is 3.3 V TTL — the FPGA is not 5 V

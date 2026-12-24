@@ -50,7 +50,7 @@ digraph MrZ80 {
         penwidth  = 1.6;
 
         // blocks on the far side of the bus
-        cpu [label = "Z-80 CPU\n10 MHz\nCP/M 2.2 and 3, RomWBW,\nCamelFORTH", fillcolor = "#dbe9f6",
+        cpu [label = "Z-80 CPU\n10, 16.7 or 25 MHz\nCP/M 2.2 and 3, RomWBW,\nCamelFORTH", fillcolor = "#dbe9f6",
              width = 3.3, height = 1.16];
         ssp [label = "Service monitor\nits own processor,\nits own Forth; parks\nand traces the Z-80", fillcolor = "#e0f0e1",
              width = 3.3, height = 1.16];

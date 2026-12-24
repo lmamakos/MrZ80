@@ -41,5 +41,14 @@ for f in sim/sim_compat_pkg.vhd \
     ghdl -a "${GHDL_FLAGS[@]}" "$f"
 done
 ghdl -e "${GHDL_FLAGS[@]}" -gBIN="$WORKDIR/integ_core.bin" tb_integ_core
-ghdl -r "${GHDL_FLAGS[@]}" tb_integ_core --assert-level=failure --ieee-asserts=disable \
-    -gBIN="$WORKDIR/integ_core.bin" --stop-time=200ms
+# at 10 MHz and with the CPU speed set to 25 MHz (the engine runs at 10 MHz then, too)
+for speed in 0 2; do
+    ghdl -r "${GHDL_FLAGS[@]}" tb_integ_core --assert-level=failure --ieee-asserts=disable \
+        -gBIN="$WORKDIR/integ_core.bin" -gSPEED=$speed --stop-time=200ms \
+        > "$WORKDIR/speed$speed.log" 2>&1 &
+done
+wait || true
+for speed in 0 2; do
+    echo "==== CPU speed setting $speed"; cat "$WORKDIR/speed$speed.log"
+done
+[ "$(cat "$WORKDIR"/speed?.log | grep -c 'CHECKS PASSED')" = 2 ]

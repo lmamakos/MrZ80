@@ -43,6 +43,7 @@ use ieee.numeric_std.all;
 use std.textio.all;
 
 entity tb_inir_race is
+    generic (SPEED : natural := 0);     -- CPU speed: 0 = 10 MHz, 1 = 16.7, 2 = 25
 end entity tb_inir_race;
 
 architecture sim of tb_inir_race is
@@ -169,6 +170,7 @@ begin
         port map(
             N_RESET        => N_RESET,
             clk            => clk_sys,
+            cpu_speed      => std_logic_vector(to_unsigned(SPEED, 2)),
             baud_increment => x"00C9",   -- 201 -> 9600 baud (unused, but must be valid)
 
             rxd1 => '1', txd1 => txd1, rts1 => rts1, cts1 => '0',

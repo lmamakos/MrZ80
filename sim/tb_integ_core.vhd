@@ -36,7 +36,8 @@ use ieee.math_real.all;
 use std.textio.all;
 
 entity tb_integ_core is
-    generic (BIN : string := "/tmp/integ_core.bin");
+    generic (BIN : string := "/tmp/integ_core.bin";
+             SPEED : natural := 0);     -- CPU speed: 0 = 10 MHz, 1 = 16.7, 2 = 25
 end tb_integ_core;
 
 architecture sim of tb_integ_core is
@@ -165,6 +166,7 @@ begin
     dut : entity work.MicrocomputerZ80CPM(struct)
         port map (
             N_RESET => N_RESET, clk => clk_sys, baud_increment => x"00C9",
+            cpu_speed => std_logic_vector(to_unsigned(SPEED, 2)),
             rxd1 => '1', txd1 => txd1, rts1 => rts1, cts1 => '0',
             rxd2 => '1', txd2 => txd2, rts2 => rts2,
             sdCS => sdCS, sdMOSI => sdMOSI, sdMISO => '1', sdSCLK => sdSCLK,
