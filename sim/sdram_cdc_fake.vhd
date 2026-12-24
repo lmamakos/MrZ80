@@ -25,8 +25,8 @@
 -- a read. For writes ready pulses with ack; for reads ready/dout come 4
 -- cycles later.
 --
--- Fake memory content: a 64 KB array indexed by byte address bits 15:0
--- (aliased every 64 KB), initialised to (byte address) mod 256 -- an
+-- Fake memory content: a 1 MB array indexed by byte address bits 19:0
+-- (aliased every 1 MB), initialised to (byte address) mod 256 -- an
 -- address-derived ramp, matching the pattern testing/backtoback.asm
 -- already uses, so mismatches (a captured byte that does NOT equal the
 -- byte address requested, mod 256) are trivially recognisable as
@@ -52,7 +52,8 @@ entity sdram_cdc_fake is
         sdram_addr_mux: in  std_logic_vector(26 downto 0);
         sdram_din_mux : in  std_logic_vector(7 downto 0);
         sdram_ready_mux : out std_logic;
-        sdram_dout_mux  : out std_logic_vector(7 downto 0)
+        sdram_dout_mux  : out std_logic_vector(7 downto 0);
+        sdram_line_mux  : out std_logic_vector(31 downto 0)     -- the 4 bytes around it
     );
     -- (clk_ram is supplied by the testbench; the real core runs it at
     -- 96.667 MHz with SDRAM_CLK_100 defined in MultiComp.sv.)
@@ -69,6 +70,8 @@ architecture sim of sdram_cdc_fake is
     signal ram_rnw    : std_logic := '1';
     signal ram_byte   : std_logic_vector(7 downto 0) := (others => '0');
     signal ram_done   : std_logic := '0';
+    signal ram_line   : std_logic_vector(31 downto 0) := (others => '0');
+    signal ram_half2  : std_logic := '0';
 
     signal ram_addr   : std_logic_vector(26 downto 0) := (others => '0');
     signal ram_din    : std_logic_vector(7 downto 0)  := (others => '0');
@@ -79,7 +82,7 @@ architecture sim of sdram_cdc_fake is
     signal sdram_cpu_ready : std_logic := '0';
     signal sdram_dout16    : std_logic_vector(15 downto 0) := (others => '0');
 
-    type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
+    type mem_t is array (0 to 2**20-1) of std_logic_vector(7 downto 0);
     function ramp return mem_t is
         variable m : mem_t;
     begin
@@ -128,7 +131,17 @@ begin
                     ram_byte <= sdram_dout16(7 downto 0);
                 end if;
                 ram_done <= not ram_done;
+                -- (second half of a line: below)
                 -- report "CDC: ready seen ram_addr=" & to_hstring(ram_addr) & " dout16=" & to_hstring(sdram_dout16);
+            end if;
+
+            ram_half2 <= sdram_cpu_ready and ram_rnw;
+            if (sdram_cpu_ready and ram_rnw) = '1' or ram_half2 = '1' then
+                if (ram_addr(1) xor ram_half2) = '1' then
+                    ram_line(31 downto 16) <= sdram_dout16;
+                else
+                    ram_line(15 downto 0) <= sdram_dout16;
+                end if;
             end if;
         end if;
     end process;
@@ -137,12 +150,20 @@ begin
     process(clk_ram)
         variable mem : mem_t := ramp;
         variable wa  : integer;
+        variable second : boolean := false;  -- the burst's other word is due
         -- 0 idle; 1..3 WAIT, WAIT1, RW1; 4..7 DLY1..DLY4; 8..15 refresh
         variable st  : integer range 0 to 15 := 0;
         variable refresh_count : integer range 0 to 1023 := 0;
     begin
         if rising_edge(clk_ram) then
             sdram_cpu_ready <= '0';
+            -- a burst of two words, the addressed one first; then nothing valid
+            sdram_dout16 <= (others => 'X');
+            if second then
+                if (wa / 2) mod 2 = 0 then wa := wa + 2; else wa := wa - 2; end if;
+                sdram_dout16 <= mem(wa + 1) & mem(wa);
+                second := false;
+            end if;
             if ram_req = '0' then
                 sdram_cpu_ack <= '0';
             end if;
@@ -162,14 +183,15 @@ begin
                     sdram_cpu_ack <= '1';
                     if ctrl_is_read = '0' then
                         sdram_cpu_ready <= '1';  -- write completes with ack
-                        mem(to_integer(unsigned(ram_addr(15 downto 0)))) := ram_din;
+                        mem(to_integer(unsigned(ram_addr(19 downto 0)))) := ram_din;
                     end if;
                     st := 4;
                 when 7 =>
                     if ctrl_is_read = '1' then
                         sdram_cpu_ready <= '1';
-                        wa := to_integer(unsigned(ram_addr(15 downto 1))) * 2;
+                        wa := to_integer(unsigned(ram_addr(19 downto 1))) * 2;
                         sdram_dout16 <= mem(wa + 1) & mem(wa);
+                        second := true;
                     end if;
                     st := 0;
                 when 8 =>
@@ -194,5 +216,6 @@ begin
 
     sdram_ready_mux <= done_sync(1) xor done_seen;
     sdram_dout_mux  <= ram_byte;
+    sdram_line_mux  <= ram_line;
 
 end architecture sim;

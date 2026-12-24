@@ -5425,3 +5425,39 @@ and need about 17. The first build missed one hold check in the framework's HDMI
 speeds, on the serial port and the video terminal; RomWBW; speed changes while sound plays;
 in the SSP monitor single-stepping, execute, read and write breakpoints; at 25 MHz, RomWBW
 file copies from and to the same SD card with write verification.
+
+---
+
+## SDRAM cache (2026-12-24)
+
+At 25 MHz a read from SDRAM cost three or four wait states, 38 % of all T-states. An 8 KB
+cache (`Components/CACHE/sdram_cache.vhd`; behaviour in `HARDWARE.md`, "SDRAM cache") now
+answers most of them. In simulation, against 10 MHz (T-states are the same up to 1 %):
+
+| Program in SDRAM | 25 MHz, no cache | 25 MHz, cache |
+|---|---|---|
+| `sdram_perf` | 1.56x | 2.49x |
+| `sdram_stress` | 1.48x | 2.47x |
+
+These are small programs; larger ones miss more often.
+
+- **Lines of 4 bytes cost nothing.** The controller always read a burst of two words and the
+  adapter in `MrZ80.sv` kept one byte. It keeps all four now (`ram_line`).
+- **The SDRAM state machine has two halves,** the request to the controller and the CPU's
+  access, so that hits go on while a posted write is under way.
+- **Coherence.** The CPU and the SSP's bus engine go through the state machine and update the
+  cache. Everything else writes only while the CPU is parked or in reset, so the whole cache
+  is cleared afterwards instead of following addresses.
+- **At 10 MHz it is off** and reads start in T1 as before; the T-state counts of the test
+  programs are unchanged. A look-up first would make some misses one wait state longer.
+
+Tests: `make -C sim sdram-cache` (the storage against a reference memory) and `cache-sys`: a
+program whose data, code and stack compete for lines runs while the bench changes the speed and
+writes to its data as the SSP and an OSD file do; `sim/sdram_checker.vhd` compares every byte the
+CPU reads. It finds the faults planted to test it: no update on a write, no clearing after SSP or
+OSD writes. `tb_sdram_perf` has the same checker. The SDRAM model grew from 64 KB to 1 MB, so
+that addresses with different tags are different bytes.
+
+FPGA: 11 more block RAMs (457 of 553); all timing checks met, worst slack 0.089 ns. Not
+simulated: the second word of the burst as the real controller and SDRAM deliver it
+(`sim/sdram_cdc_fake.vhd` models it one `clk_ram` cycle after the first).

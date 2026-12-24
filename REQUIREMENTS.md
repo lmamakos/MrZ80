@@ -601,29 +601,13 @@ with only the RAM disk, and not need a host or the SSP.
 
 ### 14. A faster Z-80 (analysis 2026-12-23)
 
-**Status.** The groundwork and the OSD speed option (10, 16.7, 25 MHz) are done and
-confirmed on the board (`HISTORY.md`, "Groundwork for a faster Z-80" and "CPU speed
-option"). The cache is not started.
+**Status.** Done: the groundwork, the OSD speed option (10, 16.7, 25 MHz) and an
+8 KB write-through cache for SDRAM (`HISTORY.md`, "Groundwork for a faster Z-80", "CPU
+speed option", "SDRAM cache").
 
-**Findings.** About half of all T-states are memory cycles, and an SDRAM read
-takes 180–200 ns, so a faster clock alone gains little. Simulation and a model
-fed with bus traces of CamelFORTH and Life (small programs) gave, against 10 MHz:
-
-| Change | Speed |
-|---|---|
-| 16.7 MHz | 1.2–1.3x |
-| 25 MHz | 1.4–1.55x |
-| 25 MHz and an 8 KB cache | about 2.5x |
-
-At 50 MHz the SDRAM state machine returns wrong data.
-
-**Open.**
-
-1. An 8 KB write-through cache for SDRAM, on physical addresses, about 12 M10K
-   blocks. SSP memory writes and OSD file loads must update or invalidate it.
-2. RomWBW is built for `CPUOSC` = 10 MHz. At a higher speed its delay loops and the
-   polling timeouts of the SD card driver are shorter. HBIOS could measure the speed
-   with the benchmark timers at start-up; to be looked at with item 15.
+**Open.** RomWBW is built for `CPUOSC` = 10 MHz. At a higher speed its delay loops and the
+polling timeouts of the SD card driver are shorter. HBIOS could measure the speed
+with the benchmark timers at start-up; to be looked at with item 15.
 
 ### 15. Future: merge the newer RomWBW version (recorded 2026-12-23)
 

@@ -62,6 +62,7 @@ architecture sim of tb_cpu_speed is
     signal want     : natural := 0;                     -- clocks per T-state; 0 = any
     signal bad_len, bad_io, tstates, ios : natural := 0;
     signal shortest : natural := 99;
+    signal s_line   : std_logic_vector(31 downto 0);
 begin
     clk     <= not clk after 10 ns when not done;
     clk_ram <= not clk_ram after 5.17 ns when not done; -- 96.7 MHz
@@ -74,7 +75,7 @@ begin
             sdCS => open, sdMOSI => open, sdMISO => '1', sdSCLK => open, driveLED => open,
             fpLED_serial => open,
             sdram_addr => s_a, sdram_din => s_din, sdram_we => s_we, sdram_rd => s_rd,
-            sdram_dout => s_dout, sdram_ready => s_rdy,
+            sdram_dout => s_dout, sdram_line => s_line, sdram_ready => s_rdy,
             bin_loaded => '1', boot_to_blockram => '1',
             dl_bram_addr => dl_a, dl_bram_data => dl_d, dl_bram_we => dl_we,
             ssp_busrq_n => busrq_n, ssp_busack_n => busak_n, ssp_int_hold => int_hold,
@@ -84,7 +85,7 @@ begin
     ram : entity work.sdram_cdc_fake(sim)
         port map (clk_sys => clk, clk_ram => clk_ram, sdram_we_mux => s_we, sdram_rd_mux => s_rd,
                   sdram_addr_mux => s_a, sdram_din_mux => s_din, sdram_ready_mux => s_rdy,
-                  sdram_dout_mux => s_dout);
+                  sdram_dout_mux => s_dout, sdram_line_mux => s_line);
 
     cen    <= << signal dut.cpu_cen : std_logic >>;
     iorq_n <= << signal dut.n_IORQ : std_logic >>;

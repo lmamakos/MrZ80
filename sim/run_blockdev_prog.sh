@@ -29,7 +29,7 @@ FILES=(
     Components/Z80/T80_MCode.vhd
     Components/Z80/T80.vhd
     Components/Z80/T80s.vhd
-    Components/MMU/MMU.vhd
+    Components/MMU/MMU.vhd Components/CACHE/sdram_cache.vhd
     sim/behav_ram_rom.vhd
     sim/behav_vt_core.vhd
     Components/VT220/vt_acia.vhd

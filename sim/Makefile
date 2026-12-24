@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed direct-port bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
+.PHONY: cpu-speed direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -130,6 +130,15 @@ cpu-speed:
 # pointer carries, from block RAM and from SDRAM (GHDL, ~1 min)
 direct-port:
 	$(ROOT)/sim/run_direct_port.sh
+
+# The SDRAM cache: its storage alone against a reference memory (seconds), and on the
+# whole machine with every byte the CPU reads checked, under random speed changes
+# and writes by the SSP and OSD files (GHDL, ~1.5 min)
+sdram-cache:
+	$(ROOT)/sim/run_sdram_cache.sh
+
+cache-sys:
+	$(ROOT)/sim/run_cache_sys.sh
 
 # IntervalTimer ($D0-$D3, REQUIREMENTS.md item 7): unit bench, then INT through the
 # real fabric into a Z80 program in interrupt modes 0 and 1 (GHDL, ~1 min)

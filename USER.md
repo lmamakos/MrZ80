@@ -242,9 +242,11 @@ to start*: the Z80 is held in reset until you pick one.
 | **CPU Speed** | 10, 16.7, 25 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
-**CPU Speed.** SDRAM does not get faster with the CPU, so programs in it run about
-1.3 times as fast at 16.7 MHz and 1.5 times at 25 MHz, not 1.7 and 2.5 times. Code
-and data in block RAM get the full gain. Things to know above 10 MHz:
+**CPU Speed.** Above 10 MHz an 8 KB cache holds what was last read from SDRAM. Programs
+whose loops and data fit in it run up to 1.7 times as fast at 16.7 MHz and 2.5 times at
+25 MHz. SDRAM itself does not get faster, so work on more data than that gains
+less. Block RAM always gets the full gain. The cache needs no attention from
+software. Things to know above 10 MHz:
 
 - I/O instructions keep the bus timing they have at 10 MHz, so devices, baud rates,
   timers and sound are not affected.

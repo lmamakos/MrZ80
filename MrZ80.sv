@@ -280,6 +280,8 @@ reg         ram_req  = 1'b0;     // level to controller (sdram_cpu_req)
 reg         ram_rnw  = 1'b1;     // 1=read, 0=write  (sdram_cpu_rnw)
 reg  [7:0]  ram_byte = 8'h00;    // captured read byte
 reg         ram_done = 1'b0;     // completion level toggled in clk_ram
+reg [31:0]  ram_line = 32'd0;    // the 4 bytes around it (burst of 2 words, addressed one first)
+reg         ram_half2 = 1'b0;    // the other word of the line is on sdram_dout16
 
 // Latch the address/data/direction at request time so they are stable for
 // the controller. These come from the 50 MHz domain but are guaranteed
@@ -313,6 +315,14 @@ always @(posedge clk_ram) begin
 	if (sdram_cpu_ready) begin
 		ram_byte <= ram_addr[0] ? sdram_dout16[15:8] : sdram_dout16[7:0];
 		ram_done <= ~ram_done;                // toggle completion level
+	end
+
+	// The second word of a read follows one clk_ram cycle later, more than a
+	// clk_sys period before the completion is seen there.
+	ram_half2 <= sdram_cpu_ready & ram_rnw;
+	if ((sdram_cpu_ready & ram_rnw) | ram_half2) begin
+		if (ram_addr[1] ^ ram_half2) ram_line[31:16] <= sdram_dout16;
+		else                         ram_line[15:0]  <= sdram_dout16;
 	end
 end
 
@@ -1353,6 +1363,7 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .sdram_we   (z80_sdram_we),
     .sdram_rd   (z80_sdram_rd),
     .sdram_dout (sdram_dout_mux),
+    .sdram_line (ram_line),
     .sdram_ready(sdram_ready_mux),
     .bin_loaded (bin_loaded),
     .boot_to_blockram(status[13]),

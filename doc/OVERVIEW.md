@@ -49,7 +49,7 @@ if the OSD says so (the FPGA generates a clock-enable pulse one cycle in five,
 three or two from its 50 MHz system clock, so the CPU sees true Z80 T-states). It sits on a banked memory system:
 
 * **128 MB of SDRAM** — main RAM, physical addresses `0x0000000`–`0x7FFFFFF`,
-  at essentially block-RAM speed (§8).
+  at essentially block-RAM speed (§8); above 10 MHz with the help of an 8 KB cache.
 * **64 KB of on-FPGA block RAM** — the fastest memory in the machine, at
   physical `0x8000000`; the OSD can load a boot image straight into it.
 * An **MMU** (compatible with the RomWBW **Z2** platform) maps four 16 KB

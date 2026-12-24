@@ -21,7 +21,7 @@ for f in sim/sim_compat_pkg.vhd \
          Components/Z80/T80_Pack.vhd Components/Z80/T80_ALU.vhd \
          Components/Z80/T80_Reg.vhd Components/Z80/T80_MCode.vhd \
          Components/Z80/T80.vhd Components/Z80/T80s.vhd \
-         Components/MMU/MMU.vhd \
+         Components/MMU/MMU.vhd Components/CACHE/sdram_cache.vhd \
          sim/behav_ram_rom.vhd sim/behav_vt_core.vhd Components/VT220/vt_acia.vhd \
          sim/bufferedUART_sim.vhd sim/sd_controller_sim.vhd \
          Components/SDCARD/hps_blockdev.vhd Components/RTC/ds12887.vhd \

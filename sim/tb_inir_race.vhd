@@ -67,6 +67,7 @@ architecture sim of tb_inir_race is
     signal sdram_we    : std_logic;
     signal sdram_rd    : std_logic;
     signal sdram_dout  : std_logic_vector(7 downto 0);
+    signal sdram_line : std_logic_vector(31 downto 0);
     signal sdram_ready : std_logic;
 
     -- ---- unused DUT outputs (tied to open via intermediate signals where
@@ -187,7 +188,7 @@ begin
             sdram_din   => sdram_din,
             sdram_we    => sdram_we,
             sdram_rd    => sdram_rd,
-            sdram_dout  => sdram_dout,
+            sdram_dout  => sdram_dout, sdram_line => sdram_line,
             sdram_ready => sdram_ready,
 
             bin_loaded       => '1',
@@ -208,7 +209,7 @@ begin
             sdram_addr_mux  => sdram_addr,
             sdram_din_mux   => sdram_din,
             sdram_ready_mux => sdram_ready,
-            sdram_dout_mux  => sdram_dout
+            sdram_dout_mux  => sdram_dout, sdram_line_mux => sdram_line
         );
 
     -- ================= block-RAM write-bus probe (VHDL-2008 external names) =========

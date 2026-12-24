@@ -49,6 +49,7 @@ architecture sim of tb_sdram_perf is
     signal sdram_we    : std_logic;
     signal sdram_rd    : std_logic;
     signal sdram_dout  : std_logic_vector(7 downto 0);
+    signal sdram_line : std_logic_vector(31 downto 0);
     signal sdram_ready : std_logic;
 
     signal txd1, rts1, txd2, rts2               : std_logic;
@@ -62,6 +63,10 @@ architecture sim of tb_sdram_perf is
     signal p_addr : std_logic_vector(15 downto 0);
 
     signal result   : std_logic_vector(7 downto 0) := (others => '0');
+    signal p_busak, p_mem, p_sdr, p_in, p_sel : std_logic;
+    signal p_phys : std_logic_vector(27 downto 0);
+    signal p_din, p_dout : std_logic_vector(7 downto 0);
+    signal ck_reads, ck_errors, ck_hits : natural;
     signal sim_done : boolean := false;
 
     type file_t is file of character;
@@ -85,7 +90,7 @@ begin
             fpLED_serial => fpLED_serial,
             sdram_addr => sdram_addr, sdram_din => sdram_din,
             sdram_we => sdram_we, sdram_rd => sdram_rd,
-            sdram_dout => sdram_dout, sdram_ready => sdram_ready,
+            sdram_dout => sdram_dout, sdram_line => sdram_line, sdram_ready => sdram_ready,
             bin_loaded => '1', boot_to_blockram => '1',
             dl_bram_addr => dl_bram_addr, dl_bram_data => dl_bram_data,
             dl_bram_we => dl_bram_we
@@ -96,7 +101,7 @@ begin
             clk_sys => clk_sys, clk_ram => clk_ram,
             sdram_we_mux => sdram_we, sdram_rd_mux => sdram_rd,
             sdram_addr_mux => sdram_addr, sdram_din_mux => sdram_din,
-            sdram_ready_mux => sdram_ready, sdram_dout_mux => sdram_dout
+            sdram_ready_mux => sdram_ready, sdram_dout_mux => sdram_dout, sdram_line_mux => sdram_line
         );
 
     p_bram_addr <= << signal .tb_sdram_perf.dut.bram_address : std_logic_vector(15 downto 0) >>;
@@ -109,6 +114,18 @@ begin
     p_iorq      <= << signal .tb_sdram_perf.dut.n_IORQ       : std_logic >>;
     p_addr      <= << signal .tb_sdram_perf.dut.cpuAddress  : std_logic_vector(15 downto 0) >>;
     p_rst       <= << signal .tb_sdram_perf.dut.reset_n_internal : std_logic >>;
+
+    p_busak     <= << signal .tb_sdram_perf.dut.n_BUSAK : std_logic >>;
+    p_mem       <= << signal .tb_sdram_perf.dut.mmu_req_mem_out : std_logic >>;
+    p_sdr       <= << signal .tb_sdram_perf.dut.phys_in_sdram : std_logic >>;
+    p_sel       <= << signal .tb_sdram_perf.dut.cache_sel : std_logic >>;
+    p_phys      <= << signal .tb_sdram_perf.dut.mmu_phys_addr : std_logic_vector(27 downto 0) >>;
+    p_din       <= << signal .tb_sdram_perf.dut.cpuDataIn : std_logic_vector(7 downto 0) >>;
+    p_dout      <= << signal .tb_sdram_perf.dut.cpuDataOut : std_logic_vector(7 downto 0) >>;
+    p_in        <= p_mem and p_sdr;
+    chk : entity work.sdram_checker
+        port map (clk_sys, p_cen, p_wait_n, p_busak, p_in, p_rd, p_wr, p_phys, p_din, p_dout,
+                  sdram_we, sdram_addr, sdram_din, ck_reads, ck_errors, ck_hits, p_sel);
 
     -- sdClkCount has no initial value; seed it as tb_inir_race does.
     seed: process
@@ -222,7 +239,9 @@ begin
                 show("memory reads (incl. opcode fetches)", h_rd, w_rd);
                 show("memory writes", h_wr, w_wr);
                 show("I/O cycles", h_io, w_io);
-                if to_integer(unsigned(result)) = EXPECT_SUM then
+                report "SDRAM reads: " & integer'image(ck_reads) & ", from the cache: "
+                     & integer'image(ck_hits) & ", wrong bytes: " & integer'image(ck_errors);
+                if to_integer(unsigned(result)) = EXPECT_SUM and ck_errors = 0 then
                     report "checksum " & to_hstring(result) & " OK";
                 else
                     report "checksum " & to_hstring(result) & " WRONG, expected "

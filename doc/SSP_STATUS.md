@@ -882,6 +882,7 @@ make -C sim dl-path               # OSD ROM mount (R43, R-29), ~10 s
 make -C sim vdu                   # SSP video console + OSD entry (R44), ~10 s
 make -C sim terminal              # video terminal + ssp_vdu + serial ACIA (GHDL, R44), ~15 s
 make -C sim cpu-speed             # OSD CPU speed on the whole machine; 10 MHz for the SSP (GHDL), ~1.5 min
+make -C sim sdram-cache cache-sys # SDRAM cache: alone; whole machine, every CPU read checked (GHDL), ~1.5 min
 make -C sim direct-port           # MMU direct-access port at the three CPU speeds (GHDL), ~1.5 min
 # (make -C sim fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)

@@ -277,11 +277,29 @@ change at any time. Two kinds of T-state are five clocks (100 ns) long at every 
   starts a program through the reset vector, and while a read or write breakpoint is
   armed.
 
-Memory strobes get shorter with the T-state. SDRAM holds the CPU with `WAIT` for as
-long as a read takes, 180 to 200 ns: rarely one wait state at 10 MHz, one or two at
-16.7 MHz, three or four at 25 MHz, and a few more when the SDRAM is refreshing or still
-writing. Writes are completed in the background and seldom wait. Block RAM needs no
-wait states at any speed.
+Memory strobes get shorter with the T-state. A read that has to go to the SDRAM holds
+the CPU with `WAIT` until the data is there, about 200 ns: rarely one wait state at
+10 MHz, one or two at 16.7 MHz, three or four at 25 MHz, and a few more when the
+SDRAM is refreshing or still writing. Writes are completed in the background and
+seldom wait. Block RAM needs no wait states at any speed.
+
+#### SDRAM cache
+
+Above 10 MHz most SDRAM reads are answered without wait states by a cache in the FPGA
+(`Components/CACHE/sdram_cache.vhd`): 8 KB, direct-mapped, 2048 lines of 4 bytes, on
+physical addresses. So changing the MMU map never makes it wrong, and two logical
+addresses of the same byte always agree. Bytes whose physical addresses differ by a multiple of
+8 KB share a line and displace each other.
+
+- A read that misses fetches the whole line; the SDRAM delivers 4 bytes in the
+  time of one.
+- Every write goes to the SDRAM at once, and to the cache if the byte is there. The
+  SDRAM is never out of date.
+- Reads and writes through the MMU's direct-access port use it like any other.
+- While something other than the Z-80's bus writes to SDRAM (the SSP's physical
+  deposits, files loaded from the OSD), and during a reset, it is off. It then clears
+  itself, which takes 41 us, before it is used again.
+- At 10 MHz it is off: the SDRAM is fast enough there.
 
 The smallest divider is the constant `CPU_DIV_MIN` in `MicrocomputerZ80CPM.vhd`.
 `MrZ80.sdc` reads it from there for the timing constraints, so no speed may use a

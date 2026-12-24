@@ -107,6 +107,7 @@ entity MicrocomputerZ80CPM is
 		sdram_we		: out std_logic;
 		sdram_rd		: out std_logic;
 		sdram_dout		: in  std_logic_vector(7 downto 0);
+		sdram_line		: in  std_logic_vector(31 downto 0) := (others => '0');	-- the 4 bytes around it, byte 0 in 7:0
 		sdram_ready		: in  std_logic;
 
 		-- High when a .BIN boot image has been downloaded from the MiSTer
@@ -456,38 +457,44 @@ architecture struct of MicrocomputerZ80CPM is
 	signal phys_in_blockram			: std_logic;
 	signal phys_in_sdram			: std_logic;
 
-	-- SDRAM client FSM. The CPU is stalled via wait_n until the SDRAM
-	-- controller pulses `ready`. Read data comes straight from the CDC's
-	-- ram_byte register (sdram_dout) into the cpuDataIn mux.
-	type sdram_state_t is (S_IDLE, S_REQ, S_HOLD, S_DONE, S_WPOST, S_GAP);
+	-- SDRAM client (see "SDRAM CLIENT FSM" below): the state of the CPU's access.
+	type sdram_state_t is (S_IDLE, S_LOOK, S_MISS, S_REQ, S_HOLD, S_DONE, S_WHOLD);
 	signal sdram_state				: sdram_state_t := S_IDLE;
-	signal sdram_we_reg				: std_logic := '0';
-	signal sdram_rd_reg				: std_logic := '0';
 	signal sdram_wait_n				: std_logic := '1';
-	-- Address/data latched when a request is raised (held for the CDC).
-	signal sdram_addr_r				: std_logic_vector(26 downto 0) := (others => '0');
-	signal sdram_din_r				: std_logic_vector(7 downto 0) := (others => '0');
 	signal sdram_spec				: std_logic := '0';  -- current read is speculative
-	signal sdram_wdone				: std_logic := '0';  -- posted write completed
-	signal sdram_wgone				: std_logic := '0';  -- posted write's strobe gone
+	signal sdram_lk_addr			: std_logic_vector(26 downto 0) := (others => '0');  -- its address
 	signal sdram_cpu_acc			: std_logic;         -- CPU strobe cycle to SDRAM
 	signal sdram_spec_go			: std_logic;         -- T1 of an SDRAM memory read
-	signal sdram_match				: std_logic;         -- CPU reads sdram_addr_r
+	signal sdram_match				: std_logic;         -- CPU reads sdram_lk_addr
 	signal cpu_mrd_t1				: std_logic;         -- T80s MRD_T1
+	-- The request to the SDRAM controller. Address and data are latched when it is
+	-- raised and held for the clock-domain crossing.
+	signal sdram_we_reg				: std_logic := '0';
+	signal sdram_rd_reg				: std_logic := '0';
+	signal sdram_addr_r				: std_logic_vector(26 downto 0) := (others => '0');
+	signal sdram_din_r				: std_logic_vector(7 downto 0) := (others => '0');
+	signal sdram_free				: std_logic;         -- a request may be raised
+	-- Between two requests the level (sdram_we/rd) must stay low long enough for
+	-- the 2-FF synchroniser in the clk_ram domain (MrZ80.sv) to see it low, else
+	-- the next request is not seen as a new one and the controller deadlocks:
+	-- 2 clk are >= 3 clk_ram edges at 96.7 MHz; the synchroniser needs 2.
+	signal sdram_gap_cnt			: unsigned(1 downto 0) := (others => '0');
 	-- Combinational early release: high in the clk cycle in which the
 	-- completion pulse (sdram_ready) arrives in S_REQ for a confirmed read
 	-- (or a speculative read is confirmed in S_HOLD), one cycle before the
-	-- registered sdram_wait_n goes high (REQUIREMENTS.md 4.1).
+	-- registered sdram_wait_n goes high.
 	signal sdram_release			: std_logic;
-	-- Inter-request dead-time counter. After a transaction the request
-	-- strobe (sdram_we/rd) must stay low long enough for the request-level
-	-- 2-FF synchroniser in the 112 MHz clk_ram domain (MrZ80.sv) to
-	-- register the deassertion, otherwise a tightly-spaced following request
-	-- (e.g. consecutive M1 opcode fetches running out of SDRAM) is never
-	-- seen as a fresh rising edge and the controller deadlocks. clk_ram is
-	-- ~2.24x clk_sys, so 3 clk_sys cycles low guarantees >=2 clk_ram edges
-	-- see the strobe low. See S_GAP below.
-	signal sdram_gap_cnt			: unsigned(1 downto 0) := (others => '0');
+	-- Cache for SDRAM reads (Components/CACHE/sdram_cache.vhd)
+	signal cache_en					: std_logic;
+	signal cache_spd				: std_logic := '0';  -- CPU speed setting above 10 MHz
+	signal cache_on					: std_logic;
+	signal cache_hit				: std_logic;
+	signal cache_q					: std_logic_vector(7 downto 0);
+	signal cache_q_r				: std_logic_vector(7 downto 0) := (others => '0');
+	signal cache_sel				: std_logic := '0';  -- the read is answered by cache_q_r
+	signal cache_upd				: std_logic := '0';
+	signal cache_fill				: std_logic;
+	signal sdram_rdata				: std_logic_vector(7 downto 0);
 
 	-- M3 (R40): parked physical memory client borrows the SDRAM client port.
 	signal ph_c_addr				: std_logic_vector(26 downto 0);
@@ -1515,7 +1522,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  dazzlerDataOut      when (n_dazzlerCS = '0') else
                  mmu_dataOut         when (mmu_io_cs = '1' and cpuAddress(3 downto 0) /= "1100") else
                  internalRam1DataOut when (mmu_req_mem_out = '1' and phys_in_blockram = '1') else
-                 sdram_dout          when (mmu_req_mem_out = '1' and phys_in_sdram = '1') else
+                 sdram_rdata         when (mmu_req_mem_out = '1' and phys_in_sdram = '1') else
                  x"FF";
 
 -- ____________________________________________________________________________________
@@ -1523,61 +1530,69 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
 --
 -- Hands SDRAM accesses to sdram_z80_inst (MrZ80.sv: clk_sys <->
 -- clk_ram request/completion synchronisers + sdram_32r8w) and stalls the
--- Z-80 via WAIT_n only as long as needed (REQUIREMENTS.md item 4.1).
+-- Z-80 via WAIT_n only as long as needed. Two halves in one process:
+-- the request to the controller (sdram_we/rd_reg, sdram_free) and the CPU's
+-- access (sdram_state). They are separate so that the CPU can go on, and
+-- read from the cache, while a posted write is under way.
 --
 -- Reads:
---   * SPECULATIVE READ AT T1. The T80 loads A on the edge that starts T1
+--   * SPECULATIVE START AT T1. The T80 loads A on the edge that starts T1
 --     and only drives RD_n/MREQ_n low a full T-state later, at the end of
 --     T1; T80s' MRD_T1 output says, during T1, that this bus cycle will be
 --     a memory read (opcode fetch or memory read). When MRD_T1 = '1' and
---     A maps to SDRAM, S_IDLE starts the read immediately (sdram_spec =
---     '1'), so it completes before the T80 samples WAIT_n at the end of T2
---     and costs no wait state. When RD_n then falls, the access is checked
+--     A maps to SDRAM, S_IDLE starts the read (sdram_spec = '1').
+--     When RD_n then falls, the access is checked
 --     (sdram_match: memory read of exactly the latched physical address);
 --     only then is the CPU released. A mismatch (not expected to happen:
 --     A and the MMU mapping cannot change between T1 and T2) holds the CPU
---     and redoes the access normally, from the strobe (S_HOLD -> S_GAP ->
---     S_IDLE).
+--     and redoes the access normally, from the strobe.
 --   * Strobe-triggered read (fallback; I/O reads of the MMU direct-access
 --     port +12, which the MMU promotes to a memory access only once IORQ_n
 --     is low, and reads that the FSM was too busy to start in T1): started
---     on the first clk after RD_n falls; costs one wait state.
+--     on the first clk after RD_n falls.
 --   * The CPU is released combinationally (sdram_release) in the clk cycle
 --     the completion pulse sdram_ready arrives, then by the registered
 --     sdram_wait_n.
 -- Writes (POSTED):
 --   * On the first clk after WR_n falls, the physical address and data are
 --     latched (sdram_addr_r / sdram_din_r) and the request raised WITHOUT
---     stalling the CPU (S_WPOST); the write completes in the background.
---   * Any SDRAM access the CPU starts while the write is still in flight
---     (or during the following dead time) is held off with WAIT_n until
---     the FSM is idle again, and then started normally, so SDRAM accesses
---     stay strictly ordered (a read after a write to the same address sees
---     the new data).
+--     stalling the CPU; the write completes in the background.
+--   * An access that needs the controller while a write is still in flight (or
+--     during the dead time after it) is held off with WAIT_n until
+--     sdram_free, so SDRAM accesses stay strictly ordered (a read after a
+--     write to the same address sees the new data).
 --
--- State graph:
---   S_IDLE : on a CPU SDRAM write strobe -> post it (S_WPOST); on a CPU
---            SDRAM read strobe -> strobe-triggered read (S_REQ); else on
---            MRD_T1 with an SDRAM address -> speculative read (S_REQ).
+-- Cache (Components/CACHE/sdram_cache.vhd), used when the CPU speed is set above 10 MHz:
+--   * A read is first looked up (S_LOOK, one clk). A hit answers it without
+--     the controller and without a wait state, also while a write is in flight. A
+--     miss goes to the controller, which delivers a whole line (sdram_line).
+--   * A write goes to SDRAM and, if it hits, to the cache in the clk
+--     after it is posted (cache_upd); the next look-up is at least one clk later.
+--   * Other writers: OSD downloads (CPU in reset), ext_busrq (an
+--     OSD file written while the CPU is parked) and the SSP's physical client. While one
+--     of them may write, cache_en is low; the cache then clears itself
+--     before it is used again. The SSP's bus engine takes the CPU's place on the
+--     bus and is treated like the CPU.
+--   * At 10 MHz every read starts in T1 without a look-up and gets by with
+--     no wait state, except when it meets a refresh or a write in flight.
+--
+-- State graph (the CPU's access):
+--   S_IDLE : on a CPU SDRAM write strobe -> post it (S_WHOLD) as soon as
+--            sdram_free; on a CPU SDRAM read strobe or, before it, on
+--            MRD_T1 with an SDRAM address -> S_LOOK, or with the cache off
+--            -> S_REQ as soon as sdram_free.
+--   S_LOOK : hit -> S_HOLD; miss -> S_REQ, or S_MISS until sdram_free.
 --   S_REQ  : read in flight, CPU held (WAIT_n only matters at the end of
 --            T2). On sdram_ready: release the CPU and go to S_DONE if the
 --            access is confirmed (non-speculative, or sdram_match), else
 --            S_HOLD.
---   S_HOLD : speculative data ready but the CPU's strobe does not (yet)
+--   S_HOLD : data there but the CPU's strobe does not (yet)
 --            match. On match release -> S_DONE; once T1 is over without a
---            match -> S_GAP (redo/abandon; the CPU stays held if it is
+--            match -> S_IDLE (redo/abandon; the CPU stays held if it is
 --            accessing SDRAM).
---   S_DONE : CPU released; wait for it to drop RD_n/WR_n -> S_GAP.
---   S_WPOST: posted write in flight. Once it completes, count the dead
---            time (as S_GAP does); go to S_IDLE when that has elapsed AND
---            the CPU's write strobe has gone.
---   S_GAP  : inter-request dead time (3 clk). The request level must be
---            low for >= 2 clk_ram edges between requests or the request-
---            level synchroniser in MrZ80.sv merges two requests into
---            one and the controller never re-triggers (the original "code
---            hangs as soon as it runs from SDRAM" bug). Never delays the
---            CPU for back-to-back reads (the next strobe is >= 1 T-state
---            away).
+--   S_DONE : CPU released; wait for it to drop RD_n/WR_n -> S_IDLE.
+--   S_WHOLD: write posted; wait for the CPU to drop WR_n -> S_IDLE (which
+--            would post it again).
 --
 -- M1 / REFRESH HAZARD (why exits and triggers key off RD/WR, not MREQ):
 --   On an M1 opcode fetch the T80 asserts MREQ in T2 (data phase, with RD)
@@ -1613,12 +1628,10 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
 --   write lets the CPU move on and the MMU direct-access pointer
 --   post-increments.
 --
--- TIMING (sim/tb_sdram_perf.vhd, sdram_cdc_fake at 96.667 MHz; E = the
---   cpu_cen edge that ends T1): a speculative read is requested at E-80 ns
---   and sdram_ready arrives at about E+60..80, before the WAIT_n sample at
---   E+100: no wait state. A strobe-triggered read is requested at E+20 and
---   released for the E+200 sample: one wait state. A posted write costs
---   no wait state unless another SDRAM access follows within ~2 T-states.
+-- TIMING at 25 MHz (2 clk per T-state; edge 0 starts T1): the look-up is read at
+--   edge 1, a hit is known and latched at edge 2, RD_n falls after edge 2 and the
+--   T80 samples WAIT_n and the data at edge 4. A miss raises its request
+--   at edge 2 and takes 180-200 ns from there.
 --
 -- SDRAM is phys_addr(27) = '0'; the block RAM page (bit 27 set) never
 -- reaches the SDRAM controller, so the low 27 bits are the SDRAM address.
@@ -1636,8 +1649,8 @@ sdram_din  <= ph_c_din  when ph_borrow = '1' else sdram_din_r;
 sdram_we   <= ph_c_we   when ph_borrow = '1' else sdram_we_reg;
 sdram_rd   <= ph_c_rd   when ph_borrow = '1' else sdram_rd_reg;
 
-ph_prim_idle <= '1' when sdram_state = S_IDLE and ext_busrq = '0' else '0';
-ext_grant <= '1' when ext_busrq = '1' and n_BUSAK = '0' and sdram_state = S_IDLE and
+ph_prim_idle <= '1' when sdram_state = S_IDLE and sdram_free = '1' and ext_busrq = '0' else '0';
+ext_grant <= '1' when ext_busrq = '1' and n_BUSAK = '0' and sdram_state = S_IDLE and sdram_free = '1' and
                       ph_borrow = '0' and ssp_eng_own = '0' else '0';
 -- parked: BusAck given, the request still asserted, and the cycle engine not
 -- holding the bus (the bridge serialises physical ops against engine cycles)
@@ -1672,64 +1685,120 @@ sdram_cpu_acc <= '1' when mmu_req_mem_out = '1' and phys_in_sdram = '1' and
 -- so this uses the frame mapping; the I/O direct-access port can only be
 -- recognised once IORQ_n is low and is never speculated).
 sdram_spec_go <= cpu_mrd_t1 and phys_in_sdram;
--- The CPU is reading exactly the speculatively read physical address.
+-- The CPU is reading exactly the address that was looked up or read.
 sdram_match <= '1' when mmu_req_mem_out = '1' and mmu_req_read = '1' and
                         phys_in_sdram = '1' and
-                        mmu_phys_addr(26 downto 0) = sdram_addr_r else '0';
+                        mmu_phys_addr(26 downto 0) = sdram_lk_addr else '0';
+
+sdram_free <= '1' when sdram_we_reg = '0' and sdram_rd_reg = '0' and sdram_gap_cnt = 0 else '0';
+
+-- Nothing but the CPU's own cycles (or the SSP engine's in their place)
+-- may change SDRAM while the cache is on.
+cache_en <= '1' when N_RESET = '1' and cache_spd = '1' and ext_busrq = '0' and
+                     (ph_borrow = '0' or ph_c_we = '0') else '0';
+cache_fill  <= '1' when sdram_state = S_REQ and sdram_ready = '1' else '0';
+sdram_rdata <= cache_q_r when cache_sel = '1' else sdram_dout;
+
+cache : entity work.sdram_cache
+port map (
+	clk       => clk,
+	enable    => cache_en,
+	active    => cache_on,
+	rd_addr   => mmu_phys_addr(26 downto 0),
+	lk_addr   => sdram_lk_addr,
+	hit       => cache_hit,
+	q         => cache_q,
+	upd       => cache_upd,
+	upd_data  => sdram_din_r,
+	fill      => cache_fill,
+	fill_data => sdram_line
+);
 
 sdram_fsm: process(clk)
-	-- S_IDLE behaviour: start whatever SDRAM access the CPU needs, else
-	-- stay (or become) idle. Also used directly at the end of S_WPOST so an
-	-- access following a posted write is not delayed by an extra S_IDLE
-	-- cycle.
-	procedure idle_or_start is
+	procedure start_read(addr : in std_logic_vector(26 downto 0)) is
 	begin
-		sdram_we_reg <= '0';
-		sdram_rd_reg <= '0';
-		sdram_wait_n <= '1';
-		sdram_spec   <= '0';
-		sdram_wdone  <= '0';
-		sdram_wgone  <= '0';
-		sdram_state  <= S_IDLE;
-		if sdram_cpu_acc = '1' then
-			sdram_addr_r <= mmu_phys_addr(26 downto 0);
-			sdram_din_r  <= cpuDataOut;
-			if mmu_req_write = '1' then
-				-- posted write: the CPU is not stalled
-				sdram_we_reg <= '1';
-				sdram_state  <= S_WPOST;
-			else
-				sdram_rd_reg <= '1';
-				sdram_wait_n <= '0';
-				sdram_state  <= S_REQ;
-			end if;
-		elsif sdram_spec_go = '1' then
-			sdram_addr_r <= mmu_phys_addr(26 downto 0);
-			sdram_rd_reg <= '1';
-			sdram_wait_n <= '0';
-			sdram_spec   <= '1';
-			sdram_state  <= S_REQ;
-		end if;
+		sdram_addr_r <= addr;
+		sdram_rd_reg <= '1';
+		sdram_state  <= S_REQ;
 	end procedure;
 begin
 	if rising_edge(clk) then
+		if cpu_div = CPU_DIV_10MHZ then
+			cache_spd <= '0';
+		else
+			cache_spd <= '1';
+		end if;
+		cache_upd <= '0';
+
 		if N_RESET = '0' then
 			sdram_state   <= S_IDLE;
 			sdram_we_reg  <= '0';
 			sdram_rd_reg  <= '0';
 			sdram_wait_n  <= '1';
 			sdram_spec    <= '0';
-			sdram_wdone   <= '0';
-			sdram_wgone   <= '0';
+			cache_sel     <= '0';
 			sdram_gap_cnt <= (others => '0');
 		else
+			-- the request to the controller: up until it completes, then dead time
+			if sdram_we_reg = '1' or sdram_rd_reg = '1' then
+				if sdram_ready = '1' then
+					sdram_we_reg  <= '0';
+					sdram_rd_reg  <= '0';
+					sdram_gap_cnt <= "01";
+				end if;
+			elsif sdram_gap_cnt /= 0 then
+				sdram_gap_cnt <= sdram_gap_cnt - 1;
+			end if;
+
+			-- the CPU's access
 			case sdram_state is
 				when S_IDLE =>
-					idle_or_start;
+					sdram_wait_n <= '1';
+					if sdram_cpu_acc = '1' and mmu_req_write = '1' then
+						if sdram_free = '1' then
+							-- posted write: the CPU is not stalled
+							sdram_addr_r  <= mmu_phys_addr(26 downto 0);
+							sdram_lk_addr <= mmu_phys_addr(26 downto 0);
+							sdram_din_r   <= cpuDataOut;
+							sdram_we_reg  <= '1';
+							cache_upd     <= '1';
+							sdram_state   <= S_WHOLD;
+						else
+							sdram_wait_n <= '0';
+						end if;
+					elsif sdram_cpu_acc = '1' or sdram_spec_go = '1' then
+						sdram_lk_addr <= mmu_phys_addr(26 downto 0);
+						sdram_spec    <= not sdram_cpu_acc;
+						cache_sel     <= '0';
+						if cache_on = '1' then
+							sdram_wait_n <= '0';
+							sdram_state  <= S_LOOK;
+						elsif sdram_free = '1' then
+							sdram_wait_n <= '0';
+							start_read(mmu_phys_addr(26 downto 0));
+						else
+							sdram_wait_n <= not sdram_cpu_acc;
+						end if;
+					end if;
+
+				when S_LOOK =>
+					if cache_hit = '1' then
+						cache_q_r   <= cache_q;
+						cache_sel   <= '1';
+						sdram_state <= S_HOLD;
+					elsif sdram_free = '1' then
+						start_read(sdram_lk_addr);
+					else
+						sdram_state <= S_MISS;
+					end if;
+
+				when S_MISS =>
+					if sdram_free = '1' then
+						start_read(sdram_lk_addr);
+					end if;
 
 				when S_REQ =>
 					if sdram_ready = '1' then
-						sdram_rd_reg <= '0';
 						if sdram_spec = '0' or sdram_match = '1' then
 							sdram_wait_n <= '1';
 							sdram_state  <= S_DONE;
@@ -1746,70 +1815,25 @@ begin
 						-- T1 is over and the CPU is not reading what was
 						-- fetched: drop it and let S_IDLE start whatever the
 						-- CPU is really doing (held meanwhile if it is an
-						-- SDRAM access; see S_GAP).
+						-- SDRAM access).
 						-- synthesis translate_off
 						report "SDRAM FSM: speculative read not confirmed, redoing access"
 							severity warning;
 						-- synthesis translate_on
 						sdram_wait_n  <= not sdram_cpu_acc;
-						sdram_gap_cnt <= "10";
-						sdram_state   <= S_GAP;
+						sdram_state   <= S_IDLE;
 					end if;
 
 				when S_DONE =>
 					sdram_wait_n <= '1';
 					if mmu_req_read = '0' and mmu_req_write = '0' then
-						sdram_gap_cnt <= "10";        -- 3 clk_sys cycles of dead time
-						sdram_state   <= S_GAP;
-					end if;
-
-				when S_WPOST =>
-					-- The request level drops when the write completes; the
-					-- inter-request dead time is counted from there (in this
-					-- state, not in S_GAP), so that an opcode fetch right
-					-- after the write can still be read speculatively.
-					if sdram_wdone = '0' then
-						if sdram_ready = '1' then
-							sdram_we_reg  <= '0';
-							sdram_wdone   <= '1';
-							-- 2 clk_sys cycles of dead time (>= 3 clk_ram edges
-							-- at 96.7 MHz; the synchroniser needs 2), counted
-							-- from the request level dropping.
-							sdram_gap_cnt <= "01";
-						end if;
-					elsif sdram_gap_cnt /= 0 then
-						sdram_gap_cnt <= sdram_gap_cnt - 1;
-					end if;
-					if mmu_req_write = '0' then
-						sdram_wgone <= '1';
-					end if;
-					-- Hold off any NEW SDRAM access (one that starts after
-					-- the posted write's own strobe has gone).
-					if sdram_wgone = '1' and sdram_cpu_acc = '1' then
-						sdram_wait_n <= '0';
-					else
-						sdram_wait_n <= '1';
-					end if;
-					-- Done once the write has completed, the dead time has
-					-- elapsed and the CPU's write strobe has gone (else
-					-- S_IDLE would post the same write again).
-					if sdram_wdone = '1' and sdram_gap_cnt = 0 and
-					   (sdram_wgone = '1' or mmu_req_write = '0') then
-						idle_or_start;
-					end if;
-
-				when S_GAP =>
-					-- Request strobes held low for the dead time. Any CPU
-					-- SDRAM bus cycle seen here is a new one (the previous
-					-- one's strobe has gone, or it is the access being
-					-- redone after S_HOLD): hold it until S_IDLE starts it.
-					sdram_we_reg <= '0';
-					sdram_rd_reg <= '0';
-					sdram_wait_n <= not sdram_cpu_acc;
-					if sdram_gap_cnt = 0 then
 						sdram_state <= S_IDLE;
-					else
-						sdram_gap_cnt <= sdram_gap_cnt - 1;
+					end if;
+
+				when S_WHOLD =>
+					sdram_wait_n <= '1';
+					if mmu_req_write = '0' then
+						sdram_state <= S_IDLE;
 					end if;
 			end case;
 		end if;

@@ -37,7 +37,7 @@ FILES=(
     Components/Z80/T80_MCode.vhd
     Components/Z80/T80.vhd
     Components/Z80/T80s.vhd
-    Components/MMU/MMU.vhd
+    Components/MMU/MMU.vhd Components/CACHE/sdram_cache.vhd
     sim/behav_ram_rom.vhd
     sim/behav_vt_core.vhd
     Components/VT220/vt_acia.vhd
@@ -57,7 +57,7 @@ FILES=(
     ssp/rtl/ssp_tramp.vhd ssp/rtl/ssp_bp.vhd ssp/rtl/ssp_mem_client.vhd Components/DAZZLER/dazzler.vhd
     sim/MrZ80_PSG_stub.vhd
     sim/MicrocomputerZ80CPM_sim.vhd
-    sim/sdram_cdc_fake.vhd
+    sim/sdram_cdc_fake.vhd sim/sdram_checker.vhd
     sim/tb_sdram_perf.vhd
 )
 

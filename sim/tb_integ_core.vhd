@@ -97,6 +97,7 @@ architecture sim of tb_integ_core is
     signal sdram_we    : std_logic;
     signal sdram_rd    : std_logic;
     signal sdram_dout  : std_logic_vector(7 downto 0);
+    signal sdram_line : std_logic_vector(31 downto 0);
     signal sdram_ready : std_logic;
 
     signal txd1, rts1, txd2, rts2 : std_logic;
@@ -172,7 +173,7 @@ begin
             sdCS => sdCS, sdMOSI => sdMOSI, sdMISO => '1', sdSCLK => sdSCLK,
             driveLED => driveLED, fpLED_serial => fpLED_serial,
             sdram_addr => sdram_addr, sdram_din => sdram_din, sdram_we => sdram_we,
-            sdram_rd => sdram_rd, sdram_dout => sdram_dout, sdram_ready => sdram_ready,
+            sdram_rd => sdram_rd, sdram_dout => sdram_dout, sdram_line => sdram_line, sdram_ready => sdram_ready,
             bin_loaded => '1', boot_to_blockram => '1',
             dl_bram_addr => dl_bram_addr, dl_bram_data => dl_bram_data,
             dl_bram_we => dl_bram_we,
@@ -193,7 +194,7 @@ begin
         port map (clk_sys => clk_sys, clk_ram => clk_ram,
                   sdram_we_mux => sdram_we, sdram_rd_mux => sdram_rd,
                   sdram_addr_mux => sdram_addr, sdram_din_mux => sdram_din,
-                  sdram_ready_mux => sdram_ready, sdram_dout_mux => sdram_dout);
+                  sdram_ready_mux => sdram_ready, sdram_dout_mux => sdram_dout, sdram_line_mux => sdram_line);
 
     -- probes
     g_addr   <= << signal .tb_integ_core.dut.cpuAddress  : std_logic_vector(15 downto 0) >>;

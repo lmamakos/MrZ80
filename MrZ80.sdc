@@ -110,7 +110,9 @@ set_false_path -from $t80_regs -to [get_registers "$core|Transparent_Capture_Cha
 set_false_path -to [get_registers {emu:emu|req_sync[0]}]
 set_false_path -to [get_registers {emu:emu|ram_addr[*] emu:emu|ram_din[*] emu:emu|ram_rnw}]
 set_false_path -from $clk_ram -to [get_registers {emu:emu|done_sync[0]}]
-set_false_path -from [get_registers {emu:emu|ram_byte[*]}] -to $clk_sys
+# ram_line (cache lines): its second word is written one clk_ram cycle after the
+# toggle, still more than a clk_sys period before it is sampled.
+set_false_path -from [get_registers {emu:emu|ram_byte[*] emu:emu|ram_line[*]}] -to $clk_sys
 
 # SDRAM controller init: sdram_init_reset (the synchronised framework RESET)
 # is registered in clk_sys (sdram_init_reset_r) and crosses into clk_ram through
