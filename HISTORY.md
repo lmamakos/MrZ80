@@ -5535,4 +5535,4 @@ and keeps the speed it reports, its delay routines and the timeouts of the disk 
 - The ROMs of three other platforms (RCZ80, SBC, SCZ180) are the same, byte for byte, with and
   without the changes.
 
-Not yet tested on the board.
+Confirmed on the board (owner, 2026-12-24).
