@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- tb_vt_display.vhd -- the two terminals and vt_display together: sends the bytes in
--- SCRIPT (one number per line; from 256 they are for the SSP monitor's screen), then
+-- SCRIPT (one number per line; from 256 they are for the SSP monitor's screen, 512 is
+-- Shift Page Up for the terminal shown), then
 -- writes the next whole frame to DUMP as tb_vt_picture does.  The Dazzler is a plain
 -- colour, indicator n has level 17 n, and 5 and 14 are not assigned.  Checked by
 -- test_picture.py.  To save time, the terminals' clocks stop after the script, until the
@@ -41,13 +42,17 @@ architecture sim of tb_vt_display is
     signal row : std_logic_vector(4 downto 0);
     signal z_cell, s_cell : std_logic_vector(39 downto 0);
     signal z_base, s_base : std_logic_vector(14 downto 0);
-    signal z_disp, s_disp : std_logic_vector(23 downto 0);
+    signal z_disp, s_disp : std_logic_vector(29 downto 0);
     signal z_title, s_title : std_logic_vector(17 downto 0);
     signal ind_sel : std_logic_vector(3 downto 0);
     signal ind_level : std_logic_vector(7 downto 0);
     signal ind_used : std_logic;
+    signal key : std_logic_vector(16 downto 0) := (others => '0');
+    signal z_key : std_logic;
     signal done : boolean := false;
 begin
+    z_key <= key(16) and not SSP_SHOW;
+
     process         -- all three from one process, to change together
         variable z, s : boolean := true;
     begin
@@ -78,20 +83,21 @@ begin
             cfg_vt220 => '0', cfg_bsdel => '0', cfg_title => TITLE_ON,
             tx_valid => z_valid, tx_data => tx_data, tx_ready => z_ready,
             rx_valid => open, rx_data => open, rx_take => '0', rx_flush => '0',
-            k_valid => '0', k_kind => "000", k_code => x"00", k_shift => '0',
+            k_valid => z_key, k_kind => key(15 downto 13), k_code => key(12 downto 5), k_shift => key(4),
             k_alt => '0', k_ctrl => '0', k_num => '0', k_repeat => '0', bell => open,
             r_req => z_req, r_addr => unsigned(addr), r_cell => z_cell, r_row => unsigned(row),
             std_logic_vector(r_base) => z_base(12 downto 0), r_size => z_base(14 downto 13),
             d_wide => z_disp(0), std_logic_vector(d_rows) => z_disp(5 downto 1),
             std_logic_vector(d_cx) => z_disp(13 downto 6), std_logic_vector(d_cy) => z_disp(18 downto 14),
             d_cursor => z_disp(19), d_blink => z_disp(20), d_shape => z_disp(22 downto 21),
-            d_reverse => z_disp(23), title => z_title);
+            d_reverse => z_disp(23), std_logic_vector(d_view) => z_disp(29 downto 24),
+            title => z_title);
     monitor : entity work.ssp_vdu
         port map (
             clk => s_clk, n_reset => n_reset, show => SSP_SHOW,
             tx_valid => s_valid, tx_data => tx_data, tx_ready => s_ready,
             rx_valid => open, rx_data => open, rx_take => '0', bsdel => '0', bell => open,
-            key => (others => '0'), r_req => s_req, r_addr => addr, r_cell => s_cell,
+            key => key, r_req => s_req, r_addr => addr, r_cell => s_cell,
             r_row => row, r_base => s_base, disp => s_disp, title => s_title);
     d : entity work.vt_display
         generic map (START_LINE => 400)     -- nothing is checked before the next frame
@@ -121,13 +127,15 @@ begin
             read(li, n);
             tx_data <= std_logic_vector(to_unsigned(n mod 256, 8));
             z_valid <= bit_if(n < 256);
-            s_valid <= bit_if(n >= 256);
+            s_valid <= bit_if(n >= 256 and n < 512);
+            if n = 512 then key <= '1' & "101" & x"05" & "10000"; end if;
             loop
                 wait until rising_edge(clk);
-                exit when (n < 256 and z_ready = '1') or (n >= 256 and s_ready = '1');
+                exit when n = 512 or (n < 256 and z_ready = '1') or (n >= 256 and s_ready = '1');
             end loop;
             wait until falling_edge(clk);
-            z_valid <= '0'; s_valid <= '0';
+            z_valid <= '0'; s_valid <= '0'; key <= (others => '0');
+            if n = 512 then for i in 0 to 30 loop wait until falling_edge(clk); end loop; end if;
         end loop;
         assert unsigned(vpos) < 580 report "script ends too late" severity failure;
         for i in 0 to 20000 loop            -- what the last byte started

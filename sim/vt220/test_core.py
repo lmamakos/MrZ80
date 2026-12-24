@@ -35,7 +35,8 @@ FULL = ''.join('\x1b[%d;1H%d' % (r, r) for r in range(1, 26))      # row numbers
 
 # name, stream, expectations: rows {n: text} (glyphs shown as Unicode), cur (row, col), out bytes,
 # attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)],
-# then (new cfg, more stream): the OSD is changed after the first stream and keys, ...
+# then (new cfg, more stream): the OSD is changed after the first stream and keys, ...,
+# steps [bytes or key, ...]: what follows after that; view: lines scrolled back
 CASES = [
     # ---- what the old terminal got wrong (section 13)
     ('hide cursor', 'a\x1b[?25lb', dict(rows={1: 'ab'}, show=0)),
@@ -312,8 +313,11 @@ K = [
     ('cursor', '', [(CURSOR, 'A'), (CURSOR, 'H')], b'\x1b[A\x1b[H'),
     ('cursor, DECCKM', '\x1b[?1h', [(CURSOR, 'A'), (CURSOR, 'F')], b'\x1bOA\x1bOF'),
     ('cursor, modified', '\x1b[?1h', [(CURSOR, 'C', 'c'), (CURSOR, 'D', 'sac')], b'\x1b[1;5C\x1b[1;8D'),
-    ('editing keys', '', [(TILDE, 2), (TILDE, 5), (TILDE, 24), (TILDE, 5, 's')],
-     b'\x1b[2~\x1b[5~\x1b[24~\x1b[5;2~'),
+    ('editing keys', '', [(TILDE, 2), (TILDE, 5), (TILDE, 24), (TILDE, 5, 'c'), (TILDE, 3, 's')],
+     b'\x1b[2~\x1b[5~\x1b[24~\x1b[5;5~\x1b[3;2~'),
+    ('scrollback keys are not sent', '', [(TILDE, 5, 's'), (TILDE, 6, 's'), (CURSOR, 'A', 's'), (CURSOR, 'B', 's'),
+                                          (PAD, '9', 's'), (PAD, '2', 's'), (CURSOR, 'C', 's')], b'\x1b[1;2C'),
+    ('other modifiers are', '', [(TILDE, 5, 'sa'), (CURSOR, 'A', 'sc')], b'\x1b[5;4~\x1b[1;6A'),
     ('F1-F4', '', [(PF, 'P'), (PF, 'S', 'a')], b'\x1bOP\x1b[1;3S'),
     ('keypad, Num Lock', '', [(PAD, '7', 'n'), (PAD, '.', 'n'), (PAD, 13, 'n')], b'7.\r'),
     ('keypad, no Num Lock', '', [(PAD, c) for c in '0123456789.+'],
@@ -330,9 +334,48 @@ for name, stream, keys, out in K:
 CASES.append(('key: Backspace from the OSD', '', dict(
     cfg=(0, 0, 0, 1), keys=[(BS, 0), (CHAR, 127)], out=b'\x7f\x7f', model=False)))
 
+# ---- scrollback (17)
+PGUP, PGDN, UP, DOWN = (TILDE, 5, 's'), (TILDE, 6, 's'), (CURSOR, 'A', 's'), (CURSOR, 'B', 's')
+LINES = lambda a, b: ''.join('\r\n%d' % i for i in range(a, b))
+SB = [
+    ('nothing there', 'ab', dict(steps=[PGUP, UP], view=0, show=1, rows={1: 'ab'})),
+    ('a line', '1' + LINES(2, 31), dict(steps=[UP], view=1, show=0, rows={1: '5', 2: '6', 25: '29'})),
+    ('half screens', '1' + LINES(2, 101), dict(steps=[PGUP, PGUP, DOWN], view=23, rows={1: '53', 25: '77'})),
+    ('to the oldest line', '1' + LINES(2, 31), dict(steps=[PGUP], view=5, rows={1: '1', 25: '25'})),
+    ('48 lines', '1' + LINES(2, 201), dict(steps=[PGUP] * 6, view=48, rows={1: '128', 25: '152'})),
+    ('and back', '1' + LINES(2, 201), dict(steps=[PGUP] * 6 + [PGDN] * 5, view=0, show=1, rows={1: '176', 25: '200'})),
+    ('output does not move the view', '1' + LINES(2, 61), dict(
+        steps=[PGUP, LINES(61, 81)], view=32, rows={1: '24', 25: '48'})),
+    ('until the line is the oldest', '1' + LINES(2, 61), dict(steps=[PGUP, LINES(61, 121)], view=48, rows={1: '48'})),
+    ('a key ends it', '1' + LINES(2, 61), dict(steps=[PGUP, (CHAR, 'q')], view=0, show=1, out=b'q', rows={1: '36'})),
+    ('output on the live screen', '1' + LINES(2, 41), dict(steps=[UP, '\x1b[1;1HXYZ'], view=1, rows={1: '15', 2: 'XYZ'})),
+    ('CSI 3 J', '1' + LINES(2, 61), dict(steps=[PGUP, '\x1b[3J', PGUP, LINES(61, 64), PGUP], view=3, rows={1: '36'})),
+    ('CSI 2 J and FF keep it', '1' + LINES(2, 31), dict(steps=['\x1b[2J\x0c', PGUP], view=5, rows={1: '1', 6: ''})),
+    ('RIS', '1' + LINES(2, 61), dict(steps=['\x1bc', PGUP], view=0, rows={1: ''})),
+    ('SU', FULL, dict(steps=['\x1b[3S', PGUP], view=3, rows={1: '1', 4: '4', 25: '25'})),
+    ('DL and SD do not count', FULL, dict(steps=['\x1b[H\x1b[3M\x1b[2T\x1b[L', PGUP], view=0)),
+    ('region from the top', FULL + '\x1b[1;20r\x1b[20H', dict(steps=['\n\n', PGUP], view=2, rows={1: '1', 2: '2', 3: '3'})),
+    ('region further down', FULL + '\x1b[2;20r\x1b[20H', dict(steps=['\n\n', PGUP], view=0)),
+    ('colours and sizes', '\x1b[1;31;44mred\x1b[m\r\n\x1b#6wide\r\n\x1b#3top\r\n\x1b#4top' + LINES(5, 40), dict(
+        steps=[PGUP, UP, UP, UP], view=14, rows={1: '\x72ed', 2: 'wide'}, sizes={1: 0, 2: 1, 3: 2, 4: 3, 5: 0},
+        attr={(1, 1): (1, 4, 'bold')})),
+    ('a row used again is single-size', '\x1b#6wide' + LINES(2, 200), dict(sizes={r: 0 for r in range(1, 26)})),
+]
+SB_WIDE = [
+    ('alternate page', '1' + LINES(2, 61) + '\x1b[?1049h', dict(steps=[LINES(1, 40), PGUP], view=0)),
+    ('alternate page leaves it alone', '1' + LINES(2, 61), dict(
+        steps=[PGUP, '\x1b[?1049h' + LINES(1, 40) + '\x1b[?1049l', PGUP], view=12, rows={1: '24'})),
+    ('8 lines of 132', '\x1b[?3h1' + LINES(2, 101), dict(steps=[PGUP], view=8, rows={1: '68', 25: '92'}, limit=10**6)),
+    ('a new size clears it', '1' + LINES(2, 61), dict(then=((0, 1, 0, 0), ''), steps=[PGUP], view=0)),
+    ('27 rows', '1' + LINES(2, 201), dict(cfg=(0, 2, 0, 0), steps=[PGUP] * 5, view=48, rows={1: '126', 27: '152'})),
+]
+SCROLLBACK = [('scrollback: ' + n, s, w) for n, s, w in SB]
+CASES += SCROLLBACK + [('scrollback: ' + n, s, w) for n, s, w in SB_WIDE]
+
 SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then', 'title', 'dazzler'} & set(c[2])
              and '\x1b[?3h' not in c[1] and not set('\x0e\x0f') & set(c[1])
-             and not any('\x1b' + e in c[1] for e in '()*+NO%n') and 'page' not in c[0] and '47' not in c[0]]
+             and not any('\x1b' + e in c[1] for e in '()*+NO%n') and 'page' not in c[0] and '47' not in c[0]
+             or c in SCROLLBACK]
 SSP_CASES += [
     ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
     ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
@@ -393,6 +436,25 @@ def random_stream(rng, n):
     return b''.join(out)
 
 
+def random_steps(rng):
+    """lines, keys that move the view, a few control sequences"""
+    out = []
+    for _ in range(rng.randrange(8, 40)):
+        k = rng.random()
+        if k < .45:
+            out.append(b''.join(b'\x1b[%dm%d %s\r\n' % (rng.randrange(30, 48), rng.randrange(10**6), b'x' * rng.randrange(90))
+                                for _ in range(rng.randrange(1, 30))))
+        elif k < .85:
+            out.append(rng.choice([PGUP, PGUP, UP, PGDN, DOWN]))
+        elif k < .95:
+            out.append(rng.choice([b'\x1b[5S', b'\x1b[2;9r', b'\x1b[1;20r\x1b[20H', b'\x1b[r\x1b[25H', b'\x1b#6wide\r\n', b'\x1b[2J',
+                                   b'\x1b[H\x1b[2M', b'\x1b[4T', b'\x1bM', b'\x1b[?47h', b'\x1b[?47l', b'\x1b[?47l', b'\x1b[99S',
+                                   b'\x1b[3J']))
+        else:
+            out.append((CHAR, rng.randrange(97, 123)))
+    return out
+
+
 # ---- running ----------------------------------------------------------------------
 
 def run(work, name, cases, ssp=False):
@@ -416,6 +478,13 @@ def run(work, name, cases, ssp=False):
                 last = want['then'][0]
                 f.write('c %d %d %d %d %d\n' % (*last, 0)[:5])
                 f.writelines('b %d\n' % b for b in want['then'][1].encode('latin-1'))
+            for step in want.get('steps', []):
+                if isinstance(step, tuple):
+                    kind, code, mods = (*step, '')[:3]
+                    f.write('k %d %d %d %d %d %d %d\n' % (kind, ord(code) if isinstance(code, str) else code,
+                                                         *(c in mods for c in 'sacnr')))
+                else:
+                    f.writelines('b %d\n' % b for b in (step.encode('latin-1') if isinstance(step, str) else step))
             f.write('d\n')
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
                         '-gSSP=' + str(ssp).lower(), '--assert-level=failure', '--ieee-asserts=disable'],
@@ -425,7 +494,7 @@ def run(work, name, cases, ssp=False):
     lines = iter(open(dump).read().split('\n'))
     bad, slowest = [], 0
     for title, stream, want in cases:
-        cols, rows, x, y, show, blink, shape, rev, clocks, bells = map(int, next(lines).split()[1:])
+        cols, rows, x, y, show, blink, shape, rev, clocks, bells, view = map(int, next(lines).split()[1:])
         scr = [next(lines).split() for _ in range(rows)]
         sizes = [int(row[0]) for row in scr]
         scr = [[int(c, 16) for c in row[1:]] for row in scr]
@@ -446,7 +515,7 @@ def run(work, name, cases, ssp=False):
         for r_, s in want.get('sizes', {}).items():
             check('size of row %d' % r_, sizes[r_ - 1], s)
         got = dict(cur=(y + 1, x + 1), out=out, size=(cols, rows), show=show, blink=blink,
-                   shape=shape, rev=rev, bells=bells)
+                   shape=shape, rev=rev, bells=bells, view=view)
         for key in got:
             if key in want:
                 check(key, got[key], want[key])
@@ -465,6 +534,11 @@ def run(work, name, cases, ssp=False):
             if 'then' in want:
                 m.configure(*want['then'][0])
                 m.feed(want['then'][1].encode('latin-1'))
+            for step in want.get('steps', []):
+                if isinstance(step, tuple):
+                    m.key(*step)
+                else:
+                    m.feed(step.encode('latin-1') if isinstance(step, str) else step)
             # section 4: 100 us, or 200 us when both pages are cleared; REP takes a
             # character time per repeat
             if clocks > 5000 and not m.resized and b'b' not in stream:
@@ -472,21 +546,25 @@ def run(work, name, cases, ssp=False):
             check('size (model)', (cols, rows), (m.cols, m.rows))
             check('cursor (model)', (x, y), (m.x, m.y))
             check('modes (model)', (show, blink, shape, rev),
-                  (int(m.show), int(m.blink), m.shape, int(m.rev)))
+                  (int(m.show and not m.view), int(m.blink), m.shape, int(m.rev)))
+            check('view (model)', view, m.view)
             check('replies (model)', out, bytes(m.out))
             for key, t, name, have in zip(('title', 'dazzler'), titles,
                                           ('SSP Monitor',) * 2 if ssp else ('Z-80 Terminal', 'Dazzler'),
                                           (m.titles[0],) * 2 if ssp else m.titles):
+                if view:
+                    have = list(b'Scrolled back %2d line%s' % (view, b's' * (view > 1)))
                 have = [32] + (have or list(name.encode()))
                 check(key + ' (model)', t, have + [32] * (80 - len(have)))
-            check('line sizes (model)', sizes, [r_.size for r_ in m.scr])
+            shown = m.shown
+            check('line sizes (model)', sizes, [r_.size for r_ in shown])
             if (cols, rows) == (m.cols, m.rows):
                 diff = [(r_ + 1, c_ + 1) for r_ in range(rows) for c_ in range(cols)
-                        if scr[r_][c_] != m.scr[r_][c_]]
+                        if scr[r_][c_] != shown[r_][c_]]
                 if diff:
                     r_, c_ = diff[0]
                     errs.append('%d cells differ from the model, first %d;%d: %010x, expected %010x'
-                                % (len(diff), r_, c_, scr[r_ - 1][c_ - 1], m.scr[r_ - 1][c_ - 1]))
+                                % (len(diff), r_, c_, scr[r_ - 1][c_ - 1], shown[r_ - 1][c_ - 1]))
         bad += ['%s / %s: %s' % (name, title, e) for e in errs]
         if errs and stream and title.startswith('random'):
             open(os.path.join(work, title.replace(' ', '_') + '.bin'), 'wb').write(stream)
@@ -506,10 +584,15 @@ def main():
         rng = random.Random(seed)
         rnd.append(('random %d' % seed, random_stream(rng, rng.randrange(1, 60)),
                     dict(cfg=(rng.randrange(2), rng.randrange(3), rng.randrange(2), 0, rng.randrange(2)))))
+    back = []
+    for seed in range(seeds):
+        rng = random.Random(10000 + seed)
+        back.append(('scrollback %d' % seed, random_stream(rng, rng.randrange(1, 10)) if seed % 3 == 0 else b'',
+                     dict(cfg=(rng.randrange(2), rng.randrange(3), 0, 0, rng.randrange(2)), steps=random_steps(rng))))
     directed = raw(CASES)
     jobs = [('directed0', directed[::2], False), ('directed1', directed[1::2], False),
-            ('ssp', raw(SSP_CASES) + rnd[:seeds // 6], True),
-            ('random0', rnd[::2], False), ('random1', rnd[1::2], False)]
+            ('ssp', raw(SSP_CASES) + rnd[:seeds // 6] + back[:seeds // 3], True),
+            ('random0', rnd[::2], False), ('random1', rnd[1::2], False), ('back', back, False)]
     if '--only' in sys.argv:
         jobs = [j for j in jobs if j[0].startswith(sys.argv[sys.argv.index('--only') + 1])]
     failed = False

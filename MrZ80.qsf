@@ -324,6 +324,7 @@ set_global_assignment -name VHDL_FILE Components/MMU/MMU.vhd
 set_global_assignment -name VHDL_FILE Components/CACHE/sdram_cache.vhd
 set_global_assignment -name VHDL_FILE Components/DAZZLER/dazzler.vhd
 set_global_assignment -name VHDL_FILE Components/TIMER/BenchTimer.vhd
+set_global_assignment -name VHDL_FILE Components/TIMER/PerfCounters.vhd
 set_global_assignment -name VHDL_FILE Components/TIMER/IntervalTimer.vhd
 set_global_assignment -name VHDL_FILE Components/RTC/ds12887.vhd
 # Dual YM2149 PSG sound (I/O $50/$51, $68/$60): MrZ80 wrapper + the subset of

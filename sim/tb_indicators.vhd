@@ -164,7 +164,7 @@ begin
 
     report_proc: process
         type want_t is array (0 to 15) of natural range 0 to 2;     -- dark, lit, not assigned
-        constant WANT : want_t := (1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 2, 2, 2, 2, 2);
+        constant WANT : want_t := (1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 2, 2, 2, 2);
         variable v : natural;
     begin
         wait until sim_done for 5 ms;

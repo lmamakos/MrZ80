@@ -418,11 +418,13 @@ architecture rtl of FrontPanel_Subsystem is
     signal curve_addr : unsigned(7 downto 0) := (others => '0');
     signal curve_q    : unsigned(8 downto 0) := (others => '0');
 
-    -- Indicators: the chain position each shows (at first, 0..7 the first
-    -- eight positions, bit 7 leftmost, and 8..15 nothing) and its level.
+    -- Indicators: the chain position each shows and its level. At first, 0..7 are the
+    -- first eight positions, bit 7 leftmost; 11..8, left to right, the cache's read hits,
+    -- read misses, write hits and write misses (300..303); 12..15 nothing.
     type ind_map_t is array (0 to 15) of unsigned(9 downto 0);
     constant IND_MAP_INIT : ind_map_t := (
         "0000000111", "0000000110", "0000000101", "0000000100", "0000000011", "0000000010", "0000000001", "0000000000",
+        "0100101111", "0100101110", "0100101101", "0100101100",
         others => (others => '1'));
     signal ind_map     : ind_map_t := IND_MAP_INIT;
     type ind_lvl_t is array (0 to 15) of unsigned(7 downto 0);

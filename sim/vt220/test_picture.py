@@ -62,7 +62,7 @@ def expected(m, def_fg, phase):
     fonts = FONTS[w]
     x0, y0 = (960 - w * m.cols) // 2, (540 - 20 * m.rows) // 2
     img = [[(0, 0, 0)] * 960 for _ in range(540)]
-    for r, row in enumerate(m.scr):
+    for r, row in enumerate(m.shown):
         zoom = 2 if row.size else 1
         for c, cell in enumerate(row[:m.cols // zoom]):
             flag = lambda b: bool(cell >> b & 1)
@@ -73,7 +73,7 @@ def expected(m, def_fg, phase):
             fg, bg = PALETTE[fg], PALETTE[bg]
             if flag(29):
                 fg = tuple(v // 2 for v in fg)
-            cursor = m.show and (r, c) == (m.y, m.x) and (phase or not m.blink)
+            cursor = m.show and not m.view and (r, c) == (m.y, m.x) and (phase or not m.blink)
             if flag(34) ^ m.rev ^ (cursor and m.shape == 1):
                 fg, bg = bg, fg
             for line in range(20):
@@ -144,6 +144,10 @@ DISPLAY = [
     ('titledz', 1, 1, 0, TITLES + b'hidden', b''),
     ('titlessp', 2, 1, 0, TITLES + b'hidden', b'monitor'),
     ('titlessp2', 2, 1, 0, b'', b'\x1b]0;Paused\x1b\\monitor'),
+    # Shift Page Up, on both screens
+    ('back', 0, 1, 0, TITLES + SAMPLER + b'\r\n\x1b#6wide' * 20 + b'\x1b[33m\r\nend', b'', 1),
+    ('backssp', 2, 1, 0, b'', b''.join(b'\r\n%d' % i for i in range(30)), 1),
+    ('backoff', 0, 0, 0, SAMPLER + b'\r\n1' * 20, b'', 2),
     ('notitle', 0, 0, 2, TITLES + SAMPLER, b''),
     ('notitledz', 1, 0, 0, TITLES, b''),
 ]
@@ -172,10 +176,10 @@ def lamp_errors(got):
 
 
 def display_scene(args):
-    work, (name, page, on, rows, z80, ssp) = args
+    work, (name, page, on, rows, z80, ssp, *back) = args
     path = os.path.join(work, 'picture_' + name)
     with open(path + '.in', 'w') as f:
-        f.writelines('%d\n' % b for b in list(z80) + [256 + b for b in ssp])
+        f.writelines('%d\n' % b for b in list(z80) + [256 + b for b in ssp] + [512] * sum(back))
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_display',
                         '-gSCRIPT=' + path + '.in', '-gDUMP=' + path + '.out', '-gPAGE=%d' % page,
                         '-gTITLE=%d' % on, '-gROWS=%d' % rows, '--assert-level=failure', '--ieee-asserts=disable'],
@@ -193,6 +197,8 @@ def display_scene(args):
         m.reset()
         m.feed(stream)
     m = models[page == 2]
+    for _ in range(sum(back)):
+        m.key(5, 5, 's')
     if page == 1:
         want = [[DAZZLER] * 960 for _ in range(540)]
     else:
@@ -203,6 +209,8 @@ def display_scene(args):
             want = (blank[:20] + want[top:top + 20 * m.rows] + blank)[:540]
     if on:
         text = (models[0].titles + models[1].titles[:1])[page]
+        if page != 1 and m.view:
+            text = list(b'Scrolled back %2d line%s' % (m.view, b's' * (m.view > 1)))
         text = text or list((b'Z-80 Terminal', b'Dazzler', b'SSP Monitor')[page])
         cells = ([32] + text + [32] * 80)[:80]
         for y in range(20):

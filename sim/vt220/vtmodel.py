@@ -79,6 +79,7 @@ class Model:
         self.resized = True
         if self.fixed:
             cols, rows = 80, 25
+        self.hist, self.view = [], 0        # scrollback, and how far the view is back
         if rows == 27 and self.titled:
             rows = 26
         self.cols, self.rows = cols, rows
@@ -103,6 +104,11 @@ class Model:
     @property
     def scr(self):
         return self.pages[self.page]
+
+    @property
+    def shown(self):
+        """the lines on the screen: scr, or what it was before"""
+        return (self.hist[len(self.hist) - self.view:] + self.scr)[:self.rows]
 
     def blank(self, glyph=32):
         return glyph | self.attr & (0xFF << 18 | 1 << 27) | 1 << 26
@@ -142,17 +148,22 @@ class Model:
             self.y = max(0, min(y, self.rows - 1))
         self.wrap = False
 
-    def scroll(self, top, bot, n):
-        """n > 0: up"""
+    def scroll(self, top, bot, n, save=False):
+        """n > 0: up.  save: lines off the top of the main page go to the scrollback"""
         rows = self.scr[top:bot + 1]
         k = min(abs(n), len(rows))
+        if save and n > 0 and top == 0 and self.page == 0:
+            most = 48 if self.cols == 80 else 8
+            self.hist = (self.hist + rows[:k])[-most:]
+            if self.view:
+                self.view = min(self.view + k, most)
         new = [self.blank_row() for _ in range(k)]
         self.scr[top:bot + 1] = rows[k:] + new if n > 0 else new + rows[:len(rows) - k]
 
     def index(self):
         self.wrap = False
         if self.y == self.bot:
-            self.scroll(self.top, self.bot, 1)
+            self.scroll(self.top, self.bot, 1, True)
         elif self.y < self.rows - 1:
             self.y += 1
 
@@ -218,6 +229,17 @@ class Model:
         self.at(s[0], s[1])
         _, _, self.wrap, self.org, self.attr, g, self.gl, self.gr = s
         self.g, self.ss = g[:], 0
+
+    # ---- keyboard: the keys that move the view, and characters -------------------
+    def key(self, kind, code, mods=''):
+        code = ord(code) if isinstance(code, str) else code
+        step = {(5, 5): self.rows // 2, (5, 6): -(self.rows // 2), (4, 65): 1, (4, 66): -1}.get((kind, code))
+        if mods == 's' and step:
+            self.view = max(0, min(self.view + step, len(self.hist))) if self.page == 0 else 0
+        else:
+            self.view = 0
+            assert kind == 0 and not mods
+            self.send([code])
 
     # ---- replies ----------------------------------------------------------------
     def send(self, data):
@@ -549,13 +571,15 @@ class Model:
                 self.top, self.bot = top - 1, bot - 1
                 self.home()
         elif c == 'S':
-            self.scroll(self.top, self.bot, n)
+            self.scroll(self.top, self.bot, n, True)
         elif c == 'T':
             self.scroll(self.top, self.bot, -n)
         elif c in 'LM':
             if self.top <= self.y <= self.bot:
                 self.scroll(self.y, self.bot, -n if c == 'L' else n)
                 self.at(0)
+        elif c == 'J' and p[0] == 3:
+            self.hist, self.view = [], 0
         elif c == 'J' and p[0] < 3:
             if p[0] == 2 and not self.vt:
                 self.home()
@@ -656,6 +680,8 @@ class Model:
             if m == 1047 and not on and self.page:
                 self.erase_display(0, self.cols * self.rows - 1)
             self.page = int(on)
+            if on:
+                self.view = 0
             if m == 1049 and on:
                 self.erase_display(0, self.cols * self.rows - 1)
             if m == 1049 and not on:

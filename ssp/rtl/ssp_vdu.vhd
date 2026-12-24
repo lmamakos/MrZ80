@@ -38,7 +38,7 @@ entity ssp_vdu is
         r_cell   : out std_logic_vector(39 downto 0);
         r_row    : in  std_logic_vector(4 downto 0);
         r_base   : out std_logic_vector(14 downto 0);
-        disp     : out std_logic_vector(23 downto 0);
+        disp     : out std_logic_vector(29 downto 0);
         title    : out std_logic_vector(17 downto 0)    -- to vt_title
     );
 end entity ssp_vdu;
@@ -65,6 +65,6 @@ begin
         std_logic_vector(d_cx) => disp(13 downto 6),
         std_logic_vector(d_cy) => disp(18 downto 14),
         d_cursor => disp(19), d_blink => disp(20), d_shape => disp(22 downto 21),
-        d_reverse => disp(23), title => title
+        d_reverse => disp(23), std_logic_vector(d_view) => disp(29 downto 24), title => title
     );
 end architecture rtl;

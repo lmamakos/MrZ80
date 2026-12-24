@@ -32,7 +32,7 @@ for f in sim/sim_compat_pkg.vhd \
          Components/FRONTPANEL/FP_RAM_Store.vhd \
          Components/FRONTPANEL/FP_Duty_Sampler.vhd \
          Components/FRONTPANEL/FrontPanel_Subsystem.vhd \
-         Components/TIMER/BenchTimer.vhd \
+         Components/TIMER/BenchTimer.vhd Components/TIMER/PerfCounters.vhd \
          Components/TIMER/IntervalTimer.vhd \
          "$MUX" ssp/rtl/ssp_tramp.vhd ssp/rtl/ssp_bp.vhd ssp/rtl/ssp_mem_client.vhd Components/DAZZLER/dazzler.vhd \
          sim/MrZ80_PSG_stub.vhd \

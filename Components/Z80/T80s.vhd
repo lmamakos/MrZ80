@@ -152,6 +152,9 @@ architecture rtl of T80s is
 
 begin
 
+	MC <= MCycle;
+	TS <= TState;
+
 	MRD_T1 <= '1' when TState = "001" and
 	                   ((MCycle = "001" and IntCycle_n = '1') or
 	                    (MCycle /= "001" and NoRead = '0' and Write = '0' and IORQ = '0'))

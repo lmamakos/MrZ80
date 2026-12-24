@@ -21,6 +21,10 @@
 --
 -- A row of the screen is found through the row map (rmap), so scrolling moves
 -- map entries and not cells.  A map entry also holds the row's size.
+--
+-- Scrollback (17): a line that leaves the top of the main page goes into the ring
+-- hist, again as a map entry; the row of cells that the ring's oldest entry had becomes
+-- the new line.  Shift with Page Up, Page Down and the cursor keys moves the view.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -32,8 +36,10 @@ entity vt_core is
         COLS_MAX   : natural := 132;
         ROWS_MAX   : natural := 27;
         PAGES      : natural := 2;
-        FIXED_SIZE : boolean := false     -- 80x25, whatever the host asks for, and
+        FIXED_SIZE : boolean := false;    -- 80x25, whatever the host asks for, and
                                           -- no character sets or UTF-8
+        HIST       : natural := 48;       -- lines of scrollback, up to 48, ...
+        HIST_WIDE  : natural := 8         -- ... and with 132 columns
     );
     port (
         clk       : in  std_logic;
@@ -77,6 +83,7 @@ entity vt_core is
         d_blink   : out std_logic;                      -- cursor blinks
         d_shape   : out std_logic_vector(1 downto 0);   -- 0 underline, 1 block, 2 bar
         d_reverse : out std_logic;                      -- DECSCNM
+        d_view    : out unsigned(5 downto 0);           -- scrolled back by so many lines
         -- titles, to vt_title (which describes the format)
         title     : out std_logic_vector(17 downto 0)
     );
@@ -94,7 +101,17 @@ architecture rtl of vt_core is
     constant K_PAD    : std_logic_vector(2 downto 0) := "111"; -- code = character
 
     -- ---- memories ----------------------------------------------------------
-    constant CELLS : natural := COLS_MAX * ROWS_MAX * PAGES;
+    -- A row of cells is 80 or COLS_MAX long, as the screen is wide, so 80 columns
+    -- leave more rows for the scrollback.
+    constant SCREENS : natural := ROWS_MAX * PAGES;
+    function max_cells return natural is
+    begin
+        if FIXED_SIZE or 80 * (SCREENS + HIST) > COLS_MAX * (SCREENS + HIST_WIDE) then
+            return 80 * (SCREENS + HIST);
+        end if;
+        return COLS_MAX * (SCREENS + HIST_WIDE);
+    end function;
+    constant CELLS : natural := max_cells;
     type cells_t is array (0 to CELLS-1) of std_logic_vector(39 downto 0);
     signal store : cells_t;
     attribute ramstyle  : string;
@@ -108,18 +125,40 @@ architecture rtl of vt_core is
     signal waddr   : unsigned(12 downto 0) := (others => '0');
     signal wdata   : std_logic_vector(39 downto 0) := (others => '0');
 
-    -- page & logical row -> size, physical row
-    type rmap_t is array (0 to 63) of unsigned(7 downto 0);
+    -- page & logical row -> size (8:7), physical row
+    type rmap_t is array (0 to 63) of unsigned(8 downto 0);
     signal rmap    : rmap_t := (others => (others => '0'));
     signal er      : unsigned(4 downto 0) := (others => '0');  -- row the executor works on
-    signal er_map  : unsigned(7 downto 0);
-    signal cy_map  : unsigned(7 downto 0);
+    signal er_map  : unsigned(8 downto 0);
+    signal cy_map  : unsigned(8 downto 0);
     signal ebase, cbase, rbase : unsigned(12 downto 0) := (others => '0');
-    signal r_map   : unsigned(7 downto 0) := (others => '0');
+    signal r_map   : unsigned(8 downto 0) := (others => '0');
 
-    function row_base(p : unsigned(5 downto 0)) return unsigned is
+    -- The scrollback: the h_max entries before h_next, the newest last, always own a
+    -- row of cells each; the newest h_count of them hold a line.
+    signal hist_m  : rmap_t;
+    attribute ramstyle of hist_m : signal is "MLAB, no_rw_check";
+    signal h_we    : std_logic := '0';
+    signal h_waddr : unsigned(5 downto 0) := (others => '0');
+    signal h_wdata : unsigned(8 downto 0) := (others => '0');
+    signal h_next  : unsigned(5 downto 0) := (others => '0');
+    signal h_max   : unsigned(5 downto 0) := to_unsigned(HIST, 6);
+    signal h_count : unsigned(5 downto 0) := (others => '0');
+    signal h_old   : unsigned(8 downto 0) := (others => '0');   -- the oldest entry
+    signal h_push  : std_logic := '0';                          -- this scroll saves lines
+    signal view    : unsigned(5 downto 0) := (others => '0');   -- lines scrolled back
+    signal v_first : unsigned(5 downto 0) := (others => '0');   -- entry on the screen's first row
+    signal r_hist  : unsigned(8 downto 0) := (others => '0');
+    signal r_inh   : std_logic := '0';                          -- r_row shows a line of it
+
+    signal wide    : std_logic := '0';
+
+    function row_base(p : unsigned(6 downto 0); w : std_logic) return unsigned is
     begin
-        return resize(p * to_unsigned(COLS_MAX, 8), 13);
+        if w = '1' and not FIXED_SIZE then
+            return resize(p * to_unsigned(COLS_MAX, 8), 13);
+        end if;
+        return resize(p * to_unsigned(80, 7), 13);
     end function;
 
     -- ---- terminal state ----------------------------------------------------
@@ -129,7 +168,6 @@ architecture rtl of vt_core is
     -- default colours, nothing else
     constant ATTR_DEFAULT : attr_t := (26 => '1', 27 => '1', others => '0');
 
-    signal wide    : std_logic := '0';
     signal last_c  : col_t := 79;           -- last column
     signal last_cy : col_t;                 -- the same for the cursor's row
     signal last_r  : row_t := 24;           -- last row
@@ -244,7 +282,7 @@ architecture rtl of vt_core is
     signal cfg_cap  : std_logic;                -- the title line came or went: 26 or 27 rows
     signal new_wide : std_logic := '0';
     signal new_rows : unsigned(4 downto 0) := to_unsigned(25, 5);
-    signal mp       : natural range 0 to 1 := 0;
+    signal mp       : natural range 0 to 2 := 0;    -- page, then the scrollback
     signal wipe     : unsigned(12 downto 0) := (others => '0');
 
     signal f_row, f_erow : row_t := 0;
@@ -255,7 +293,7 @@ architecture rtl of vt_core is
     signal s_top, s_bot : row_t := 0;
     signal s_up     : std_logic := '0';
     signal s_n      : natural range 0 to 31 := 0;
-    signal s_tmp    : unsigned(5 downto 0) := (others => '0');
+    signal s_tmp    : unsigned(8 downto 0) := (others => '0');
     signal c_src, c_dst : integer range -1 to COLS_MAX := 0;
     signal c_n      : natural range 0 to COLS_MAX := 0;     -- cells still to read
     signal c_up     : std_logic := '0';
@@ -361,7 +399,8 @@ architecture rtl of vt_core is
         return t;
     end function;
 begin
-    assert COLS_MAX * ROWS_MAX * PAGES <= 8192 and PAGES <= 2 and ROWS_MAX <= 27
+    assert CELLS <= 8192 and PAGES <= 2 and ROWS_MAX <= 27 and HIST <= 48 and HIST_WIDE <= HIST
+        and HIST_WIDE > 0
         report "vt_core: size not supported" severity failure;
 
     -- ---- memories ----------------------------------------------------------
@@ -388,18 +427,37 @@ begin
 
     er_map <= rmap(to_integer(page & er));
     cy_map <= rmap(to_integer(page & to_unsigned(cy, 5)));
-    last_cy <= last_c when cy_map(7 downto 6) = "00" else last_c / 2;
+    last_cy <= last_c when cy_map(8 downto 7) = "00" else last_c / 2;
     process (clk)
+        variable y : unsigned(5 downto 0);
+        variable m : unsigned(8 downto 0);
     begin
         if rising_edge(clk) then
-            ebase <= row_base(er_map(5 downto 0));
-            cbase <= row_base(cy_map(5 downto 0));
-            r_map  <= rmap(to_integer(page & r_row));
-            rbase  <= row_base(r_map(5 downto 0));
-            r_size <= std_logic_vector(r_map(7 downto 6));
+            ebase <= row_base(er_map(6 downto 0), wide);
+            cbase <= row_base(cy_map(6 downto 0), wide);
+            v_first <= h_next - view;
+            y := ('0' & r_row) - view;
+            r_map  <= rmap(to_integer(page & y(4 downto 0)));
+            r_hist <= hist_m(to_integer(v_first + r_row));
+            r_inh  <= '0';
+            if r_row < view then r_inh <= '1'; end if;
+            if r_inh = '1' then m := r_hist; else m := r_map; end if;
+            rbase  <= row_base(m(6 downto 0), wide);
+            r_size <= std_logic_vector(m(8 downto 7));
         end if;
     end process;
     r_base <= rbase;
+    d_view <= view;
+
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            if h_we = '1' then
+                hist_m(to_integer(h_waddr)) <= h_wdata;
+            end if;
+            h_old <= hist_m(to_integer(h_next - h_max));
+        end if;
+    end process;
 
     -- reads by the executor; the renderer comes first
     rd_x  <= ebase + to_unsigned(f_col, 8) when st = S_FILL3
@@ -434,7 +492,7 @@ begin
     d_rows    <= to_unsigned(last_r + 1, 5);
     d_cx      <= to_unsigned(cx, 8);
     d_cy      <= to_unsigned(cy, 5);
-    d_cursor  <= m_cshow;
+    d_cursor  <= m_cshow when view = 0 else '0';
     d_blink   <= m_cblink;
     d_shape   <= shape;
     d_reverse <= m_rev;
@@ -545,6 +603,7 @@ begin
         begin
             s_top <= t; s_bot <= bo; s_up <= up;
             s_n <= least(a, bo - t + 1);
+            h_push <= '0';
             f_sel <= '0';
             ret_scroll <= after_that;
             st <= S_SCROLL;
@@ -716,6 +775,7 @@ begin
             end if;
         end procedure;
 
+        variable vw, step : unsigned(5 downto 0);           -- the new view
         variable ch  : character;
         variable num : natural range 0 to 255;
         variable kk  : std_logic_vector(2 downto 0);
@@ -726,6 +786,8 @@ begin
             bell  <= '0';
             title <= (others => '0');
             we    <= '0';
+            h_we  <= '0';
+            vw    := view;
             if page = '1' then cur := 1; else cur := 0; end if;
 
             -- a blank in the current background colour (6.4)
@@ -792,21 +854,34 @@ begin
                 f_glyph <= to_unsigned(32, 10);
                 er <= (others => '0'); mp <= 0;
                 wipe <= (others => '0');
+                h_next <= (others => '0'); h_count <= (others => '0'); vw := (others => '0');
+                h_max <= to_unsigned(HIST, 6);
+                if new_wide = '1' and not FIXED_SIZE then h_max <= to_unsigned(HIST_WIDE, 6); end if;
                 st <= S_MAP;
 
             when S_MAP =>
-                rmap(mp * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 8);
-                if er = ROWS_MAX-1 then
-                    er <= (others => '0');
-                    if mp = PAGES-1 then st <= S_WIPE; else mp <= 1; end if;
-                else
-                    er <= er + 1;
+                if mp /= 2 then
+                    rmap((mp mod 2) * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 9);
+                    if er = ROWS_MAX-1 then
+                        er <= (others => '0');
+                        if mp = PAGES-1 then mp <= 2; else mp <= 1; end if;
+                    else
+                        er <= er + 1;
+                    end if;
+                else                            -- the rows that are left, to the scrollback
+                    h_count <= h_count + 1;
+                    h_we <= '1'; h_waddr <= h_count - h_max;
+                    h_wdata <= resize(h_count, 9) + SCREENS;
+                    if h_count = h_max - 1 then
+                        h_count <= (others => '0');
+                        st <= S_WIPE;
+                    end if;
                 end if;
 
             when S_WIPE =>
                 we <= '1'; waddr <= wipe; wdata <= blank;
                 wipe <= wipe + 1;
-                if wipe = CELLS-1 then st <= ret_size; end if;
+                if wipe = COLS_MAX * SCREENS - 1 then st <= ret_size; end if;
 
             -- ---- the parser (6.1) ----------------------------------------------
             when S_IDLE =>
@@ -1138,7 +1213,7 @@ begin
                         when "110"  => sz := "01";
                         when others => sz := "00";
                     end case;
-                    rmap(to_integer(page & to_unsigned(cy, 5))) <= sz & cy_map(5 downto 0);
+                    rmap(to_integer(page & to_unsigned(cy, 5))) <= sz & cy_map(6 downto 0);
                     if sz /= "00" then          -- the right half is lost
                         erase(cy, last_c / 2 + 1, cy, last_c, S_IDLE);
                     end if;
@@ -1252,6 +1327,7 @@ begin
                                 if m_org = '1' then cy <= r; else cy <= 0; end if;
                             end if;
                         when x"53" => scroll(top, bot, '1', n, S_IDLE);     -- S  SU
+                                      h_push <= '1';
                         when x"54" => scroll(top, bot, '0', n, S_IDLE);     -- T  SD
                         when x"4C" | x"4D" =>                               -- L M  IL DL
                             if cy >= top and cy <= bot then
@@ -1266,6 +1342,8 @@ begin
                             elsif p(0) = 2 then
                                 if prof = '0' then home; end if;
                                 erase_display(0, 0, last_r, last_c, S_IDLE);
+                            elsif p(0) = 3 then                 -- the scrollback only
+                                h_count <= (others => '0'); vw := (others => '0');
                             end if;
                         when x"4B" =>                                       -- K  EL
                             if p(0) = 0 then erase(cy, cx, cy, last_c, S_IDLE);
@@ -1386,6 +1464,7 @@ begin
                 wrap <= '0';
                 if cy = bot then
                     s_top <= top; s_bot <= bot; s_up <= '1'; s_n <= 1;
+                    h_push <= '1';
                     st <= S_SCROLL;
                 else
                     if cy /= last_r then cy <= cy + 1; end if;
@@ -1409,7 +1488,7 @@ begin
                 st <= S_FILL2;
                 if f_whole = '1' and f_sel = '0' and f_col = 0
                    and (f_row /= f_erow or f_ecol = last_c) then
-                    rmap(to_integer(page & er)) <= "00" & er_map(5 downto 0);
+                    rmap(to_integer(page & er)) <= "00" & er_map(6 downto 0);
                 end if;
             when S_FILL2 => st <= S_FILL3;
             when S_FILL3 =>
@@ -1440,7 +1519,7 @@ begin
                     st <= S_ROT0;
                 end if;
             when S_ROT0 =>
-                s_tmp <= er_map(5 downto 0);
+                s_tmp <= er_map;
                 if s_top = s_bot then
                     st <= S_ROTEND;
                 else
@@ -1456,7 +1535,17 @@ begin
                     if er = s_top then st <= S_ROTEND; else er <= er - 1; end if;
                 end if;
             when S_ROTEND =>                    -- er is the exposed row
-                rmap(to_integer(page & er)) <= "00" & s_tmp;
+                if h_push = '1' and s_top = 0 and page = '0' then
+                    -- off the top of the main page: into the scrollback
+                    rmap(to_integer(page & er)) <= "00" & h_old(6 downto 0);
+                    h_we <= '1'; h_waddr <= h_next; h_wdata <= s_tmp;
+                    h_next <= h_next + 1;
+                    if h_count /= h_max then h_count <= h_count + 1; end if;
+                    -- what is looked at stays where it is, until it is the oldest line
+                    if view /= 0 and view /= h_max then vw := view + 1; end if;
+                else
+                    rmap(to_integer(page & er)) <= "00" & s_tmp(6 downto 0);
+                end if;
                 f_row <= to_integer(er); f_erow <= to_integer(er);
                 f_col <= 0; f_ecol <= last_c;
                 f_whole <= '0';
@@ -1753,6 +1842,22 @@ begin
                                             and kp_kind = K_PAD and kp_num = '0') then
                         o_st <= O_ESC;
                     end if;
+                    -- the view: half a screen or a line, not sent; other keys end it
+                    if kp_mod = "001" and ((kk = K_TILDE and (kc = x"05" or kc = x"06"))
+                                           or (kk = K_CURSOR and (kc = x"41" or kc = x"42"))) then
+                        o_st <= O_IDLE;
+                        step := to_unsigned(1, 6);
+                        if kk = K_TILDE then step := to_unsigned((last_r + 1) / 2, 6); end if;
+                        if kc = x"05" or kc = x"41" then
+                            if h_count - view < step then vw := h_count; else vw := vw + step; end if;
+                        elsif vw < step then
+                            vw := (others => '0');
+                        else
+                            vw := vw - step;
+                        end if;
+                    else
+                        vw := (others => '0');
+                    end if;
                 end if;
 
             when O_ESC =>
@@ -1808,7 +1913,11 @@ begin
                 o_st <= O_IDLE; kp <= '0'; q_req <= '0';
             end if;
 
+            if page = '1' then vw := (others => '0'); end if;   -- no scrollback there
+            view <= vw;
+
             if rst_q(1) = '0' then
+                view <= (others => '0');
                 st <= S_RIS; ps <= P_GROUND;
                 rd_q <= '0';
                 rx_rp <= (others => '0'); rx_wp <= (others => '0');

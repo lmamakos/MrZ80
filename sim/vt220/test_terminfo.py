@@ -19,11 +19,11 @@ KEYS = {'kbs': (BS, 0), 'kdch1': (CHAR, 0x7F), 'kcbt': (TAB, 0, 's'), 'kent': (P
         'kcuu1': (CURSOR, 'A'), 'kcud1': (CURSOR, 'B'), 'kcuf1': (CURSOR, 'C'), 'kcub1': (CURSOR, 'D'),
         'khome': (CURSOR, 'H'), 'kend': (CURSOR, 'F'),
         'kich1': (TILDE, 2), 'kpp': (TILDE, 5), 'knp': (TILDE, 6),
-        'kIC': (TILDE, 2, 's'), 'kPRV': (TILDE, 5, 's'), 'kNXT': (TILDE, 6, 's'),
+        'kIC': (TILDE, 2, 's'),
         'kPRV5': (TILDE, 5, 'c'), 'kNXT5': (TILDE, 6, 'c')}
-for names, mod in ((('kri', 'kind', 'kRIT', 'kLFT', 'kHOM', 'kEND'), 's'), (('kUP', 'kDN'), 's'),
+for names, mod in (((None, None, 'kRIT', 'kLFT', 'kHOM', 'kEND'), 's'),
                    (('kUP5', 'kDN5', 'kRIT5', 'kLFT5', 'kHOM5', 'kEND5'), 'c')):
-    KEYS.update({n: (CURSOR, c, mod) for n, c in zip(names, 'ABCDHF')})
+    KEYS.update({n: (CURSOR, c, mod) for n, c in zip(names, 'ABCDHF') if n})
 for i, k in enumerate(FN):
     KEYS['kf%d' % (i + 1)] = k
     KEYS['kf%d' % (i + 13)] = k + ('s',)

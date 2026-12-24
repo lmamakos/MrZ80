@@ -44,7 +44,11 @@
 #   297      RD (edge strobe)
 #   298      MREQ (edge strobe)
 #   299      IORQ (edge strobe)
-#   300..383 headroom, reads 0 (no segment wired)
+#   300      cache read hit
+#   301      cache read miss
+#   302      cache write hit
+#   303      cache write miss
+#   304..383 headroom, reads 0 (no segment wired)
 
 chain_bits: 384          # matches the FPGA CHAIN_BITS build (384)
 leds: 256                # matches the default FPGA NUM_LEDS

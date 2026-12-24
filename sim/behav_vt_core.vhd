@@ -37,6 +37,7 @@ entity vt_core is
         d_cursor, d_blink : out std_logic;
         d_shape   : out std_logic_vector(1 downto 0);
         d_reverse : out std_logic;
+        d_view    : out unsigned(5 downto 0);
         cfg_title : in  std_logic := '0';
         title     : out std_logic_vector(17 downto 0)
     );

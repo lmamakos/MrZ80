@@ -1309,7 +1309,7 @@ wire  [4:0] vt_row;
 wire        z80_vt_req, ssp_vt_req;
 wire [39:0] z80_vt_cell, ssp_vt_cell;
 wire [14:0] z80_vt_base, ssp_vt_base;
-wire [23:0] z80_vt_disp, ssp_vt_disp;
+wire [29:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
 wire        vt_title_on = ~status[7];
 wire [17:0] z80_vt_title, ssp_vt_title;

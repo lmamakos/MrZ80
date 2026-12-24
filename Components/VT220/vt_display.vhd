@@ -9,7 +9,7 @@
 --
 -- The two terminals connect through the r_* ports of their vt_core and "disp",
 -- its d_* outputs packed as:
---   23 reverse, 22:21 cursor shape, 20 cursor blinks, 19 cursor visible,
+--   29:24 lines scrolled back, 23 reverse, 22:21 cursor shape, 20 cursor blinks, 19 cursor visible,
 --   18:14 cursor row, 13:6 cursor column, 5:1 rows, 0 132 columns
 -- z80_base and ssp_base are 14:13 r_size, 12:0 r_base.
 -- With "title" high, the top 20 lines show the title of the page and the indicators,
@@ -32,13 +32,13 @@ entity vt_display is
         z80_req  : out std_logic;
         z80_cell : in  std_logic_vector(39 downto 0);
         z80_base : in  std_logic_vector(14 downto 0);
-        z80_disp : in  std_logic_vector(23 downto 0);
+        z80_disp : in  std_logic_vector(29 downto 0);
         -- the SSP monitor's screen
         ssp_show : in  std_logic;
         ssp_req  : out std_logic;
         ssp_cell : in  std_logic_vector(39 downto 0);
         ssp_base : in  std_logic_vector(14 downto 0);
-        ssp_disp : in  std_logic_vector(23 downto 0);
+        ssp_disp : in  std_logic_vector(29 downto 0);
         -- title line
         title     : in  std_logic;
         z80_title : in  std_logic_vector(17 downto 0);
@@ -76,7 +76,8 @@ architecture rtl of vt_display is
     signal req     : std_logic;
     signal cell    : std_logic_vector(39 downto 0);
     signal base    : std_logic_vector(14 downto 0);
-    signal disp    : std_logic_vector(23 downto 0);
+    signal disp    : std_logic_vector(29 downto 0);
+    signal back    : unsigned(5 downto 0);
     signal fg      : std_logic_vector(7 downto 0);
     signal r_addr  : unsigned(12 downto 0);
     signal r_row   : unsigned(4 downto 0);
@@ -138,9 +139,10 @@ begin
             hsync_o => hsync, vsync_o => vsync, hblank_o => hblank, vblank_o => vblank);
 
     page <= 2 when show_ssp = '1' else 1 when show_dz = '1' else 0;
+    back <= (others => '0') when page = 1 else unsigned(disp(29 downto 24));
     titles : entity work.vt_title
         port map (clk => clk, z80 => z80_title, ssp => ssp_title,
-                  page => page, col => t_col, glyph => t_glyph);
+                  page => page, back => back, col => t_col, glyph => t_glyph);
 
     lamps : entity work.vt_lamps
         port map (clk => clk, hpos => h, vpos => v, sel => ind_sel, level => ind_level,

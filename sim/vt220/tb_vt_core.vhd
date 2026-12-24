@@ -49,6 +49,7 @@ architecture sim of tb_vt_core is
     signal d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
     signal d_shape : std_logic_vector(1 downto 0);
+    signal d_view : unsigned(5 downto 0);
     signal cfg_title : std_logic := '0';
     signal title, t_z80, t_ssp : std_logic_vector(17 downto 0);
     signal t_page : natural range 0 to 2 := 0;
@@ -81,13 +82,13 @@ begin
             bell => bell, r_req => r_req, r_addr => r_addr, r_cell => r_cell,
             r_row => r_row, r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows,
             d_cx => d_cx, d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
-            d_shape => d_shape, d_reverse => d_reverse,
+            d_shape => d_shape, d_reverse => d_reverse, d_view => d_view,
             cfg_title => cfg_title, title => title);
 
     t_z80 <= title when not SSP else (others => '0');
     t_ssp <= title when SSP else (others => '0');
     titles : entity work.vt_title
-        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, col => t_col, glyph => t_glyph);
+        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, back => d_view, col => t_col, glyph => t_glyph);
 
     process
         file fi : text open read_mode is SCRIPT;
@@ -168,7 +169,7 @@ begin
                     & " " & integer'image(num(d_cursor)) & " " & integer'image(num(d_blink))
                     & " " & integer'image(to_integer(unsigned(d_shape)))
                     & " " & integer'image(num(d_reverse)) & " " & integer'image(tmax)
-                    & " " & integer'image(bells));
+                    & " " & integer'image(bells) & " " & integer'image(to_integer(d_view)));
                 writeline(fo, lo);
                 tmax := 0; bells := 0;
                 dump_req <= '1';

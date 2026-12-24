@@ -52,7 +52,7 @@ entity MicrocomputerZ80CPM is
 		vt_cell			: out std_logic_vector(39 downto 0);
 		vt_row			: in std_logic_vector(4 downto 0) := (others => '0');
 		vt_base			: out std_logic_vector(14 downto 0);
-		vt_disp			: out std_logic_vector(23 downto 0);
+		vt_disp			: out std_logic_vector(29 downto 0);
 		vt_bell			: out std_logic;
 		vt_title_on		: in std_logic := '0';
 		vt_title		: out std_logic_vector(17 downto 0);
@@ -581,6 +581,22 @@ architecture struct of MicrocomputerZ80CPM is
 	signal speed_now				: std_logic_vector(1 downto 0);
 	signal speedDataOut				: std_logic_vector(7 downto 0);
 	signal cpu_data_bp				: std_logic;		-- a data breakpoint is armed
+	-- performance counters (port $D9)
+	signal n_perfCS					: std_logic;
+	signal perfDataOut				: std_logic_vector(7 downto 0);
+	signal perf_waiting				: std_logic;		-- this T-state is a wait state
+	signal perf_skip				: std_logic;		-- the SSP's doing, not the program's
+	signal insn_ev					: std_logic;		-- 1 clk per instruction started
+	signal bp_injecting				: std_logic;
+	-- 1 clk per CPU access that looked in the cache:
+	-- write miss (3), write hit (2), read miss (1), read hit (0)
+	signal cache_ev					: std_logic_vector(3 downto 0) := "0000";
+	signal cache_looked				: std_logic := '0';	-- the read in progress did
+	-- the same as lamps: pulses of equal length, bit CACHE_PULSE_LEN-1 is the output
+	constant CACHE_PULSE_LEN			: integer := 5;
+	type cache_pulse_t is array (0 to 3) of std_logic_vector(CACHE_PULSE_LEN-1 downto 0);
+	signal cache_pulse				: cache_pulse_t := (others => (others => '0'));
+	signal fpChainCacheOut			: std_logic;
 	signal cpu_tdiv					: integer range 2 to 63;	-- clk cycles of this T-state
 	signal sdClkCount				: std_logic_vector(5 downto 0); 	
 	-- CPU clock enable. The T80 is clocked by clk (50 MHz) and advances
@@ -733,13 +749,14 @@ port map (
 	hit_type   => ssp_bp_type,
 	hit_addr   => ssp_bp_addr,
 	hit_pc     => ssp_bp_pc,
-	injecting  => open,
-	istart      => ssp_hist_ev,
+	injecting  => bp_injecting,
+	istart      => insn_ev,
 	istart_addr => ssp_hist_addr,
 	istart_phys => ssp_hist_phys,
 	istart_regs => ssp_hist_regs
 );
 
+ssp_hist_ev        <= insn_ev;
 ssp_cpu_cen        <= cpu_cen;
 ssp_cpu_din        <= cpuDataIn;
 ssp_cpu_wait_n     <= cpu_wait_n;
@@ -926,7 +943,8 @@ port map (
 	d_cursor => vt_disp(19),
 	d_blink => vt_disp(20),
 	d_shape => vt_disp(22 downto 21),
-	d_reverse => vt_disp(23)
+	d_reverse => vt_disp(23),
+	std_logic_vector(d_view) => vt_disp(29 downto 24)
 );
 
 -- Cromemco "TV Dazzler" colour graphics (doc/DAZZLER.md). Port pair
@@ -1247,8 +1265,45 @@ fpChainStrobe :  entity work.Strobe_Capture_Chain
                   --     [292]             [293]           [294]        [295]
                     not n_WR &         not n_RD &     not n_MREQ & not n_IORQ,   -- 4 bits
                   --     [296]             [297]           [298]        [299]
-		chain_in      => '0',
+		chain_in      => fpChainCacheOut,
 		chain_out     => fpChainStrobeOut
+	);
+
+-- **** Signal Chain 300 - 303: the SDRAM cache. A lamp's brightness is the part of the
+-- time its signal is high, so every event gives a pulse of the same length:
+-- CACHE_PULSE_LEN clk, less than the 6 clk between two reads or two writes at 25 MHz,
+-- so that pulses never merge. The brightness of hits and misses is then in
+-- proportion to their numbers. No refresh hold-off here: an opcode fetch's pulse
+-- reaches into the refresh, and holding it would stretch it.
+process(clk)
+begin
+	if rising_edge(clk) then
+		for i in 0 to 3 loop
+			if cache_ev(i) = '1' then
+				cache_pulse(i) <= (others => '1');
+			else
+				cache_pulse(i) <= cache_pulse(i)(CACHE_PULSE_LEN-2 downto 0) & '0';
+			end if;
+		end loop;
+	end if;
+end process;
+
+fpChainCache : entity work.Transparent_Capture_Chain
+	generic map (
+		TOTAL_WIDTH => 4
+	)
+	port map (
+		clk           => clk,
+		reset         => not N_RESET,
+		latch         => fpChainLatch,
+		shift_en      => fpChainShiftEn,
+
+		combined_data => cache_pulse(0)(CACHE_PULSE_LEN-1) & cache_pulse(1)(CACHE_PULSE_LEN-1) &
+			--       [300] read hit                 [301] read miss
+		                 cache_pulse(2)(CACHE_PULSE_LEN-1) & cache_pulse(3)(CACHE_PULSE_LEN-1),
+			--       [302] write hit                [303] write miss
+		chain_in      => '0',
+		chain_out     => fpChainCacheOut
 	);
 
 -- Front-panel controller. The 8-port window lives at $A0..$A7 in the
@@ -1315,6 +1370,37 @@ timer1 : entity work.BenchTimer
 		wr_n   => n_ioWR,
 		addr   => cpuAddress(3 downto 0),
 		dout   => timerDataOut
+	);
+
+-- ____________________________________________________________________________________
+-- PERFORMANCE COUNTERS GO HERE
+
+-- Port $D9: twelve 64-bit counters of cache hits and misses, T-states, instructions and
+-- more. OUT latches and/or clears them, IN reads the latched bytes one after another.
+-- Not cleared by a CPU reset. See PerfCounters.vhd.
+perf_waiting <= '1' when t80_ts = "010" and cpu_wait_n = '0' else '0';
+perf_skip    <= tramp_active or ssp_reg_nop_inj;
+perf1 : entity work.PerfCounters
+	port map (
+		clk       => clk,
+		rst_n     => t80_rst_n,
+		cen       => cpu_cen,
+		waiting   => perf_waiting,
+		busak_n   => n_BUSAK,
+		skip      => perf_skip,
+		injecting => bp_injecting,
+		istart    => insn_ev,
+		m1_n      => t80_m1_n,
+		mreq_n    => t80_mreq_n,
+		iorq_n    => t80_iorq_n,
+		rd_n      => t80_rd_n,
+		wr_n      => t80_wr_n,
+		cache_ev  => cache_ev,
+		io_cs     => not n_perfCS,
+		io_wr_n   => n_ioWR,
+		io_rd_n   => n_ioRD,
+		din       => cpuDataOut,
+		dout      => perfDataOut
 	);
 
 -- ____________________________________________________________________________________
@@ -1480,6 +1566,7 @@ n_mmuCS <= '0' when cpuAddress(7 downto 4) = "1011" and (n_ioWR='0' or n_ioRD = 
 n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $C0-$CF (benchmark timers)
 n_itimerCS <= '0' when cpuAddress(7 downto 3) = "11010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $D0-$D7 (interval timer + tick latch)
 n_speedCS <= '0' when cpuAddress(7 downto 0) = x"D8" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $D8 (CPU speed)
+n_perfCS <= '0' when cpuAddress(7 downto 0) = x"D9" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $D9 (performance counters)
 
 n_rtcCS <= '0' when cpuAddress(7 downto 1) = "0111000" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $70-$71 (DS12887 RTC index/data)
 
@@ -1525,6 +1612,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  timerDataOut        when (n_timerCS = '0') else
                  itimerDataOut       when (n_itimerCS = '0') else
                  speedDataOut        when (n_speedCS = '0') else
+                 perfDataOut         when (n_perfCS = '0') else
                  rtcDataOut          when (n_rtcCS = '0') else
                  psgDataOut          when (n_psg1SelCS = '0' or n_psg1DatCS = '0' or
                                            n_psg2SelCS = '0' or n_psg2DatCS = '0') else
@@ -1739,6 +1827,12 @@ begin
 		end if;
 		cache_upd <= '0';
 
+		-- what the cache did: a write is looked up in the clk after it is posted,
+		-- a read counts once the CPU has it (one started in T1 could be dropped)
+		cache_ev    <= "0000";
+		cache_ev(2) <= cache_upd and cache_on and cache_hit;
+		cache_ev(3) <= cache_upd and cache_on and not cache_hit;
+
 		if N_RESET = '0' then
 			sdram_state   <= S_IDLE;
 			sdram_we_reg  <= '0';
@@ -1779,6 +1873,7 @@ begin
 						sdram_lk_addr <= mmu_phys_addr(26 downto 0);
 						sdram_spec    <= not sdram_cpu_acc;
 						cache_sel     <= '0';
+						cache_looked  <= cache_on;
 						if cache_on = '1' then
 							sdram_wait_n <= '0';
 							sdram_state  <= S_LOOK;
@@ -1811,6 +1906,7 @@ begin
 						if sdram_spec = '0' or sdram_match = '1' then
 							sdram_wait_n <= '1';
 							sdram_state  <= S_DONE;
+							cache_ev(1)  <= cache_looked;
 						else
 							sdram_state  <= S_HOLD;
 						end if;
@@ -1820,6 +1916,8 @@ begin
 					if sdram_match = '1' then
 						sdram_wait_n <= '1';
 						sdram_state  <= S_DONE;
+						cache_ev(0)  <= cache_sel;
+						cache_ev(1)  <= cache_looked and not cache_sel;
 					elsif cpu_mrd_t1 = '0' then
 						-- T1 is over and the CPU is not reading what was
 						-- fetched: drop it and let S_IDLE start whatever the

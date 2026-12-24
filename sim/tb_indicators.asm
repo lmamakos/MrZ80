@@ -40,7 +40,7 @@ START:  DI
         LD A,0A5h
         OUT (0FFh),A
 
-; 1-5. after a reset: indicator 0 selected; 0 shows position 7, 8 nothing
+; 1-5. after a reset: indicator 0 selected; 0 shows position 7, 8 shows 303
         IN A,(INDEX)
         LD BC,0001h
         CALL CHK
@@ -53,13 +53,13 @@ START:  DI
         LD A,8
         OUT (INDEX),A
         IN A,(POSLO)
-        LD BC,0FF04h
+        LD BC,2F04h
         CALL CHK
         IN A,(POSHI)
-        LD BC,0305h
+        LD BC,0105h
         CALL CHK
 
-; 6-9. positions 268, 269 (IFF1, IFF2) and 300 (nothing connected) for 8 to 10
+; 6-9. positions 268, 269 (IFF1, IFF2) and 300 (cache hits: none at 10 MHz) for 8 to 10
         LD A,0Ch
         OUT (POSLO),A
         LD A,1

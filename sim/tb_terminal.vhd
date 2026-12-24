@@ -48,7 +48,7 @@ architecture tb of tb_terminal is
 
     signal s_tv, s_tr, s_rv, s_rt : std_logic := '0';
     signal s_td, s_rd : std_logic_vector(7 downto 0) := x"00";
-    signal s_disp  : std_logic_vector(23 downto 0);
+    signal s_disp  : std_logic_vector(29 downto 0);
 
     signal u_n_wr, u_n_rd : std_logic := '1';
     signal u_dout  : std_logic_vector(7 downto 0);

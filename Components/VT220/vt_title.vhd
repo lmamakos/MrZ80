@@ -11,7 +11,8 @@
 -- is complete, so a title never shows half written.
 --
 -- glyph follows col, the column of the picture (0 to 79), by one clock.  The title
--- starts in column 1; the other columns are blank.
+-- starts in column 1; the other columns are blank.  While the shown terminal is
+-- scrolled back, by "back" lines (17), that is what the line says instead.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -23,6 +24,7 @@ entity vt_title is
         z80   : in  std_logic_vector(17 downto 0);
         ssp   : in  std_logic_vector(17 downto 0);
         page  : in  natural range 0 to 2;           -- shown: Z-80, Dazzler, SSP
+        back  : in  unsigned(5 downto 0) := "000000";
         col   : in  unsigned(6 downto 0);
         glyph : out std_logic_vector(8 downto 0)
     );
@@ -50,6 +52,10 @@ architecture rtl of vt_title is
     signal ssp_w, ssp_r : unsigned(6 downto 0);
     signal z80_q, ssp_q, name_q : std_logic_vector(8 downto 0) := (others => '0');
     signal show, named : std_logic := '0';
+
+    constant BACK_TEXT : string(1 to 32) := "Scrolled back    lines          ";
+    signal scrolled : std_logic := '0';
+    signal back_q   : std_logic_vector(8 downto 0) := (others => '0');
 begin
     pos <= col - 1;
     z80_w <= '1' & not copy(1) & unsigned(z80(14 downto 9)) when z80(15) = '1' else
@@ -80,8 +86,25 @@ begin
 
     process (clk)
         variable n : natural range 0 to 1;
+        variable tens : natural range 0 to 6;
     begin
         if rising_edge(clk) then
+            scrolled <= '0';
+            if back /= 0 then scrolled <= '1'; end if;
+            back_q <= std_logic_vector(to_unsigned(character'pos(' '), 9));
+            if pos < 32 then
+                back_q <= std_logic_vector(to_unsigned(
+                              character'pos(BACK_TEXT(to_integer(pos(4 downto 0)) + 1)), 9));
+            end if;
+            tens := to_integer(back) / 10;
+            if pos = 14 and tens /= 0 then
+                back_q <= std_logic_vector(to_unsigned(48 + tens, 9));
+            elsif pos = 15 then
+                back_q <= std_logic_vector(to_unsigned(48 + to_integer(back) - 10 * tens, 9));
+            elsif pos = 21 and back = 1 then                -- 1 line, not lines
+                back_q <= std_logic_vector(to_unsigned(character'pos(' '), 9));
+            end if;
+
             n := to_integer(unsigned(z80(15 downto 15)));
             case z80(17 downto 16) is
                 when "10" =>
@@ -110,7 +133,8 @@ begin
         end if;
     end process;
 
-    glyph <= name_q when named = '1' else
+    glyph <= back_q when scrolled = '1' else
+             name_q when named = '1' else
              "000100000" when show = '0' else
              ssp_q  when page = 2 else z80_q;
 end architecture rtl;

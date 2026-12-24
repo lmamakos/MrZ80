@@ -30,7 +30,7 @@ deleted at the start of the branch; "today" below means the terminal on `main`.
 
 ### 1.2 Not included
 
-- **Needs DDR3:** scrollback, a full Unicode font, Sixel and other graphics.
+- **Needs DDR3:** a long scrollback (§17 is a short one), a full Unicode font, Sixel and other graphics.
 - **VT220 features left out:** down-line-loaded fonts (DRCS), user-defined keys,
   printer port, VT52 mode, national character sets other than UK, smooth
   scrolling (accepted, no effect), local echo, XON/XOFF, set-up screens.
@@ -574,6 +574,7 @@ everything in §12.1.
 | V4: double-size lines, bell | 22,530 (54%) | 445 (80%) | 0.184 ns |
 | V4 with the serial relay fix, `SEED` 2 | 22,569 (54%) | 445 (80%) | 0.349 ns |
 | V5: title line and indicators, `SEED` 2 | 23,275 (56%) | 446 (81%) | 0.244 ns |
+| Scrollback, with the performance counters, `SEED` 4 | 24,678 (59%) | 476 (86%) | 0.311 ns |
 | **Before the rewrite to V5** | **+5,082** | **+59** | |
 
 - The ALM count before the rewrite was recorded on 2026-12-22. The growth includes a few
@@ -604,7 +605,10 @@ recorded then, and neither was the old terminal's logic; its two instances used 
 The indicators' signal table and brightness are computed in `FrontPanel_Subsystem`
 (1,137 / 33 at V5), which is not counted here.
 
-**Limits for acceptance:** no more than 70 M10K, and no negative slack, setup or hold, in
+With the scrollback (§17) the Z-80 terminal takes 3,716 ALMs and 36 M10K, the SSP screen
+2,776 and 24, and the terminal in all 88 M10K.
+
+**Limits for acceptance:** no more than 90 M10K (70 without the scrollback), and no negative slack, setup or hold, in
 any timing corner. The corners already cover the worst silicon, voltage and temperature,
 so positive slack needs no further margin.
 
@@ -653,6 +657,7 @@ developed in simulation without waiting for the V0 hardware check.
 | V3 (**done**; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; `vttest` menu 3 confirmed on hardware 2026-12-23) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 (**done**; double-size lines and bell confirmed on hardware 2026-12-23) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 | V5 (**done**, confirmed on hardware 2026-12-23) | Title line with 16 indicators (§16) | titles and indicators are right in simulation and on hardware |
+| V6 (**done** in simulation, 2026-12-24; not yet on hardware) | Scrollback (§17) | it agrees with the model in directed and random tests |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,
 `HARDWARE.md` (terminal section, with the sequence tables from §6),
@@ -744,7 +749,8 @@ Each page has its own title; the line shows that of the page on display.
 - Numbered 0 to 15 **from the right**, so that a byte reads in its usual order.
 - Each shows one position of the front panel's capture chain
   (`doc/SIGNAL-CAPTURES.md`), chosen by software. After a reset, 0 to 7 show bits 0 to 7
-  of port `$FF`, and 8 to 15 are not assigned.
+  of port `$FF`; 8 to 11 show the cache's write misses, write hits, read misses and read
+  hits (positions 303 to 300); 12 to 15 are not assigned.
 - An indicator set to a position outside the chain (384 and up) is not drawn.
 - Its brightness is the signal's duty cycle through the panel's current lamp model
   (Snapshot, LED, Incandescent). Panel profiles, framebuffer mode and panel brightness
@@ -769,3 +775,41 @@ Each page has its own title; the line shows that of the page on display.
 - `vt_lamps` draws the indicators, 9 clocks after the raster position like every other
   source.
 - `FrontPanel_Subsystem` computes 16 more light levels after the LED string's 256.
+
+## 17. Scrollback
+
+### 17.1 Behaviour
+
+- Each core keeps the lines that leave the top of its main page: **48** lines of 80
+  columns or **8** of 132 in the Z-80 terminal, 48 in the SSP monitor's screen.
+- A line is kept when a scroll up, by a line feed, wrapping, `ESC D`, `ESC E` or `CSI S`,
+  moves it out of a region that starts at row 1, whatever the bottom margin is. `CSI M`
+  does not keep lines, and neither does the alternate page.
+- Keys, on the keyboard of the terminal shown; they are not sent to the host:
+
+| Key | View |
+|---|---|
+| Shift-Page Up, Shift-Page Down | half the rows of the screen, rounded down |
+| Shift-Up, Shift-Down | one line |
+
+- Any other key that sends something ends the view and is sent. With Alt or Ctrl
+  as well, the four keys are sent as before.
+- Output goes on while the view is back. The view follows the lines it shows; at the oldest
+  line it stays where it is and the lines move on.
+- The title line shows `Scrolled back nn lines` in place of the title; the cursor is hidden.
+- `CSI 3 J`, RIS, the core's reset and any change of size forget the lines. `CSI 2 J` and
+  DECSTR do not. Switching to the alternate page ends the view and keeps the lines.
+
+### 17.2 Implementation
+
+- No cell is copied. A scroll exchanges the row of cells that leaves the page for the oldest
+  one of the scrollback, which is then cleared for the new line. The rows of the scrollback
+  are listed in a ring of 64 entries like those of the row map (`hist_m`, logic memory).
+- Rows are packed by the width in use: `row × 80` or `row × 132`. The cell
+  memory has 8,192 cells: 102 rows of 80 are 54 for the two pages and 48 of scrollback, and
+  62 rows of 132 are 54 and 8.
+- The SSP's screen has 25 rows and one page: 73 rows of 80 cells.
+- The renderer asks for screen rows. Rows less than the number of lines scrolled back come
+  from the ring, the others from the row map, shifted down.
+- `CSI 3 J` and the count of kept lines only change registers; old lines are not
+  cleared until their row is used again.

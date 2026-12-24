@@ -7,7 +7,7 @@
 > and keep it current.
 
 The `MicrocomputerZ80CPM` core captures live system state onto a single
-300-bit serial capture chain (`chain_out` of the last segment feeds
+304-bit serial capture chain (`chain_out` of the last segment feeds
 `FrontPanel_Subsystem`, `CHAIN_BITS => 384`). The subsystem samples the
 whole chain continuously (≈ 130 kHz per bit, `FP_Duty_Sampler`) and each
 refresh frame shows every bit's duty cycle over the last window, routed to
@@ -21,11 +21,12 @@ chain bit (e.g. `cpuAddress(15)` is chain bit 8). Multi-bit buses are
 listed as one row; individual control signals each get their own row.
 
 Segments, in daisy-chain order toward the output:
-`fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
+`fpChainCache` → `fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain` → `FrontPanel_Subsystem`.
 
 The 16 indicators of the screen's title line show positions of the same chain, chosen
-through ports `$A8`–`$AA` (`HARDWARE.md`, "Title line").
+through ports `$A8`–`$AA` (`HARDWARE.md`, "Title line"). After a reset, four of them show
+the cache signals, 300–303.
 
 ## Refresh hold-off (freeze)
 
@@ -106,8 +107,12 @@ ms-granular interrupt sources. See
 | 297 | 297 | 1 | `/RD` (edge strobe) | `not n_RD` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 281 (level-stretched, `fpChainEnd`). |
 | 298 | 298 | 1 | `/MREQ` (edge strobe) | `not n_MREQ` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 282 (level-stretched, `fpChainEnd`). |
 | 299 | 299 | 1 | `/IORQ` (edge strobe) | `not n_IORQ` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 283 (level-stretched, `fpChainEnd`). |
+| 300 | 300 | 1 | Cache read hit | `cache_pulse(0)` | `fpChainCache` | 100 ns pulse for each SDRAM read answered by the cache. |
+| 301 | 301 | 1 | Cache read miss | `cache_pulse(1)` | `fpChainCache` | 100 ns pulse for each read that fetches a line from the SDRAM. |
+| 302 | 302 | 1 | Cache write hit | `cache_pulse(2)` | `fpChainCache` | 100 ns pulse for each write to a byte that is in the cache. |
+| 303 | 303 | 1 | Cache write miss | `cache_pulse(3)` | `fpChainCache` | 100 ns pulse for each write to a byte that is not. |
 
-Total: **300 bits** (0–299). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
+Total: **304 bits** (0–303). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
 
 ## Notes
 
@@ -139,6 +144,11 @@ Total: **300 bits** (0–299). Positions 276–283 are level-stretched (`Univers
   terminal) and `INT_IO2` (serial). The ACIAs assert only if software turns
   on a receive or transmit interrupt in the 6850 control register. RomWBW turns
   on the receive interrupts, so under RomWBW these lamps flicker as you type.
+- **Cache signals (300–303).** Every event gives a pulse of the same length, 5 clocks of
+  50 MHz, so the brightness of the four lamps compares how often each happens. They count
+  the same events as the counters at port `$D9` (`HARDWARE.md`, "Performance counters") and
+  stay dark while the cache is off (10 MHz) and for programs in block RAM. The segment is not
+  held during the refresh hold-off.
 - **Polarity.** Active-low Z-80 control signals are inverted before capture,
   so throughout the chain a **logic 1 = the signal is asserted**.
 - **Sampling rate.** Every bit is sampled about 130,000 times a second. The LEDs
@@ -147,8 +157,8 @@ Total: **300 bits** (0–299). Positions 276–283 are level-stretched (`Univers
   counts.
 - **LED reach.** `FrontPanel_Subsystem` is instantiated with
   `NUM_LEDS => 256`, so an identity profile map exposes bits 0–255 only;
-  bits 256–299 (upper CPU control signals, the four interrupt bits, the
-  `/WR` `/RD` `/MREQ` `/IORQ` strobes, and the `fpLatch` echo) require a
+  bits 256–303 (upper CPU control signals, the four interrupt bits, the
+  `/WR` `/RD` `/MREQ` `/IORQ` strobes, the `fpLatch` echo and the cache signals) require a
   profile that maps them explicitly.
 - **Register semantics.** `HL`/`DE`/`BC` are always the *current* register
   set — the T80 swaps the slots in `REG` on `EXX`, so these LED slots show
