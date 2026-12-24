@@ -5509,3 +5509,7 @@ So the cache holds what this Forth program uses: at 25 MHz it runs at 98 % of th
 sometimes wait for a refresh. `10 LIFE3` gives the same figures at 10 MHz as before the cache
 (289.6 / 222.2 / 43.4 / 28.8). `MZINFO SPEED` and `MZINFO SYS` under RomWBW show, select and give
 back the speed.
+
+An SSP source file loaded from the OSD twice during the 25 MHz part of `100 LIFE3`: the final
+boards were still the same. The two Dazzler cases took 0.162 ms per generation longer, 16 ms in
+all for each load; the other times did not change.
