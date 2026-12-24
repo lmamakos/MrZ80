@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -125,6 +125,10 @@ integ-core:
 # changes at random moments, 10 MHz where the SSP needs it (GHDL, ~1 min)
 cpu-speed:
 	$(ROOT)/sim/run_cpu_speed.sh
+
+# The CPU speed port $D8: selection, real speed, precedence of the OSD (GHDL, ~20 s)
+speed-port:
+	$(ROOT)/sim/run_speed_port.sh
 
 # The MMU's direct-access port at the three CPU speeds: bursts, read-after-write,
 # pointer carries, from block RAM and from SDRAM (GHDL, ~1 min)

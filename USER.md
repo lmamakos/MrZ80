@@ -246,7 +246,10 @@ to start*: the Z80 is held in reset until you pick one.
 whose loops and data fit in it run up to 1.7 times as fast at 16.7 MHz and 2.5 times at
 25 MHz. SDRAM itself does not get faster, so work on more data than that gains
 less. Block RAM always gets the full gain. The cache needs no attention from
-software. Things to know above 10 MHz:
+software. Programs can choose the speed as well (port `$D8`, [`HARDWARE.md`](HARDWARE.md)):
+`MZINFO SPEED 25` does it from CP/M (§9.2) and `2 CPU!` from Forth (§9.3). Changing
+this item takes the choice back, and so does a reset; it does not show what a program
+has chosen. Things to know above 10 MHz:
 
 - I/O instructions keep the bus timing they have at 10 MHz, so devices, baud rates,
   timers and sound are not affected.
@@ -621,7 +624,9 @@ There is much more to it:
 | `MZINFO` (or `WHERE`) | The MMU's four frames, RomWBW's bank numbers, and this program's physical address |
 | `MZINFO ADDR hhhh` | The physical address of any logical address |
 | `MZINFO BANK bb oooo` | The physical address of offset `oooo` in RomWBW bank `bb` |
-| `MZINFO SYS` | HBIOS version, platform, CPU clock, memory and bank counts |
+| `MZINFO SYS` | HBIOS version, platform, CPU clock (what HBIOS believes and what it is), memory and bank counts |
+| `MZINFO SPEED` | The CPU speed, and whether the OSD or a program chose it |
+| `MZINFO SPEED n` | Run at 10, 16.7 or 25 MHz; `+` and `-` go one step, `OSD` goes back to the menu's **CPU Speed** |
 | `MZINFO TIMER` | Time since the core was loaded, and the interval timer's state |
 | `MZINFO RTC` | The real-time clock |
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
@@ -630,7 +635,7 @@ There is much more to it:
 | `MZINFO DZOFF` | Turns the Dazzler display off (§14) and returns to the normal screen, if a program left its picture up |
 | `MZINFO HELP` | The command summary |
 
-You can shorten the words: `S` is `SYS`, `P` is `PANEL`, `PS` is `PSG`. Addresses
+You can shorten the words: `S` is `SYS`, `SP` is `SPEED`, `P` is `PANEL`, `PS` is `PSG`. Addresses
 are in hex.
 
 **Adjusting the front panel.** Each of these shows the current setting if you
@@ -776,6 +781,8 @@ want for yourself:
 | `screen` | the full-screen **block editor**: `n EDIT` |
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
 | `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
+| `128 LOAD` | the CPU speed: `.CPU` shows it, `0 CPU!`, `1 CPU!` and `2 CPU!` select 10, 16.7 and 25 MHz, `CPU-OSD` goes back to the menu's |
+| `50 63 THRU 128 131 THRU` | the **Life benchmark** at all three speeds: `100 LIFE3` takes about two minutes and prints a table |
 
 These names are lowercase, and CamelFORTH cares: `disasm` loads the tool, `DISASM`
 uses it.

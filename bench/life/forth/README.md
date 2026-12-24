@@ -24,6 +24,18 @@ Each case prints `us total` and `ms/gen`.  The blocks run unchanged on both
 kernels; `camelf.bin`, which uses the core's custom instructions, takes
 44-47 % less time per generation than `camel80.bin`.
 
+### At all three CPU speeds
+
+```
+128 131 THRU
+100 LIFE3
+```
+
+`n LIFE3` runs the four cases, `n` generations each, at 10, 16.7 and 25 MHz, puts the
+speed back and prints milliseconds per generation, how many times as fast the higher speeds
+are, and whether the final boards are the same. `L3.` prints the table again. 100
+generations take about two minutes with `camelf.bin`.
+
 ## Results
 
 Milliseconds per generation on the 10 MHz emulator; on the board `camelf.bin`
@@ -43,6 +55,8 @@ measures 289.6 / 222.2 / 43.4 / 28.8.  All implementations are compared in
 | 58-59 | the rule; 64×64 generation and Dazzler output |
 | 60-61 | 32×8 board: one byte per column; changed LEDs |
 | 62-63 | starting boards; timing and the cases |
+| 128 | CPU speed words |
+| 129-131 | the benchmark at every CPU speed |
 
 ## Regression check
 

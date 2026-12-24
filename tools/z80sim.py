@@ -18,6 +18,7 @@ Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
   BCh       direct-access data port, pointer post-increments
   C0h..CFh  Benchmark timers: OUT latches a channel (ch0/1 = ms, ch2/3 = us,
             counted from frame_tick at 10 MHz), IN reads the latched bytes
+  D8h       CPU speed: sets the time per T-state (no wait states, OSD = 10 MHz)
   A0h..A7h  front-panel subsystem registers (see Peripherals)
   0Eh/0Fh   Dazzler control/format registers (port model only, no snoop)
   90h..97h  image block device, backed by the --img file (BlockDev)
@@ -238,6 +239,10 @@ class Peripherals:
         # Benchmark timers: four 32-bit snapshot latches.  OUT latches the
         # free-running counter; IN reads the latched bytes, LSB first.
         self.tlatch = [0, 0, 0, 0]
+        # CPU speed port ($D8): the time per T-state follows it.  Memory
+        # wait states and the longer I/O strobes are not modelled.
+        self.speed = 0x00
+        self.ns, self.ns_at = 0, 0          # time and tick of the last change
         # Front panel ($A0-$A7): brightness, pointer, mode, profile, map,
         # colour stream and framebuffer (reset values per the README).
         self.fp_bright = 0xFF
@@ -252,8 +257,15 @@ class Peripherals:
 
     # -- timers --------------------------------------------------------
     def _now(self, ch):
-        t = self.tracker.now()
-        return ((t // 10000) if ch < 2 else (t // 10)) & 0xFFFFFFFF
+        ns = self._ns()
+        return ((ns // 1000000) if ch < 2 else (ns // 1000)) & 0xFFFFFFFF
+
+    def _ns(self):
+        return self.ns + (self.tracker.now() - self.ns_at) * (100, 60, 40)[self.speed & 3]
+
+    def set_speed(self, v):
+        self.ns, self.ns_at = self._ns(), self.tracker.now()
+        self.speed = (0x80 | min(v & 3, 2)) if v & 0x80 else 0x00   # OSD: 10 MHz
 
     def timer_read(self, ch, i):
         return (self.tlatch[ch] >> (8 * i)) & 0xFF
@@ -480,6 +492,8 @@ class Z80Forth:
             return self.blk[a] if 0 <= a < len(self.blk) else 0xFF
         if 0xC0 <= p <= 0xCF:               # benchmark timer latches
             return self.periph.timer_read((p - 0xC0) >> 2, (p - 0xC0) & 3)
+        if p == 0xD8:                       # CPU speed
+            return self.periph.speed
         if 0xA0 <= p <= 0xA7:               # front panel
             return self.periph.fp_read(p - 0xA0)
         if p == 0x0E:                       # Dazzler status: static model
@@ -508,6 +522,8 @@ class Z80Forth:
         elif 0xC0 <= p <= 0xCF:             # timer: any port latches its channel
             ch = (p - 0xC0) >> 2
             self.periph.tlatch[ch] = self.periph._now(ch)
+        elif p == 0xD8:                     # CPU speed
+            self.periph.set_speed(v)
         elif 0xA0 <= p <= 0xA7:             # front panel
             self.periph.fp_write(p - 0xA0, v)
         elif p == 0x0E:                     # Dazzler: enable + base

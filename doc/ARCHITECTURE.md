@@ -59,6 +59,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$B0`–`$BF` | memory management | page mapping, direct physical window |
 | `$C0`–`$CF` | free-running counters | |
 | `$D0`–`$D7` | interval timer | can interrupt the CPU; tick count at `$D4` |
+| `$D8` | CPU speed | 10, 16.7 or 25 MHz |
 | `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
 | `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |
 | `$FF` | front-panel latch (write) | 8 bits of CPU state |

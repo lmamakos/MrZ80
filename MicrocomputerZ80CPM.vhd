@@ -573,6 +573,13 @@ architecture struct of MicrocomputerZ80CPM is
 	signal cpuClkCount				: std_logic_vector(5 downto 0) := (others => '0');
 	signal cpu_div					: integer range 2 to 63 := CPU_DIV_10MHZ;	-- the speed asked for
 	signal cpu_slow					: std_logic := '1';	-- the SSP needs 10 MHz
+	-- CPU speed port ($D8): a speed selected by software instead of the OSD's
+	signal n_speedCS				: std_logic;
+	signal speed_osd				: std_logic_vector(1 downto 0) := "00";	-- cpu_speed, 1 clk ago
+	signal speed_sw					: std_logic_vector(1 downto 0) := "00";
+	signal speed_sel				: std_logic := '0';		-- '1': speed_sw counts
+	signal speed_now				: std_logic_vector(1 downto 0);
+	signal speedDataOut				: std_logic_vector(7 downto 0);
 	signal cpu_data_bp				: std_logic;		-- a data breakpoint is armed
 	signal cpu_tdiv					: integer range 2 to 63;	-- clk cycles of this T-state
 	signal sdClkCount				: std_logic_vector(5 downto 0); 	
@@ -1472,6 +1479,7 @@ n_fpIndCS <= '0' when cpuAddress(7 downto 3) = "10101" and (n_ioWR='0' or n_ioRD
 n_mmuCS <= '0' when cpuAddress(7 downto 4) = "1011" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $B0-$BF (MMU)
 n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 16 Bytes $C0-$CF (benchmark timers)
 n_itimerCS <= '0' when cpuAddress(7 downto 3) = "11010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $D0-$D7 (interval timer + tick latch)
+n_speedCS <= '0' when cpuAddress(7 downto 0) = x"D8" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $D8 (CPU speed)
 
 n_rtcCS <= '0' when cpuAddress(7 downto 1) = "0111000" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $70-$71 (DS12887 RTC index/data)
 
@@ -1516,6 +1524,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  fpSubsysDataOut     when (n_fpSubsysCS = '0' or n_fpIndCS = '0') else
                  timerDataOut        when (n_timerCS = '0') else
                  itimerDataOut       when (n_itimerCS = '0') else
+                 speedDataOut        when (n_speedCS = '0') else
                  rtcDataOut          when (n_rtcCS = '0') else
                  psgDataOut          when (n_psg1SelCS = '0' or n_psg1DatCS = '0' or
                                            n_psg2SelCS = '0' or n_psg2DatCS = '0') else
@@ -1867,10 +1876,31 @@ cpu_data_bp <= ssp_bp_arm and
 
 cpu_tdiv <= CPU_DIV_10MHZ when cpu_slow = '1' or n_IORQ = '0' else cpu_div;
 
+-- CPU speed port $D8. Write: bit 7 = 1 selects the speed in bits 1:0 (as cpu_speed),
+-- bit 7 = 0 goes back to the OSD's. Read: bit 7 as written, bit 6 = running at
+-- 10 MHz because of a data breakpoint, bits 1:0 = the speed set, 0 to 2. The
+-- latest choice counts: a change in the OSD ends the software's, as a reset does.
+speed_now    <= speed_sw when speed_sel = '1' else
+                "10" when speed_osd(1) = '1' else speed_osd;
+speedDataOut <= speed_sel & cpu_data_bp & "0000" & speed_now;
+
 process (clk)
 begin
 	if rising_edge(clk) then
-		case cpu_speed is
+		speed_osd <= cpu_speed;
+		if N_RESET = '0' or cpu_speed /= speed_osd then
+			speed_sel <= '0';
+		elsif n_speedCS = '0' and n_ioWR = '0' then
+			speed_sel <= cpuDataOut(7);
+			speed_sw  <= cpuDataOut(1) & (cpuDataOut(0) and not cpuDataOut(1));
+		end if;
+	end if;
+end process;
+
+process (clk)
+begin
+	if rising_edge(clk) then
+		case speed_now is
 			when "00"   => cpu_div <= CPU_DIV_10MHZ;
 			when "01"   => cpu_div <= CPU_DIV_MID;
 			when others => cpu_div <= CPU_DIV_MIN;

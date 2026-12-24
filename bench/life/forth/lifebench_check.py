@@ -78,6 +78,23 @@ def session(label, custom):
     check('LB-ALL: four labelled timing lines',
           [n for n in re.findall(r'((?:DZ|FP) \w+): \d+ us', out)] == list(lc.CASES))
     check('LB-ALL: Dazzler off at the end', f.periph.dz_en == 0)
+    # LIFE3: the same at the three CPU speeds (port D8h).  The emulator has no
+    # memory wait states, so the times are in the ratio of the clocks.
+    send('128 131 THRU')
+    send('1 CPU!')
+    out = send('2 LIFE3', limit=200000)
+    rows = re.findall(r'((?:Dazzler|Panel) [\w-]+) +([\d.]+) +([\d.]+) +([\d.]+) +([\d.]+)x +([\d.]+)x', out)
+    check('LIFE3: a row for each case', len(rows) == 4)
+    check('LIFE3: 1.67 and 2.50 times as fast', all(r[4:] == ('1.67', '2.50') and
+          abs(float(r[1]) / float(r[2]) - 5 / 3) < .01 and abs(float(r[1]) / float(r[3]) - 2.5) < .01
+          for r in rows))
+    check('LIFE3: the same boards', 'the same at all speeds' in out and 'DIFFER' not in out)
+    check('LIFE3: the speed is put back', f.periph.speed == 0x81)
+    send('1 L3H 10 + +!')
+    check('L3.: tells when a board differs', 'FINAL BOARDS DIFFER' in send('L3.'))
+    f.periph.speed = 0xFF
+    check('LIFE3: refuses without the port', 'no CPU speed port' in send('2 LIFE3'))
+    f.periph.speed = 0
     check('data stack clean', send('DEPTH .') == depth)
 
 

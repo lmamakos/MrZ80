@@ -35,6 +35,7 @@ class Sim:
         self.tickl = []
         self.tickp = 0
         self.writes = []
+        self.osdspeed = 0
         self.files = {}                    # 'NAME    EXT' -> bytes
         self.fpos = 0
         self.dma = 0x80
@@ -115,6 +116,10 @@ class Sim:
             self.ports[0xA4] = v & 0x0F       # mode: bits 7:4 read 0
         elif p == 0xA7:
             self.ports[0xA7] = v & 7          # 3-bit register
+        elif p == 0xD8 and self.ports.get(0xD8, 0) != 0xFF:
+            # CPU speed: bit 7 = software's choice, else the OSD's
+            self.ports[0xD8] = (v & 0x83 if v & 0x80 else self.osdspeed) \
+                | self.ports.get(0xD8, 0) & 0x40
 
     # ---- run ------------------------------------------------------------
     def _ret(self):
@@ -283,6 +288,44 @@ def main():
         s.tail('PANEL')
         t = s.run()
         check('panel shows lamp model of A4 = %02X' % a4, t, lab)
+
+    # SPEED: port D8h
+    for arg, was, osd, want, wr in [
+            ('SPEED', 0x00, 0, 'CPU speed (D8h): 10 MHz (OSD)\n', None),
+            ('SP', 0x82, 0, 'CPU speed (D8h): 25 MHz (software)\n', None),
+            ('SPEED', 0xC1, 0, '16.7 MHz (software), held at 10 MHz by an SSP data breakpoint', None),
+            ('SPEED 25', 0x00, 0, '10 MHz (OSD) -> 25 MHz (software)', 0x82),
+            ('speed 16.7', 0x82, 0, '25 MHz (software) -> 16.7 MHz (software)', 0x81),
+            ('SP 16', 0x02, 2, '25 MHz (OSD) -> 16.7 MHz (software)', 0x81),
+            ('SP 10', 0x01, 1, '16.7 MHz (OSD) -> 10 MHz (software)', 0x80),
+            ('SP OSD', 0x80, 2, '10 MHz (software) -> 25 MHz (OSD)', 0x00),
+            ('SP o', 0x82, 1, '25 MHz (software) -> 16.7 MHz (OSD)', 0x00),
+            ('SP +', 0x00, 0, '-> 16.7 MHz (software)', 0x81), ('SP +', 0x81, 0, '-> 25 MHz', 0x82),
+            ('SP +', 0x82, 0, '-> 25 MHz', 0x82), ('SP -', 0x02, 2, '-> 16.7 MHz', 0x81),
+            ('SP -', 0x80, 0, '-> 10 MHz', 0x80)]:
+        s = Sim(com)
+        s.ports[0xD8], s.osdspeed = was, osd
+        s.tail(arg)
+        t = s.run()
+        check('%s from %02X' % (arg, was), t, want)
+        check('  writes D8 = %s' % wr, str([v for p, v in s.writes if p == 0xD8]),
+              str([] if wr is None else [wr]))
+    for arg in ['SP 1', 'SP 2', 'SP 0', 'SP 50', 'SP 25 1', 'SP 255', 'SP x']:
+        s, t = run(com, arg)
+        check('%s rejected' % arg, t, 'Give 10, 16.7 or 25')
+        check('  writes nothing', str([w for w in s.writes if w[0] == 0xD8]), '[]')
+    for arg in ['SPEED 25', 'SYS']:
+        s = Sim(com)
+        s.ports[0xD8] = 0xFF
+        s.tail(arg)
+        t = s.run()
+        check('%s on a core without the port' % arg, t,
+              *(['no CPU speed port'] if arg != 'SYS' else ['Memory:']), absent=('running at', '->'))
+        check('  writes nothing', str([w for w in s.writes if w[0] == 0xD8]), '[]')
+    s = Sim(com)
+    s.ports[0xD8] = 0x82
+    s.tail('SYS')
+    check('SYS shows the real speed', s.run(), 'HBIOS believes 10000 kHz', 'running at 25 MHz (software)')
 
     def panel(arg, ports=None):
         s = Sim(com)

@@ -27,7 +27,8 @@ entity tb_sdram_perf is
         BIN          : string := "sim/sdram_perf.bin";
         CLK_RAM_KHZ  : natural := 96667;    -- real core: SDRAM_CLK_100
         EXPECT_SUM   : natural := 16#E0#;
-        SPEED        : natural := 0    -- CPU speed: 0 = 10 MHz, 1 = 16.7, 2 = 25
+        SPEED        : natural := 0;   -- CPU speed: 0 = 10 MHz, 1 = 16.7, 2 = 25
+        SPEED_LATER  : natural := 99   -- what it changes to after 6 ms (99: no change)
     );
 end entity tb_sdram_perf;
 
@@ -66,6 +67,7 @@ architecture sim of tb_sdram_perf is
     signal p_busak, p_mem, p_sdr, p_in, p_sel : std_logic;
     signal p_phys : std_logic_vector(27 downto 0);
     signal p_din, p_dout : std_logic_vector(7 downto 0);
+    signal osd_speed : std_logic_vector(1 downto 0) := std_logic_vector(to_unsigned(SPEED, 2));
     signal ck_reads, ck_errors, ck_hits : natural;
     signal sim_done : boolean := false;
 
@@ -82,7 +84,7 @@ begin
     dut: entity work.MicrocomputerZ80CPM(struct)
         port map(
             N_RESET => N_RESET, clk => clk_sys, baud_increment => x"00C9",
-            cpu_speed => std_logic_vector(to_unsigned(SPEED, 2)),
+            cpu_speed => osd_speed,
             rxd1 => '1', txd1 => txd1, rts1 => rts1, cts1 => '0',
             rxd2 => '1', txd2 => txd2, rts2 => rts2,
             sdCS => sdCS, sdMOSI => sdMOSI, sdMISO => '1', sdSCLK => sdSCLK,
@@ -123,6 +125,7 @@ begin
     p_din       <= << signal .tb_sdram_perf.dut.cpuDataIn : std_logic_vector(7 downto 0) >>;
     p_dout      <= << signal .tb_sdram_perf.dut.cpuDataOut : std_logic_vector(7 downto 0) >>;
     p_in        <= p_mem and p_sdr;
+    osd_speed   <= std_logic_vector(to_unsigned(SPEED_LATER, 2)) after 6 ms when SPEED_LATER < 4;
     chk : entity work.sdram_checker
         port map (clk_sys, p_cen, p_wait_n, p_busak, p_in, p_rd, p_wr, p_phys, p_din, p_dout,
                   sdram_we, sdram_addr, sdram_din, ck_reads, ck_errors, ck_hits, p_sel);

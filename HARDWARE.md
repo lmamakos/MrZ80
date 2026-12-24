@@ -36,6 +36,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xB0`-`0xBF`    | MMU register window                                                |
 | `0xC0`-`0xCF`    | Benchmark timers                                                   |
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
+| `0xD8`           | CPU speed                                                          |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and data latch (write, `0xFF`)      |
 
 Note: `0x38`, the ROM-disable port on some other machines, is unmapped here. Writes
@@ -262,7 +263,7 @@ framing described in `ssp/rtl/fp_capture.v`.
 The net clocking, as built: `clk_sys` = 50 MHz for the whole computer (CPU, MMU,
 peripherals, sound, SSP and `hps_io`), `clk_ram` = 100 MHz for the SDRAM
 controller alone, and the Z-80 enabled one `clk_sys` cycle in five, three or two:
-10, 16.7 or 25 MHz, chosen by the OSD's **CPU Speed** (see "CPU speed" below).
+10, 16.7 or 25 MHz, chosen by the OSD's **CPU Speed** or by software (see "CPU speed" below).
 
 #### CPU speed
 
@@ -300,6 +301,21 @@ addresses of the same byte always agree. Bytes whose physical addresses differ b
   deposits, files loaded from the OSD), and during a reset, it is off. It then clears
   itself, which takes 41 us, before it is used again.
 - At 10 MHz it is off: the SDRAM is fast enough there.
+
+Software selects the speed with port `0xD8`:
+
+| Bits | Read | Write |
+|------|------|-------|
+| 7 | 1 = the speed was selected by software, 0 = by the OSD | 1 = select the speed in bits 1:0, 0 = go back to the OSD's |
+| 6 | 1 = running at 10 MHz because of an SSP data breakpoint | ignored |
+| 5:2 | 0 | ignored |
+| 1:0 | the speed set: 0 = 10 MHz, 1 = 16.7 MHz, 2 = 25 MHz | the same; 3 selects 25 MHz |
+
+- The new speed holds from the instruction after the `OUT`.
+- The latest choice counts: changing **CPU Speed** in the OSD ends the software's, and
+  so does a reset. The OSD goes on showing its own setting, not the software's.
+- Writing back a value that was read restores the setting it stood for.
+- A core without this port reads `0xFF` there. Bits 5:2 tell the two apart.
 
 The smallest divider is the constant `CPU_DIV_MIN` in `MicrocomputerZ80CPM.vhd`.
 `MrZ80.sdc` reads it from there for the timing constraints, so no speed may use a
@@ -353,6 +369,7 @@ source file for each device.
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
+| `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xFF`        | 1     | Front-panel data latch, **write**: drives the 8-bit transparent capture chain.  Its read-back was replaced by the sense port above (no Z80 program read it). |
 

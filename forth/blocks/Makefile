@@ -39,11 +39,8 @@ blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            50-life.blk 51-life.blk 52-life.blk 53-life.blk 54-life.blk 55-life.blk \
            56-life.blk 57-life.blk 58-life.blk 59-life.blk 60-life.blk 61-life.blk \
            62-life.blk 63-life.blk ${STORAGE}
+# from block 128 on; the blocks between are empty, for STORAGE to grow
+HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk
 
-forth.blk: blank.blk $(blks) Makefile
-	cat ${blks} > forth.blk
-	( actblk=$$(echo ${blks} | wc -w); \
-	  echo Add $$fill empty blocks to initial $$actblk ; \
-	  for b in $$(seq $$actblk 255) ; do \
-		printf "( %03d ) %1016s" $$b "" >> forth.blk ; \
-	  done )
+forth.blk: blank.blk $(blks) $(HIBLKS) Makefile fill.py
+	python3 fill.py $@ $(blks) @128 $(HIBLKS) @256

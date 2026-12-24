@@ -14,6 +14,8 @@
 ;   MZINFO PANEL LAMP [model|n|+|-] lamp model (A4h bits 3:2): SNAPSHOT, LED,
 ;                       INCANDESCENT (any prefix) or 0-2; none = show
 ;   MZINFO SYS          HBIOS version, platform, CPU clock, memory, banks
+;   MZINFO SPEED [10|16.7|25|OSD|+|-] CPU speed (port D8h): select it, or go
+;                       back to the OSD's; none = show
 ;   MZINFO PSG          both YM2149s: registers, tone, mixer, volumes
 ;   MZINFO PSG TONE d ch hz [vol] | OFF [d [ch]] | MIX d ch mode |
 ;               PAN d ch pos | MASTER n [n] | PLAY [d] [ch] [/vol] source
@@ -37,7 +39,7 @@
 ; The MMU frame registers (B0h-B7h) are read back, never written, and
 ; the reports only read the other ports (the PSG select latch, the RTC
 ; index and the interval-timer tick latch are touched, with interrupts off).
-; Only the PANEL and PSG settings and DZOFF change anything.
+; Only the SPEED, PANEL and PSG settings and DZOFF change anything.
 ;
 ; BUILD: make -C utils      (um80/ul80, origin 100h) -> utils/mzinfo.com
 ; ============================================================================
@@ -55,6 +57,7 @@ TIMTK	equ	0D4h		; interval timer tick latch
 RTCIX	equ	70h
 DZCTL	equ	0Eh		; Dazzler: bit 7 = on, bits 6:0 = picture address
 RTCDT	equ	71h
+CPUSPD	equ	0D8h		; CPU speed: bit 7 = by software, 6 = held, 1:0 = 0-2
 FPA0	equ	0A0h		; front-panel control window A0h-A7h
 FPSNS	equ	0F8h		; sense ports F8h-FFh
 
@@ -178,6 +181,8 @@ cmds:	db	'WHERE',0
 	dw	cmd_panel
 	db	'SYS',0
 	dw	cmd_sys
+	db	'SPEED',0
+	dw	cmd_speed
 	db	'PSG',0
 	dw	cmd_psg
 	db	'TIMER',0
@@ -205,12 +210,13 @@ cmd_help:
 	db	'  PANEL PROFILE [n|+|-]    panel profile 0-7 (+/-: 1); alone: show',13,10
 	db	'  PANEL LAMP [m|n|+|-]     lamp model SNAPSHOT, LED, INCANDESCENT (0-2); alone: show',13,10
 	db	'  SYS            HBIOS version, platform, CPU, memory, banks',13,10
+	db	'  SPEED [10|16.7|25|OSD|+|-] CPU speed in MHz, or as set in the OSD; alone: show',13,10
 	db	'  PSG            both YM2149 chips; TONE, OFF, MIX, PAN, MASTER, PLAY (PSG ? for usage)',13,10
 	db	'  TIMER          uptime counter and interval timer',13,10
 	db	'  RTC            real-time clock',13,10
 	db	'  ALL            everything',13,10
 	db	'  DZOFF          Dazzler display off, back to the normal screen',13,10
-	db	'Commands may be shortened (P=PANEL, PS=PSG, S=SYS).',13,10
+	db	'Commands may be shortened (P=PANEL, PS=PSG, S=SYS, SP=SPEED).',13,10
 	db	'Addresses are hex.  Physical addresses are the 7-digit form the',13,10
 	db	'SSP monitor uses after PHY:  B 0 0270100 X',13,10,0
 	ret
@@ -223,6 +229,125 @@ cmd_dzoff:
 	call	print
 	db	'Dazzler display off.',13,10,0
 	ret
+
+; ----------------------------------------------------------------------------
+; SPEED [10 | 16.7 | 25 | OSD | + | -]   CPU speed, port D8h.  Write: bit 7 = 1
+; selects the speed in bits 1:0 (0 = 10, 1 = 16.7, 2 = 25 MHz), 0 goes back to the
+; OSD's.  Read: bit 7 as written, bit 6 = held at 10 MHz by an SSP data
+; breakpoint, bits 5:2 = 0, bits 1:0 = the speed.
+cmd_speed:
+	call	getspd
+	jr	c,sp_none
+	call	print
+	db	'CPU speed (D8h): ',0
+	call	pspeed
+	ld	hl,(argp)
+	call	skipsp
+	ld	a,(hl)
+	or	a
+	jp	z,crlf		; no argument: just report it
+	call	toklen		; B = token length; nothing may follow it
+	push	hl
+	ld	e,b
+	ld	d,0
+	add	hl,de
+	call	skipsp
+	ld	a,(hl)
+	pop	hl
+	or	a
+	jr	nz,sp_bad
+	ld	a,b
+	dec	a
+	jr	nz,sp_nam
+	ld	a,(hl)		; one character: + or - or the O of OSD
+	cp	'+'
+	jr	z,sp_up
+	cp	'-'
+	jr	z,sp_dn
+	cp	'O'
+	jr	nz,sp_bad	; not 1 or 2: it could mean a number of the list
+sp_nam:	ld	de,spdnm
+	call	lookup2
+	jr	c,sp_bad
+	ld	a,l
+	jr	sp_go
+sp_up:	ld	a,(speed)
+	and	3
+	cp	2
+	jr	z,sp_sel
+	inc	a
+	jr	sp_sel
+sp_dn:	ld	a,(speed)
+	and	3
+	jr	z,sp_sel
+	dec	a
+sp_sel:	or	80h
+sp_go:	out	(CPUSPD),a
+	call	print
+	db	' -> ',0
+	call	getspd
+	call	pspeed
+	jp	crlf
+sp_bad:	call	print
+	db	13,10,'Give 10, 16.7 or 25 (MHz), OSD, or + or - to step',13,10,0
+	ret
+sp_none: call	print
+	db	'This core has no CPU speed port (D8h).',13,10,0
+	ret
+
+; the port -> (speed); CF if the core does not have it (it reads FFh then)
+getspd:	in	a,(CPUSPD)
+	ld	(speed),a
+	and	3Ch
+	scf
+	ret	nz
+	ld	a,(speed)
+	and	3
+	cp	3
+	ccf
+	ret
+
+; print (speed): "25 MHz (software)"
+pspeed:	ld	a,(speed)
+	and	3
+	jr	nz,psp1
+	call	print
+	db	'10',0
+	jr	psp3
+psp1:	dec	a
+	jr	nz,psp2
+	call	print
+	db	'16.7',0
+	jr	psp3
+psp2:	call	print
+	db	'25',0
+psp3:	call	print
+	db	' MHz (',0
+	ld	a,(speed)
+	rlca
+	jr	c,psp4
+	call	print
+	db	'OSD)',0
+	jr	psp5
+psp4:	call	print
+	db	'software)',0
+psp5:	ld	a,(speed)
+	and	40h
+	ret	z
+	call	print
+	db	', held at 10 MHz by an SSP data breakpoint',0
+	ret
+
+spdnm:	db	'10',0
+	dw	80h
+	db	'16.7',0
+	dw	81h
+	db	'25',0
+	dw	82h
+	db	'OSD',0
+	dw	0
+	db	0
+speed:	db	0
 
 cmd_all:
 	call	cmd_where
@@ -1015,7 +1140,15 @@ cmd_sys:
 	ld	a,(cpuvar)
 	call	phex8
 	call	print
-	db	'h',13,10,'Memory: ',0
+	db	'h',13,10,0
+	call	getspd		; a core without the port: say nothing here
+	jr	c,sys_ns
+	call	print
+	db	'        running at ',0
+	call	pspeed
+	call	crlf
+sys_ns:	call	print
+	db	'Memory: ',0
 	ld	a,(nrom)
 	call	banksk
 	call	print

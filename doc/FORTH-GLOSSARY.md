@@ -376,6 +376,8 @@ disassembler, `DISASM` *runs* it.
 | `27 LOAD` | benchmarks | 27 |
 | `50 55 THRU` | Conway's Life on the Dazzler | 50–55 |
 | `50 63 THRU` | Life with its benchmark | 50–63 |
+| `128 LOAD` | CPU speed | 128 |
+| `50 63 THRU 128 131 THRU` | the Life benchmark at every CPU speed | 50–63, 128–131 |
 
 ## Basics (`0 LOAD 1 LOAD`)
 
@@ -440,6 +442,23 @@ and microsecond counters. The benchmark block adds:
 | `bench` | `--` | Run a standard benchmark 50 times |
 
 For example, `' WORDS utimed UD.`
+
+## CPU speed (`128 LOAD`)
+
+`n` is 0 for 10 MHz, 1 for 16.7 and 2 for 25.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `CPU!` | `n --` | Select the speed |
+| `CPU@` | `-- n` | The speed that is set |
+| `CPU-OSD` | `--` | Go back to the speed set in the OSD |
+| `.CPU` | `--` | Print the speed and who chose it |
+| `CPU?` | `-- f` | True if the core can do this |
+| `.MHZ` | `n --` | Print the speed `n` stands for |
+
+`50 63 THRU 128 131 THRU` adds `LIFE3` (`n --`): the four cases of the Life benchmark,
+`n` generations each, at each speed. It prints a table of times and tells whether
+the boards came out the same. `L3.` prints the table again.
 
 ## The block system
 

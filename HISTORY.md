@@ -5461,3 +5461,35 @@ that addresses with different tags are different bytes.
 FPGA: 11 more block RAMs (457 of 553); all timing checks met, worst slack 0.089 ns. Not
 simulated: the second word of the burst as the real controller and SDRAM deliver it
 (`sim/sdram_cdc_fake.vhd` models it one `clk_ram` cycle after the first).
+
+**Confirmed on the board (owner, 2026-12-24):** `sdramstress`, 674 passes without an error,
+switching between the three speeds. Time of a pass:
+
+| CPU speed | block RAM | SDRAM |
+|---|---|---|
+| 10 MHz | 303.9 ms | 306.0 ms |
+| 16.7 MHz | 182.5 ms (1.67x) | 185.9 ms (1.65x) |
+| 25 MHz | 121.8 ms (2.49x) | 126.2 ms (2.42x) |
+
+---
+
+## CPU speed port (2026-12-24)
+
+Port `$D8` lets software read and select the CPU speed (`HARDWARE.md`, "CPU speed"). The
+latest choice of the OSD and the software counts. It was put in before HBIOS support, which is
+to use it (`REQUIREMENTS.md`, item 14).
+
+- `MZINFO SPEED` shows and selects the speed; `MZINFO SYS` adds the real speed to what HBIOS
+  believes.
+- CamelFORTH: block 128 has `CPU!`, `CPU@`, `.CPU`; blocks 129-131 have `LIFE3`, the Life
+  benchmark at the three speeds. Blocks 99-127 stay free for the block system.
+- `tools/z80sim.py` models the port (time per T-state; no wait states).
+
+Tests: `make -C sim speed-port` measures the real speed with the microsecond timer after each
+selection; `utils/test_mzinfo.py`; `bench/life/forth/lifebench_check.py`.
+
+FPGA: all timing checks met with placement seed 4, worst slack 0.021 ns. Seed 3 missed one in the
+framework's HDMI clock by 0.148 ns at -40 C.
+
+Found on the way, not changed: on the T80 a taken `DJNZ` takes 11 T-states and a `JR` 10, where a
+Z-80 takes 13 and 12.
