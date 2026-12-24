@@ -601,9 +601,9 @@ with only the RAM disk, and not need a host or the SSP.
 
 ### 14. A faster Z-80 (analysis 2026-12-23)
 
-**Status.** The groundwork and the OSD speed option (10, 16.7, 25 MHz) are done
-(`HISTORY.md`, "Groundwork for a faster Z-80" and "CPU speed option"). The cache is
-not started.
+**Status.** The groundwork and the OSD speed option (10, 16.7, 25 MHz) are done and
+confirmed on the board (`HISTORY.md`, "Groundwork for a faster Z-80" and "CPU speed
+option"). The cache is not started.
 
 **Findings.** About half of all T-states are memory cycles, and an SDRAM read
 takes 180–200 ns, so a faster clock alone gains little. Simulation and a model

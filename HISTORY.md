@@ -5420,3 +5420,8 @@ block RAM and from SDRAM. The INIR race test (`sim/run.sh`) has no mismatches at
 FPGA timing: at 25 MHz the paths inside the CPU, through memory decoding and back, have 40 ns
 and need about 17. The first build missed one hold check in the framework's HDMI clock by
 0.007 ns at -40 C, which has nothing to do with the CPU; so the placement seed is 3 now.
+
+**Confirmed on the board (owner, 2026-12-24):** `sdramstress` without errors at various
+speeds, on the serial port and the video terminal; RomWBW; speed changes while sound plays;
+in the SSP monitor single-stepping, execute and read breakpoints. Not reported separately:
+write breakpoints and the SD card at the higher speeds.
