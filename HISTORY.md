@@ -5546,5 +5546,5 @@ into the speed the machine takes. A setting that was never saved is 0, hence the
 configuration saved with 25 MHz before this now means 10 MHz, and the other way round; it has to
 be set and saved once more. Port `$D8`, `MZINFO`, `CPUSPD` and Forth keep their numbers.
 
-FPGA: all timing checks met, worst slack 0.047 ns. Not yet tested on the board. The user guide and
+FPGA: all timing checks met, worst slack 0.047 ns. Confirmed on the board (owner, 2026-12-24). The user guide and
 `doc/custom-forth-instructions.md` now say that their benchmark results were taken at 10 MHz.
