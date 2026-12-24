@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MrZ80, a Z-80 computer with 256 blinkenlights</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A new Z-80 computer in the spirit of the IMSAI 8080. It runs CP/M and Forth, and 256 lamps show every register and bus as it works. Try the lamps and a little Forth right in the page.">
+<meta name="author" content="Louis Mamakos">
+<meta name="theme-color" content="#0b0d10">
+<meta property="og:title" content="MrZ80: a Z-80 computer with 256 blinkenlights">
+<meta property="og:description" content="CP/M, Forth, and a lamp for every bit of the processor.">
+<meta property="og:type" content="website">
+<style>{{CSS}}</style>
+<noscript><style>.hero{height:auto}.stage{position:relative}.photo{opacity:1;inset:0;width:100%;height:100%}.photo img{width:100%;height:100%;object-fit:cover}#imsai,.fog,.say1{display:none}.say2{opacity:1}.live{display:none!important}</style></noscript>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#top">Mr.Z80</a>
+  <nav aria-label="Sections">
+    <a href="#lamps">Lamps</a><a href="#software">CP/M</a><a href="#romwbw">RomWBW</a><a href="#forth">Forth</a><a href="#monitor">Monitor</a><a href="#sound">Sound and color</a><a href="#inside">Inside</a><a href="#story">Story</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero" id="top" aria-label="From the IMSAI 8080 to the MrZ80">
+  <div class="stage">
+    <div class="photo"><img src="{{media/bench.webp}}" width="1280" height="720" alt="The MrZ80 prototype on a crowded electronics bench: a grey steel case with a blue panel of 256 colored lamps, surrounded by oscilloscopes, meters, a soldering iron and a great many wires"></div>
+    <canvas id="imsai" role="img" aria-label="Drawing of an IMSAI 8080 front panel in mist: red lamps blinking above a row of blue and red paddle switches"></canvas>
+    <div class="fog" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="shade" aria-hidden="true"></div>
+    <div class="say say1">
+      <p class="big">In 1975, you could watch a computer think.</p>
+      <p>The IMSAI 8080 wired its lamps straight to the bus. Forty-four of them showed what the machine was doing, and 22 paddle switches let you stop it and step through a program by hand.</p>
+      <a class="down" href="#meet">Scroll through the mist</a>
+    </div>
+    <div class="say say2">
+      <h1>Mr.Z80</h1>
+      <p>A new Z-80 computer that picks up where those lamps left off. It has 256 of them, and runs CP/M and Forth. Seen here on the bench where it is being built.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band paint" id="meet">
+  <div class="wrap two">
+    <div>
+      <h2>A home-built micro, fifty years on</h2>
+      <p>The MrZ80 is a complete microcomputer in the spirit of the S-100 machines. You boot CP/M, type at a prompt, and a wall of lamps shows the processor at work.</p>
+      <p>There is no Z-80 chip in it. The processor, the terminal, the sound chips and the disk controllers are all written in a hardware description language and loaded into an FPGA, a chip whose wiring is set by a file. It runs on the <a href="https://misterfpga.org/">MiSTer</a>, an open platform many retro-computing fans already own.</p>
+      <p>That changes what a front panel can be. A real Z-80 keeps its registers sealed inside the package. In an FPGA they are wires like any other, so the MrZ80 brings them all out and puts a lamp on each one.</p>
+    </div>
+    <div class="versus">
+      <p class="vh"><span>IMSAI 8080</span><span>MrZ80</span></p>
+      <dl>
+        <div><dt>Lamps</dt><dd>44</dd><dd>256</dd></div>
+        <div><dt>Clock</dt><dd>2 MHz</dd><dd>25 MHz</dd></div>
+        <div><dt>Memory</dt><dd>64 KB <small>at most</small></dd><dd>128 MB</dd></div>
+        <div><dt>Registers you can see</dt><dd>none</dd><dd>all of them</dd></div>
+      </dl>
+      <p class="fine">The MrZ80 can also run at 16.7 or 10 MHz, for software that expects a slower machine.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band blue" id="lamps">
+  <div class="wrap">
+    <h2>Every lamp is one bit of the machine</h2>
+    <p class="lead">These are the MrZ80’s 256 lamps, laid out as on the prototype. This is not a recording: a small Z-80 emulator in this page is running the program shown beside them, and each lamp follows one bit of its registers and buses.</p>
+    <div class="live">
+      <div class="rack">
+        <canvas id="panel" tabindex="0" aria-label="Lamp panel with 8 rows of 32 lamps. Point at a lamp to see which bit it shows."></canvas>
+        <p id="which" aria-live="off">Point at a lamp, or tap it, to see what it shows.</p>
+      </div>
+      <div class="ctl">
+        <div class="btns">
+          <button id="run" class="pad" aria-pressed="true">Stop</button>
+          <button id="step" class="pad red">Step</button>
+        </div>
+        <label for="speed">Speed <output id="rate" for="speed"></output></label>
+        <input id="speed" type="range" min="0" max="100" value="62">
+        <label for="prog">Program</label>
+        <select id="prog"></select>
+        <label for="lampkind">Lamps</label>
+        <select id="lampkind"><option value="led">LED: brightness follows activity</option><option value="bulb">Incandescent: warm up, fade slowly</option><option value="snap">Snapshot: on or off</option></select>
+        <pre id="list" tabindex="0" aria-label="The running program"></pre>
+      </div>
+    </div>
+    <ul class="try live">
+      <li>Press <b>Stop</b>, then <b>Step</b> a few times. <b>PC</b> is the address of the next instruction; follow it through the listing.</li>
+      <li>Run <b>Copying memory</b>. <b>BC</b> counts down while <b>HL</b> and <b>DE</b> march through memory together.</li>
+      <li>In <b>A bit of everything</b>, watch the pairs on the left. The Z-80 has a second set of registers, and <b>EXX</b> swaps them in an instant.</li>
+    </ul>
+    <details>
+      <summary>How the real panel does it</summary>
+      <div class="two">
+        <div>
+          <p>All 192 register bits, both buses, the control signals and the 28-bit physical address are sampled about 130,000 times a second. Each lamp glows in proportion to how much of the time its signal is true, just as a lamp wired to it would. The panel is redrawn 75 times a second, through a single pin of the FPGA.</p>
+          <p>A read or write lasts far less than a millionth of a second, too short to see. Those lamps, and the interrupt ones, are held on for about 50 milliseconds.</p>
+          <p>Which lamp shows which signal, and in which color, is a text file. Eight layouts are loaded at once, and you can switch between them while a program runs. It never notices.</p>
+        </div>
+        <figure><img loading="lazy" src="{{media/lamps.webp}}" width="1280" height="541" alt="The bare lamp panel on the bench with hand-drawn labels: port 255 user LEDs, A and F, the alternate registers, BC, DE, HL, IX, IY, SP, PC, data, control signals and the 28-bit physical address"><figcaption>An early version of the panel, before it had a case, with every group labelled.</figcaption></figure>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section class="band ink" id="software">
+  <div class="wrap two wideright">
+    <div>
+      <h2>It boots CP/M, and most of its relatives</h2>
+      <p>Turn it on, press <code>C</code>, and you are at a CP/M prompt. No disk is needed: CP/M 2.2, the Z-System, two BASICs, Forth and a game are all in the ROM. Add a disk and you can start CP/M 3 and several others.</p>
+      <p>Underneath are the things a CP/M user in 1979 dreamed of: a color terminal, a clock that sets itself, a RAM disk, and hard disks measured in gigabytes. Disks can be image files on the MiSTer or a real SD card.</p>
+      <p>Hardware that had no place in 1979 is there for programs, too, such as timers that count single microseconds.</p>
+      <details>
+        <summary>More for CP/M people</summary>
+        <ul>
+          <li>There are two consoles, the screen and a serial port. Press a key on either one when it boots, and that is where you work.</li>
+          <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
+          <li>You can change the clock speed at any time, even while a program runs.</li>
+          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a ringtone player and a chip-music player.</li>
+        </ul>
+      </details>
+    </div>
+    <div class="crt">
+      <div class="tabs" role="tablist" aria-label="Sessions">
+        <button role="tab" id="t0" aria-controls="screen" aria-selected="true">Power on</button><button role="tab" id="t1" aria-controls="screen" aria-selected="false" tabindex="-1">CP/M</button><button role="tab" id="t2" aria-controls="screen" aria-selected="false" tabindex="-1">Forth</button>
+      </div>
+      <pre id="screen" role="tabpanel" aria-labelledby="t0" tabindex="0">
+RomWBW HBIOS v3.7.0-dev.15, 2026-12-24
+<b>CONTENT WARNING: contains delicious LLM generated code!</b>
+
+MrZ80 MiSTer FPGA [MRZ80_std] Z80 @ 25.000MHz
+0 MEM W/S, 1 I/O W/S, INT MODE 1, Z2 MMU
+512KB ROM, 2048KB RAM, HEAP=0x51B2
+ROM VERIFY: 00 00 00 00 PASS
+
+MrZ80 MiSTer FPGA [MRZ80_std] Boot Loader
+
+Boot [H=Help]: <u>h</u>
+
+  C           - CP/M 2.2
+  Z           - Z-System
+  B           - BASIC
+  T           - Tasty BASIC
+  F           - Forth
+  P           - Play a Game
+
+Boot [H=Help]: </pre>
+      <p class="fine">Real output from the MrZ80’s own software, shortened.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band paint" id="romwbw">
+  <div class="wrap">
+    <h2>RomWBW is why this machine exists</h2>
+    <div class="two">
+      <div>
+        <p class="lead"><a href="https://github.com/wwarthen/RomWBW">RomWBW</a> is Wayne Warthen’s firmware for home-built Z-80 computers. Running it was the first goal of the MrZ80, and it shaped the hardware.</p>
+        <p>There is a great deal of CP/M software, and none of it knows about your terminal, your disks or your clock. Somebody used to have to teach it, for every machine. RomWBW does that job once. It talks to the hardware, and the operating systems talk to RomWBW.</p>
+        <p>It runs on more than two dozen kinds of computer, from RC2014 kits and new S-100 boards to the NABU and the Heathkit H8. A disk made on one of them will start on another.</p>
+        <p>So the MrZ80 was built to feel familiar. Its memory manager, serial ports, clock and sound chip look just like parts RomWBW already knew, and most of its own drivers run here unchanged.</p>
+      </div>
+      <div class="stack" role="group" aria-label="How RomWBW fits between the software and the hardware">
+        <ul class="sys"><li>CP/M 2.2</li><li>CP/M 3</li><li>ZSDOS</li><li>Z-System</li><li>QP/M</li></ul>
+        <p class="hb"><b>RomWBW</b>One way to ask for a character, a disk block or the time of day</p>
+        <ul class="drv">
+          <li>Memory manager</li><li>Two consoles</li><li>ROM and RAM disks</li><li>Clock</li><li>Sound</li><li>Status lamps</li>
+          <li class="new">Disk images and SD card</li><li class="new">Timer, 50 ticks a second</li><li class="new">Processor speed</li>
+        </ul>
+        <p class="fine"><i class="k"></i>RomWBW’s own drivers <i class="k new"></i>Written for the MrZ80</p>
+      </div>
+    </div>
+    <div class="gap">
+      <h3>One file, 23 disks</h3>
+      <p>RomWBW divides a big disk into slices, and each slice is a complete 8 MB CP/M disk. The image supplied with the MrZ80 holds 23 of them. Blue ones start an operating system, and the rest are software for it. Pick one.</p>
+      <ol class="disks" id="disks" start="0">
+        <li><button type="button" aria-pressed="false" class="os" data-name="CP/M 2.2" data-about="The classic, from Digital Research."><small>0</small>CP/M 2.2</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="ZSDOS" data-about="CP/M 2.2 with a better file system underneath: it stamps files with the date and time."><small>1</small>ZSDOS</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="NZ-COM" data-about="The Z-System on CP/M 2.2: named directories, command aliases and a much friendlier prompt."><small>2</small>NZ-COM</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="CP/M 3" data-about="Digital Research’s last word on CP/M, which uses extra memory to leave more for programs."><small>3</small>CP/M 3</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="ZPM3" data-about="A faster, compatible rewrite of CP/M 3, with command-line editing."><small>4</small>ZPM3</button></li>
+        <li><button type="button" aria-pressed="false" data-name="WordStar" data-about="The word processor that sold a great many CP/M machines, with its spelling checker."><small>5</small>WordStar</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Aztec C" data-about="A C compiler that runs on the Z-80 itself."><small>6</small>Aztec C</button></li>
+        <li><button type="button" aria-pressed="false" data-name="BASCOM" data-about="Microsoft’s BASIC compiler."><small>7</small>BASIC</button></li>
+        <li><button type="button" aria-pressed="false" data-name="COBOL" data-about="Microsoft COBOL, for the full 1970s office experience."><small>8</small>COBOL</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Cowgol" data-about="A new language, made recently for small machines like this one. Its compiler runs right here."><small>9</small>Cowgol</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Fortran" data-about="Microsoft FORTRAN."><small>10</small>Fortran</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Games" data-about="Colossal Cave, Zork, Sargon chess and plenty more."><small>11</small>Games</button></li>
+        <li><button type="button" aria-pressed="false" data-name="HI-TECH C" data-about="A second C compiler, and still a favorite for CP/M."><small>12</small>Hi-Tech C</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Infocom" data-about="Text adventures: Deadline, Enchanter, The Lurking Horror and many others."><small>13</small>Infocom</button></li>
+        <li><button type="button" aria-pressed="false" data-name="MSX ROMs 1" data-about="Cartridge games for RomWBW’s MSX version. They need an MSX."><small>14</small>MSX 1</button></li>
+        <li><button type="button" aria-pressed="false" data-name="MSX ROMs 2" data-about="More cartridges for the MSX."><small>15</small>MSX 2</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="QP/M" data-about="Another take on CP/M 2.2, smaller inside and with more commands."><small>16</small>QP/M</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Turbo Pascal" data-about="Borland’s editor and compiler in one small program. It changed what people expected of both."><small>17</small>Turbo Pascal</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="Z3PLUS" data-about="The Z-System again, on top of CP/M 3."><small>18</small>Z3PLUS</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Z80ASM" data-about="A Z-80 assembler and its tools."><small>19</small>Z80ASM</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Room for your own files."><small>20</small>Empty</button></li>
+        <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Eight more megabytes for your own files."><small>21</small>Empty</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
+      </ol>
+      <div class="diskout live" id="disk" aria-live="polite"></div>
+    </div>
+    <details>
+      <summary>What it took to bring RomWBW here</summary>
+      <ul>
+        <li>The Z-80 sees 64 KB at a time, as four 16 KB windows onto 128 MB. The memory manager that moves them works like the one on the Zeta 2 board.</li>
+        <li>RomWBW copies between banks of memory all the time. The MrZ80 has a port that reaches any byte of memory directly, which makes those copies twice as fast.</li>
+        <li>The clock speed can change while a program runs. RomWBW notices within a fiftieth of a second and adjusts its delays.</li>
+        <li>CP/M 2.2, CP/M 3 and the Z-System get the most use here. QP/M has had little testing so far.</li>
+        <li>Press <code>F</code> at the boot prompt for the MrZ80’s own Forth, with its library on the ROM disk.</li>
+        <li>RomWBW itself does not take code written with AI. The MrZ80 version is therefore <a href="https://github.com/lmamakos/RomWBW/tree/MrZ80">a separate copy</a>, and questions about it belong with this project and not with Wayne.</li>
+      </ul>
+      <p><a href="https://github.com/lmamakos/MrZ80/blob/main/doc/ROMWBW_PORT.md">The full story of the port</a> is in the project’s documentation.</p>
+    </details>
+  </div>
+</section>
+
+<section class="band red" id="forth">
+  <div class="wrap">
+    <h2>Forth, all the way down</h2>
+    <p class="lead">Forth is a language, an editor and an operating system small enough to understand completely. On the MrZ80 you can start it with nothing underneath, and one line will ring a sound chip, read the clock or light a lamp.</p>
+    <div class="two even live">
+      <div class="term">
+        <div class="lamps8" id="port" role="img" aria-label="Eight lamps on port 255"></div>
+        <pre id="fout" aria-live="polite"></pre>
+        <form id="fform"><label for="fin">Type some Forth</label><input id="fin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button>Enter</button></form>
+      </div>
+      <div>
+        <h3>Try it here</h3>
+        <p>You put numbers on a stack, and words use them. So <code>7 6 *</code> leaves 42, and <code>.</code> prints it. A colon starts a new word, and from then on it is part of the language.</p>
+        <div class="btns" id="fex"></div>
+        <p class="fine">This is a miniature Forth written for this page. The MrZ80 runs <a href="http://www.camelforth.com/">CamelForth</a> by Brad Rodriguez, extended with editors, a decompiler, a disassembler and its own disks.</p>
+      </div>
+    </div>
+    <div class="two even gap">
+      <div>
+        <h3>So we taught the Z-80 some Forth</h3>
+        <p>Between any two words, Forth runs a tiny routine called <code>NEXT</code>. It may run hundreds of thousands of times a second, and on a Z-80 it takes seven instructions. When the processor is made of code, you can do something about that.</p>
+        <div class="next">
+          <pre>ex   de,hl    <i>4</i>
+ld   e,(hl)   <i>7</i>
+inc  hl       <i>6</i>
+ld   d,(hl)   <i>7</i>
+inc  hl       <i>6</i>
+ex   de,hl    <i>4</i>
+jp   (hl)     <i>4</i></pre>
+          <p>38 clock cycles</p>
+          <pre>F_NEXT       <i>14</i></pre>
+          <p>14 clock cycles</p>
+        </div>
+        <p>Four more kinds of instruction do the same for calling a word, returning from it and using a variable. They sit in codes the Z-80 never used, so ordinary software is not affected.</p>
+      </div>
+      <div>
+        <h3>What it is worth</h3>
+        <p>One generation of Conway’s Life on a 64 × 64 board, written in Forth. Shorter is better.</p>
+        <dl class="bars">
+          <div><dt>Standard Z-80 instructions, 10 MHz</dt><dd style="--w:100%"><b>544</b> ms</dd></div>
+          <div><dt>With the Forth instructions, 10 MHz</dt><dd style="--w:53.2%"><b>290</b> ms</dd></div>
+          <div><dt>With the Forth instructions, 25 MHz</dt><dd style="--w:21.6%"><b>117</b> ms</dd></div>
+        </dl>
+        <p class="fine">Average of ten generations from a random start. The first figure comes from a cycle-exact emulator, the others from the MrZ80 itself.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band paint" id="monitor">
+  <div class="wrap two wideright">
+    <div>
+      <h2>A second computer watches the first</h2>
+      <p>On the IMSAI you stopped the machine and toggled through memory. The MrZ80 has a processor of its own for that: a small RISC-V, sitting beside the Z-80 in the same chip.</p>
+      <p>Press one key and the Z-80 freezes between two instructions. Now you can read and change any register or any byte of memory, step through the program, or ask what it did just before. Type <code>G</code>, and it carries on as if nothing had happened.</p>
+      <ul class="ticks">
+        <li><b>It remembers.</b> The last 4,096 instructions are recorded as it runs, so after a crash you can look back at how it got there.</li>
+        <li><b>It waits.</b> Four hardware breakpoints stop the Z-80 when it runs, reads or writes an address you choose.</li>
+        <li><b>It is written in Forth.</b> You can add your own commands while a program is stopped.</li>
+      </ul>
+    </div>
+    <div class="crt green">
+      <pre tabindex="0">MrZ80 SSP MONITOR  ? = HELP
+.<u>S 3</u>
+0100: C3 00 50 00 AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE JP 5000h
+5000: 21 00 80 7E AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE LD HL, 8000h
+5003: 7E 23 B7 20 AF=005A BC=0000 DE=0000 HL=8000 SP=FFFE LD A, (HL)
+.<u>U 5003 4</u>
+5003: 7E            LD A, (HL)
+5004: 23            INC HL
+5005: B7            OR A
+5006: 20 FB         JR NZ, 5003h
+.</pre>
+      <p class="fine">Three steps, then a disassembly. A sample session, in the monitor’s own format.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band blue" id="sound">
+  <div class="wrap two even">
+    <div class="dz live">
+      <canvas id="life" width="64" height="64" role="img" aria-label="Conway’s Game of Life in colored squares"></canvas>
+      <div class="btns"><button id="soup" class="pad">New soup</button><button id="rpent" class="pad red">Five cells</button></div>
+      <p class="fine">Conway’s Life, running in this page. On the MrZ80 it is written in Forth and drawn with the Dazzler.</p>
+    </div>
+    <div>
+      <h2>Sound and color, from the right decade</h2>
+      <h3>The Dazzler</h3>
+      <p>In 1976, Cromemco’s TV Dazzler put color graphics on an S-100 computer. The MrZ80 has one built in, with up to 128 × 128 colored squares. The original slowed the processor down by about 15 percent. This one watches the processor write to memory and costs it nothing.</p>
+      <h3>Two sound chips</h3>
+      <p>A pair of AY-3-8910 chips, as heard in arcades and in the ZX Spectrum 128, gives six voices in stereo. They play chip music, and 38 ringtones from the days when choosing one mattered.</p>
+      <div class="live"><button id="tune" class="pad red">Play Frère Jacques in three voices</button></div>
+      <p class="fine live">The same ringtone file the MrZ80 plays, performed by your browser.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band ink" id="inside">
+  <div class="wrap">
+    <h2>A whole computer, in just over half a chip</h2>
+    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 56 percent of the chip’s capacity, so there is room for more.</p>
+    <div class="die">
+      <ul class="chip">
+        <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
+        <li><b>Cache</b>8 KB, keeps the Z-80 fed at full speed</li>
+        <li><b>Memory manager</b>Four 16 KB windows onto everything</li>
+        <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints and instruction history</li>
+        <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
+        <li><b>Terminal</b>80 × 25 in color, like a VT220</li>
+        <li><b>Dazzler</b>Color graphics</li>
+        <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
+        <li><b>Disks</b>Image files and an SD card</li>
+        <li class="w2"><b>Serial port</b>A 6850, as CP/M expects</li>
+        <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
+      </ul>
+      <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
+    </div>
+    <div class="two even gap">
+      <div><h3>Working today</h3><p>Everything described on this page: the lamps, CP/M and RomWBW, Forth, the monitor, sound, graphics and disks. If you have a MiSTer, you can build it from the source and run it now, with or without the lamps.</p></div>
+      <div><h3>On the bench now</h3><p>The other half of the front panel: 32 toggle switches, a row of levers for Examine, Deposit, Run, Stop and Step, and the circuit board that holds them. The logic behind them already works. The switches in the photo are still a paper print.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band white" id="story">
+  <div class="wrap story">
+    <h2>Why would I do such a thing?</h2>
+    <p>In the 1980s I built an S-100 Z-80 system, the North Star Horizon. It was a handsome machine with a beautiful walnut cover, in complete disregard for any concerns about interference. With not one but <em>two</em> floppy disks, I was the envy of my peers. I gave it away after one too many moves, and recently got an itch to do the CP/M thing again.</p>
+    <p>In between I was an Internet guy, running large backbone networks in the days before it went commercial. For a few years I worked at a router startup no one has ever heard of. We forwarded packets with FPGAs, and I worked closely with the people who spent their days on that. I learned enough to be a danger to myself.</p>
+    <p>Flash forward 25 years, and AI models have let me extend that little bit of FPGA knowledge. Now I can be a danger to myself <em>and others.</em></p>
+    <p>So this is a heads-up to those of you allergic to code written with AI. There’s a bunch in here, all lovingly directed by me, and it has let me build the fancy Z-80 system I always wanted. And I am still the envy of my friends with their hardware Z-80s.</p>
+    <p>Why does a Z-80 need 128 megabytes? Is that overkill? <em>Of course it is!</em></p>
+    <p class="sig">Louis Mamakos</p>
+  </div>
+</section>
+
+<section class="band red" id="more">
+  <div class="wrap">
+    <h2>Dig in</h2>
+    <ul class="links">
+      <li><a href="https://github.com/lmamakos/MrZ80">The project on GitHub</a>Source, documentation and everything else</li>
+      <li><a href="https://github.com/lmamakos/MrZ80/blob/main/USER.md">User guide</a>Installing it on a MiSTer, and using all of it</li>
+      <li><a href="https://github.com/lmamakos/MrZ80/blob/main/doc/OVERVIEW.md">The technical tour</a>How the whole machine fits together</li>
+      <li><a href="https://github.com/lmamakos/MrZ80/blob/main/doc/custom-forth-instructions.md">Teaching a Z-80 Forth</a>The added instructions, from idea to measurement</li>
+      <li><a href="https://github.com/wwarthen/RomWBW">RomWBW</a>The firmware that brings CP/M to a whole family of Z-80 machines</li>
+      <li><a href="https://www.transsys.com/mrz80/">MrZ80 at TransSys</a>Louis’s own pages about the project</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer class="band ink">
+  <div class="wrap">
+    <p>The MrZ80 began as <a href="http://searle.x10host.com/Multicomp/">Grant Searle’s MultiComp</a> and stands on the work of many others: Daniel Wallner (T80 processor), Wayne Warthen (RomWBW), Brad Rodriguez (CamelForth), Matthias Koch (Mecrisp-Quintus), Bruno Levy (FemtoRV32), Will Sowerbutts (memory manager), epsilon537 and Jose Tejada (sound), and the MiSTer developers. The <a href="https://github.com/lmamakos/MrZ80#credits--origin">full list</a> is in the project.</p>
+    <p>The IMSAI 8080 at the top is a drawing, based on a photo of the one in <a href="https://noahburney.computer/">Noah Burney’s collection</a>. IMSAI, Cromemco, Z80 and other names belong to their owners, who have no part in this project.</p>
+  </div>
+</footer>
+<script id="video" type="text/plain">{{VIDEO}}</script>
+<script>{
+{{JS}}
+}</script>
+</body>
+</html>
