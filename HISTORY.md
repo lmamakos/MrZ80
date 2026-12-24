@@ -5513,3 +5513,6 @@ back the speed.
 An SSP source file loaded from the OSD twice during the 25 MHz part of `100 LIFE3`: the final
 boards were still the same. The two Dazzler cases took 0.162 ms per generation longer, 16 ms in
 all for each load; the other times did not change.
+
+An SSP deposit into a variable that a Forth loop was reading and printing at 25 MHz: the loop
+printed the new value after `G`, so the cache did not keep the old one.
