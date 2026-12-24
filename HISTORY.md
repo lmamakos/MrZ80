@@ -5548,3 +5548,72 @@ be set and saved once more. Port `$D8`, `MZINFO`, `CPUSPD` and Forth keep their 
 
 FPGA: all timing checks met, worst slack 0.047 ns. Confirmed on the board (owner, 2026-12-24). The user guide and
 `doc/custom-forth-instructions.md` now say that their benchmark results were taken at 10 MHz.
+
+---
+
+## Performance counters, cache lamps and scrollback (2026-12-24)
+
+Three additions, on the branch `perf-scrollback`. Not yet on hardware.
+
+**Performance counters.** Twelve 64-bit counters at port `$D9` (`PerfCounters.vhd`;
+`HARDWARE.md`, "Performance counters"): the four cache events, T-states, instructions, I/O
+reads and writes, wait states, 50 MHz clocks, M1 cycles and interrupts. One OUT latches all of
+them, one `INIR` reads them. No reset clears them, only a command.
+
+- Interrupt handlers are counted: that is part of what is to be measured (owner).
+- "Read miss" means a line was replaced; a write miss replaces nothing, as the cache does not
+  allocate on writes.
+- The CPU does not count while the SSP has it parked, and an execute breakpoint's injected `JR`
+  is left out, so that a measurement made with breakpoints equals one made without.
+- The Forth words are one source for CamelFORTH and the SSP monitor (`forth/perf/`).
+  `PERF-DELTA` fetches and subtracts, `PERF-STOP` also prints, `PERF-LAP` collects a series for
+  its average and extremes (owner's design).
+- A hook cannot print on the serial port: the Z-80 owns that console then. `BP-PERF-STOP` prints
+  only on the SSP's own screen, and `BP-PERF-BREAK` stops first and prints after the `BREAK` line.
+
+**Cache lamps.** Positions 300 to 303 of the capture chain: read hit, read miss, write hit,
+write miss, 100 ns for each event. After a reset the title line's indicators 11 to 8 show them.
+
+**Scrollback.** 48 lines at 80 columns and 8 at 132 in the Z-80 terminal, 48 in the SSP's screen;
+Shift with Page Up, Page Down, Up and Down (`doc/TERMINAL_DESIGN.md` §17). These four
+combinations are no longer sent to programs, and `terminfo/mrz80.ti` no longer lists them.
+
+**FPGA:** all timing checks met at the first try with seed 4 as before, worst slack 0.070 ns
+(hold), 0.311 ns for the HDMI clock's setup. 24,678 ALMs (59 %) and 476 of 553 RAM blocks (86 %),
+up from 23,356 and 457. The counters take 653 ALMs, the scrollback 19 RAM blocks.
+
+Found on the way:
+
+- `T80s.vhd` declared the outputs `MC` and `TS` (machine cycle, T-state) and never drove them, so
+  the SSP's `STATUS` fields of that name always read 0. They are driven now; the wait state
+  counter needs them.
+- In the block library, a hexadecimal byte such as `EB` is a word of the line editor if that is
+  loaded, and `EB` blanks a block. Such bytes are written with a leading 0.
+
+Limits to know about:
+
+- 77 RAM blocks are left. The slack changes by tenths of a nanosecond from one placement to the
+  next, so a later change to the core may need another seed.
+- The Z-80 and the SSP share one set of latches: a hook that reads the counters in the middle of a
+  program's `INIR` spoils that reading.
+- At a breakpoint the counters stand still but real time does not: the hooks hold the Z-80 for 0.7
+  ms (`BP-PERF-START`) and 1.9 ms (`BP-PERF-LAP`) in simulation, and timer ticks due meanwhile come
+  afterwards.
+- The monitor built into the core does not have the new words; `mrz80-ssp.mrz` does.
+
+To check on the board:
+
+1. Title line: at 25 MHz the four lamps left of the byte at `$FF` glow, read hits brightest; at 10
+   MHz they are dark.
+2. CamelFORTH: `0 LOAD 1 LOAD blocks perf`, then `: T PERF-START 1000 0 DO I DROP LOOP PERF-STOP ;`
+   and `T`. The 50 MHz clocks are twice the T-states at 25 MHz and five times at 10 MHz, or a
+   little more, as I/O keeps its timing.
+3. The same from the RomWBW ROM (`F`, then `perf`). The ROM is rebuilt.
+4. SSP monitor: hooks `BP-PERF-START` and `BP-PERF-LAP` on a loop, then `F` and `.PERF-LAPS`; and
+   `BP-PERF-BREAK`.
+5. Scrollback under CP/M: list a long file, Shift-Page Up and Down, Shift-Up and Down, any other
+   key; the same at 132 columns, while text is still coming, and on the SSP's own screen.
+6. An editor under CP/M and one that uses the second screen (`TERM=mrz80`): nothing changed.
+
+Tests: `make -C sim perf-count perf-words`, `sim/ssp/p1a_smoke.sh` Parts S and T,
+`vt220` (scrollback in directed and random streams and in pictures), `indicators`.

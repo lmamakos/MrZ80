@@ -308,16 +308,25 @@ pressed on either at the boot-loader prompt takes that console).
   sequence, `ESC ] 2 ; text` and a `07`, sent to the terminal; `ESC ] 1976 ; text` and
   `07` does it for the Dazzler page. On the right are **16 indicators**. The eight
   rightmost show the byte last written to port `$FF`; from BASIC, `OUT 255,170`
-  lights every other one. Software can connect any of them to any signal of the front
+  lights every other one. The next four show the memory cache at work, from left to right:
+  read hits, read misses, write hits and write misses. The brighter a lamp, the more often
+  it happens. They are dark at 10 MHz, where there is no cache. Software can connect any of them to any signal of the front
   panel, through ports `$A8`–`$AA`: see [`HARDWARE.md`](HARDWARE.md), "Title line".
   The OSD item **Title Line** turns the line off.
+- **Scrolling back.** The terminal keeps the last 48 lines that left the top of the screen
+  (8 at 132 columns). **Shift-Page Up** and **Shift-Page Down** move half a screen,
+  **Shift-Up** and **Shift-Down** one line. The title line then says how far back you are;
+  programs keep running. Any other key brings back the live screen, and is sent as usual.
+  The SSP monitor's own screen (§12) has 48 lines of its own. A reset and a change of the
+  terminal's size forget the kept lines.
 - **Reset** clears the screen and puts every terminal setting back to its default.
 - Your **USB keyboard** is the terminal's input: the MiSTer captures it and the
   core turns it into characters, in the US layout. Caps Lock starts on. Up to 63
   bytes are buffered; keys that no longer fit are dropped.
 - Special keys send the usual VT220/xterm sequences: arrows
   (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
-  (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms.
+  (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms
+  (except the four that scroll back).
   Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`
   (or `7F`, OSD **Backspace Key**), Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
 - While the SSP monitor has its own video screen up (§12), this terminal keeps
@@ -784,6 +793,7 @@ want for yourself:
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
 | `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
 | `128 LOAD` | the CPU speed: `.CPU` shows it, `0 CPU!`, `1 CPU!` and `2 CPU!` select 10, 16.7 and 25 MHz, `CPU-OSD` goes back to the menu's |
+| `perf` | words for the **performance counters**: `PERF-START` and `PERF-STOP` around a piece of code print its cache hits and misses, T-states, instructions and I/O operations; `PERF-LAP` and `.PERF-LAPS` average many runs |
 | `50 63 THRU 128 131 THRU` | the **Life benchmark** at all three speeds: `100 LIFE3` takes about two minutes and prints a table |
 
 These names are lowercase, and CamelFORTH cares: `disasm` loads the tool, `DISASM`
@@ -889,7 +899,8 @@ Loading FORTH.LIB .. done (help lists what is in it)
 The utility words, `CASE` and the block system are then ready; there is no
 `0 LOAD 1 LOAD blocks` to type. `bye` returns to the boot loader. The other tools
 load by name, as above, from the ROM: `see`, `disasm`, `screen`, and also `editor`
-(the line editor), `timing` (`MS@`, `US@`, `timed`, `utimed`, `times`) and `mmu`.
+(the line editor), `timing` (`MS@`, `US@`, `timed`, `utimed`, `times`),
+`perf` (performance counters) and `mmu`.
 `help` shows this list. Benchmarks and `LIFE` are not in the ROM.
 
 The storage units are:
@@ -1189,6 +1200,27 @@ while the Z80 is parked, so on an almost-continuously-hit address use the OSD
 hooked slots back into ordinary breakpoints. Under RomWBW, run `MZINFO` (§9.2)
 to get the physical address to put after `B 0`.
 
+**Measuring a piece of a program.** The monitor has words that read the performance
+counters (§13), made to be used as hooks. Set one breakpoint where the code
+of interest begins and one where it ends:
+
+```
+B 0 0270100 BP-PERF-START
+B 1 0270180 BP-PERF-LAP
+G
+```
+
+| Hook at the end | |
+|---|---|
+| `BP-PERF-LAP` | adds this run to a series; `F` and `.PERF-LAPS` show the number of runs and the average, least and most of each counter. `PERF-CLEAR` starts a new series |
+| `BP-PERF-BREAK` | stops at the breakpoint and prints the counts of this run |
+| `BP-PERF-STOP` | goes on. With the monitor on its own screen (**SSP Console** = Video) the counts of every run are printed there, to be read when you are back in the monitor. On the serial port, which the program has meanwhile, nothing is printed; `.PERF` shows the last run |
+
+The Z80 is parked while the counters are read, and they stand still, so the measurement
+does not count itself. It does take real time, a millisecond or two at each breakpoint, in
+which timers go on. At the `F` prompt, `PERF-START`, `PERF-STOP` and `PERF-RESET` do the
+same by hand.
+
 ### 12.4 A taste of it
 
 ```
@@ -1339,7 +1371,13 @@ for each line read.
   uses it as its 50 Hz system tick. While the SSP single-step sequencer is
   armed, `INT` is masked at the CPU (the timer keeps counting), so a tick
   cannot hijack your trace.
-- Bit-level register maps and programming examples for all three:
+- **Performance counters (port `$D9`).** Twelve 64-bit counters of what the Z80 does:
+  cache hits and misses, T-states, instructions, I/O operations, wait states, time and
+  interrupts. They cost the program nothing and survive a reset. In CamelFORTH, load the
+  words with `perf` and put `PERF-START` and `PERF-STOP` around the code to be measured;
+  from the SSP monitor you can measure any program between two breakpoints (§12.3). The
+  words are in [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md), "Performance counters".
+- Bit-level register maps and programming examples for all four:
   [`HARDWARE.md`](HARDWARE.md).
 
 ## 14. Dazzler colour graphics

@@ -1,6 +1,9 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-23** (the monitor's screen has a title line, `OSC 0`/`OSC 2` set its text, and the 16
+Updated: **2026-12-24** (branch `perf-scrollback`, not yet on hardware: the monitor has words
+for the performance counters at port `$D9`, and `BP-PERF-START`/`-STOP`/`-LAP`/`-BREAK` hooks
+that measure any program between two breakpoints; its own screen scrolls back 48 lines; `T80s`
+now drives its `MC`/`TS` exports, which `STATUS` had always read as 0) · **2026-12-23** (the monitor's screen has a title line, `OSC 0`/`OSC 2` set its text, and the 16
 indicators; `doc/TERMINAL_DESIGN.md` §16, confirmed on hardware) · **2026-12-23** (the serial relay used with Serial Escape On lost most of a
 burst sent without pauses; fixed in `ssp_uart.v`; `vttest` runs without visible losses on hardware with Serial
 Escape On, owner; a ZMODEM transfer is still to be tried, with Serial Escape Off so that
@@ -90,6 +93,7 @@ Planning documents are not kept outside `doc/`.
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
 | Instruction history, monitor `T` (D-45) | **Built, simulation-green, Quartus-clean (17,338 ALMs, 381 of 553 RAM blocks, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** `ssp/rtl/ssp_hist.v` records every instruction start (logical + physical address, repeat count; 4096 entries) and `A F BC DE HL SP IX IY` for the newest 1024, passively from `ssp_bp`'s `istart` pulse and the T80's existing `REG` export -- no T80 change. Bridge `HIST_CTL/STAT/IDX/ENT0-5`; monitor `T [n] [R]`, `T CLEAR/ON/OFF`. Benches: `make -C sim hist`, `bp` cases 10-13, smoke Part M. §4.6 |
 | Breakpoint hooks (D-46) | **Built, simulation-green, works on MiSTer hardware.** `B n aaaa [t] WORD` runs a Forth word on a hit and lets the Z80 go; bridge `BP_HOOK` (0x184) keeps the Z80's console with it; word called as `( n type paddr pc by -- )`, `BP-STOP` makes the hit interactive. ~33 us hold per hit (p1a lane). Smoke Part N. Limits: not served at the `F` prompt; `^]` is not recognised while the Z80 is parked (§4.3) |
+| Performance counter words and hooks | **Built, simulation-green, Quartus-clean (24,678 ALMs, 476 of 553 RAM blocks, all slacks positive); not on hardware.** `ssp/fw/apps/perf-port.fs`, `perf-hooks.fs`, shared core `forth/perf/perf.fth`; smoke Parts S, T. A hook word can have a word run once after the `BREAK` line (`m-hafter`). The built-in monitor (`forth_rom.mif`) does not have the words: mount `mrz80-ssp.mrz` |
 | R53 Forth source loader (D-47) | **Built; works on hardware, autoload included (owner, 2026-12-22).** OSD index 7 file → SDRAM `0x7000000` without a reset; blocks and delimited text; autoload. Benches: `make -C sim filedl loader`, smoke Parts O, P. §4.7 |
 | R54 Z80 register write, monitor `R name value` (D-48) | **Built, simulation-green, Quartus-clean (18,093 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); not committed.** T80 `DIRSet`/`DIRUnhalt`/`DIR` port (after Sorgelig's MiSTer T80 in the Amstrad PCW core, with the EXX permutation, write-back drop and NOP-end state added); bridge `WR_REG0..6` + `REG_CTL` with a hardware settle (one injected NOP step, PC/R restored); `ssp_bp` `nop_inj`; monitor `R name value`, `*HALT*` in `R`. Benches: `make -C sim regwrite` (real T80, 8 cases, 6 mutants killed), smoke Part R; every other lane green. Factory ROM regenerated. §4.8 |
 | R52 SSP core RV32IMC fixes | **Built, simulation-green, Quartus-clean (17,441 ALMs, all slacks positive); not on hardware.** Local derivative `Components/RISCV/femtorv32_gracilis_mrz80.v`: `MULHSU` signedness; `ECALL`/`EBREAK`/`C.EBREAK` trap to `mtvec`, `WFI` no-op, `MRET` exact, writable `mepc`, `mcause` codes. Mecrisp cycle-identical. §9.1, `SSP_DESIGN.md` §17 R52 |
@@ -884,6 +888,8 @@ make -C sim terminal              # video terminal + ssp_vdu + serial ACIA (GHDL
 make -C sim cpu-speed             # OSD CPU speed on the whole machine; 10 MHz for the SSP (GHDL), ~1.5 min
 make -C sim sdram-cache cache-sys # SDRAM cache: alone; whole machine, every CPU read checked (GHDL), ~1.5 min
 make -C sim speed-port            # CPU speed port $D8 (GHDL), ~20 s
+make -C sim perf-count            # performance counters $D9 + cache lamps vs an independent model, random parks (GHDL), a few minutes
+make -C sim perf-words            # their Forth words in both Forths (seconds)
 make -C sim direct-port           # MMU direct-access port at the three CPU speeds (GHDL), ~1.5 min
 # (make -C sim fw-rom / mrom-install / fw-rom-check are aliases of the ssp/fw targets above;
 #  tools/ssp_image.py is the script behind `image`, usable directly: --check, -o FILE, --install)

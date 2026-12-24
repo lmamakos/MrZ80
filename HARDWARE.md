@@ -37,6 +37,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xC0`-`0xCF`    | Benchmark timers                                                   |
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
 | `0xD8`           | CPU speed                                                          |
+| `0xD9`           | Performance counters                                               |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and data latch (write, `0xFF`)      |
 
 Note: `0x38`, the ROM-disable port on some other machines, is unmapped here. Writes
@@ -371,6 +372,7 @@ source file for each device.
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
+| `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xFF`        | 1     | Front-panel data latch, **write**: drives the 8-bit transparent capture chain.  Its read-back was replaced by the sense port above (no Z80 program read it). |
 
@@ -737,6 +739,8 @@ sends `00`-`1F`.
   Alt 2 + Ctrl 4.
 - After `ESC [ ? 1 h` the arrows, Home and End send `ESC O` instead of `ESC [`.
   After `ESC =` the keypad sends `ESC O` sequences, as on a VT220.
+- Shift with Page Up, Page Down, Up or Down scrolls back and sends nothing; see
+  Scrollback below.
 - While the SSP monitor has its own screen up (see the SSP section), this terminal
   keeps no keys.
 - The keys come from the MiSTer's USB keyboard.  The MiSTer keeps some for itself,
@@ -897,7 +901,10 @@ the terminal at `80`/`81`; sent to the serial port, they reach whatever is conne
 The indicators are numbered 0 to 15 **from the right**.  Each shows one of the signals of the
 front panel's capture chain, by its position in
 [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md).  After a reset, 0 to 7 show bits 0 to 7 of
-the latch at `0xFF`, and 8 to 15 are blank.
+the latch at `0xFF`; 8 to 11 show the cache's write misses, write hits, read misses and
+read hits, so from left to right: read hit, read miss, write hit, write miss.  Each such
+event is a pulse of the same length, so the brighter of two lamps marks the more frequent
+event.  12 to 15 are blank.
 
 | Port | R/W | Function |
 |---|---|---|
@@ -905,11 +912,11 @@ the latch at `0xFF`, and 8 to 15 are blank.
 | `0xA9` | R/W | Position of the signal it shows, bits 7:0 |
 | `0xAA` | R/W | The same, bits 9:8.  A write then selects the next indicator (0 after 15); a read does not |
 
-A position of 384 or more blanks the indicator.  For example, indicator 8 shows whether
+A position of 384 or more blanks the indicator.  For example, indicator 12 shows whether
 interrupts are enabled (`IFF1`, position 268 = `10Ch`) after:
 
 ```
-        LD   A,8
+        LD   A,12
         OUT  (0A8h),A
         LD   A,0Ch
         OUT  (0A9h),A
@@ -920,6 +927,27 @@ interrupts are enabled (`IFF1`, position 268 = `10Ch`) after:
 The brightness of an indicator is the share of the time its signal is on, through the
 panel's lamp model (`0xA4` bits 3:2, or OSD **Panel Lamps**).  Panel profiles, brightness and
 framebuffer mode do not affect it.
+
+##### Scrollback
+
+The terminal keeps the last lines that left the top of its screen: 48 at 80 columns, 8 at
+132.  The SSP monitor's own screen has 48 of its own.
+
+| Key | Moves the view |
+|---|---|
+| Shift-Page Up / Shift-Page Down | half a screen back / forward |
+| Shift-Up / Shift-Down | one line back / forward |
+| any other key that sends something | to the live screen; the key is sent as usual |
+
+- While the view is back, the title line says `Scrolled back 12 lines` in place of the
+  title, and the cursor is not drawn.  The title line itself never scrolls.
+- Programs go on running and writing meanwhile, and the view stays on the lines it shows
+  until they are the oldest ones and are dropped.
+- Lines are kept when the whole screen scrolls up, or a scroll region that starts at the
+  top row.  The second screen that editors use (`ESC [ ? 1049 h`) keeps none and cannot
+  be scrolled back.
+- `ESC [ 3 J`, `ESC c`, a change of the terminal's size and a reset forget the kept lines;
+  clearing the screen with `ESC [ 2 J` does not.
 
 #### ACIA UART
 
@@ -1152,6 +1180,63 @@ Tests: `sim/run_interval_timer.sh` (unit bench) and `sim/run_itimer_z80.sh`
 On hardware: section 6 of `testing/timertest.asm` (after the BenchTimer tests)
 times the interval timer against the BenchTimer microsecond counter and tests
 interrupt modes 0 and 1.
+
+### Performance counters (`0xD9`)
+
+Twelve 64-bit counters of what the Z-80 does. They run all the time and cost the
+program nothing. Only a RESET command or loading the core clears them; a reset of the
+CPU or the machine does not.
+
+| Write to `0xD9` | |
+|---|---|
+| bit 0 = 1 | LATCH: copy all counters at the same instant, for reading, and start at the first byte |
+| bit 1 = 1 | RESET: set all counters to zero |
+| both | latch, then reset; no event is lost in between |
+| other bits | write 0 |
+
+After a LATCH, each read returns the next byte: twelve numbers of 8 bytes, least
+significant byte first, 96 bytes in all, and then zeros. A core without the counters
+returns `0xFF`, also for the 97th byte.
+
+| No. | Bytes | Counts |
+|---|---|---|
+| 0 | 0-7 | Cache read hits |
+| 1 | 8-15 | Cache read misses; each fetches a line and replaces what was in it |
+| 2 | 16-23 | Cache write hits: the byte was in the cache and was updated |
+| 3 | 24-31 | Cache write misses: the write went to the SDRAM only; nothing was replaced |
+| 4 | 32-39 | T-states, wait states included |
+| 5 | 40-47 | Instructions |
+| 6 | 48-55 | I/O read operations |
+| 7 | 56-63 | I/O write operations |
+| 8 | 64-71 | Wait T-states |
+| 9 | 72-79 | 50 MHz clocks spent in those T-states: the time, in units of 20 ns |
+| 10 | 80-87 | M1 cycles: opcode fetches, with one more for each prefix |
+| 11 | 88-95 | Interrupts accepted |
+
+```
+        LD   A,1            ; LATCH
+        OUT  (0D9h),A
+        LD   HL,buffer      ; 96 bytes
+        LD   BC,60D9h       ; B = 96, C = port
+        INIR
+```
+
+- Subtract two readings to measure what lies between them. The LATCH's own `OUT` is not
+  yet in the counts it latches.
+- Everything the CPU executes counts, interrupt handlers too. A halted CPU goes on
+  counting T-states and M1 cycles, but not instructions.
+- Nothing counts while the CPU is in reset or the SSP has it parked. The bus cycles of
+  the SSP are not counted either, nor is stopping at one of its breakpoints.
+- The four cache counters count accesses to SDRAM while the cache is on. They stand
+  still at 10 MHz, where it is off, and for programs in block RAM.
+- The T-states are those of this CPU, which needs fewer than a Z-80 for some
+  instructions. Memory wait states vary a little from run to run, with the refresh of
+  the SDRAM.
+- There is one set of latches. The SSP reads the counters through the same port, so
+  a breakpoint hook that does so in the middle of a program's `INIR` spoils that reading.
+
+CamelFORTH and the SSP monitor have words for this: see
+[`forth/perf/README.md`](forth/perf/README.md).
 
 ### Real-time clock window detail (`0x70`-`0x71`)
 

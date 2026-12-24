@@ -74,8 +74,8 @@ digraph MrZ80 {
              width = 2.5, height = 0.9];
         rtc [label = "Real-time clock\ntime from the board\n$70-$71", fillcolor = "#eceff1",
              width = 2.5, height = 0.9];
-        tim [label = "Timers\n1 ms and 1 us\n$C0-$CF, $D0-$D7", fillcolor = "#e2f0dd",
-             width = 2.5, height = 0.9];
+        tim [label = "Timers, 1 ms and 1 us\n$C0-$CF, $D0-$D7\nPerformance counters\n$D9", fillcolor = "#e2f0dd",
+             width = 2.5, height = 1.15];
         led [label = "Front panel\nLEDs and switches\n$A0-$AF, $F8-$FF", fillcolor = "#eceff1",
              width = 2.5, height = 0.9];
         sd  [label = "SD card\nthe physical socket\n$88-$8F", fillcolor = "#e6ddd2",

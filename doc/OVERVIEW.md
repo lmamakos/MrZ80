@@ -78,15 +78,17 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
-| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
+| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 48 lines of scrollback; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
-| `$A8`–`$AF` | Title line indicators | Which front-panel signals the 16 indicators at the top of the screen show; at first, the byte written to `$FF`. |
+| `$A8`–`$AF` | Title line indicators | Which front-panel signals the 16 indicators at the top of the screen show; at first, the byte written to `$FF` and the cache's hits and misses. |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
 | `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that run from the moment the core is loaded and carry on through every CPU reset. (Loading the core again starts them from zero.) Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
+| `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
+| `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
 | `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. |
 
 Three details programmers will care about:
@@ -526,6 +528,11 @@ period is plus 33 µs per pass, so a hook on an address hit tens of thousands of
 times a second is no longer invisible. A heavier word costs more in proportion
 (the monitor's Forth runs on a small RISC-V core), and a word that runs longer
 than about 0.4 s trips the park watchdog.
+
+**Measuring with hooks.** `BP-PERF-START` where a piece of code begins and `BP-PERF-LAP`
+where it ends collect the performance counters of every pass; `.PERF-LAPS` at the `F`
+prompt then shows the average, least and most cache misses, T-states, instructions and
+so on, of a program that knows nothing about it ([`USER.md`](../USER.md) §12.3).
 
 Limits: hooks run only while the monitor sits at its idle wait, not at the `F`
 prompt; `^]` is not recognised while the Z80 is parked, so on an address that
