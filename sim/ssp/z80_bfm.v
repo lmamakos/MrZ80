@@ -36,6 +36,9 @@
 //     fetches from (initial pattern addr[7:0]^addr[15:8]), so deposit /
 //     examine round trips -- and code the operator pokes in -- work; io reads
 //     return port^0x0F; io writes are captured for inspection.
+//   * Port $D9, the performance counters (Components/TIMER/PerfCounters.vhd): only
+//     the protocol.  Counter i starts at 2^32 - 256 and grows by 1000 * (i + 1) from
+//     one LATCH to the next, so what must be printed is known.
 //   * WAIT injection (+WAIT): one wait state in T2 of every engine data cycle
 //     (cpu_wait_n low for the first cpu_cen period of the strobe) -- the
 //     engine must ride it (R25/H3) and its waveform must match the T80's
@@ -431,7 +434,26 @@ module z80_bfm (
     wire        io_wr    = sel_eng ? (eng_iorq_n == 1'b0 && eng_wr_n == 1'b0)
                                   : 1'b0;
     wire [7:0]  d_mem    = pmem[addr_eff];
-    wire [7:0]  d_io     = addr_eff[7:0] ^ 8'h0F;
+    // port $D9: latch (bit 0), reset (bit 1), 96 bytes, zeros
+    reg  [31:0] pc_n = 32'd0;                      // latches since the reset
+    reg         pc_clr = 1'b0;                     // ... which was a command
+    reg  [6:0]  pc_ptr = 7'd0;
+    reg         pc_wq = 1'b0, pc_rq = 1'b0;
+    wire        pc_w = io_wr && eng_addr[7:0] == 8'hD9;
+    wire        pc_r = io_rd && eng_addr[7:0] == 8'hD9;
+    wire [63:0] pc_val = (pc_clr ? 64'd0 : 64'h0000_0000_FFFF_FF00)
+                         + {32'd0, pc_n} * 64'd1000 * ({60'd0, pc_ptr[6:3]} + 64'd1);
+    always @(posedge clk) begin
+        pc_wq <= pc_w;
+        pc_rq <= pc_r;
+        if (pc_w && !pc_wq) begin
+            if (eng_dout[0]) begin pc_n <= pc_n + 32'd1; pc_ptr <= 7'd0; end
+            if (eng_dout[1]) begin pc_n <= 32'd0; pc_clr <= 1'b1; end
+        end
+        if (pc_rq && !pc_r && pc_ptr != 7'd96) pc_ptr <= pc_ptr + 7'd1;
+    end
+    wire [7:0]  d_io     = eng_addr[7:0] != 8'hD9 ? addr_eff[7:0] ^ 8'h0F
+                         : pc_ptr == 7'd96 ? 8'h00 : pc_val[8*pc_ptr[2:0] +: 8];
 
     assign cpu_addr = addr_eff;
     assign cpu_din  = io_rd ? d_io : d_mem;

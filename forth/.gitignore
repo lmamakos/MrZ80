@@ -14,5 +14,7 @@ editor
 blocks/[34][0-9]-disasm.fth
 # generated from the shared block system source (forth/storage)
 blocks/*-storage.fth
+# generated from the shared performance counter source (forth/perf)
+blocks/*-perf.fth
 # made by romwbw/mklib.py
 romwbw/FORTH.LIB

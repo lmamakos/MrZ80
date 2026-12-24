@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -175,6 +175,17 @@ muxlink-phy:
 # the title line's indicators: registers and light levels, from a Z80 program
 indicators:
 	$(ROOT)/sim/run_indicators.sh
+
+# The performance counters (port $D9) and the cache lamps on the whole machine, against
+# an independent model, with the SSP parking the Z80 all the time (GHDL, a few minutes)
+perf-count:
+	$(ROOT)/sim/run_perf_count.sh
+
+# Their Forth words, in CamelFORTH and in the SSP's Mecrisp (seconds)
+perf-words:
+	$(MAKE) -C $(ROOT)/forth/blocks
+	$(MAKE) -C $(ROOT)/ssp/fw qemu
+	python3 $(ROOT)/forth/perf/check.py
 
 itimer-z80:
 	$(ROOT)/sim/run_itimer_z80.sh

@@ -118,6 +118,7 @@ PACKAGES = {
     'editor': lambda: blocks(5, 7),
     'screen': lambda: blocks(9, 20),
     'timing': lambda: local('timing.fth'),
+    'perf': lambda: blocks(132, 142),
     # Mapping the RAM disk into frame 3 would take away HBIOS and the stacks
     'mmu': lambda: without(blocks(25), ': mmu.rdmap'),
     'help': lambda: local('help.fth'),

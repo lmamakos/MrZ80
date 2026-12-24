@@ -31,8 +31,9 @@ WORK=/tmp/opencode/p1a-smoke; mkdir -p "$WORK"
 make -C ssp/fw image >/dev/null || { echo "FAIL: monitor image (make -C ssp/fw image)"; exit 1; }
 
 fail=0
-# PARTS=F runs only Part F (default: all parts; Part R: R name value, D-48)
-want() { [[ "${PARTS:-ABCDEFGHIJKLMNOPQR}" == *$1* ]]; }
+# PARTS=F runs only Part F (default: all parts; Part R: R name value, D-48;
+# Parts S and T: performance counters)
+want() { [[ "${PARTS:-ABCDEFGHIJKLMNOPQRST}" == *$1* ]]; }
 runmodel() { # $1 = tag, rest = plusargs; stdin = operator input
   local tag=$1; shift
   # caller plusargs first: the harness takes the FIRST occurrence of a key
@@ -1315,6 +1316,75 @@ absent "no refused register write"            'REG ERR|NOT PARKED|not found'
 if grep -aq 'p1a-ERR' "$WORK/R.events.log"; then
   echo "  FAIL: BUSRQ released during an engine cycle (Part R)"; fail=1
 fi
+fi
+
+# ---- Part S: performance counters at the prompt and from breakpoint hooks ----------
+# z80_bfm.v adds 1000 * (i + 1) to counter i at each latch, so every measurement gives
+# just that.  Same loop at 0600 as in Part N.
+if want S; then
+TAG=S
+{
+  printf '\x1d'
+  printf 'F\r'
+  printf 'perf? . cr\r'                              # -1
+  printf 'perf-start perf-stop\r'
+  printf '\x01'
+  printf '8 perf@ ud. cr\r'                          # 9000
+  printf 'perf-start perf-start perf-delta 0 perf@ ud. cr\r'     # the later start counts
+  printf 'perf-reset perf-delta 0 perf@ ud. cr\r'   # less than at the start: 0
+  printf 'perf-clear depth . cr\r'
+  printf ': fin bp-perf-lap pf-runs @ 5 = if bp-stop then ;\r'
+  printf '\x01\x01\x01\x01'
+  printf 'mon\r'
+  printf 'B 0 600 bp-perf-start\r'
+  printf 'B 1 603 fin\r'
+  printf 'G 600\r'                                  # five times round the loop
+  printf '\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01'
+  printf 'F\r'
+  printf '.perf-laps\r'
+  printf '\x01'
+  printf 'mon\r'
+  printf 'BC 1\r'
+  printf 'B 1 603 bp-perf-break\r'
+  printf 'G\r'                                      # once more, printed, stopped
+  printf '\x01\x01\x01'
+  printf 'BC\r'
+  printf 'E D9 1\r'
+} | runmodel S +OM=1 +LINEWAIT=2 +QUIET=150000
+echo "--- Part S console ---"; cat "$WORK/S.norm.log"
+check "PERF?"                              '^perf\? \. cr +-1 *$'
+check "PERF-STOP: a counter below 2^32"    '^Cache read hits +1000 +33\.3%$'
+check "PERF-STOP: the last counter"        '^Interrupts +12000$'
+check "PERF@"                              '^8 perf@ ud\. cr +9000 *$'
+check "the later PERF-START counts"        '^perf-start perf-start perf-delta 0 perf@ ud\. cr +1000 *$'
+check "counters reset meanwhile: 0"        '^perf-reset perf-delta 0 perf@ ud\. cr +0 *$'
+check "nothing left on the stack"          '^perf-clear depth \. cr +0 *$'
+check "hooks: stopped after five runs"     '^BREAK 1 X @EEFC603 PC=0603$'
+check "PERF-LAP: five runs"                '^5 runs +average +least +most$'
+check "PERF-LAP: all the same"             '^T-states +5000 +5000 +5000$'
+n_rep=$(grep -aEc '^50 MHz clocks +10000$' "$WORK/S.norm.log")
+n_brS=$(grep -aEc '^BREAK 1 X @EEFC603' "$WORK/S.norm.log")
+[ "$n_rep" -eq 2 ] && [ "$n_brS" -eq 2 ] && echo "  ok: BP-PERF-BREAK printed once and stopped" \
+  || { echo "  FAIL: expected 2 reports and 2 BREAKs, got $n_rep and $n_brS"; fail=1; }
+absent "no errors"                         'not found|I/O FAILED|NOT PARKED|STEP ERR'
+if grep -aq 'p1a-ERR' "$WORK/S.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part S)"; fail=1; fi
+fi
+
+# ---- Part T: the counters read while the Z80 runs: parked for it, then let go ---------
+if want T; then
+echo "--- Part T: counters while the Z80 runs"
+python3 - "$WORK" <<'PYEOF'
+import sys
+data = b'perf-start perf-delta\r\n'
+open(sys.argv[1] + '/perf.hex', 'w').write(''.join('%02x\n' % b for b in data))
+open(sys.argv[1] + '/perf.len', 'w').write(str(len(data)))
+PYEOF
+TAG=T
+{ printf '\x01\x01\x01\x01\x01\x1d\x01F\r1 perf@ ud. cr\r'; } \
+  | runmodel T +OM=1 +LINEWAIT=1 +AUTOLOAD +FILE="$WORK/perf.hex" \
+      +FILE_LEN="$(cat "$WORK/perf.len")" +FILE_AT=2000000
+check "read while the Z80 ran"      '^1 perf@ ud\. cr +2000 *$'
+absent "no failure reported"        'AUTOLOAD FAILED|not found|I/O FAILED'
 fi
 
 [ $fail -eq 0 ] && echo "p1a_smoke: PASS" || echo "p1a_smoke: FAIL"

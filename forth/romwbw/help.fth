@@ -6,6 +6,7 @@
 \   editor     line editor for blocks: n LIST, P DL CP MV L >> <<
 \   screen     full-screen block editor: n EDIT
 \   timing     MS@ US@ timed utimed times
+\   perf       PERF-START ... PERF-STOP: cache, T-states, I/O
 \   mmu        mmu. shows the MMU registers
 \ 0 LISTT      lists the library's files and their blocks
 \ bye          back to the RomWBW boot loader

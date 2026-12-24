@@ -143,6 +143,9 @@ class Wbw:
     # ---- ports -------------------------------------------------------
     def _in(self, port):
         p = port & 0xFF
+        self.periph.p_ios[0] += 1
+        if p == 0xD9:
+            return self.periph.perf_read()
         if p == 0xBC:
             at = self._where(self.ptr)
             self.ptr = (self.ptr + 1) & 0xFFFFFFFF
@@ -176,7 +179,10 @@ class Wbw:
 
     def _out(self, port, v):
         p = port & 0xFF
-        if 0x80 <= p <= 0x83:
+        self.periph.p_ios[1] += 1
+        if p == 0xD9:
+            self.periph.perf_cmd(v)
+        elif 0x80 <= p <= 0x83:
             a = self.serial if p & 2 else self.video
             if p & 1:
                 a.out.append(v)

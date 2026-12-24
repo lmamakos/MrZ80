@@ -66,6 +66,13 @@ the disk layout and the source: `storage/README.md`.  They become blocks
 64-98 of `forth.blk` (generated; do not edit `blocks/*-storage.fth`).
 
 
+## Performance counters
+
+`perf` loads words that measure a program with the core's performance counters (blocks
+132-142). They are generated from `perf/perf.fth`, which the SSP monitor uses too. Do not
+edit the generated block files; see `perf/README.md`.
+
+
 ## Shared Z-80 disassembler
 
 `DISASM` (blocks 30-49) is generated from `disasm/z80dis.fth`, the same source

@@ -377,6 +377,7 @@ disassembler, `DISASM` *runs* it.
 | `50 55 THRU` | Conway's Life on the Dazzler | 50–55 |
 | `50 63 THRU` | Life with its benchmark | 50–63 |
 | `128 LOAD` | CPU speed | 128 |
+| `perf` | the performance counters | 132–142 |
 | `50 63 THRU 128 131 THRU` | the Life benchmark at every CPU speed | 50–63, 128–131 |
 
 ## Basics (`0 LOAD 1 LOAD`)
@@ -459,6 +460,41 @@ For example, `' WORDS utimed UD.`
 `50 63 THRU 128 131 THRU` adds `LIFE3` (`n --`): the four cases of the Life benchmark,
 `n` generations each, at each speed. It prints a table of times and tells whether
 the boards came out the same. `L3.` prints the table again.
+
+## Performance counters (`perf`)
+
+They count what the Z-80 does: cache hits and misses, T-states, instructions, I/O
+and more (port `D9h`; [`HARDWARE.md`](../HARDWARE.md), "Performance counters"). The SSP
+monitor has the same words, always loaded, at its `F` prompt.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `PERF-START` | `--` | Begin a measurement |
+| `PERF-DELTA` | `--` | End it: read the counters and subtract those of `PERF-START`. The result is kept for the words below |
+| `.PERF` | `--` | Print the last result, with the cache's hit rates |
+| `PERF-STOP` | `--` | `PERF-DELTA .PERF` |
+| `PERF@` | `n -- ud` | Counter `n` (0–11) of the last result, for your own arithmetic; all ones if it needs more than 32 bits |
+| `PERF-CLEAR` | `--` | Begin a series of measurements |
+| `PERF-LAP` | `--` | End a measurement as `PERF-DELTA` does and add it to the series; prints nothing |
+| `.PERF-LAPS` | `--` | Print the number of runs and each counter's average, least and most |
+| `PERF-READ` | `a-addr --` | Read all counters: 96 bytes, as the port gives them |
+| `PERF-RESET` | `--` | Set the counters to zero. Measuring does not need it |
+| `PERF?` | `-- f` | True if the core has the counters |
+
+```forth
+: TEST  PERF-START  1000 0 DO I DROP LOOP  PERF-STOP ;
+TEST
+: RUNS  PERF-CLEAR  20 0 DO  PERF-START WORDS PERF-LAP  LOOP  .PERF-LAPS ;
+RUNS
+```
+
+- Use them inside a definition. Typed at the prompt, they also measure the interpreter.
+- The cost of measuring is subtracted: nothing between start and stop gives 0
+  instructions. The cache counts can still differ by a few from one run to the next.
+- Interrupt handlers that run meanwhile are counted.
+
+In the SSP monitor there are also words for breakpoint hooks: `BP-PERF-START`,
+`BP-PERF-STOP`, `BP-PERF-LAP` and `BP-PERF-BREAK` ([`USER.md`](../USER.md), §12.3).
 
 ## The block system
 

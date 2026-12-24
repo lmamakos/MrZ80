@@ -16,6 +16,8 @@
 #         with SSP Console = Video.
 # Part D  OM on, video console: serial bytes still reach the Z80 through the
 #         escape relay while the monitor is on the video terminal.
+# Part E  breakpoint hooks BP-PERF-START and BP-PERF-STOP: after G the counts are
+#         printed on the SSP's own (hidden) screen, not on the serial port.
 
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -112,6 +114,23 @@ has   "E listing on the video terminal"       video  '^0000: C3 00 01 03 04 05 0
 n=$(guest_rx); [ "${n:-0}" -eq 3 ] && ok "serial bytes relayed to the Z80 (guest_rx=$n)" \
     || miss "serial bytes relayed to the Z80 (guest_rx=${n:-?}, expected 3)"
 hasnt "serial bytes not read by the monitor"  video  'xyz'
+
+# ---- Part E ----------------------------------------------------------------------
+echo "--- Part E: BP-PERF-STOP prints on the SSP screen while the Z80 has its console"
+TAG=E
+hexkeys $'B 0 600 bp-perf-start\rB 1 603 bp-perf-stop\rG 600\r' > "$WORK/E.keys"
+run E +OM=0 +OSDENTER_AT=1000000 +OSDVID=1 \
+    +KEYS="$WORK/E.keys" +KEYS_AT=2000000 +KEYS_GAP=60000 +RXAT=1500000 \
+    +MAXCYCLES=9000000 +IDLE=100000000 < /dev/null
+has   "G gives the screen back"               events 'show -> 0'
+python3 - "$WORK/E.video" <<'PYEOF' && ok "counts printed after G" || miss "counts printed after G"
+import re, sys
+t = open(sys.argv[1]).read()
+after = t[t.index('GO 0600'):]
+sys.exit(not (re.search(r'^Cache read hits +1000 +33\.3%', after, re.M) and re.search(r'^Interrupts +12000', after, re.M)))
+PYEOF
+hasnt "nothing from the monitor on serial"    serial 'MrZ80|Cache'
+hasnt "no BREAK, no errors"                   video  'BREAK|not found|FAILED|NOT PARKED'
 
 [ $fail -eq 0 ] && echo "p1a_vdu: PASS" || echo "p1a_vdu: FAIL"
 exit $fail

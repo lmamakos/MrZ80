@@ -127,7 +127,7 @@ def t_packages(tmp):
     f.started()
     f.expect('DEPTH .', '0')
     size = re.compile(r'\w+\.\. \d+ BYTES')
-    for name in ('see', 'disasm', 'editor', 'screen', 'timing', 'mmu'):
+    for name in ('see', 'disasm', 'editor', 'screen', 'timing', 'perf', 'mmu'):
         f.expect(name, size)
     f.expect('DEPTH .', '0')
     f.expect('BASE @ DECIMAL .', '10')
@@ -135,6 +135,10 @@ def t_packages(tmp):
     f.expect('HEX 200 1 DISASM DECIMAL', re.compile('0200: JP [0-9A-F]+H'))
     f.expect('help', re.compile('.*PREPARING A DISK.*'))
     f.expect('0 LISTT', re.compile('.*CORE.FTH.*HELP.FTH.*'))
+    f.expect('PERF? .', '-1')
+    f.expect(': T PERF-START PERF-DELTA 4 PERF@ 1000 0 D- NIP 0< . ;', '')
+    f.expect('T', '-1')
+    f.expect('PERF-START PERF-STOP', re.compile('.*CACHE READ HITS.*T-STATES.*INTERRUPTS.*'))
     f.expect('mmu.', re.compile('.*FRAME 3 X[0-9A-F]+'))
     # Words of RomWBW's own Forth
     f.expect('0 0 63520 8 API DROP DROP 2DROP', '')
@@ -237,13 +241,13 @@ def t_units(tmp):
     f.expect('1 MOUNT', re.compile('.*'))
     f.expect('2 MOUNT', re.compile('.*'))
     f.expect('3 MOUNT', '')
-    f.expect('.UNITS', re.compile('0 FIXED SECTORS 66 SLICES 1 1 DISK SECTORS 0 SLICES 0 '
+    f.expect('.UNITS', re.compile('0 FIXED SECTORS 74 SLICES 1 1 DISK SECTORS 0 SLICES 0 '
                                   '2 DISK SECTORS 0 SLICES 0 3 FIXED SECTORS 16384 SLICES 1'))
     f.expect('CREATE B1 512 ALLOT CREATE B2 512 ALLOT', '')
     f.expect('0 0 B1 IMGSEC@ .', '-1')
     f.expect('0 0 B1 SDSEC@ .', '-1')
     f.expect('0 0 B1 LIBSEC! .', '-1')
-    f.expect('0 0 B1 LIBSEC@ . 65 0 B1 LIBSEC@ . 66 0 B1 LIBSEC@ . 0 1 B1 LIBSEC@ .',
+    f.expect('0 0 B1 LIBSEC@ . 73 0 B1 LIBSEC@ . 74 0 B1 LIBSEC@ . 0 1 B1 LIBSEC@ .',
              '0 0 -1 -1')
     f.expect('B1 512 165 FILL 16383 0 B1 RDSEC! . 16383 0 B2 RDSEC@ . B2 511 + C@ .',
              '0 0 165')
@@ -328,7 +332,7 @@ def t_library(tmp):
     bad, log = bad + f.bad, log + f.log
     f = Forth(patched(tmp, 'moved.rom', moved))
     f.started()
-    f.expect('LIBSIZE D.', '66')
+    f.expect('LIBSIZE D.', '74')
     return bad + f.bad, log + f.log
 
 

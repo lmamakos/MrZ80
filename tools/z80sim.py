@@ -244,6 +244,11 @@ class Peripherals:
         self.speed = 0x00
         self.osd = 0                        # the OSD's CPU Speed
         self.ns, self.ns_at = 0, 0          # time and tick of the last change
+        # Performance counters ($D9): latched bytes and read position.  Only
+        # T-states, clocks and I/O operations are counted; the rest stay 0.
+        self.p_ios = [0, 0]                 # reads, writes since the reset
+        self.p_base = (0, 0)                # T-states and ns at the reset
+        self.p_latch, self.p_pos = bytes(96), 0
         # Front panel ($A0-$A7): brightness, pointer, mode, profile, map,
         # colour stream and framebuffer (reset values per the README).
         self.fp_bright = 0xFF
@@ -275,6 +280,27 @@ class Peripherals:
 
     def timer_read(self, ch, i):
         return (self.tlatch[ch] >> (8 * i)) & 0xFF
+
+    # -- performance counters ------------------------------------------
+    def perf_counts(self):
+        """The twelve counters (HARDWARE.md, port $D9)."""
+        n = [0] * 12
+        n[4] = self.tracker.now() - self.p_base[0]
+        n[6], n[7] = self.p_ios
+        n[9] = (self._ns() - self.p_base[1]) // 20
+        return n
+
+    def perf_cmd(self, v):
+        if v & 1:
+            self.p_latch = b''.join((n % 2**64).to_bytes(8, 'little') for n in self.perf_counts())
+            self.p_pos = 0
+        if v & 2:
+            self.p_ios = [0, 0]
+            self.p_base = (self.tracker.now(), self._ns())
+
+    def perf_read(self):
+        self.p_pos += 1
+        return self.p_latch[self.p_pos - 1] if self.p_pos <= 96 else 0
 
     # -- front panel ---------------------------------------------------
     def fp_write(self, off, v):
@@ -480,6 +506,9 @@ class Z80Forth:
 
     def _in(self, port):
         p = port & 0xFF
+        self.periph.p_ios[0] += 1
+        if p == 0xD9:                       # performance counters
+            return self.periph.perf_read()
         if p == 0x82:
             if not self.inq:
                 self.idle += 1
@@ -512,7 +541,10 @@ class Z80Forth:
 
     def _out(self, port, v):
         p = port & 0xFF
-        if p == 0x83:
+        self.periph.p_ios[1] += 1
+        if p == 0xD9:                       # performance counters
+            self.periph.perf_cmd(v)
+        elif p == 0x83:
             self.out.append(v)
             self.idle = 0                   # TX also polls 82h: not "idle"
         elif p == 0x81:                     # video terminal data

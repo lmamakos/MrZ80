@@ -32,6 +32,11 @@ STORAGEGEN := $(shell python3 ../disasm/mkblocks.py ../storage/camel-port.fth - 
                  . 64 storage 127 2>&1 >/dev/null || echo FAIL)
 $(if $(STORAGEGEN),$(error ../disasm/mkblocks.py: $(STORAGEGEN)))
 STORAGE  = $(patsubst %.fth,%.blk,$(sort $(wildcard [6-9]?-storage.fth 1??-storage.fth)))
+# The performance counter words, from ../perf, into blocks 132-142.
+PERFGEN := $(shell python3 ../disasm/mkblocks.py ../perf/camel-port.fth \
+                 ../perf/perf.fth . 132 perf 142 2>&1 >/dev/null || echo FAIL)
+$(if $(PERFGEN),$(error ../disasm/mkblocks.py: $(PERFGEN)))
+PERF     = $(patsubst %.fth,%.blk,$(sort $(wildcard 1??-perf.fth)))
 
 blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            ${LINEEDIT} 08-case.blk  ${EDITOR} ${SEE} 25-mmu.blk 26-fpledtest.blk 27-bench.blk \
@@ -40,7 +45,7 @@ blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            56-life.blk 57-life.blk 58-life.blk 59-life.blk 60-life.blk 61-life.blk \
            62-life.blk 63-life.blk ${STORAGE}
 # from block 128 on; the blocks between are empty, for STORAGE to grow
-HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk
+HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk ${PERF}
 
 forth.blk: blank.blk $(blks) $(HIBLKS) Makefile fill.py
 	python3 fill.py $@ $(blks) @128 $(HIBLKS) @256

@@ -370,12 +370,14 @@ SSP_CTRL_ESC_BREAK_EN
   dup SSP_BP_HIT_X and if 88 emit then
   dup SSP_BP_HIT_R and if 82 emit then
       SSP_BP_HIT_W and if 87 emit then ;
+0 variable m-hafter                         \ xt a hook word wants run once after the report
 : m-bpreport ( hit -- )   \ BREAK n T @ppppppp [BY aaaa] PC=aaaa
   m-parked? drop                            \ the park follows the hit by one insn
   ." BREAK " dup $F and m-bpname space dup m-bptypes
   ."  @" SSP_BP_HIT_ADDR @ m-h7
   SSP_BP_HIT_X and 0= if ."  BY " SSP_BP_HIT_PC @ $FFFF and m-h4 then
-  ."  PC=" SSP_PC_LATCH @ $FFFF and m-h4 cr ;
+  ."  PC=" SSP_PC_LATCH @ $FFFF and m-h4 cr
+  m-hafter @ ?dup if 0 m-hafter ! execute then ;
 : m-bpirq-clr ( -- )  $F SSP_IRQ_PENDING ! ;   \ the sticky BPn event bits (W1C)
 : m-bpirq? ( -- f )  SSP_IRQ_PENDING @ $F and 0<> ;
 
@@ -572,6 +574,11 @@ SSP_CTRL_ESC_BREAK_EN
 \ @include ssp/fw/apps/loader-port.fs
 \ @include forth/storage/loader.fth
 \ @include ssp/fw/apps/loader.fs
+
+\ ---- performance counters (port $D9), for the Forth prompt and breakpoint hooks ------
+\ @include ssp/fw/apps/perf-port.fs
+\ @include forth/perf/perf.fth
+\ @include ssp/fw/apps/perf-hooks.fs
 
 \ ---- autoload (OSD "SSP Autoload") --------------------------------------------
 \ Each new file (and, after an SSP reset, the file still in SDRAM) is loaded
@@ -1404,6 +1411,6 @@ $10 constant m-tdef                           \ entries shown by a bare T
 : init ( -- )  0 m-next !  0 m-nextp !  m-dis-reg
   4 0 do -1 i m-bpl! loop                     \ R50: listing shadow (RAM)
   0 SSP_BP_HOOK !  4 0 do 0 i cells m-bph + ! loop   \ the hook table is RAM: after a
-  0 m-hstop !  0 m-hpend !  0 m-herr !        \ Reset SSP every slot is interactive again
+  0 m-hstop !  0 m-hpend !  0 m-herr !  0 m-hafter !        \ Reset SSP every slot is interactive again
   ['] mon m-again !
   mon ;
