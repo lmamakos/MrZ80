@@ -5507,4 +5507,5 @@ milliseconds per generation; the final boards were the same at all speeds:
 So the cache holds what this Forth program uses: at 25 MHz it runs at 98 % of the clock ratio.
 16.7 MHz gives a little more than the ratio of 1.67 because at 10 MHz, without the cache, reads
 sometimes wait for a refresh. `10 LIFE3` gives the same figures at 10 MHz as before the cache
-(289.6 / 222.2 / 43.4 / 28.8). Not reported: `MZINFO SPEED`.
+(289.6 / 222.2 / 43.4 / 28.8). `MZINFO SPEED` and `MZINFO SYS` under RomWBW show, select and give
+back the speed.
