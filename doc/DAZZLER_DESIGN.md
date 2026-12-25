@@ -16,20 +16,22 @@ picture run left to right, then top to bottom (§8).
 
 ```
  Z80 bus (in MicrocomputerZ80CPM.vhd, clk_sys 50 MHz)
-   cpuAddress ──┬────────────┐
-   cpuDataOut ──┼──┐  OUT $0E/$0F          IN $0E
-   n_WR,n_MREQ ─┼──┼──┐  ┌───────────────────────┐
-   n_IORQ ──────┘  └──┼─►│  dazzler (new VHDL)   │◄── N_RESET (= sys reset)
-                       │  │  ┌─────────────────┐  │
-        mem write      │  │  │ control regs  │  │  enable, base, format
-        snoop window ──┼─►│  │ ┌───────────┐ │  │
-                       │  │  │ │ FB RAM  │◄┼──┼── 2048×8, written by snoop
-                       │  │  │ └─────┬───┘ │  │
-                       │  │  │   renderer (own 800×526 counters, cell decode,
-                       │  │  │         palette)  ────────► dz_show, dz_r/g/b [7:0]
-                       │  │  └───────────────────┘
-                       │  └───────────────────────┘
-                       ▼
+
+                                 ┌───────────────── dazzler (new VHDL) ────────────────┐
+                                 │  ┌────────────────┐                                 │
+ N_RESET (= sys reset) ──────────┼─►│ control regs   │      ┌─────────────────────┐    │
+ cpuAddress ───┐                 │  │ enable, base,  ├─────►│ renderer            │    │
+ cpuDataOut ───┼── OUT $0E/$0F ──┼─►│ format         │      │ own 800×526         │    │
+ n_WR, n_MREQ ─┤                 │  └────────────────┘      │ counters,           │    │
+ n_IORQ ───────┤                 │  ┌────────────────┐      │ cell decode,        │    │
+               ├── mem write ────┼─►│ FB RAM 2048×8  ├─────►│ palette             │    │
+               │   (snoop window)│  │ written by     │      └──┬───────────────┬──┘    │
+               │                 │  │ snoop          │         │ status        │       │
+               │                 │  └────────────────┘         │               │       │
+               └── IN $0E ◄──────┼─────────────────────────────┘               │       │
+                                 └─────────────────────────────────────────────┼───────┘
+                                                                               │ dz_show,
+                                                                               ▼ dz_r/g/b [7:0]
  MrZ80.sv:  VGA_R/G/B = (dz_show && !ssp_vdu_show) ? dz_rgb : video_cleaner_out
 ```
 
@@ -68,7 +70,7 @@ end entity;
 Internals:
 
 * **Register file** — `en`, `base[14:8]` (A15..A9), `mode[5:0]` ($0F D5–D0:
-  x4, size, bw/colour, int, B, G, R), all written on `OUT` cycles, cleared
+  x4, size, bw/color, int, B, G, R), all written on `OUT` cycles, cleared
   by `n_reset`.
 * **Snoop** — capture condition:
   `en = 1 and mem_wr = 1 and (mem_addr − base) < size` using 16-bit
@@ -162,9 +164,9 @@ constraints the terminal already meets.
 ### 19.1 New GHDL lane — `make -C sim dazzler`
 
 `sim/tb_dazzler.vhd` (run by `sim/run_dazzler.sh`) drives synthetic bus
-cycles and clocks. Passing today: enable/`show`, cell colours and widths,
+cycles and clocks. Passing today: enable/`show`, cell colors and widths,
 quadrant sample points, disabled-window write rejection, 16-bit wrap,
-`IN $0E` low bits, and the vertical cell-scan regression (row 1 cell colour
+`IN $0E` low bits, and the vertical cell-scan regression (row 1 cell color
 checked one cell-row below the top by line-period alignment — added after
 hardware showed cell rows not advancing; the gate must be the line index,
 not the box window, since a line-end lies outside the horizontal window),
@@ -178,13 +180,13 @@ The fuller matrix:
 | A | Power-on state: disabled, base 0, mode 0, `show=0` |
 | B | Port writes/read-back; `IN $0E` values; `IN $0F` ⇒ `$FF` by the default leg |
 | C | Base encoding vectors (`$80→$0000`, `$81→$0200`, `$88→$1000`) |
-| D | Normal-mode capture: all 16 RGBI colours + 16 greys; FB byte checks + pixel assertions at sampled coordinates (edges/corners of the box) |
+| D | Normal-mode capture: all 16 RGBI colors + 16 greys; FB byte checks + pixel assertions at sampled coordinates (edges/corners of the box) |
 | E | ×4 capture: bit-patch geometry — each of D0..D7 alone lights exactly its documented cell |
 | F | 2K quadrant routing: sentinel byte per quadrant, assert screen position (V-2 oracle) |
 | G | Window edges: last/first byte in-window, out-of-window, disabled, 16-bit wrap; promoted-I/O writes ignored |
 | H | `IN $0E`.D7 row-parity and D6 EOF timing against the raster; system reset clears; CPU-domain reset leaves state |
 | I | Live mode/base switching mid-frame without sync disturbance; page `show` vs `ssp_vdu_show` precedence |
-| J | Vertical cell scan at all three resolutions: cell colour asserted at several cell rows (guard against the row-advance gate regressing) |
+| J | Vertical cell scan at all three resolutions: cell color asserted at several cell rows (guard against the row-advance gate regressing) |
 
 Mutation pass on the snoop window arithmetic and quadrant decode, in the
 style of the existing lanes. Lane wired into the full `make -C sim` loop.

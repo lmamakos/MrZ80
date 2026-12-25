@@ -35,7 +35,7 @@ SDRAM, an 80×25 color VT220-class terminal, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
 millisecond-resolution counters, hardware performance counters that show where a
 program's time goes, a programmable interval timer and interrupt
-source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
+source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler color graphics
 page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
 running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
@@ -75,7 +75,7 @@ world you program against. Every device is a chip-select in I/O space, and
 
 | Ports | Device | What it is |
 |-------|--------|-----------|
-| `$0E`–`$0F` | Cromemco Dazzler | Colour graphics: `$0E` enables the picture and sets its base address, `$0F` sets the format. Your writes into the picture window are snooped from the memory bus, so there is no DMA and no wait state (`doc/DAZZLER.md`). |
+| `$0E`–`$0F` | Cromemco Dazzler | Color graphics: `$0E` enables the picture and sets its base address, `$0F` sets the format. Your writes into the picture window are snooped from the memory bus, so there is no DMA and no wait state (`doc/DAZZLER.md`). |
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
@@ -151,7 +151,7 @@ The MrZ80 OSD menu, and what it means:
 * **Boot Rom Image** (`.BIN`/`.ROM`) — the machine has **no boot ROM at all**.
   The Z80 sits in reset until the HPS streams the file you pick into SDRAM at
   address 0; then it is released and runs your "ROM". This single mechanism
-  makes *everything* swappable: a RomWBW ROM, a CP/M boot image, the
+  makes *everything* swappable: a RomWBW ROM, the
   standalone CamelFORTH kernel, or Grant Searle's classic BASIC/monitor.
 * **Boot Load Target** (`SDRAM` / `Block RAM`) — where that image lands: SDRAM
   at address 0 as usual, or the 64 KB of on-FPGA block RAM for a run at the
@@ -197,7 +197,7 @@ The MrZ80 OSD menu, and what it means:
 The console you type into is a choice: the classic route is a USB cable to the
 MiSTer and `screen /dev/ttyS0 115200` (or SSH into the MiSTer and run
 `screen` there); the purist route is a USB-serial adapter on the USER
-connector with real handshake lines. Meanwhile the **HDMI 80×25 colour
+connector with real handshake lines. Meanwhile the **HDMI 80×25 color
 terminal** works independently — the MiSTer framework takes your USB keyboard
 and the core's terminal turns its key events into characters, so the machine has a "screen and keyboard" even though neither
 is physically attached to the core. Under RomWBW both are consoles at once: the
@@ -693,8 +693,9 @@ with its breakpoints, instruction history and virtual panel.
 
 A few things to know:
 
-* **RomWBW support is new.** All the MrZ80's devices have drivers, but it has seen
-  less use than the stand-alone CP/M images.
+* **RomWBW is the way to run CP/M here.** The port has drivers for all the MrZ80's
+  devices, and is well tested and reliable. The old CP/M boot image from the MultiComp
+  days (`CPMBOOT.BIN`) is deprecated, and included for historical reasons only.
 * **The switch panel is not a thing you can hold yet.** The LED strip works today;
   the board with the toggles, levers and encoder has not been built. The monitor's
   virtual panel stands in for it.
@@ -824,7 +825,7 @@ If you want to know how the port is put together, or change it, see
 | [`forth/README.md`](../forth/README.md) + [`doc/FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | CamelFORTH port notes and tooling, and the kernel word glossary |
 | [`forth/disasm/README.md`](../forth/disasm/README.md) | The Z-80 disassembler shared by CamelFORTH and the SSP monitor |
 | [`doc/SSP_REGS.md`](SSP_REGS.md) | SSP bridge register map (generated from `ssp/regs/ssp_regs.csv`) |
-| [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler colour graphics |
+| [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler color graphics |
 | [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
 | [`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md) | For developers: how RomWBW is fitted to this machine |
 | [`doc/README.md`](README.md) | Index of everything in `doc/`, including the design documents |

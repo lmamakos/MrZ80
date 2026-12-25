@@ -38,7 +38,7 @@ leds: 256                # matches the default FPGA NUM_LEDS
 # dir: right             # run directions default to "right"; a profile-level
                          # `dir:` (see profile.2) or a per-run `dir:` wins
 
-colors:                  # names usable anywhere a colour is accepted;
+colors:                  # names usable anywhere a color is accepted;
   heartbeat: "#FF2800"   # extend/override the built-in CSS/HTML names
   amber: "#FFBF00"       # (amber is not a CSS keyword -- define it once)
 
@@ -71,13 +71,13 @@ layout:                  # one global wiring description, all profiles
   serpentine: true       # ...zig-zagging into each next column
 
 defaults:
-  on:  "#FF0001"         # same as the hardware's built-in colours
+  on:  "#FF0001"         # same as the hardware's built-in colors
   off: "#000009"
 
-signal_colors:           # colours that follow the SIGNAL, not the LED:
+signal_colors:           # colors that follow the SIGNAL, not the LED:
   PC:  {on: cyan}        #   every LED displaying the bit in every
   SP:  {on: magenta}     #   DEFINED profile gets these...
-                         #   ...element/run placement colours still win
+                         #   ...element/run placement colors still win
                          #   (see profile.0's amber run below)
 
 profile.0:               # "everything in one frame" overview
@@ -101,10 +101,10 @@ profile.0:               # "everything in one frame" overview
       signals:
         - INTS                       # the four stretched interrupt lamps
         - STROBES                    # the four stretched bus strobes
-        - {sig: "LATCH", on: teal}  # second latch copy, recoloured
+        - {sig: "LATCH", on: teal}  # second latch copy, recolored
 
-profile.1:               # pointers and a recoloured data bus
-  on: "#00FF40"          # profile colour: every run that doesn't override
+profile.1:               # pointers and a recolored data bus
+  on: "#00FF40"          # profile color: every run that doesn't override
   signal_colors:
     PC: {off: "#003040"} # per-profile overlay: PC's dark half only;
                           # its cyan ON still comes from the global table
@@ -115,7 +115,7 @@ profile.1:               # pointers and a recoloured data bus
     - start: [1, 0]
       signals: [PC, SP]
     - start: [3, 0]
-      signals:                            # per-element colours
+      signals:                            # per-element colors
         - {sig: "ADDR[7..0]", on: red, off: black}
         - "-"
         - {sig: DATA, on: heartbeat}

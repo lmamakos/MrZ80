@@ -33,16 +33,16 @@ its YAML configuration language only.
 | **run** | A placement inside a profile: a start cell, a direction, and an ordered list of signal references. |
 | **span** | The cells of a run's line: from `start` to the panel edge in the run's direction, inclusive. The span size is the run's **capacity**. |
 | **claim** | The cells a run actually occupies: exactly its expanded data, never the bare edge beyond it. |
-| **element** | One item of a run's `signals` list: a bare reference token, or a map with a token and optional colours. |
+| **element** | One item of a run's `signals` list: a bare reference token, or a map with a token and optional colors. |
 | **reference token** | A chain position number, a range `a..b`, a symbol name, a subset `NAME[..]`, or the blank marker `-`. |
 | **symbol** | A named group of chain positions defined in the `signals` table. |
 | **blank** | A cell showing no signal: a static dim LED (see § Blanks). |
 | **profile** | One of the 8 profiles (0..7) the hardware holds. |
 
-The flow: `signals` name chain bits → `signal_colors` colours
+The flow: `signals` name chain bits → `signal_colors` colors
 them → `profile.N` runs place them on cells → the layout converts cells
 to LED numbers → the output file gives every LED its chain position plus
-ON/OFF colours.
+ON/OFF colors.
 
 ## Configuration reference
 
@@ -56,7 +56,7 @@ configuration path and source line.
 | `chain_bits` | integer | 256 | Validation chain length, 1..1024. Override with `--chain-bits`. **Match your build** (shipped core: 384). |
 | `leds` | integer | 256 | Physical LED count (mirrors the FPGA `NUM_LEDS` generic). The layout must cover it exactly. |
 | `dir` | `right` \| `left` \| `up` \| `down` | `right` | Default run direction for every profile that does not set its own. |
-| `signal_colors` | mapping | — | Colours attached to **signals** (chain positions) instead of LEDs; every LED displaying the bit in any **defined** profile inherits them. See § [`signal_colors`](#signal_colors). |
+| `signal_colors` | mapping | — | Colors attached to **signals** (chain positions) instead of LEDs; every LED displaying the bit in any **defined** profile inherits them. See § [`signal_colors`](#signal_colors). |
 
 `rows * cols` must equal `leds`; a mismatch fails loudly rather than
 emitting a silently wrong map.
@@ -132,13 +132,13 @@ they index the elements of the symbol's expansion list in order
 * In flow-style (`[...]`) lists the `[` `]` tokens **must be quoted**
   (YAML reserves them there); in block lists they may appear bare.
 
-### Colours
+### Colors
 
-A colour may be:
+A color may be:
 
 * a string `"#RRGGBB"` or `"RRGGBB"` (hex, either case),
 * an array `[r, g, b]` of three integers 0..255,
-* a **colour name**: the ~148 built-in CSS/HTML names (`red`,
+* a **color name**: the ~148 built-in CSS/HTML names (`red`,
   `midnightblue`, …), extended and overridable by an optional top-level
   `colors` table:
 
@@ -148,23 +148,23 @@ colors:
   amber: "#FFBF00"        # (amber is not a CSS keyword -- define it once)
 ```
 
-A user entry that collides with a built-in overrides it. Colour names
-are recognised only in colour positions, so a signal symbol and a
-colour may share a name without ambiguity. There is no colour
-arithmetic — literals, names, and table references only; every colour
+A user entry that collides with a built-in overrides it. Color names
+are recognised only in color positions, so a signal symbol and a
+color may share a name without ambiguity. There is no color
+arithmetic — literals, names, and table references only; every color
 resolves to a concrete RGB triple at emit time.
 
 **Precedence** (each of ON and OFF resolves independently):
 
-> **element > run > profile signal colour > global signal colour >
+> **element > run > profile signal color > global signal color >
 > profile > `defaults` > built-in**
 
 Built-in defaults match the hardware's power-on values: ON `#FF0001`,
 OFF `#000009`. For a cell no run claims (automatic blank), element and
 run levels do not exist in its context, so resolution starts at the
-profile level — and signal-colour levels never apply to blanks (§
-Blanks). A specific signal colour anywhere beats any profile/default
-theme: that is the point of naming colours after signals.
+profile level — and signal-color levels never apply to blanks (§
+Blanks). A specific signal color anywhere beats any profile/default
+theme: that is the point of naming colors after signals.
 
 ### `defaults`
 
@@ -174,21 +174,21 @@ defaults:
   off: "#000009"
 ```
 
-Fallback colours for everything below the top level.
+Fallback colors for everything below the top level.
 
 ### `signal_colors`
 
-Colours that travel with a **signal** rather than with an LED position:
+Colors that travel with a **signal** rather than with an LED position:
 
 ```yaml
 signal_colors:
   PC:   {on: cyan}                 # either field optional
   SP:   {on: magenta, off: "#002020"}
-  DATA: red                        # bare colour = ON only
+  DATA: red                        # bare color = ON only
 ```
 
 The table maps **reference tokens** — chain numbers, `"a..b"` ranges,
-symbol names, subsets (`"PC[7..0]"`) — to a colour pair. It expands to
+symbol names, subsets (`"PC[7..0]"`) — to a color pair. It expands to
 a per-chain-bit table at build time; within one table, a later entry
 overrides an earlier one **per bit and per field** (same composition
 rule as `signals` references). Keys that name unknown symbols or reach
@@ -196,43 +196,43 @@ outside `0..chain_bits-1` are errors; `-` is not a signal and is not a
 legal key.
 
 Effect: every **claimed, non-blank** cell whose chain position is in
-the table takes the signal's colour, unless an element- or run-level
-colour overrides it (see Precedence). The same signal looks the same on
+the table takes the signal's color, unless an element- or run-level
+color overrides it (see Precedence). The same signal looks the same on
 every LED of every **defined** profile that displays it — and survives
-profiles that re-theme their default colours, because signal colours sit
+profiles that re-theme their default colors, because signal colors sit
 above the profile level. Profiles 3..7 in the worked example below show
 this: it names `PC` cyan globally and profile 1 recolors only PC's dark
 half.
 
 Per-profile override: `profile.N` may carry its own `signal_colors`
 table, merged field-wise over the global one for that profile only —
-`{off: …}` there replaces just the OFF field of a globally-coloured
+`{off: …}` there replaces just the OFF field of a globally-colored
 signal.
 
 Two limits follow from the hardware being per-LED storage that the tool
 bakes at build time:
 
-* Profiles the config does not define emit built-in colours — signal
-  colours apply only to defined profiles.
+* Profiles the config does not define emit built-in colors — signal
+  colors apply only to defined profiles.
 * A Z-80 rewriting the map RAM (`+5`) at runtime does **not** re-associate
-  colours; colours reach an LED through the map that was baked for it.
+  colors; colors reach an LED through the map that was baked for it.
 
 ### `profile.N` and runs
 
 `profile.N` (N = 0..7) defines one profile; any subset of the 8 may be
 given. A profile not mentioned emits as the **default profile**:
-identity map (LED/cell *n* shows chain *n*) with built-in colours.
+identity map (LED/cell *n* shows chain *n*) with built-in colors.
 
 A profile may set `on`/`off` (defaults for all its runs), `dir`
 (default direction for its runs), and `signal_colors` (per-profile
-overlay of the global signal-colour table), and carries a `runs` list.
+overlay of the global signal-color table), and carries a `runs` list.
 Each run:
 
 | Key | Type | Meaning |
 |-----|------|---------|
 | `start` | `[row, col]` | First cell of the run, top-left origin. |
 | `dir` | `right` \| `left` \| `up` \| `down`, optional | Cell advance: fixed row, col ±1; or fixed col, row −1 (up) / +1 (down). Omitted → profile `dir` → top-level `dir` → `right`. |
-| `on` / `off` | colour, optional | Colours for this run's signal cells. |
+| `on` / `off` | color, optional | Colors for this run's signal cells. |
 | `signals` | list of elements | References consumed as the run advances, in order. |
 
 (Yes: `signals` is a *table* at top level — definitions — and a *list*
@@ -241,21 +241,21 @@ inside a run — references. Context disambiguates.)
 An **element** is either
 
 * a bare reference token (chain number, `"a..b"` string, symbol name,
-  subset, or `-`), which inherits the run's colours, or
-* a map `{sig: <token>, on: <colour>, off: <colour>}` — either colour
+  subset, or `-`), which inherits the run's colors, or
+* a map `{sig: <token>, on: <color>, off: <color>}` — either color
   key optional individually; unspecified keys inherit from the run.
 
 ```yaml
 signals:
-  - ADDR                                      # inherits run colours
+  - ADDR                                      # inherits run colors
   - "DATA[3..0]"                              # inherits
-  - {sig: "DATA[7..4]", on: red, off: black}  # this group, other colours
+  - {sig: "DATA[7..4]", on: red, off: black}  # this group, other colors
   - "-"                                       # blank cell
   - {sig: "-", off: "#101010"}                # blank, custom darkness
 ```
 
-A colour on a map element applies to every cell that element's vector
-occupies; to colour part of a vector differently, split it into two
+A color on a map element applies to every cell that element's vector
+occupies; to color part of a vector differently, split it into two
 subset elements. Giving `on` to a `-` element is an error — a blank is
 static by definition; `off` is its darkness.
 
@@ -281,16 +281,16 @@ list order:
    blank) from its element.
 
 Cells no run claims are still filled: they become automatic blanks with
-default OFF colours. Every profile describes all `leds` cells, always.
+default OFF colors. Every profile describes all `leds` cells, always.
 
 ### Blanks
 
 A blank cell emits map = chain position 0 with **both** ON and OFF
-colours set to the resolved darkness — so the cell shows a static
-colour no matter what chain bit 0 does. Darkness resolves along the
+colors set to the resolved darkness — so the cell shows a static
+color no matter what chain bit 0 does. Darkness resolves along the
 normal chain restricted to OFF values: element `off` > run `off` >
 signal `off` > profile `off` > `defaults.off` > built-in, and is baked
-into the binary as a literal triple. (Signal colours never apply to
+into the binary as a literal triple. (Signal colors never apply to
 blanks: a blank shows no signal.)
 
 ## Command line
@@ -325,7 +325,7 @@ reported with the key path and source line. The full catalogue:
   outside the symbol's length.
 * `start` outside the grid; bad `dir` at any level.
 * Profile number outside 0..7; bad `start`/`dir`/`sig` token.
-* Colour parse failure; array component outside 0..255; unknown colour
+* Color parse failure; array component outside 0..255; unknown color
   name.
 * Run element count exceeding span capacity.
 * **Overlap** — two runs claiming a shared cell; the message names both
@@ -335,7 +335,7 @@ reported with the key path and source line. The full catalogue:
 * `on` given on a `-` element.
 * `signal_colors` key that is not a reference token, names an unknown
   symbol, is `-`, or reaches outside `0..chain_bits-1`; entry that is
-  not a colour or an `on`/`off` mapping; unknown key or empty mapping
+  not a color or an `on`/`off` mapping; unknown key or empty mapping
   in an entry.
 * TOML input (see § Migration).
 
@@ -383,7 +383,7 @@ python3 -m unittest -v test_fpprofile
 
 The suite covers ranges both directions, subsets and written-order
 emission, alias/sexagesimal handling, capacity and overlap diagnostics,
-blank baking, colour precedence at every level, geometry validation,
+blank baking, color precedence at every level, geometry validation,
 TOML sniffing, unknown-key rejection, and the boolean-key trap.
 
 ## Migration from TOML
@@ -393,7 +393,7 @@ TOML-looking input is rejected with an explanatory error rather than a
 confusing YAML parse failure. Superseded concepts: multiple named
 layouts (now one global `layout`), per-profile `matrix`/`chain_*`/
 `strip_*` walks (now `layout` + run `start`/`dir`), parallel `led:`
-colour overrides (now run/element colours), and `--force` (short vectors
+color overrides (now run/element colors), and `--force` (short vectors
 auto-blank, long vectors error — nothing to force).
 
 ## Appendix — worked example
@@ -464,9 +464,9 @@ profile.0:               # one-frame overview of bus + registers
       signals:
         - INTS
         - STROBES
-        - {sig: LATCH, on: teal}           # second latch copy, recoloured
+        - {sig: LATCH, on: teal}           # second latch copy, recolored
 
-profile.1:               # pointers + recoloured low address
+profile.1:               # pointers + recolored low address
   on: "#00FF40"
   signal_colors:
     PC: {off: "#003040"}            # PC's dark half only; global cyan ON stays
@@ -476,7 +476,7 @@ profile.1:               # pointers + recoloured low address
     - start: [1, 0]
       signals: [PC, SP]
     - start: [3, 0]
-      signals:                             # per-element colours
+      signals:                             # per-element colors
         - {sig: "ADDR[7..0]", on: red, off: black}
         - "-"
         - {sig: DATA, on: heartbeat}
@@ -498,5 +498,5 @@ Build it, dump it, load it from the OSD, and LED-number 0..255 on
 profile 0's row 0 shows `$FF` latch, then A15..A0, then D7..D0, exactly
 as wired. Note the precedence at work: profile 0's amber run still beats
 the global `PC: cyan`, but profile 0's SP cells and all of profile 1's
-PC/SP take the signal colours — and profile 1's PC is cyan-on over a
+PC/SP take the signal colors — and profile 1's PC is cyan-on over a
 `#003040` dark.

@@ -1,7 +1,7 @@
-# Dazzler — Cromemco colour graphics for MrZ80
+# Dazzler — Cromemco color graphics for MrZ80
 
-Chunky, colourful, and very 1976. This guide explains how to put a Dazzler picture
-on the screen: the two I/O ports, how bytes become coloured squares, and what is
+Chunky, colorful, and very 1976. This guide explains how to put a Dazzler picture
+on the screen: the two I/O ports, how bytes become colored squares, and what is
 different from the original board.
 
 To see it in action first, load `diags/dazzldemo.bin` from the distribution with
@@ -10,10 +10,10 @@ skip to the quick start in §13.
 
 ## 1. What it is
 
-The Cromemco TV Dazzler (1976) was the first commercial colour bitmap
+The Cromemco TV Dazzler (1976) was the first commercial color bitmap
 graphics card for the S-100 bus. It had no frame buffer of its own: it
-DMA-readed a region of the host's RAM and turned the bytes into a colour TV
-signal, 32×32, 64×64 or 128×128 "picture elements" in up to 16 colours.
+DMA-readed a region of the host's RAM and turned the bytes into a color TV
+signal, 32×32, 64×64 or 128×128 "picture elements" in up to 16 colors.
 
 MrZ80 implements the Dazzler as an emulated peripheral of the Z-80 core with
 three deliberate architecture changes from the original board:
@@ -22,7 +22,7 @@ three deliberate architecture changes from the original board:
    peripheral *sniffs every Z-80 memory write* and maintains a small internal
    picture buffer. The CPU suffers **zero** slow-down (the original cost about
    15 %), and memory reads are completely untouched.
-2. **Digital RGB, not NTSC composite.** The picture is rendered in colour on
+2. **Digital RGB, not NTSC composite.** The picture is rendered in color on
    the 960×540 / 60 Hz raster of the built-in video terminal instead of encoding a 3.58 MHz composite signal.
 3. **A "page" on the same screen.** The Dazzler picture *replaces* the video
    terminal display while it is enabled, and gives it back when disabled,
@@ -41,7 +41,7 @@ three deliberate architecture changes from the original board:
   (port `$0E`, bit 7). Clearing it gives the screen straight back; under
   RomWBW CP/M, `MZINFO DZOFF` does that if a program has left its picture up.
 * Switching pages never disturbs sync: all three candidates run identical
-  free-running timing off the same 50 MHz clock, so only the colour signals
+  free-running timing off the same 50 MHz clock, so only the color signals
   swap.
 * **Keyboard is not affected.** Keys keep going where they normally go — to the
   video terminal, or to the SSP monitor when it has the screen. You can type
@@ -75,8 +75,8 @@ Examples:
 | 7 | not used |
 | 6 | **Resolution**: 0 = normal (4 bits/element), 1 = ×4 (1 bit/element) |
 | 5 | **Buffer size**: 0 = 512 bytes, 1 = 2 KB |
-| 4 | 1 = colour, 0 = black-and-white |
-| 3 | 1 = high intensity (normal & colour ×4); in ×4 black-and-white this bit is the MSB of the 4-bit grey word |
+| 4 | 1 = color, 0 = black-and-white |
+| 3 | 1 = high intensity (normal & color ×4); in ×4 black-and-white this bit is the MSB of the 4-bit grey word |
 | 2 | blue (×4: foreground blue) |
 | 1 | green (×4: foreground green) |
 | 0 | red (×4: foreground red) |
@@ -156,11 +156,11 @@ byte: |  D7 D6 D5 D4 |  D3 D2 D1 D0|     low nybble  = "one picture element"
               right         left          -> low nybble is the LEFT cell
 ```
 
-So to light the left-hand cell of a pair, write its colour to the **low** nybble.
+So to light the left-hand cell of a pair, write its color to the **low** nybble.
 
 ## 7. Element coding — resolution ×4
 
-Single bit per cell; 1 bit on = element lit in the single foreground colour
+Single bit per cell; 1 bit on = element lit in the single foreground color
 from port `$0F` D3–D0, 0 = background (black). The eight cells covered by
 one byte are **not** a line of eight — the manual (p. 4) defines a 4-wide ×
 2-tall patch:
@@ -175,7 +175,7 @@ one byte are **not** a line of eight — the manual (p. 4) defines a 4-wide ×
 ```
 
 In ×4 **black-and-white** mode, the nibble is not just on/off: bits D3–D0
-of port `$0F` form a base colour/intensity, and D3 doubles as the MSB of a
+of port `$0F` form a base color/intensity, and D3 doubles as the MSB of a
 4-bit intensity word (manual note, p. 2); see §10 for the implemented
 mapping.
 
@@ -213,15 +213,15 @@ A 2 KB picture is four 512-byte quadrants (manual p. 4). Byte offset
 | 1 | 0 | 512 B | 64 | 8 (4×2 patch) | no — single page fills screen |
 | 1 | 1 | 2 KB | 128 | 8 (4×2 patch) | 4 × 64×64 |
 
-## 10. Colours
+## 10. Colors
 
 The core renders 8 bits per gun (§11), so:
 
-* **RGBI nibble** (normal colour mode, and ×4 foreground):
+* **RGBI nibble** (normal color mode, and ×4 foreground):
   `intensity/B/G/R` → per gun: off = `$00`, low = `$55`, high = `$FF` —
   the same eight shades × two intensities the video terminal already uses.
 
-  | nibble | colour | nibble | colour |
+  | nibble | color | nibble | color |
   |---|---|---|---|
   | 0 | black | 8 | grey ~33 % |
   | 1 | dark red | 9 | bright red |
@@ -235,9 +235,9 @@ The core renders 8 bits per gun (§11), so:
 * **16-level grey** (B&W modes): grey value `g` → all three guns = `g × 17`
   (`$00, $11, $22 … $FF`) — true 16 levels, made possible by the 8-bit
   output path.
-* **×4 colour**: foreground = RGBI from `$0F`.D3–D0 (intensity, B, G, R),
-  background black. Full-colour imagery in ×4 is done, as originally, by
-  interleaving frames with different colours chosen via port `$0F`.
+* **×4 color**: foreground = RGBI from `$0F`.D3–D0 (intensity, B, G, R),
+  background black. Full-color imagery in ×4 is done, as originally, by
+  interleaving frames with different colors chosen via port `$0F`.
 
 ## 11. What you see on the monitor
 
@@ -269,14 +269,14 @@ on-screen:
 ```asm
         MVI  A,81H          ; enable + picture base $0200
         OUT  0EH
-        MVI  A,30H          ; normal resolution, 2K buffer, colour
+        MVI  A,30H          ; normal resolution, 2K buffer, color
         OUT  0FH
 ; ... draw by writing nybbles to $0200..$09FF ...
         MVI  A,00H          ; disable -> terminal page returns
         OUT  0EH
 ```
 
-A 64×64 colour picture needs 2 KB starting on a 512-byte boundary; the
+A 64×64 color picture needs 2 KB starting on a 512-byte boundary; the
 first byte lands top-left, the next fifteen fill the rest of that row of 32
 cells, and so on. Counting from the start of the picture, bytes `$200`–`$3FF` are the top-right
 quadrant, `$400`–`$5FF` the bottom-left, `$600`–`$7FF` the bottom-right

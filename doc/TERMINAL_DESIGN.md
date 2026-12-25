@@ -4,7 +4,7 @@ Status: **implemented, V0 to V6, and confirmed on hardware** (milestones in §14
 *(est.)* are calculated; §12.3 has the measured sizes beside them.
 
 A new video terminal for ports `$80`/`$81` and for the SSP monitor's screen. It
-behaves as a DEC VT220 with the common xterm additions (256 colours, alternate
+behaves as a DEC VT220 with the common xterm additions (256 colors, alternate
 screen, UTF-8), draws a 960×540 picture that doubles exactly to 1080p, and
 switches between 80 and 132 columns. It replaces
 `Components/TERMINAL/SBCTextDisplayRGB.vhd`, which had to go anyway before the
@@ -35,8 +35,8 @@ deleted at the start of the branch; "today" below means the terminal on `main`.
   printer port, VT52 mode, national character sets other than UK, smooth
   scrolling (accepted, no effect), local echo, XON/XOFF, set-up screens.
 - **xterm features left out:** mouse reporting, clipboard, hyperlinks, window
-  titles, redefinable palette, bracketed paste, exact 24-bit colour (§6.5 maps
-  it to the 256-colour palette).
+  titles, redefinable palette, bracketed paste, exact 24-bit color (§6.5 maps
+  it to the 256-color palette).
 
 These are parsed and ignored, never printed.
 
@@ -64,7 +64,7 @@ One pixel per `clk_sys` cycle (`CE_PIXEL` held at 1).
 Line time 25 µs (40 kHz), frame rate **59.97 Hz**, vertical blank 3.175 ms.
 
 - `VIDEO_ARX`:`VIDEO_ARY` becomes 16:9, so pixels are square.
-- Colour is 8 bits per gun all the way to `VGA_R/G/B`.
+- Color is 8 bits per gun all the way to `VGA_R/G/B`.
 - At 1920×1080 the scale is exactly 2, if the MiSTer is set to fill the screen.
   How sharp it looks still depends on the user's scaler filter. Other display
   modes work but scale unevenly (1.33× at 1280×720).
@@ -325,10 +325,10 @@ decoding allows it.
 - Attributes are magnified with the characters, so an underline is on the bottom half
   of a double-height line. The underline cursor is drawn at the foot of either half.
 
-Erased and newly inserted cells are blanks in the **current background colour**
+Erased and newly inserted cells are blanks in the **current background color**
 with no other attribute. Editing operations never change the current attributes.
 
-### 6.5 Attributes and colour (SGR, `CSI … m`)
+### 6.5 Attributes and color (SGR, `CSI … m`)
 
 | Parameter | Effect |
 |---|---|
@@ -342,19 +342,19 @@ with no other attribute. Editing operations never change the current attributes.
 | 9, 29 | strikethrough on, off |
 | 30–37, 90–97, 39 | foreground 0–7, 8–15, default |
 | 40–47, 100–107, 49 | background 0–7, 8–15, default |
-| `38;5;n`, `48;5;n` | palette colour *n* |
-| `38;2;r;g;b`, `48;2;r;g;b` | nearest colour in the 6×6×6 cube |
+| `38;5;n`, `48;5;n` | palette color *n* |
+| `38;2;r;g;b`, `48;2;r;g;b` | nearest color in the 6×6×6 cube |
 | 58 and its arguments, 59 | skipped |
 
 - The colon forms `38:5:n`, `38:2:r:g:b` and `38:2:id:r:g:b` are also accepted.
-- **Bold** turns foreground colours 0–7 into 8–15. It never affects the background.
+- **Bold** turns foreground colors 0–7 into 8–15. It never affects the background.
 - **Dim** halves each gun of the foreground.
 - **Italic** slants the glyph inside its cell. **Blink** is 0.5 s on, 0.5 s off.
 - **Palette:** 0–7 are `000000 AA0000 00AA00 AA5500 0000AA AA00AA 00AAAA AAAAAA`,
   8–15 are `555555 FF5555 55FF55 FFFF55 5555FF FF55FF 55FFFF FFFFFF`. 16–231 are
   the cube with levels `00 5F 87 AF D7 FF`; 232–255 are greys from `08` in steps
   of 10.
-- **Default colours:** colour 7 on colour 0. Normal text becomes noticeably
+- **Default colors:** color 7 on color 0. Normal text becomes noticeably
   brighter than today, when it is drawn at `$55`.
 
 ### 6.6 Modes
@@ -411,7 +411,7 @@ Selecting a profile with DECSCL also selects that profile's default decoding.
 
 | Request | Reply |
 |---|---|
-| `CSI c`, `ESC Z` | `CSI ? 62 ; 1 ; 6 ; 22 c` (VT220 class, 132 columns, selective erase, colour) |
+| `CSI c`, `ESC Z` | `CSI ? 62 ; 1 ; 6 ; 22 c` (VT220 class, 132 columns, selective erase, color) |
 | `CSI > c` | `CSI > 1 ; 10 ; 0 c` (VT220) |
 | `CSI 5 n` | `CSI 0 n` |
 | `CSI 6 n` | `CSI r ; c R`, relative to the scroll region in origin mode |
@@ -477,7 +477,7 @@ turn it off. The SSP monitor's screen rings the same bell.
 - The byte-stream ports of `ssp_vdu` (`tx_valid/tx_data/tx_ready`,
   `rx_valid/rx_data/rx_take`, `show`) keep their meaning, so the bridge and
   firmware do not change.
-- Its default foreground is colour 2 (green), so the monitor stays recognisable.
+- Its default foreground is color 2 (green), so the monitor stays recognisable.
 - One renderer and one set of fonts serve both cores. `show` selects which core is
   drawn and which receives keys. Switching changes the picture at the next frame
   and leaves the hidden core running.
@@ -512,7 +512,7 @@ instantiate it:
 | `vt_timing` | raster counters, sync, blanking |
 | `vt_render` | cell fetch, glyph lookup, attributes, cursor, palette, margins |
 | `vt_font_pkg` | generated font constants |
-| `vt_core` | UTF-8 decoder, parser, executor, cell memory, row map, replies, key encoding. Generics for maximum columns, rows, pages and default colour |
+| `vt_core` | UTF-8 decoder, parser, executor, cell memory, row map, replies, key encoding. Generics for maximum columns, rows, pages and default color |
 | `vt_acia` | 6850 registers and the two buffers |
 | `vt_keys` | scan codes to key and modifiers; shared by both cores |
 | `vt_bell` | the bell's tone, added to the PSG sound |
@@ -625,7 +625,7 @@ so positive slack needs no further margin.
 
 Regressions that must each have a test, because today's terminal fails them:
 `ESC[?25l`, `ESC 7`, `ESC[2K`, `ESC[5H`, tabs, `38;5;n`, more than four
-parameters, `ESC[nL` with *n* > 1, keeping colour across IL and DL, IL and DL on
+parameters, `ESC[nL` with *n* > 1, keeping color across IL and DL, IL and DL on
 the bottom row, and a character written to the bottom right cell. CamelFORTH's
 `AT-XY` is another: it ends its sequence with `f`.
 
@@ -639,7 +639,7 @@ between the serial port and the terminal. With
 **Serial Escape** On, cores built before the relay fix of 2026-12-23
 (`SSP_DESIGN.md` §17 R56) need two stop bits on the host's port.
 
-**Terminfo:** `terminfo/mrz80.ti` with the entry `mrz80`, based on `vt220` with colours, alternate
+**Terminfo:** `terminfo/mrz80.ti` with the entry `mrz80`, based on `vt220` with colors, alternate
 screen, 25 lines and this keyboard, plus `mrz80-w` for 132 columns.
 
 ## 14. Milestones

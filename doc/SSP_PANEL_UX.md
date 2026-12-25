@@ -42,7 +42,7 @@ status never move). Content zones A/B/D are remapped per page (§3).
 
 ### 2.2 Status strip (zone T, pinned)
 
-| Lamp | Meaning | Colour (default) |
+| Lamp | Meaning | Color (default) |
 |---|---|---|
 | T0 | RUN | green |
 | T1 | HALT (parked) | red |
@@ -54,12 +54,12 @@ status never move). Content zones A/B/D are remapped per page (§3).
 | T7 | spare | — |
 | +3 lamps | page-ID `P2..P0` (current page 0–7) | white, binary |
 
-### 2.3 Colour conventions (profile-7 defaults)
+### 2.3 Color conventions (profile-7 defaults)
 
 green RUN · red HALT / BP-hit · amber BP-slot-set / PANEL_LOCK ·
 blue PHYS mode · white data/“1” · violet watchdog-fault ·
 cyan FW-alive blink · off = 0 / unarmed.
-Colour lives in profile colour-RAM, so pages get colour semantics without
+Color lives in profile color-RAM, so pages get color semantics without
 any FW traffic beyond page-switch map writes. `[proposed: exact hues/
 intensities at board time]`
 
@@ -82,7 +82,7 @@ last layout stays, chrome intact).
 | 2 | **CORE-B** | BC · DE · IX · IY | as above |
 | 3 | **CORE-C** | PC · SP · I · R · {IFF2,IFF1,IM[1:0],ALT,alt3} | interrupt/status view |
 | 4 | **MMU** | 4 × {valid, page[13:0]} (56 b) | four field groups with valid-dot lamps; single-entry live view from the panel lever: §4A |
-| 5 | **BP** | 4 × addr[15:0]; per-slot arm/hit via lamp colour (amber/red) | four rows; slot index labels |
+| 5 | **BP** | 4 × addr[15:0]; per-slot arm/hit via lamp color (amber/red) | four rows; slot index labels |
 | 6 | **MSG** | MBX0..3 (32) · ENC cursor (8) · committed (8) · doorbell code (8) · spare | guest↔monitor conversation |
 | 7 | **SYS** | ring-head {SRC, DST, type} · trap {port, data} · FW heartbeat bits · id nibble | diagnostics tail |
 
@@ -252,7 +252,7 @@ manual dumps; mailbox doorbell events print `* MSG n <- dd`.
 D-23 (panel UX package): sovereignty-with-lock (§6) · S28/S29/S30 =
 BP-ARM/FREEZE/START-AT-A (§4) · per-page lamp remap with pinned chrome
 (§2/§3, G-9) · encoder hold-cursor + rapid-double-press-zero (§5) ·
-hybrid `*` commentary (§7) · colour conventions (§2.3) · WDG-dead forces
+hybrid `*` commentary (§7) · color conventions (§2.3) · WDG-dead forces
 page 0 + clears lock (§3/§6) · **D-24 MMU map switch** (§4A: tap-exam
 display at physical A27..A14 placements + frame echo in L1:L0, sustained +
 live re-query; parked implicit-valid deposit macro; no validity checking,

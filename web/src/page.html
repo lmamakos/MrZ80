@@ -163,7 +163,7 @@ Boot [H=Help]: </pre>
         <p>So the MrZ80 was built to feel familiar. Its memory manager, serial ports, clock and sound chip look just like parts RomWBW already knew, and most of its own drivers run here unchanged.</p>
       </div>
       <div class="stack" role="group" aria-label="How RomWBW fits between the software and the hardware">
-        <ul class="sys"><li>CP/M 2.2</li><li>CP/M 3</li><li>ZSDOS</li><li>Z-System</li><li>QP/M</li></ul>
+        <ul class="sys"><li>CP/M 2.2</li><li>CP/M 3</li><li>ZSDOS</li><li>Z-System</li></ul>
         <p class="hb"><b>RomWBW</b>One way to ask for a character, a disk block or the time of day</p>
         <ul class="drv">
           <li>Memory manager</li><li>Two consoles</li><li>ROM and RAM disks</li><li>Clock</li><li>Sound</li><li>Status lamps</li>
@@ -208,7 +208,6 @@ Boot [H=Help]: </pre>
         <li>The Z-80 sees 64 KB at a time, as four 16 KB windows onto 128 MB. The memory manager that moves them works like the one on the Zeta 2 board.</li>
         <li>RomWBW copies between banks of memory all the time. The MrZ80 has a port that reaches any byte of memory directly, which makes those copies twice as fast.</li>
         <li>The clock speed can change while a program runs. RomWBW notices within a fiftieth of a second and adjusts its delays.</li>
-        <li>CP/M 2.2, CP/M 3 and the Z-System get the most use here. QP/M has had little testing so far.</li>
         <li>Press <code>F</code> at the boot prompt for the MrZ80’s own version of CamelForth. It is a development environment in itself: it reads and writes its own storage, on a disk image or an SD card, and has a full-screen editor, a decompiler and a disassembler in the ROM. You can write, test and keep a program without ever leaving Forth.</li>
         <li>RomWBW itself does not take code written with AI. The MrZ80 version is therefore <a href="https://github.com/lmamakos/RomWBW/tree/MrZ80">a separate copy</a>, and questions about it belong with this project and not with Wayne.</li>
       </ul>

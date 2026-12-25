@@ -230,13 +230,13 @@ $200000F0 constant SSP_SSP_CTRL ( RCW | SSP_CHAIN export control (sec 11.4); the
 $00000001 constant SSP_SSP_CTRL_ENABLE ( field 0:0 )
 $0000000E constant SSP_SSP_CTRL_PAGE ( field 3:1 )
 
-$200000F4 constant SSP_LED_ADDR ( RW | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5) )
+$200000F4 constant SSP_LED_ADDR ( RW | profile-7 map/color/fb write address (forwarded via Port-A ownership mux sec 11.5) )
 $000000FF constant SSP_LED_ADDR_ADDR ( field 7:0 )
 
 $200000F8 constant SSP_LED_DATA0 ( RCW | profile-7 lamp map entry (<=10b; CHAIN_BITS>256) )
 $000003FF constant SSP_LED_DATA0_MAP ( field 9:0 )
 
-$200000FC constant SSP_LED_DATA1 ( RCW | profile-7 lamp colour )
+$200000FC constant SSP_LED_DATA1 ( RCW | profile-7 lamp color )
 $00FF0000 constant SSP_LED_DATA1_B ( field 23:16 )
 $0000FF00 constant SSP_LED_DATA1_G ( field 15:8 )
 $000000FF constant SSP_LED_DATA1_R ( field 7:0 )

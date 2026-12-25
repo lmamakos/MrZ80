@@ -17,13 +17,13 @@ needs.
 | Z-80 CPU | — | The processor, 25 MHz (16.7 or 10 MHz with *CPU Speed* in the on-screen menu). Runs CP/M 2.2 and 3 under RomWBW, and the CamelFORTH port. |
 | Service monitor | — | A second, independent processor inside the same FPGA image, with its own Forth monitor. It can stop the Z-80 at an instruction boundary, single-step it, and read and write its memory while it is stopped. |
 | Memory | `$B0-$BF` | 64 KB of on-chip RAM plus 128 MB of board SDRAM. The CPU sees 64 KB at a time as four 16 KB frames, each mapped to any page of the big space; `$B0-$BF` sets the mapping and also gives a direct window onto any physical byte. |
-| Text screen and keyboard | `$80-$81` | 80 × 25 colour text on HDMI, with the USB keyboard as its input. |
-| Colour graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 colour cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
+| Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. |
+| Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
 | Serial port | `$82-$83` | Console serial. The baud rate is set in the on-screen menu. |
 | Real-time clock | `$70-$71` | Clock and calendar; the time of day comes from the MiSTer board. |
 | Timers | `$C0-$CF`, `$D0-$D7` | Free-running counters at 1 ms and 1 µs, plus the programmable interrupt timer RomWBW uses as its system tick. |
-| Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: colour and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FC-$FF`, encoder at `$FB`, levers run by the SSP's panel engine) -- not connected until the board exists. |
+| Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: color and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FC-$FF`, encoder at `$FB`, levers run by the SSP's panel engine) -- not connected until the board exists. |
 | SD card | `$88-$8F` | The physical SD card socket, addressed directly. |
 | Disk images | `$90-$97` | The same register layout, but the transfer is done by the MiSTer board on an image mounted from the on-screen menu. |
 
@@ -46,7 +46,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 
 | Ports | Device | Notes |
 |-------|--------|-------|
-| `$0E`, `$0F` | Dazzler control / format | `$0E` enable + picture base, reads status; `$0F` cell format + colour word |
+| `$0E`, `$0F` | Dazzler control / format | `$0E` enable + picture base, reads status; `$0F` cell format + color word |
 | `$50`, `$51` | PSG 1 select / data | the mapping RomWBW calls `AYMODE_COLECO`; both ports read back the selected register |
 | `$60`, `$68` | PSG 2 data / select | the second chip, so dual-PSG players work |
 | `$70`, `$71` | real-time clock index / data | |

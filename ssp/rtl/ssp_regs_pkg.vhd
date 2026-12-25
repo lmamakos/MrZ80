@@ -237,13 +237,13 @@ package ssp_regs_pkg is
     constant C_SSP_SSP_CTRL_ENABLE       : natural range 0 to 31 := 0;  -- field 0:0
     constant C_SSP_SSP_CTRL_PAGE         : natural range 0 to 31 := 3;  -- field 3:1
 
-    constant C_SSP_LED_ADDR       : natural := 536871156;  -- 0x200000F4 RW | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5)
+    constant C_SSP_LED_ADDR       : natural := 536871156;  -- 0x200000F4 RW | profile-7 map/color/fb write address (forwarded via Port-A ownership mux sec 11.5)
     constant C_SSP_LED_ADDR_ADDR         : natural range 0 to 31 := 7;  -- field 7:0
 
     constant C_SSP_LED_DATA0      : natural := 536871160;  -- 0x200000F8 RCW | profile-7 lamp map entry (<=10b; CHAIN_BITS>256)
     constant C_SSP_LED_DATA0_MAP          : natural range 0 to 31 := 9;  -- field 9:0
 
-    constant C_SSP_LED_DATA1      : natural := 536871164;  -- 0x200000FC RCW | profile-7 lamp colour
+    constant C_SSP_LED_DATA1      : natural := 536871164;  -- 0x200000FC RCW | profile-7 lamp color
     constant C_SSP_LED_DATA1_B            : natural range 0 to 31 := 23;  -- field 23:16
     constant C_SSP_LED_DATA1_G            : natural range 0 to 31 := 15;  -- field 15:8
     constant C_SSP_LED_DATA1_R            : natural range 0 to 31 := 7;  -- field 7:0

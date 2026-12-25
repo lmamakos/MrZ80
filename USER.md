@@ -2,9 +2,9 @@
 
 A practical guide to **running** the MrZ80: a Z-80 microcomputer that lives
 entirely inside the FPGA of a [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
-board (DE10-Nano / Cyclone V `5CSEBA6U23I7`). It boots CP/M 2.2/3.0 and the
-RomWBW multi-boot environment, ships a standalone ANS Forth (CamelFORTH) and a
-legacy BASIC/monitor, drives up to 256 RGB "blinkenlights" LEDs that mirror the
+board (DE10-Nano / Cyclone V `5CSEBA6U23I7`). It boots RomWBW, which
+starts CP/M 2.2, CP/M 3.0 and other operating systems. It ships a standalone ANS
+Forth (CamelFORTH) and a legacy BASIC/monitor, drives up to 256 RGB "blinkenlights" LEDs that mirror the
 live CPU state, and carries an embedded RISC-V debug processor (the **SSP**)
 that gives you a PDP-11-ODT-style monitor over the Z-80 — park it, examine and
 deposit memory, single-step, set breakpoints, disassemble.
@@ -26,7 +26,7 @@ yourself from source is described separately, in
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
-| Video | 80×25 colour ANSI text terminal on HDMI; optional Cromemco Dazzler colour-graphics page. Analog VGA is not available in the shipped build (§8.2) |
+| Video | 80×25 color ANSI text terminal on HDMI; optional Cromemco Dazzler color-graphics page. Analog VGA is not available in the shipped build (§8.2) |
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
@@ -81,7 +81,7 @@ games/MrZ80/
     hd1k_combo.img          RomWBW disk image: the standard combo set
     hd1k_all.img            RomWBW disk image: CP/M, Z-System, games, utilities
     hd_mrz80.img            the MrZ80 utilities disk on its own (§9.2)
-    CPMBOOT.BIN             BASIC/monitor (§9.4)
+    CPMBOOT.BIN             old BASIC/monitor, deprecated (§9.4)
     camel80.bin             CamelFORTH, stock Z-80 (§9.3)
     camelf.bin              CamelFORTH using the custom instructions (§9.3)
     forth.ram               the Forth block library, loaded into the RAM disk (§9.3)
@@ -139,7 +139,7 @@ The OSD file pickers browse the SD card; the distribution keeps everything in
 
 | File | Loaded by the OSD item | What it is |
 |------|------------------------|------------|
-| `MRZ80_std.rom`, `CPMBOOT.BIN`, `camel80.bin`, … (any `.BIN`/`.ROM`) | **Boot Rom Image** | the software the Z80 runs: RomWBW, a CP/M boot image, the CamelFORTH kernel, the BASIC/monitor, a diagnostic, or your own program |
+| `MRZ80_std.rom`, `CPMBOOT.BIN`, `camel80.bin`, … (any `.BIN`/`.ROM`) | **Boot Rom Image** | the software the Z80 runs: RomWBW, the CamelFORTH kernel, the BASIC/monitor, a diagnostic, or your own program |
 | `forth.ram` (`.RAM` or `.DSK`) | **8MB Disk Image** | a RAM-disk image streamed into the top 8 MB of SDRAM — the Forth block library |
 | `hd1k_all.img`, `hd_mrz80.img` (`.IMG`) | **SD card image** | a disk image mounted as the image "drive" (CP/M disks, RomWBW's combined image, the MrZ80 utilities disk; §9.2) |
 | `profile.fpp`, `example_profiles.fpp` (`.FPP`) | **Front Panel Profiles** | the 8 blinkenlights LED profiles (§11) |
@@ -166,13 +166,12 @@ COBOL, Fortran, BASIC and more), games, Infocom adventures and the MrZ80 utiliti
    MiSTer's console port and open the serial device it creates (find it with
    `dmesg | grep tty`) at 115200 baud, 8N1. The video terminal on your display
    also works as a console as soon as software runs — no setup needed.
-3. **Pick a boot image.** Open the OSD (F12 / the OSD button on a gamepad),
-   choose **Boot Rom Image**, navigate to your file (e.g.
-   `games/MrZ80/CPMBOOT.BIN`, the bundled BASIC/monitor, or a RomWBW
-   `MRZ80_std.rom`) and select it. The file streams into memory, the core waits three seconds
-   in case more files are on their way, and then the Z80 starts. You should see
-   output on the console you are connected to (and on the video terminal for
-   anything that drives it).
+3. **Pick a boot image.** Open the OSD (F12 / the OSD button on a gamepad), choose
+   **Boot Rom Image**, navigate to your file (e.g. `games/MrZ80/MRZ80_std.rom`,
+   which is RomWBW) and select it. The file streams into memory, the core waits
+   three seconds in case more files are on their way, and then the Z80 starts. You
+   should see output on the console you are connected to (and on the video
+   terminal for anything that drives it).
 4. **It is now "sticky".** The chosen file is remembered and auto-loaded every
    time the core starts, so the machine boots into your software like a real
    computer. To un-stick it (for example a bad image that hangs the machine):
@@ -182,12 +181,10 @@ COBOL, Fortran, BASIC and more), games, Infocom adventures and the MrZ80 utiliti
 
 What to try first, depending on the image you picked:
 
-- **BASIC/monitor (`CPMBOOT.BIN`)** → a BASIC prompt on the console; type
-  programs directly (§9.4).
+- **RomWBW (`MRZ80_std.rom`)** → the RomWBW banner and boot menu; it
+  multi-boots CP/M and friends, and has a BASIC (§9.1).
 - **CamelFORTH (`camel80.bin`)** → press the space bar on the console you want to
   use, then try `5 3 + .` and `.S` (§9.3).
-- **RomWBW (`MRZ80_std.rom`)** → the RomWBW banner and boot menu; it
-  multi-boots CP/M and friends (§9.1).
 - **Your own Z-80 program** → any `.BIN` assembled to run from `$0000` is a
   bootable "ROM": no EPROM burner required.
 
@@ -206,7 +203,7 @@ OSD button). The menu has a main page and three further pages, **SSP Monitor**,
 | **Boot Rom Image** | file picker (`.BIN`/`.ROM`) | The machine's "ROM": streamed into memory and run from address 0. Remembered ("sticky") and auto-loaded at core start. **Backspace** in the picker clears the saved choice. |
 | **8MB Disk Image** | file picker (`.RAM`/`.DSK`) | Streams an image into the top 8 MB of SDRAM as a RAM disk (used for the Forth block library, §9.3). Remembered like the boot image. |
 | **SD card image** | mount (`.IMG`) | Mounts a disk-image file as the HPS block device at ports `$90`–`$97` (§8). Independent of the physical SD socket; both can be in use at once. Hot-swappable: mounting a new image aborts any transfer in progress. |
-| **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/colour file (§11). |
+| **Front Panel Profiles** | file picker (`.FPP`) | Loads the 8-profile blinkenlights map/color file (§11). |
 | **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; with no file chosen, the built-in monitor runs. |
 | **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
 | **SSP Monitor** | (page) | Opens the page for the debug monitor, below. |
@@ -286,17 +283,17 @@ pressed on either at the boot-loader prompt takes that console).
 
 ### 6.1 Video terminal and keyboard
 
-- A **colour terminal** on HDMI, 80×25 characters unless you choose 132 columns or
+- A **color terminal** on HDMI, 80×25 characters unless you choose 132 columns or
   24 or 27 rows in the OSD (**Terminal** page, §5). It is drawn at 960×540, which a 1080p display
   shows at exactly twice the size. It obeys the VT220's control sequences and the
   usual ANSI and xterm additions: cursor movement, scroll regions, inserting and
-  deleting lines and characters, 256 colours, bold, dim, italic, underline, blink
+  deleting lines and characters, 256 colors, bold, dim, italic, underline, blink
   and reverse, double-width and double-height lines, and a bell (code `07`). Codes `80`–`FF` show the IBM PC (CP437) characters. The sequences
   are listed in [`HARDWARE.md`](HARDWARE.md), "Control sequences".
 - For a **Linux or Unix system**, reached over a serial line or network program,
   switch the terminal to UTF-8 by sending `ESC % G`, for example with
   `printf '\033%G'` once you are logged in, and set `TERM=xterm-256color` (or
-  `TERM=vt220` without colours) and the size, `stty rows 25 cols 80`. A terminal
+  `TERM=vt220` without colors) and the size, `stty rows 25 cols 80`. A terminal
   description made for this machine, [`terminfo/mrz80.ti`](terminfo/mrz80.ti),
   matches its Backspace and Delete keys as well: copy it to the system, run
   `tic -x mrz80.ti` and set `TERM=mrz80` (`mrz80-w` for 132 columns). Accented
@@ -423,8 +420,11 @@ and the Serial Port section of the Altair8800_MiSTer repository.
 **There is no boot ROM in the core.** Everything the Z-80 runs comes from a
 bootable `.BIN` image that the MiSTer streams into memory; you pick it with
 **Boot Rom Image**. Until one is loaded the Z-80 is held in reset (the OSD says
-so). This makes *any* `.BIN` a bootable "ROM": a RomWBW ROM, a CP/M boot
-image, the CamelFORTH kernel, the BASIC/monitor, or your own program.
+so). This makes *any* `.BIN` a bootable "ROM": the CamelFORTH kernel, the
+BASIC/monitor, or your own program.
+
+The usual choice is **RomWBW**, `MRZ80_std.rom`. It is how the machine runs CP/M 2.2,
+CP/M 3.0 and the rest of that family, and it is well tested and reliable here (§9.1).
 
 ### Reset types — what survives what
 
@@ -496,8 +496,7 @@ cpmls -f wbw_hd1k_0 hd1k_all.img            # slice 0 of the combined image
 offset in 8 MB steps.)
 
 Then in the OSD choose **SD card image** → your file. Under RomWBW, give the
-disk a drive letter with `ASSIGN` (§9.2); a plain CP/M boot image maps its
-drives as that image's BIOS defines.
+disk a drive letter with `ASSIGN` (§9.2).
 
 ### 8.2 The SD socket and I/O-board variants
 
@@ -540,14 +539,13 @@ Resets; like the boot image it is sticky.
 **RomWBW** (Wayne Warthen's ROM firmware + HBIOS driver layer) is the
 machine's primary target: one firmware image multi-boots a family of Z-80
 operating systems — **CP/M 2.2 and CP/M 3.0**, ZSDOS, the Z-System/ZPM3
-environment, a bundled CamelFORTH (§9.3), and others such as QP/M.
+environment, and a bundled CamelFORTH (§9.3).
 
 - The MrZ80 image is `MRZ80_std.rom` (512 KB: HBIOS banks plus a 384 KB ROM
   disk). Pick it with **Boot Rom Image**, or start the `MrZ80` launcher (§3.2).
 - RomWBW on the MrZ80 drives the MMU, both consoles, the ROM and RAM disks,
   the mounted disk image and the SD socket, the clock, the front-panel LEDs,
-  sound and the interval-timer tick. Support is new: it boots and runs, but
-  has seen less use than the stand-alone CP/M boot images (§17).
+  sound and the interval-timer tick. The port is well tested and reliable.
 - Under RomWBW both consoles are live at once: the serial port is unit 0, the
   screen+keyboard unit 1, and a key pressed on either at the boot-loader prompt
   takes that console. The boot banner reports what was found (`AY:
@@ -925,9 +923,13 @@ does not have.
 
 ### 9.4 Legacy BASIC (basmon)
 
-Grant Searle's classic **BASIC/monitor** — the software that used to live in
-the old MultiComp boot ROM — is still available, now as just another bootable
-`.BIN`:
+> **Deprecated.** This image is included for historical reasons only and is not
+> maintained. Its monitor can also boot a CP/M from disk (the `X` command), but that
+> CP/M's BIOS was written for an older I/O configuration and probably no longer works on
+> this machine. For CP/M, and for BASIC, use RomWBW (§9.1).
+
+Grant Searle's classic **BASIC/monitor** is the software that used to live in
+the old MultiComp boot ROM:
 
 - `CPMBOOT.BIN` (8 KB) is the image: pick it with **Boot Rom Image** and you
   get the monitor + BASIC prompt on the console.
@@ -948,7 +950,7 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 
 | File | What it does |
 |------|--------------|
-| `CPMBOOT.BIN` | Grant Searle BASIC/monitor (basmon) — the legacy boot image (§9.4) |
+| `CPMBOOT.BIN` | Grant Searle BASIC/monitor (basmon) — deprecated, kept for historical reasons (§9.4) |
 | `camel80.bin` | standalone CamelFORTH kernel, stock Z-80 (§9.3) |
 | `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
 | `forth.ram` | the Forth block library — load with **8MB Disk Image** (§9.3) |
@@ -1017,7 +1019,7 @@ times a second:
 5 V supply**, not the USER connector's 5 V pin: 256 LEDs at full white draw
 several amps. The two supplies need a common ground. The FPGA drives the data
 line at 3.3 V, which most SK6812 and many WS2812B strips accept. If yours
-flickers or shows wrong colours, add a 3.3 V → 5 V level shifter (e.g. a
+flickers or shows wrong colors, add a 3.3 V → 5 V level shifter (e.g. a
 74AHCT125) in the data line.
 
 ### Lamp models
@@ -1039,7 +1041,7 @@ to the Z80: `MZINFO PANEL LAMP` still reports the software's choice.
 ### Profiles
 
 The subsystem holds **8 profiles**: each maps every LED to any bit of a
-384-bit internal "capture chain" and gives it independent ON/OFF colours. One
+384-bit internal "capture chain" and gives it independent ON/OFF colors. One
 profile can paint the registers, another the buses, another your telemetry.
 
 - **Load:** pick a `.FPP` file with **Front Panel Profiles**; the
@@ -1056,9 +1058,9 @@ profile can paint the registers, another the buses, another your telemetry.
   displayed profile instantly, without resetting or stalling the CPU — and
   invisibly: software still reads back its own selection.
 - **Defaults:** with no profile file loaded, all 8 profiles are the identity
-  map (LED *n* shows capture-chain bit *n*) with red-on/dim-red-off colours.
+  map (LED *n* shows capture-chain bit *n*) with red-on/dim-red-off colors.
 - **Bitmap mode:** software can paint the LEDs itself (framebuffer mode, port
-  `$A4` bit 0). That mode has its own colours, yellow on black unless the
+  `$A4` bit 0). That mode has its own colors, yellow on black unless the
   program changes them, so it leaves the profiles as they were.
 - **Brightness:** global, port `$A0` (0–255, `scale8` dimming — these LEDs can
   be *blinding*), or via `MZINFO PANEL BRIGHTNESS`.
@@ -1300,7 +1302,7 @@ lb-all
 It runs four boards and prints the time per generation for each. The words
 `lb-dzsoup`, `lb-dzrp`, `lb-fpsoup` and `lb-fprp` run them one at a time. It draws by
 writing to the Dazzler's window at `$A200` in the Z80's memory and changes the panel's
-colours, so expect to restart whatever the Z80 was running.
+colors, so expect to restart whatever the Z80 was running.
 
 **Several tools in one file.** `mkforthlib.py`, in the distribution, packs source
 files into a library: each starts on a block boundary, and block 0 is an index in
@@ -1380,16 +1382,16 @@ for each line read.
 - Bit-level register maps and programming examples for all four:
   [`HARDWARE.md`](HARDWARE.md).
 
-## 14. Dazzler colour graphics
+## 14. Dazzler color graphics
 
 The core emulates the **Cromemco TV Dazzler** (1976, the first commercial
-S-100 colour graphics card) at ports `$0E`/`$0F`: up to 128×128 colour
-picture elements in up to 16 colours, drawn **over** the text screen. Three
+S-100 color graphics card) at ports `$0E`/`$0F`: up to 128×128 color
+picture elements in up to 16 colors, drawn **over** the text screen. Three
 differences from the original board, all in your favour:
 
 - **No DMA, no wait states** — the peripheral snoops the CPU's writes into a
   picture window, so drawing costs the CPU nothing (the original cost ~15 %).
-- **Digital colour** at the terminal's 960×540 resolution, not NTSC composite.
+- **Digital color** at the terminal's 960×540 resolution, not NTSC composite.
 - **A page, not a mode switch** — the picture replaces the terminal display
   while enabled (port `$0E` bit 7) and gives it straight back when disabled.
   The terminal keeps running underneath and keeps the keyboard: you can type
@@ -1399,7 +1401,7 @@ differences from the original board, all in your favour:
 
 The picture lives in a 512-byte or 2 KB window of logical memory whose base
 you program into `$0E`; element coding follows the original manual (each cell
-a 4-bit intensity/colour nybble, or 1 bit per cell in ×4 resolution; 2 KB
+a 4-bit intensity/color nybble, or 1 bit per cell in ×4 resolution; 2 KB
 pictures are four quadrants). One deliberate limitation of the snoop
 architecture: **bytes already in memory before the Dazzler was enabled never
 reach the screen** — a program must write the window once (which all classic
@@ -1519,9 +1521,6 @@ it afterwards.
 
 - **No analog VGA.** The SD socket uses the pins the analog video output
   shares with it (§8.2); use HDMI.
-- **RomWBW support is new.** It boots and runs with every MrZ80 device
-  (§9.1), but has seen less use than the stand-alone CP/M 2.2 and 3.0 boot
-  images.
 - **Serial file transfers** with `DOWNLOAD.COM` can drop characters at high
   baud rates; 2400 and 9600 are reliable (§6.2).
 - **The physical front-panel board** (switches, levers, encoder) is not

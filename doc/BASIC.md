@@ -6,9 +6,9 @@ MultiComp, the design this machine grew from.
 ## Running it
 
 * **On its own.** Choose `CPMBOOT.BIN` with the OSD **Boot Rom Image** item. That
-  starts Grant Searle's monitor, which contains the Z-80 BASIC described here. See
-  [`USER.md`](../USER.md) §9.4. The sources are in `ROMS/Z80/` and
-  `Z80 CPM and bootloader (basmon)/`.
+  starts Grant Searle's monitor, which contains the Z-80 BASIC described here. The
+  image is deprecated and kept for historical reasons. See [`USER.md`](../USER.md)
+  §9.4. The sources are in `ROMS/Z80/` and `Z80 CPM and bootloader (basmon)/`.
 * **Under RomWBW.** RomWBW comes with BASICs of its own.
 
 This core has only a Z-80. The 6502 and 6809 columns below are for the other

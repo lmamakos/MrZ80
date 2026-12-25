@@ -56,9 +56,9 @@ digraph MrZ80 {
              width = 3.3, height = 1.16];
         mem [label = "Memory\n64 KB on-chip + 128 MB paged\n64 KB visible at a time\nports $B0-$BF", fillcolor = "#dbe9f6",
              width = 3.3, height = 1.16];
-        vdu [label = "Text screen\nand keyboard\n80 × 25 colour\nports $80-$81", fillcolor = "#fdecd8",
+        vdu [label = "Text screen\nand keyboard\n80 × 25 color\nports $80-$81", fillcolor = "#fdecd8",
              width = 3.3, height = 1.16];
-        daz [label = "Colour graphics\nTV Dazzler\nup to 128 × 128 cells\nports $0E-$0F", fillcolor = "#fdecd8",
+        daz [label = "Color graphics\nTV Dazzler\nup to 128 × 128 cells\nports $0E-$0F", fillcolor = "#fdecd8",
              width = 3.3, height = 1.16];
         snd [label = "Sound\n2 × 3-channel PSG,\nstereo mixing\nports $50/$51, $68/$60", fillcolor = "#ecdcf2",
              width = 3.3, height = 1.16];

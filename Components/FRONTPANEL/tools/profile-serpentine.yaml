@@ -55,7 +55,7 @@ leds: 256                # matches the default FPGA NUM_LEDS
 # dir: right             # run directions default to "right"; a profile-level
                          # `dir:` (see profile.2) or a per-run `dir:` wins
 
-colors:                  # names usable anywhere a colour is accepted;
+colors:                  # names usable anywhere a color is accepted;
   heartbeat: "#FF2800"   # extend/override the built-in CSS/HTML names
   amber: "#FFBF00"       # (amber is not a CSS keyword -- define it once)
 
@@ -124,7 +124,7 @@ layout:                  # one global wiring description, all profiles
   serpentine: true       # ...zig-zagging into each next column
 
 defaults:
-  on:  "#FF0001"         # same as the hardware's built-in colours
+  on:  "#FF0001"         # same as the hardware's built-in colors
   off: "#000000"
 
 signal_colors:

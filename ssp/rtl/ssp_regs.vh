@@ -553,7 +553,7 @@
 `define SSP_HI_SSP_CTRL_PAGE       3          // field high index
 `define SSP_LO_SSP_CTRL_PAGE       1          // field low index
 
-`define SSP_LED_ADDR         32'h200000F4  // RW reset 32'h00000000 | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5)
+`define SSP_LED_ADDR         32'h200000F4  // RW reset 32'h00000000 | profile-7 map/color/fb write address (forwarded via Port-A ownership mux sec 11.5)
 `define SSP_RIDX_LED_ADDR     10'h03D      // word index (offset/4)
 `define SSP_LED_ADDR_RESET 32'h00000000          // reset value
 `define SSP_LED_ADDR_RESET_8 8'h0     // reset, 8-bit sized
@@ -569,7 +569,7 @@
 `define SSP_HI_LED_DATA0_MAP        9          // field high index
 `define SSP_LO_LED_DATA0_MAP        0          // field low index
 
-`define SSP_LED_DATA1        32'h200000FC  // RCW reset 32'h00000000 | profile-7 lamp colour
+`define SSP_LED_DATA1        32'h200000FC  // RCW reset 32'h00000000 | profile-7 lamp color
 `define SSP_RIDX_LED_DATA1    10'h03F      // word index (offset/4)
 `define SSP_LED_DATA1_RESET 32'h00000000          // reset value
 `define SSP_LED_DATA1_RESET_24 24'h0     // reset, 24-bit sized

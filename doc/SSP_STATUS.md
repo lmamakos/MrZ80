@@ -78,7 +78,7 @@ Planning documents are not kept outside `doc/`.
 | P0 core bake-off | Closed R23: FemtoRV32-gracilis (D-37), `ADDR_WIDTH=30` (D-34); picorv32 vendored as fallback |
 | P1a "first light" | Closed R35: on hardware, escape → park → examine/deposit → resume; OM-off transparency proven |
 | R36 | Terminology pass ("Z80" not "guest", "RV RAM" not "DTCM") |
-| P1b M1 (R37) | Done: monitor `I`/`O`/`MAP`/`PHY`/`LOG` + colour stubs; port I/O independent of address mode; smoke Part E |
+| P1b M1 (R37) | Done: monitor `I`/`O`/`MAP`/`PHY`/`LOG` + color stubs; port I/O independent of address mode; smoke Part E |
 | P1b M2 | **Shelved R38**: direct MMU frame taps + `MAP_CHANGED` IRQ (regmap slots reserved, read 0) |
 | P1b M4 single-step (R39) | **Done**, owner-checked on hardware (details: `SSP_DESIGN.md` §17 R39) |
 | P1b M3 physical memory client (R40) | **Done**, owner-checked on hardware (details: `SSP_DESIGN.md` §9.2 "as landed", §17 R40) |
@@ -87,7 +87,7 @@ Planning documents are not kept outside `doc/`.
 | R43 MROM 128 KiB + OSD ROM mount | **Done**, owner-checked on hardware (2026-11-01): OSD mount, Reset SSP, words compiled with `compiletoflash` survive the reset. Simulation: `dl-path`, 5 mutants killed; full suite green; Quartus build reviewed (§17 R43) |
 | R44 video console + OSD entry; terminal + ACIA work for RomWBW | **Done**, owner-checked on hardware (2026-11-02). Simulation: `vdu`, `terminal` (14 mutants killed); Quartus build reviewed (§17 R44) |
 | R46 cooperative multitasker (vendored Mecrisp `multitask.txt`) | **Done**, owner-checked on hardware (2026-11-02): `F`, `task:`, `multitask` echo fine, and a 500 ms port-`FF` blink task leaves terminal output smooth. Simulation: `smoke-p1a` Part I; qemu. The watchdog task is next (§4.2) |
-| R45 monitor colours; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colours **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
+| R45 monitor colors; LF-scroll fix; build tooling | LF-scroll fix **done, on hardware** (part of the owner's R44 test, 2026-11-02). Monitor colors **done**, owner-checked on hardware (2026-11-02): operator input bright green, monitor output bright blue (`col-*` in `monitor.fs`). `make -C ssp/fw` builds the image and factory ROM |
 | R47 monitor `RESET CPU` / `RESET SYSTEM`; command-prefix matching | **Done**, **owner-checked on hardware (2026-11-06)** — the §4.4 checklist passed. `RESET CPU` reuses the `G 0` vent (no new RTL); `RESET SYSTEM` is new: `CTRL.SYS_RST_REQ` (bit 10) → `ssp_top.sys_rst_req` → the `ssp_sys_reset` stretch in `MrZ80.sv` (`STATUS.SYS_RST`, bit 22, reads it back). Every command now also answers to a unique prefix; ambiguous words list their candidates. Simulation: `smoke-p1a` Parts J–J5 (50 checks), `seam-check` +4 assertions, 13 of 14 mutants killed (§17 R47) |
 | R50 breakpoints + front-panel engine (D-43) | **Built, simulation-green; not on hardware; committed (`b108669`).** Breakpoints: `ssp_bp.vhd` (physical compare, JR $ injection), T80 `insn_start` export, bridge hit hand-over, monitor `B`/`BC`/hit report/`G` over a breakpoint. Panel: `fp_capture.v` (framing, signature, debounce, encoder) stubbed by `FP_LIVE` = 0, `fp_engine.v` (every lever but S28/S29) working with the RV in reset, sense ports `$F8-$FF`. Benches: `make -C sim bp`, `make -C sim panel`, smoke Part K; 29 mutants, all killed (§17 R50) |
 | R51 virtual front panel (D-44) | **Built, simulation-green, Quartus-clean (17,005 ALMs, all slacks positive); run on hardware (owner, reported 2026-12-22); committed `3cf6628`.** Since 2026-11-23 every lever also has a name (`PANEL EXAMINE` = F1+, ...; firmware only, not committed). Bridge `FP_VCTRL` / `FP_VFRAME0-2` feed `fp_capture`'s scanner in place of the board pin (same checks, debounce, encoder, engine, sense ports); `FP_SCAN` / `FP_RAW0-2` diagnostics; ~2 s dead-man on the virtual escape toggle; monitor `PANEL`. Benches: `make -C sim panel` (+14 virtual-board checks), smoke Part L |
@@ -110,9 +110,9 @@ OSD **SSP Monitor ROM** mount works, **Reset SSP** works, and words compiled
 into the ROM with `compiletoflash` survive the reset.
 **R44 and R42 are owner-checked on hardware (2026-11-02):** the video console
 and OSD entry, the Z80 terminal's keyboard (with the LF-scroll fix applied),
-RomWBW with two consoles, and the mnemonic on each `S` line. R45 monitor colours and R46 multitasker are
+RomWBW with two consoles, and the mnemonic on each `S` line. R45 monitor colors and R46 multitasker are
 owner-checked too (2026-11-02, mount of `build/mrz80-ssp.mrz`, no bitstream
-rebuild): colours as specified; `task:`/`multitask` at the `F` prompt, and a
+rebuild): colors as specified; `task:`/`multitask` at the `F` prompt, and a
 background task toggling Z80 port `FF` every 500 ms (via `m-io!`, Z80 parked) with
 terminal output unaffected.
 The key-break path of a long `U` is still not in the smoke. Not exercisable on
@@ -361,7 +361,7 @@ Owner priorities from P1a first light (R35), with status:
   owner-checked on hardware (R43). `MPKG` deferred.
 - **(f)** SSP console on video + keyboard, OSD entry (D-19) → **done**,
   owner-checked on hardware (R44).
-- **(g)** Monitor colours → **done in simulation** (R45): operator input bright
+- **(g)** Monitor colors → **done in simulation** (R45): operator input bright
   green (`ESC[1;32m`), everything the monitor prints bright blue (`ESC[1;34m`),
   `ESC[0m` before the console is handed back.
 - **(h)** Reset controls from the monitor → **built, simulation-green (R47)**:

@@ -70,9 +70,9 @@ W1C, RCW (shared FW/engine, G-3).
 | 0x0E8 | `MAP2` | R | `00000000` | PAGE 13:0; VALID 14:14 | reserved MMU frame tap entry 2; MMU tap shelved (R38), reads 0 -- frame state via engine I/O of $B2+$B6 |
 | 0x0EC | `MAP3` | R | `00000000` | PAGE 13:0; VALID 14:14 | reserved MMU frame tap entry 3; MMU tap shelved (R38), reads 0 -- frame state via engine I/O of $B3+$B7 |
 | 0x0F0 | `SSP_CTRL` | RCW | `00000000` | ENABLE 0:0; PAGE 3:1 | SSP_CHAIN export control (sec 11.4); the panel engine writes PAGE (0..7) on an encoder commit (R50: widened from 2 bits to the 8 pages of SSP_PANEL_UX 3); WDG_PARK expiry forcing PAGE=0 is not built (the lamp export itself is not built) |
-| 0x0F4 | `LED_ADDR` | RW | `00000000` | ADDR 7:0 | profile-7 map/colour/fb write address (forwarded via Port-A ownership mux sec 11.5) |
+| 0x0F4 | `LED_ADDR` | RW | `00000000` | ADDR 7:0 | profile-7 map/color/fb write address (forwarded via Port-A ownership mux sec 11.5) |
 | 0x0F8 | `LED_DATA0` | RCW | `00000000` | MAP 9:0 | profile-7 lamp map entry (<=10b; CHAIN_BITS>256) |
-| 0x0FC | `LED_DATA1` | RCW | `00000000` | B 23:16; G 15:8; R 7:0 | profile-7 lamp colour |
+| 0x0FC | `LED_DATA1` | RCW | `00000000` | B 23:16; G 15:8; R 7:0 | profile-7 lamp color |
 | 0x100 | `FP_SW` | R | `00000000` | S31 31:31; S30 30:30; S29 29:29; S28 28:28; ADDR 27:0 | debounced toggle bank; same source as Z80 ports $FC-$FF |
 | 0x104 | `FP_FN` | R | `00000000` | LINES 17:0 | live debounced SPDT function lines (frame bits 53:36: F1+ at bit 0, F1- at bit 1 ... F9- at bit 17; MMU-EXAM/DEPOSIT at 17:16); all 0 while no panel board is present (R50) |
 | 0x108 | `FP_ENC_CNT` | R | `00000000` | CNT 7:0 | encoder menu cursor (8-bit, wraps; +1 per detent clockwise); same value as Z80 port $FB |

@@ -278,7 +278,7 @@ Initial configuration:
   set the bit pattern displayed on the front panel; reads return the
   last-written value.
 - **I/O ports 0xA0..0xA7** (`n_fpSubsysCS`): the `FrontPanel_Subsystem`
-  8-port control window (brightness, fade rate, pointer, colour stream,
+  8-port control window (brightness, fade rate, pointer, color stream,
   mode, mapping table, framebuffer, reserved).
 - **`Transparent_Capture_Chain` (8 bits wide)**: sources its
   `combined_data` from the port 0x47 latch and delivers it on the
@@ -287,7 +287,7 @@ Initial configuration:
   (mapping.mif) maps LED i to chain bit i; with an 8-bit chain only
   LEDs 0..7 mirror the port-0x47 latch, while LEDs 8..15 mirror chain
   bit positions that have not been written and therefore stay at
-  reset value (0 = off colour). Software can rewrite the mapping
+  reset value (0 = off color). Software can rewrite the mapping
   table at runtime to point any LED at any chain bit.
 - **Refresh tick** generated locally at ~60 Hz from `clk` (50 MHz /
   833_333).
@@ -1204,7 +1204,7 @@ real-world misbehaviour:
    test all passed.
 2. **Hardware bring-up of the front panel**: compile and load,
    confirm the WS2812 string lights up with the default identity map
-   when software writes patterns to port 0x47, exercise the colour
+   when software writes patterns to port 0x47, exercise the color
    stream at port 0xA3 (six bytes per LED, on-G/R/B then off-G/R/B),
    confirm the brightness scaler at port 0xA0 dims/brightens, and
    confirm the framebuffer mode at port 0xA4 + 0xA6.
@@ -3324,7 +3324,7 @@ output delay) generics; 7 of 7 configurations pass. Not yet tested on hardware.
 ### Front-panel profiles (8 profiles, OSD profile file, port +7)
 
 `FrontPanel_Subsystem` now has 8 profiles, each holding a per-LED capture-chain
-map and ON/OFF colour (see `Components/FRONTPANEL/FEATURE.md` for the request and
+map and ON/OFF color (see `Components/FRONTPANEL/FEATURE.md` for the request and
 `Components/FRONTPANEL/README.md` for the user-facing description). Port `+7`
 selects the profile (0 at reset); the selection is latched at the start of each
 refresh frame. `FP_RAM_Store` widened `color_ram`/`map_ram` to 2048 entries
@@ -3434,17 +3434,17 @@ written order; and per-profile `runs` that paint a straight line from `start: [r
 bare edge to the panel -- so runs pack freely into one line (element count beyond the line's capacity,
 and two runs claiming one cell, are errors with full diagnostics; unclaimed cells always fill as
 blanks). `dir` is optional at run level and inherits the profile's `dir`,
-then a top-level `dir`, defaulting to `right`. Colours attach to runs and to individual run elements
+then a top-level `dir`, defaulting to `right`. Colors attach to runs and to individual run elements
 (`{sig: X, on: C, off: C}`), resolving per channel element > run > profile > `defaults` > built-in, and
-accept CSS/HTML colour names extended by a `colors` table. Unused cells are blanks: map chain position 0
-with ON=OFF baked to the resolved OFF colour so they are static whatever bit 0 does. PyYAML (`safe_load`)
+accept CSS/HTML color names extended by a `colors` table. Unused cells are blanks: map chain position 0
+with ON=OFF baked to the resolved OFF color so they are static whatever bit 0 does. PyYAML (`safe_load`)
 is the input parser behind a `SafeLoader` subclass whose bool resolver accepts only `true`/`false` —
 YAML 1.1 would otherwise turn every `on:`/`off:` key into a boolean. Errors report the config key path
 with source line; rejected integers that look like YAML-eaten sexagesimal ranges (unquoted `16:23` = 983)
 get a did-you-mean hint; output is deterministic. The binary remains version 2, unchanged for the
 hardware. `example_profiles.yaml` (new) describes the development panel; `profiles.fpp` was regenerated
 from it; `profiles.toml`/`example_profiles.toml` deleted. `test_fpprofile.py` rewritten: 57 tests
-covering range/subset semantics, spans, overlaps, blanks, colour precedence, the boolean-key trap, TOML
+covering range/subset semantics, spans, overlaps, blanks, color precedence, the boolean-key trap, TOML
 sniffing, encode/decode and the CLI, all passing; `sim/run_frontpanel.sh` unchanged and passing.
 
 ### Catch-up: project changes 2026-10-18 to 2026-11-02 that were not logged here
@@ -3482,9 +3482,9 @@ here is a summary and points there rather than repeating them.
   `/IORQ` group and a copy of the `$FF` latch. **`SIGNAL-CAPTURES.md`** is the authoritative bit map and
   must be updated in the same change as any chain edit. (The stretch on that group did not actually
   work until 2026-11-02; see the `STRETCH_MASK` entry below.)
-- `fpprofile.py` gained per-signal LED colours (`signal_colors`, global and per-profile): colours attach
+- `fpprofile.py` gained per-signal LED colors (`signal_colors`, global and per-profile): colors attach
   to chain signals instead of LEDs, with the cascade element, run, profile signal, global signal, profile,
-  defaults, built-in. The output stays version 2 because the colours are baked into the per-LED records,
+  defaults, built-in. The output stays version 2 because the colors are baked into the per-LED records,
   so no core change was needed (with a 14-test precedence suite). A `Makefile` generates the `.fpp` files and installs them
   on the MiSTer; `profile.yaml` describes the development panel (8 rows by 32 columns, serpentine);
   `example_profiles.yaml` is the shipped example. `testing/fptest.asm` is a diagnostic that loads each
@@ -3520,10 +3520,10 @@ registers. Full detail is in `doc/SSP_DESIGN.md` (decisions D-xx, rounds in sect
   loaded from the OSD (`SSP Monitor ROM`, `.MRZ`) without an FPGA rebuild; words compiled with
   `compiletoflash` survive **Reset SSP**. `tools/ssp_image.py` and `make -C ssp/fw` build the image and the
   factory ROM. **R44** put the monitor on its own screen and keyboard (see the next entry). **R45**
-  coloured it (operator input bright green, monitor output bright blue). **R46** added Mecrisp's
+  colored it (operator input bright green, monitor output bright blue). **R46** added Mecrisp's
   cooperative multitasker (`multitask.fs`, vendored unchanged).
 - **Hardware.** Owner-checked on hardware through R46 (2026-11-02), including M3/M4, `U`, the OSD ROM
-  mount, the video console, colours and a background task blinking port `$FF`. Quartus at R44: 14,191
+  mount, the video console, colors and a background task blinking port `$FF`. Quartus at R44: 14,191
   ALMs (34 %), no negative slack. Not exercisable on hardware until now: real interrupt sources (the
   interval-timer entry below supplies one). Breakpoints, T-state stepping and the watchdog task are
   still planned or shelved; see `doc/SSP_STATUS.md`.
@@ -4196,10 +4196,10 @@ bit-for-bit. Simulation-green and confirmed working on hardware.
 Found while stress-running `tb_frontpanel` at `CHAIN_BITS=512` during the
 refresh hold-off work (the failure reproduced identically at pristine
 HEAD, so it predates that feature). The spec says a map value ≥ CHAIN_BITS
-shows the LED's OFF colour, but `map_width` returned the bits needed for
+shows the LED's OFF color, but `map_width` returned the bits needed for
 the *indices only* (≤256 → 8, ≤512 → 9), and both write paths truncated:
 on a 512-bit chain the sentinel 513 wrapped to bit 1 and lit instead of
-showing OFF (11 LEDs, all `map=513`, each got exactly its ON colour).
+showing OFF (11 LEDs, all `map=513`, each got exactly its ON color).
 CB=256 had passed for months by pure luck -- mkpat's chain bits 0..2
 happen to be 0, so the wrapped sentinels (mod 2^8) displayed OFF
 anyway. Latent on the shipped CB=384: maps 384..511 honoured the rule,
@@ -4326,7 +4326,7 @@ the Z80 is parked in (usually the HBIOS bank), not the CP/M program's.
   grew by exactly 8 MB.
 - **VibeTune for MrZ80:** in `vibetune.asm`, `TS_PORTS_TRY_PROBE` on platform 29 now names
   the second YM2149 (`$68`/`$60`) as the second TurboSound chip, because RomWBW's AY driver
-  enumerates only the first. `VTUNE.CFG` on the slice sets ANSI colour 80x25, primary
+  enumerates only the first. `VTUNE.CFG` on the slice sets ANSI color 80x25, primary
   auto (the HBIOS-reported chip), dual-card with the second chip EB `$68`/`$60`.
   [Correction, same day: the first preset forced primary = Coleco, but vibetune's forced
   Coleco card uses `$51` as SELECT and `$50` as DATA, the opposite of the MrZ80
@@ -4412,7 +4412,7 @@ the signal would look, through a selectable lamp model.
   accumulator for its mapped position, forms L = duty (0..256, exact at 0
   and 100 %), runs the lamp model and blends `(ON*L + OFF*(256-L))`, then
   applies brightness with one rounding (identical to the old `scale8` for a
-  pure ON or OFF colour). Lamp models in `$A4` bits 3:2: `00` snapshot,
+  pure ON or OFF color). Lamp models in `$A4` bits 3:2: `00` snapshot,
   `01` LED (reset default; register resets to `0x06`), `10` incandescent
   (per-LED 16-bit thermal state, faster up `K_UP`=1 than down `K_DN`=3 per
   frame, light = T^2 from a ROM). `11` acts as LED.
@@ -4661,7 +4661,7 @@ no LED ever lights.
   left-shift), so an 8-bit source register's MSB reaches the first LED in
   the chain, matching left-to-right register-bit order under the default
   identity mapping (see `FP_RAM_Store.vhd`).
-- **Colour path simplified.** The per-LED gradual fade between
+- **Color path simplified.** The per-LED gradual fade between
   programmable ON/OFF colors (`alpha_ram` ramp, `MATH_INIT`/
   `MATH_CHANNEL`/`MATH_BRIGHT` in `FrontPanel_Subsystem.vhd`) has been
   removed. Each LED now shows its RAM-stored on/off color directly and
@@ -4680,7 +4680,7 @@ routing/muxing, or the WS2812 power/data wiring itself).
 far faster than the (divided-down) Z-80 clock, so `io_cs`/`iorq_n`/`wr_n`/
 `rd_n` stayed asserted for several `clk` edges per Z-80 bus cycle. The
 decoder's write/read blocks were gated on the raw signal *levels*, so a
-single `OUT`/`IN` instruction caused pointer auto-increment, colour-stream
+single `OUT`/`IN` instruction caused pointer auto-increment, color-stream
 byte collection, and register writes to fire several times instead of
 once. Fixed by deriving one-clk-wide `wr_pulse` (rising edge of the
 write-active condition — data is already valid then) and `rd_done_pulse`
@@ -4692,9 +4692,9 @@ long the CPU holds `RD` low. Verified with a standalone GHDL testbench
 that holds `wr_n`/`rd_n` low for 6 `clk` cycles (simulating the slow
 Z-80 clock) and confirms `global_ptr` advances by exactly 1 per access.
 
-**Fixed: `FP_RAM_Store` colour/map RAM read back as zero on hardware.**
+**Fixed: `FP_RAM_Store` color/map RAM read back as zero on hardware.**
 Root cause confirmed via `output_files/MrZ80.fit.rpt`: the Master
-Controller's only consumers of the colour/map RAM's read port
+Controller's only consumers of the color/map RAM's read port
 (`r_col_b`, `r_map_b`) had been temporarily replaced with hardcoded
 literals for testing (now commented out, not deleted, for easy restore),
 so Quartus's optimizer eliminated `color_ram` entirely (it never appeared
@@ -4710,7 +4710,7 @@ like GHDL) or a VHDL default value (applied once at elaboration, not on a
 later reset pulse) — neither gives reproducible behaviour across
 repeated Z-80 resets. `FP_RAM_Store.vhd` now has its own small init
 sequencer: on `reset`, it steps through every address for `NUM_LEDS` clk
-cycles, writing the default identity map / default on-off colour /
+cycles, writing the default identity map / default on-off color /
 all-off framebuffer, and holds a new `init_done` output low until it's
 finished. `FrontPanel_Subsystem`'s Master Controller (`IDLE` state) waits
 for `init_done` before starting the first refresh, so the very first
@@ -4723,11 +4723,11 @@ reading the external `.mif` files — so `FP_RAM_Store.vhd`'s
 `DEFAULT_COLOR` constant and `init` sequencer are now the single source
 of truth for reset defaults.
 
-**Changed: colour interface is now R,G,B, not the LEDs' native G,R,B.**
-The `+3` colour-stream port and `color_ram`'s storage format used to
+**Changed: color interface is now R,G,B, not the LEDs' native G,R,B.**
+The `+3` color-stream port and `color_ram`'s storage format used to
 match the WS2812/SK6812 wire protocol's native G,R,B byte order directly,
 requiring software to think in GRB. Both are now plain R,G,B (matching
-how every other colour API works); the GRB reorder the LEDs actually
+how every other color API works); the GRB reorder the LEDs actually
 need happens only in a new `SCALE_BRIGHT` pipeline state, immediately
 before the PHY, so software never has to deal with the LEDs' GRB quirk.
 
@@ -4736,10 +4736,10 @@ bring-up simplification along with the fade ramp; brightness is back as
 part of the same new `SCALE_BRIGHT` state, using the standard 8-bit
 "scale8" convention (`scaled = (channel * global_bright) / 256`, e.g.
 FastLED's `scale8()`) applied independently to each of the selected
-colour's three channels. `global_bright = 0xFF` is ~full brightness (off
+color's three channels. `global_bright = 0xFF` is ~full brightness (off
 by <1 count vs. true /255 due to the `/256` convention), `0x00` forces
 the LED fully off. The fade-rate (`+1`) register remains stored/readable
-but inert; gradual fade *between* on and off colours is still future
+but inert; gradual fade *between* on and off colors is still future
 work.
 
 **Fixed while implementing the above: two write-path correctness bugs.**
@@ -4764,7 +4764,7 @@ work.
   `NUM_LEDS` back to 0 instead.
 
 All of the above (RAM re-init on a *second* reset, the RGB-in/GRB-out
-colour path, brightness scaling at full/half/zero, and a write landing
+color path, brightness scaling at full/half/zero, and a write landing
 at the correct pre-increment address) was verified with a dedicated GHDL
 testbench before being folded into the committed HDL.
 
@@ -4810,7 +4810,7 @@ physical pin.
 **2026-12-04: the once-per-frame snapshot and the missing fade are both
 superseded.** The chain is now sampled continuously and every LED shows
 its signal's duty cycle, through a selectable lamp model (snapshot, LED,
-incandescent with warm-up/cool-down) that blends the OFF and ON colours —
+incandescent with warm-up/cool-down) that blends the OFF and ON colors —
 the gradual fade this item deferred. See `HISTORY.md` (2026-12-04) and
 `Components/FRONTPANEL/README.md`.
 

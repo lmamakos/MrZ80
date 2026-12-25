@@ -14,7 +14,7 @@ to a running machine.
 | [`FORTH-STORAGE.md`](FORTH-STORAGE.md) | Loading and keeping Forth code: blocks, text files, slices, volumes and partitions, for both Forths |
 | [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | Every CamelFORTH word |
 | [`custom-forth-instructions.md`](custom-forth-instructions.md) | The extra Z-80 instructions, and what they do for Forth |
-| [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler colour graphics |
+| [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler color graphics |
 | [`BASIC.md`](BASIC.md) | BASIC keywords and example programs |
 | [Front panel](../Components/FRONTPANEL/README.md) | The LED panel: registers, lamp models, profiles |
 | [`fpprofile.md`](../Components/FRONTPANEL/tools/fpprofile.md) | Writing your own LED profiles |

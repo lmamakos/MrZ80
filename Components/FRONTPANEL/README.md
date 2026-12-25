@@ -30,17 +30,17 @@ documented in `../../doc/t80_reg_debug_vector.md`.
   identity profile, LED *i* shows bit *i* of the chain in natural
   left-to-right order.
 * Each LED shows the **duty cycle** of its signal over the last frame
-  (≈ 13 ms), blended between its OFF and ON colours, by default as an
+  (≈ 13 ms), blended between its OFF and ON colors, by default as an
   LED wired to the signal would look (*lamp model* LED). An incandescent
   model (gradual warm-up and cool-down) and the old instant on/off
   *snapshot* are selectable — see *Duty-cycle display and lamp models*.
 * **Global brightness (`+0`) is live**: each output channel is scaled by
   the classic 8-bit `scale8` rule (`out = ch * bright / 256`); `0xFF` ≈
   full, `0x00` fully off.
-* Colours are handled as **plain RGB everywhere software can see**. The
+* Colors are handled as **plain RGB everywhere software can see**. The
   GRB byte reordering the WS2812 wire requires happens internally
   immediately before the PHY and never appears on a port.
-* Profile RAM, the framebuffer and its colours **re-initialize on every
+* Profile RAM, the framebuffer and its colors **re-initialize on every
   reset** (~2050 clk for 256 LEDs × 8 profiles): profiles from the loaded
   file or the built-in defaults; the first refresh waits for it. This
   means Z-80 modifications to profiles deliberately do not survive a
@@ -57,7 +57,7 @@ If the CPU lives in an FPGA, every internal signal is observable — so
 show them all, the way a real front panel would: every signal is sampled
 continuously, and an LED glows in proportion to how much of the time its
 signal is true, so a busy address line looks half-lit and a rarely
-asserted strobe looks faint. Each LED has independent, programmable ON and OFF colours
+asserted strobe looks faint. Each LED has independent, programmable ON and OFF colors
 (OFF is usually dim, not dark, so a register of all-zeros still glows
 faintly), and the mapping from LED to signal bit is a per-profile RAM
 table. Briefly-pulsed signals (interrupts, bus strobes) can be
@@ -77,7 +77,7 @@ downto 0)`, so the decoder sets the base).
 | `+0` | R/W | Global brightness (scale8 factor; `0xFF` ≈ full, `0x00` off). |
 | `+1` | R/W | **Map high**: write — bits 1:0 become map bits 9:8 for later `+5` writes (sticky; 0 after reset; the combined value saturates at the map-entry width, never wraps). Read — map bits 9:8 of the entry at the global pointer (read it *before* the `+5` read, which advances the pointer). Meaningless only for chains up to 255 bits; see *Long capture chains*. |
 | `+2` | R/W | Global pointer (LED index used by `+3`, `+5`, `+6`). |
-| `+3` | W  | Colour stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. Writes the framebuffer colour map when `+4` bit 0 is 1, else the active profile — see *Framebuffer mode*. |
+| `+3` | W  | Color stream, R,G,B order. Six bytes per LED: on-R,G,B then off-R,G,B. The pointer advances after the sixth byte. Writes the framebuffer color map when `+4` bit 0 is 1, else the active profile — see *Framebuffer mode*. |
 | `+4` | R/W | Mode: bit 0 = 0 mirror capture chain (default), 1 = framebuffer. Bit 1 = refresh hold-off (default 1): see *Refresh hold-off*. Bits 3:2 = lamp model: `00` snapshot, `01` LED (default), `10` incandescent, `11` reserved (acts as LED): see *Duty-cycle display and lamp models*. Bits 7:4 read 0. Reset value `0x06`. |
 | `+5` | R/W | Mapping-table entry of the profile at the pointer (low byte). Reads and writes auto-advance the pointer. |
 | `+6` | R/W | Framebuffer bit at the pointer. Reads and writes auto-advance. |
@@ -87,20 +87,20 @@ Pointer auto-advance on `+3`/`+5`/`+6` wraps at `NUM_LEDS` back to 0.
 
 A second window, `$A8–$AF`, belongs to the 16 indicators of the screen's title line. They
 are 16 more lamps, computed after the 256 LEDs, from the same samples and with the same
-lamp model, but with their own map and without profiles, colours, brightness or
+lamp model, but with their own map and without profiles, colors, brightness or
 framebuffer. Their registers are in `HARDWARE.md`, "Title line".
 
 ### Framebuffer mode
 
 With `+4` bit 0 set, each LED shows its own framebuffer bit (`+6`) instead
-of a capture-chain signal, in colours from a separate **framebuffer colour
-map**: one ON and OFF colour per LED, shared by no profile. It is yellow ON
+of a capture-chain signal, in colors from a separate **framebuffer color
+map**: one ON and OFF color per LED, shared by no profile. It is yellow ON
 (`#FFFF00`) and black OFF after every reset.
 
-`+3` writes whichever colours are on show, so **enable framebuffer mode
-before setting its colours**. Colours written while bit 0 is 0 go into the
-active profile. The framebuffer colours are kept across mode switches until
-the next reset, so a program that depends on particular colours should set
+`+3` writes whichever colors are on show, so **enable framebuffer mode
+before setting its colors**. Colors written while bit 0 is 0 go into the
+active profile. The framebuffer colors are kept across mode switches until
+the next reset, so a program that depends on particular colors should set
 them. The profiles are left as they were, and clearing bit 0 brings the
 signal display back unchanged.
 
@@ -146,9 +146,9 @@ for; they work as before (see their sections below).
 **Lamp models.** The renderer turns each LED's duty cycle *d* into a
 light level *L* (0..1) and shows
 
-    colour = (ON × L + OFF × (1 − L)) × brightness
+    color = (ON × L + OFF × (1 − L)) × brightness
 
-so an LED fades from its OFF colour to its ON colour, not from black.
+so an LED fades from its OFF color to its ON color, not from black.
 
 | `+4` bits 3:2 | Model | Light level |
 |---|---|---|
@@ -159,7 +159,7 @@ so an LED fades from its OFF colour to its ON colour, not from black.
 
 In framebuffer mode each LED's bit is fed through the same model as a
 duty of 0 or 100 %, so the incandescent fade works there too. A settled
-lamp always lands exactly on its ON or OFF colour.
+lamp always lands exactly on its ON or OFF color.
 
 **OSD.** The OSD item **Panel Lamps** (`Software`, `Snapshot`,
 `LED`, `Incandescent`) overrides the lamp model on the fly, like **Panel
@@ -174,10 +174,10 @@ physical LEDs:
 
 - the **map**: which capture-chain position drives that LED (chain
   position 0 is the first bit shifted out of the chain), and
-- the **ON** and **OFF** RGB colours.
+- the **ON** and **OFF** RGB colors.
 
 Brightness (`+0`), the mode (`+4`), the framebuffer (`+6`) and the
-framebuffer colour map are global, not per profile.
+framebuffer color map are global, not per profile.
 
 * **Selecting (software):** write the profile number to `+7`. The choice
   is latched at the start of each refresh frame, so a switch never shows
@@ -210,25 +210,25 @@ framebuffer colour map are global, not per profile.
 * **Storage:** `FP_RAM_Store` holds the working RAM (`color_ram`,
   `map_ram`: 2048 entries addressed `{profile, led}`) plus a pristine
   copy of the loaded file (`pri_ram`) used to restore the working copy
-  on every reset. The framebuffer's colours are in a separate 256-entry
+  on every reset. The framebuffer's colors are in a separate 256-entry
   RAM (`fb_color_ram`).
 
-### Signal colours (authoring-time)
+### Signal colors (authoring-time)
 
-The hardware keys colours to physical LEDs, but the profile *tool* lets
-colours be authored per **signal** instead: a `signal_colors` table in
-the YAML attaches ON/OFF colours to chain positions (by name, range or
-number), and at build time each colour is written into every LED whose
+The hardware keys colors to physical LEDs, but the profile *tool* lets
+colors be authored per **signal** instead: a `signal_colors` table in
+the YAML attaches ON/OFF colors to chain positions (by name, range or
+number), and at build time each color is written into every LED whose
 map selects that bit — see `tools/fpprofile.md` §
 [`signal_colors`](tools/fpprofile.md#signal_colors). The binary file
 and the core are unchanged (still v2, still per-LED). Two consequences
 of baking:
 
 - A Z-80 rewriting a map entry (`+5`) at runtime does **not** move the
-  colour with the new signal: the LED keeps whatever colour was baked
+  color with the new signal: the LED keeps whatever color was baked
   for the old one until the file is regenerated and reloaded.
-- Colour edits over the bus (`+3`) address LEDs, as before; there is no
-  "edit signal *n*'s colour" port.
+- Color edits over the bus (`+3`) address LEDs, as before; there is no
+  "edit signal *n*'s color" port.
 
 ### Long capture chains (up to 1024 bits)
 
@@ -236,7 +236,7 @@ of baking:
 core builds 384): the LED string stays 256, but a profile map may select
 any of `CHAIN_BITS` chain positions, so different profiles can paint
 different slices of a longer chain (one for registers, one for bus
-signals). A map value ≥ `CHAIN_BITS` renders that LED's OFF colour.
+signals). A map value ≥ `CHAIN_BITS` renders that LED's OFF color.
 Map entries are stored `ceil(log2(CHAIN_BITS+1))` bits wide (8..11) —
 never merely wide enough for the indices — so the smallest beyond-chain
 value is itself representable, and any write (port or profile file) of a

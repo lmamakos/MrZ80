@@ -157,7 +157,7 @@ on-FPGA block RAM. Peripherals:
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
 | ACIA UART (6850 model) | `$82`–`$83` | Console — MiSTer `/dev/ttyS0` or the USER-port hardware serial |
 | Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
-| Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate colour cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
+| Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |
@@ -200,9 +200,8 @@ core start — press Backspace in the file picker to make it forget.
 This makes any `.BIN` a bootable "ROM" alternative, including:
 
 * a **RomWBW** ROM image (the target boot path),
-* a **CP/M** boot image,
 * the standalone **CamelFORTH** kernel (`forth/`),
-* the classic Grant Searle **BASIC/monitor**, supplied as `CPMBOOT.BIN` — see
+* the old Grant Searle **BASIC/monitor**, `CPMBOOT.BIN` (deprecated) — see
   [Legacy BASIC](#legacy-basic) below.
 
 The exact reset / auto-load / sticky behaviour (what survives OSD Reset vs. a
@@ -217,9 +216,7 @@ RAM:
 
 * **CP/M-80** family — CP/M 2.2 and CP/M 3.0, plus DOS variants such as **ZSDOS**
   and the **Z-System/ZPM3** environment,
-* **CamelFORTH** (bundled with RomWBW; also runnable standalone — see below),
-* others that RomWBW carries, such as **QP/M**, the **UCSD p-System** and
-  **FUZIX**. These have had little or no testing on this machine.
+* **CamelFORTH** (bundled with RomWBW; also runnable standalone — see below).
 
 RomWBW has drivers for the whole machine: both consoles, ROM and RAM disks, the
 mounted image and the SD socket, the clock, the front-panel LEDs, sound and the
@@ -244,7 +241,7 @@ Highlights:
   the rising edge and holds it for at least 20 ms, so the two stretching
   schemes can be compared side by side.
 * **8 programmable profiles**, each independently mapping LEDs to signal bits
-  with per-LED ON/OFF colours — one profile can paint all the registers, another
+  with per-LED ON/OFF colors — one profile can paint all the registers, another
   the buses. Switch them from software or **live from the OSD** (invisible to
   the running software).
 * Profiles are authored in YAML and built with
@@ -342,10 +339,14 @@ INC-HITS SHOW-HITS   \ Hits: 1
 
 ## Legacy BASIC
 
-The classic **Grant Searle BASIC/monitor** is here too: choose `CPMBOOT.BIN` with
-the OSD **Boot Rom Image** item (see [Booting](#booting--boot-rom-images)). Its
-sources are in `ROMS/Z80/` and `Z80 CPM and bootloader (basmon)/`. You can also
-run BASIC from RomWBW.
+The classic **Grant Searle BASIC/monitor** is included for historical reasons only. It
+is deprecated and not maintained, and the CP/M it can boot has a BIOS written for an
+older I/O configuration, which probably no longer works here. For CP/M, use RomWBW.
+
+To try the monitor and its BASIC, choose `CPMBOOT.BIN` with the OSD **Boot Rom
+Image** item (see [Booting](#booting--boot-rom-images)). Its sources are in
+`ROMS/Z80/` and `Z80 CPM and bootloader (basmon)/`. You can also run BASIC from
+RomWBW.
 
 The 6502 and 6809 BASIC variants belonged to the original MultiComp multi-CPU
 design; those CPUs have been removed from the core.
@@ -400,7 +401,7 @@ For people using the machine:
 | [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md) | The machine in one block diagram, with the port map |
 | [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | Front-panel subsystem user guide / datasheet |
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | Which front-panel LED shows which signal |
-| [`doc/DAZZLER.md`](doc/DAZZLER.md) | The Cromemco Dazzler colour-graphics page |
+| [`doc/DAZZLER.md`](doc/DAZZLER.md) | The Cromemco Dazzler color-graphics page |
 | [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth blocks, text files, slices, volumes and partitions, for both Forths |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | The extra Z-80 instructions and what they do for Forth |

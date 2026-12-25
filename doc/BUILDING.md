@@ -65,7 +65,7 @@ dist/
     ├── hd1k_combo.img        RomWBW disk image │ that is missing)
     ├── hd1k_all.img          RomWBW disk image │
     ├── hd_mrz80.img          utilities slice   ┘
-    ├── CPMBOOT.BIN           BASIC/monitor
+    ├── CPMBOOT.BIN           old BASIC/monitor (deprecated)
     ├── camel80.bin           CamelFORTH, stock Z-80
     ├── camelf.bin            CamelFORTH, custom instructions
     ├── forth.ram             Forth block library for the RAM disk (forth/blocks/forth.blk)

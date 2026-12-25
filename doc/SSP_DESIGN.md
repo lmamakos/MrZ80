@@ -17,7 +17,7 @@ menu counter exposed at $FB (§11.2/§11.6).
 in `SSP_PANEL_UX.md`): operator-sovereignty-with-PANEL_LOCK (G-8), per-page
 lamp remapping with pinned chrome (G-9/D-23), S28–S30 = BP-ARM / FREEZE /
 START-AT-A, encoder hold-cursor + rapid-double-press-zero, `*`-prefixed
-panel-op commentary, colour conventions, WDG-dead forces CLASSIC page +
+panel-op commentary, color conventions, WDG-dead forces CLASSIC page +
 clears lock.
 **v0.6** = SDRAM rework decisions (round **R9**, 2026-10-23; full record
 `SDRAM_REWORK_PLAN.md`): staged **A-then-B** arbiter approach (additive
@@ -221,7 +221,7 @@ $D0–$D3 as the seed of HBIOS cooperation.
 | D-48 | `[decided, new R54, owner directed]` **Z80 register write: a T80 direct register load, settled by an injected NOP.** (1) **T80 port** `DIRSet`/`DIRUnhalt`/`DIR(211:0)` on `T80` and `T80s` (defaults inactive), the write side of `REG` in the same layout, derived from the `DIRSet`/`DIR` inputs of Sorgelig's MiSTer T80 (T80(c) v350) as used by the Amstrad PCW core (`github.com/MiSTer-devel/Amstrad-PCW_MiSTer`, `rtl/T80/`). Three changes to it: the file slots load through `REG`'s own EXX half-swap (`DIRp`), so a vector read from `REG` writes back unchanged with `Alternate`=1 and `Alternate` is never touched (the reference swaps BC/DE/HL with the shadows there); the previous instruction's overlapped write-back (`Save_ALU_r`, `Read_To_Reg_r`, `ALU_Op_r`; the `EI`/`IM`/block-P/V re-decode of the old `IR` in the next M1) is dropped and the core is left as at the end of a NOP's M1 (`IR`=00, `MCycle`=1, `TState`=4, `MCycles`=1), else `T_Res` desynchronises after a multi-cycle instruction; `DIRUnhalt` clears `Halt_FF`, and `A` loads the new PC. (2) **Settle.** A park holds the previous instruction's write-back pending, so `REG` can be stale (the R50 "one instruction late" effect) and a copy-modify-write would lose it: bridge `REG_CTL.SETTLE` runs one-instruction step (the R39 sequencer, N=1, INT held) with `ssp_bp.nop_inj` feeding `00` on the opcode fetch -- no history entry, no breakpoint match, `HALT_REASON` unchanged -- then loads the vector read after the step with the PC and R from before it. Nothing executed, `REG` is now exact, and a load cannot be clobbered. (3) **Bridge** `WR_REG0..6` (0x194-0x1AC, `SNAP_REG` packing) + `REG_CTL` (0x1B0: `COPY`, `SETTLE`, `LOAD`, `UNHALT`; `BUSY`, `SETTLED`, `ERR` RC); `LOAD` and `SETTLE` need a boundary park nothing else is using (no step, engine cycle, trampoline, `ctr_eff` live) and `LOAD` a settled one -- `SETTLED` falls at any release; `SNAP_REG`/`PC_LATCH` refresh after every load. (4) **Monitor** `R name value`: `A F B C D E H L I R AF BC DE HL IX IY SP PC`, primes with `'`, `IM` (0-2), `IFF` (2 bits as `R` shows); `PC` adds `UNHALT`. Known effect: the settle NOP ends an `EI` shadow. | per-register write-back suppression inside the T80 (hold flags with different lifetimes per target: hard to prove); instruction injection with no T80 change (`LD`/`POP AF` sequences: IFF2 not settable apart from IFF1, R drifts, stack reads to fake); a write port without the settle (a stale `REG` written back loses the last load) |
 | D-21 | `[decided, session R1]` **Code is data lifecycle**: monitor boots before/independent of Z80 image; ROM image (index 6) and FORTH pack (index 7: text source staged in RV RAM, auto-`EVAL`'d at boot, magic+length trailer; position-independent, survives kernel rebuilds) both OSD-loadable; serial upload path (P2) reuses the same "eval a buffer" primitive. No NVRAM machinery in v1. | refit-per-change; battery-backed dict (deferred OQ-13) |
 | D-22 | `[decided, session R5]` Addressing is **modal** on both surfaces: logical (MMU-translated, 16-bit) ⟷ physical (28-bit). FW keeps a live MMU shadow from the `mmu_frame` HW tap (state-neutral) and can translate/report either view; serial mode command (`PHY`/`LOG`); panel physical mode = **S31 = '1'** (§11.2). | single addressing mode |
-| D-23 | `[decided, new v0.5 (R8)]` Panel UX package (full spec `SSP_PANEL_UX.md`): sovereignty-with-`PANEL_LOCK` (G-8) · S28=**BP ARM** (LOAD-ADDR also sets BP at encoder-cursor slot), S29=**FREEZE**, S30=**START-AT-A** (hardware trampoline start, firmware-free — closes D-07 panel gap) · per-page lamp remap with pinned chrome + page-ID lamps (G-9; cold default = identity ⇒ CLASSIC) · encoder: hold-cursor after commit, rapid double-press zeroes (no commit) · hybrid `*` commentary · colour conventions · WDG-dead ⇒ page forced to CLASSIC, lock cleared. | static-map/paged-content (rejected R8 in favour of per-page layout); unconditional RUN; zero-after-commit; queue-only or silent commentary |
+| D-23 | `[decided, new v0.5 (R8)]` Panel UX package (full spec `SSP_PANEL_UX.md`): sovereignty-with-`PANEL_LOCK` (G-8) · S28=**BP ARM** (LOAD-ADDR also sets BP at encoder-cursor slot), S29=**FREEZE**, S30=**START-AT-A** (hardware trampoline start, firmware-free — closes D-07 panel gap) · per-page lamp remap with pinned chrome + page-ID lamps (G-9; cold default = identity ⇒ CLASSIC) · encoder: hold-cursor after commit, rapid double-press zeroes (no commit) · hybrid `*` commentary · color conventions · WDG-dead ⇒ page forced to CLASSIC, lock cleared. | static-map/paged-content (rejected R8 in favour of per-page layout); unconditional RUN; zero-after-commit; queue-only or silent commentary |
 | D-24 | `[decided, new v0.7 (R10)]` **MMU map switch** — 9th SPDT (center-off momentary; two electrical lines): UP = **MMU-EXAM**: entry `n=S1:S0` read from the `MAP0..3` taps (no port cycle — P-D-safe); sustained display override until next display-changing op: page → lamps at the physical **A27..A14** positions, `n` → L1:L0, other low lamps dark; re-query on each UP edge and live on `S1:S0` change while active `[board-adjustable]`. DOWN = **MMU-DEPOSIT**: page `S27..S14` → entry `n` via parked port-master macro (`OUT $B0+n` low, `OUT $B4+n` high; valid set implicitly, bit encoding per `MMU.vhd` verified at landing); no panel-side validity check — an invalid mapping misbehaves exactly as a Z80-set invalid value (owner R10). Engine-only capable both directions (tap + mastering); FW mirrors events for `*` commentary; FW map shadow self-corrects via tap. | valid-dot lamp — rejected: unnecessary (op is for a stopped CPU; static lights); FW-dependent display; latching toggle part |
 
 ### 2.5 Principles
@@ -964,8 +964,8 @@ illegal/misaligned access) as a "SSP FW crashed" chrome/WDG indicator.
 | 0xD0–0xDC | `MBX0..3` | RW | Z80 mirror ($D0–$D3); Z80 write → IRQ `fp_done`-class new bit `mbx` |
 | 0xE0–0xEC | `MAP0..MAP3` | R | **MMU frame tap**: `{valid, page[13:0]}` ×4 — FW translation shadow, state-neutral (P-D) |
 | 0xF0 | `SSP_CTRL` | RW | `[shared]` chain-export control: `{enable, page}` — selects which 64-bit state block feeds `SSP_CHAIN[63:0]` (§11.4); panel engine writes `page` on encoder commit (D-23); WDG_PARK expiry forces `page←0` |
-| 0xF4 | `LED_ADDR` | RW | profile-7 map/colour/fb write address (forwarded to `FP_RAM_Store` Port-A via ownership mux, §11.5) |
-| 0xF8 | `LED_DATA0..2` | RW | map entry (≤10b) / colour (R,G,B) / fb bit per write-type select — FW rewrites profile-7 **map per page** (G-9); cold default = identity map ⇒ CLASSIC layout free |
+| 0xF4 | `LED_ADDR` | RW | profile-7 map/color/fb write address (forwarded to `FP_RAM_Store` Port-A via ownership mux, §11.5) |
+| 0xF8 | `LED_DATA0..2` | RW | map entry (≤10b) / color (R,G,B) / fb bit per write-type select — FW rewrites profile-7 **map per page** (G-9); cold default = identity map ⇒ CLASSIC layout free |
 | 0x100 | `FP_SW` | R | debounced toggle bank `{S31..S0}` — same source driving Z80 ports $FC–$FF (single source of truth, §11.6) |
 | 0x104 | `FP_FN` | R | live debounced SPDT function-line levels (18 lines incl. MMU-EXAM/DEPOSIT at bits 17:16, R10, §11.2) — FW snoop of panel activity |
 | 0x108 | `FP_ENC_CNT` | R | menu-selection counter — same source as Z80 port $FB (§11.6) |
@@ -1429,10 +1429,10 @@ map, which is exactly the CLASSIC layout — zero FW needed for page 0), and
 pages: modifier-arm lamps (S28–S30 arms + MD), status strip (RUN green /
 HALT red / MON / CONSOLE_OWN / PANEL_LOCK amber / FW-alive cyan blink /
 WDG violet), and 3-bit **page-ID** lamps — per `SSP_PANEL_UX.md` §2/§3
-(zones A/M/B/T/D, colour table, page definitions 0–7: CLASSIC, CORE-A/B/C,
+(zones A/M/B/T/D, color table, page definitions 0–7: CLASSIC, CORE-A/B/C,
 MMU, BP, MSG, SYS). FW-dead ⇒ content forced to page 0, map frozen, chrome
 intact. Live bus bits remain mappable for authentic bus lamps. No text
-rendering (G-6); page/layout/colour tables land in `HARDWARE.md`.
+rendering (G-6); page/layout/color tables land in `HARDWARE.md`.
 
 ### 11.5 Port-A ownership mux (LED store)
 `FP_RAM_Store` Port A select: {FP master controller (Z80 `$A0–$A7` path),
@@ -1661,7 +1661,7 @@ static-map/paged-content → **G-9** (page owns content+layout; pinned chrome
 zones; page-ID lamps; cold identity default ⇒ CLASSIC free; WDG-dead falls
 back to page 0) · encoder: cursor **held** after commit, rapid double-press
 zeroes without commit (owner variant) · hybrid immediate/queue `*`
-commentary ratified · colour conventions · FW auto-paging table ·
+commentary ratified · color conventions · FW auto-paging table ·
 failure-posture matrix + 5 acceptance walkthroughs → R-33…R-36; residual
 ergonomics values → OQ-18 (board freeze).
 
@@ -2436,10 +2436,10 @@ after the rename: regmap-check, lint-ssp, p1a + tramp-p1a + uart-fifo + dict-p1a
 smoke-p1a, stub/dict/smoke lanes (picorv32, gracilis, qemu), GHDL sync + tramp +
 integ-park + integ-mux + integ-core + cycle-golden — all PASS.
 
-R37 **P1b-M1: monitor I/O, MAP view, PHY/LOG + colour stubs (2026-10-28).** FW
+R37 **P1b-M1: monitor I/O, MAP view, PHY/LOG + color stubs (2026-10-28).** FW
 `monitor.fs` gains `I aaaa` (port read), `O aaaa dd` (port write), `MAP`
 (MMU frames F0-F3: page + physical base, block-RAM page annotated), `PHY`/`LOG`
-(addressing mode via readable `MD` bit 0), and no-op colour words `col-prompt
+(addressing mode via readable `MD` bit 0), and no-op color words `col-prompt
 col-input col-output col-reset` wired into the prompt loop and banner (real SGR
 sequences later). Memory/I/O transfers now check `ENG_STAT.ENGINE_ERR` after the
 sequencer idles (`RC` self-clearing): a rejected op prints `RD/WR/I/O ERR`
@@ -2803,7 +2803,7 @@ real rate). Changes in the RomWBW fork: `cfg_MRZ80.asm`, `Config/MRZ80_std.asm`,
 `console_own & CONN_ROUTE.OUT_HDMI`; both terminals decode the PS/2 stream and
 only the shown one keeps keys (`kbEnable`), so the Z80's screen, cursor, ANSI
 state and unread keys are untouched and no park is needed to show it. Both run
-identical, never-reset video counters from clk_sys, so only colour is switched.
+identical, never-reset video counters from clk_sys, so only color is switched.
 Rejected: firmware driving the Z80's terminal through engine I/O (clobbers its
 screen and keys, parked-only). (iii) **OSD**: `RL` "Enter SSP Monitor" (bit 21,
 trigger, closes the OSD) = the serial escape's hand-over without `OM`; `OO` "SSP
@@ -2868,8 +2868,8 @@ history. The Verilator model and its lanes (`make p1a`, `smoke-p1a`, `tramp-p1a`
 for the OSD mount); its input preparation moved to `tools/ssp_appsrc.py`, shared
 with `dictbuild.sh`. Documented in `doc/OVERVIEW.md` §6.
 
-R45 **Owner review, monitor colours, tooling (2026-11-02).** R42 and R44 passed on
-hardware. **Decisions:** (i) monitor colours: what the operator types is bright
+R45 **Owner review, monitor colors, tooling (2026-11-02).** R42 and R44 passed on
+hardware. **Decisions:** (i) monitor colors: what the operator types is bright
 green (`ESC[1;32m`), everything the monitor prints (banner, prompt, responses) is
 bright blue (`ESC[1;34m`); `col-input` is applied inside `m-line-in` so `D`'s value
 prompts are green too; `col-reset` (`ESC[0m`) is sent before the console is handed
@@ -2877,12 +2877,12 @@ back (`G`, before the drain) and before the `F` message, never after the hand-ov
 The old `col-prompt` stub is gone (the prompt is monitor output). (ii) T-state /
 machine-cycle stepping and the T80 MC/TS/ALT export it needs are **shelved**, no
 schedule. (iii) `MPKG` and the `WDG_PARK` completion are still open; background
-below. **Built:** the colours in `monitor.fs`; terminal fix (LF on the bottom row
+below. **Built:** the colors in `monitor.fs`; terminal fix (LF on the bottom row
 blanked the new line only from the cursor column: Mecrisp's `cr` is LF then CR,
 so the old top line's first columns showed); `tools/ssp_image.py` and
 `ssp/fw/Makefile` (`image`, `rom`, `check`, `install`); `p1a_dictbuild.sh` ->
 `dictbuild.sh`, `dict-p1a` -> `dict-rtl`, `mecrisp-ssp-p1a-app.*` ->
-`mecrisp-ssp-app.*`. **Verification:** `smoke-p1a` (colour checks on the raw stream,
+`mecrisp-ssp-app.*`. **Verification:** `smoke-p1a` (color checks on the raw stream,
 console checks on the SGR-stripped stream; the F4 sovereignty test now finds the
 second step's kick in a probe run instead of a hard-coded RV-reset cycle, which the
 longer prompt had moved), `vdu`, `dl-path`, `terminal` (new section H: SGR 1;34 /
@@ -2996,7 +2996,7 @@ task and a task writing `WDG_PARK_KICK`, 100 laps = 100 beats, tasks run during 
 `smoke-p1a`, `vdu`, `dl-path` lanes. **Not done:** `multitask-debug.txt`, a `tasks`
 monitor command, `pause` in the monitor's long loops, and any hardware check.
 
-R46 addendum: owner-checked on hardware (2026-11-02). The monitor colours work as
+R46 addendum: owner-checked on hardware (2026-11-02). The monitor colors work as
 specified. At the `F` prompt `task:` and `multitask` echo normally, and a background
 task toggling Z80 port `FF` every 500 ms (`delay-ms` on `SSP_TICK_US`, then `m-io!`;
 the engine needs the Z80 parked) runs with terminal output staying smooth. On the model
@@ -3304,7 +3304,7 @@ hold is counted in scan frames from `FP_SCAN.FRAMES` (40 for a lever, toggle or
 press, against the 30-frame debounce; 4 per encoder quadrature step), so the pacing
 follows the scan rate in hardware and in simulation alike, with a 1 s guard.  A lever
 flick clears `FP_EVT`, holds, releases and then prints the engine's event with AR,
-DR and PR.  The colour is reset before every flick, because RUN (and START-AT-A)
+DR and PR.  The color is reset before every flick, because RUN (and START-AT-A)
 hand the console back to the Z80; if the console is gone afterwards the monitor
 behaves as after `G`.  The commands work with the Z80 running or parked and do not
 require a park.

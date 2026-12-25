@@ -23,7 +23,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 
 | Port range       | Device                                                            |
 |------------------|-------------------------------------------------------------------|
-| `0x0E`-`0x0F`    | Cromemco "TV Dazzler" colour graphics                             |
+| `0x0E`-`0x0F`    | Cromemco "TV Dazzler" color graphics                             |
 | `0x50`-`0x51`    | PSG device 1 (YM2149 / AY-3-8910)                                |
 | `0x60`, `0x68`   | PSG device 2 (YM2149 / AY-3-8910; non-contiguous DATA/SELECT)    |
 | `0x70`-`0x71`    | DS12887 real-time clock                                           |
@@ -357,7 +357,7 @@ source file for each device.
 
 | Port(s)       | Width | Function                                                                                                  |
 |---------------|-------|-----------------------------------------------------------------------------------------------------------|
-| `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" colour graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + picture base (A15..A9); `0x0F` = format (×4, 512 B/2 K, colour/B&W, 4-bit word). Writes into the enabled picture window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
+| `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" color graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + picture base (A15..A9); `0x0F` = format (×4, 512 B/2 K, color/B&W, 4-bit word). Writes into the enabled picture window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
 | `0x38`        | 1     | Unmapped. There is no boot ROM to disable, so writes are ignored.        |
 | `0x50`-`0x51` | 2     | PSG device 1, YM2149/AY-3-8910 (`n_psg1SelCS`/`n_psg1DatCS`, `Components/PSG/MrZ80_PSG.sv`). `0x50` = register SELECT, `0x51` = DATA; both read the selected register. RomWBW `AYMODE_COLECO`. Also reaches the stereo mixers. See PSG sound below. |
 | `0x60`, `0x68` | 2    | PSG device 2 (`n_psg2DatCS`/`n_psg2SelCS`). `0x68` = register SELECT, `0x60` = DATA; both read the selected register (vibetune's "EB" second card). See PSG sound below. |
@@ -673,7 +673,7 @@ Software that never writes the control register is unaffected.
 
 #### Video Terminal Display Device
 
-A colour text terminal with a keyboard, in the class of the DEC VT220, with the
+A color text terminal with a keyboard, in the class of the DEC VT220, with the
 common ANSI and xterm additions.  It is drawn at 960x540 pixels, 60 Hz.
 
 The screen has 80 columns (12x20 pixels a character) or 132 (7x20), and 25, 24 or
@@ -816,10 +816,10 @@ when the screen scrolls, and returns to normal when `CSI J` erases the whole lin
 | 1, 2, 22 | bold, dim, neither |
 | 3, 4, 21 | italic, underline, double underline; 23, 24 off |
 | 5, 7, 8, 9 | blink, reverse, conceal, strikethrough; 25, 27, 28, 29 off |
-| 30-37, 90-97, 39 | text colour 0-7, 8-15, default |
+| 30-37, 90-97, 39 | text color 0-7, 8-15, default |
 | 40-47, 100-107, 49 | background 0-7, 8-15, default |
-| `38;5;n`, `48;5;n` | text, background colour *n* of 256 |
-| `38;2;r;g;b`, `48;2;r;g;b` | the nearest of the 216 cube colours |
+| `38;5;n`, `48;5;n` | text, background color *n* of 256 |
+| `38;2;r;g;b`, `48;2;r;g;b` | the nearest of the 216 cube colors |
 
 | `CSI ... h` sets, `CSI ... l` resets | At reset |
 |---|---|
@@ -1471,14 +1471,14 @@ shift accordingly.
 
 | Port  | R/W | Function                                                                                  |
 |-------|-----|-------------------------------------------------------------------------------------------|
-| `0xA0`| R/W | Global brightness (0..255, "scale8" style: 0xFF ~= full brightness, 0x00 = fully off). Applied to every channel of the selected colour -- see `Components/FRONTPANEL/README.md`. |
+| `0xA0`| R/W | Global brightness (0..255, "scale8" style: 0xFF ~= full brightness, 0x00 = fully off). Applied to every channel of the selected color -- see `Components/FRONTPANEL/README.md`. |
 | `0xA1`| R/W | Map high: write sets map bits 9:8 for later `0xA5` writes (chain longer than 256 bits); read returns map bits 9:8 of the entry at the global pointer (read before `0xA5`). Replaces the former inert fade-rate register -- see `Components/FRONTPANEL/README.md`. |
 | `0xA2`| R/W | Global pointer (LED index used by `0xA3`, `0xA5`, `0xA6`). Auto-advance on `0xA3`/`0xA5`/`0xA6` wraps at `NUM_LEDS` back to 0. |
-| `0xA3`| W   | Colour stream, R,G,B order (not the LEDs' native GRB -- reordered internally, hidden from software). Six bytes per LED: on-R, on-G, on-B, off-R, off-G, off-B. The sixth byte auto-advances the global pointer. While `0xA4` bit 0 is 1 the colours go to the framebuffer's own colour map (yellow on, black off after reset); otherwise to the active profile.|
-| `0xA4`| R/W | Mode register, resets to `0x06`. Bit 0: 0 = mirror capture chain, 1 = framebuffer (set it before writing the framebuffer's colours). Bit 1: refresh hold-off (resets to 1) -- while the T80's RFSH_n is low (M1 T3/T4 / HALT, I:R on the address bus) the capture chain's input registers freeze, so no sample is taken of refresh state. Bits 3:2: lamp model -- `00` snapshot (on/off, the window's last sample), `01` LED (brightness = duty cycle, reset default), `10` incandescent (lagged warm-up/cool-down), `11` as LED; the OSD item "Panel Lamps" can override it without affecting this register. Bits 7:4 read 0. See `Components/FRONTPANEL/README.md`. |
+| `0xA3`| W   | Color stream, R,G,B order (not the LEDs' native GRB -- reordered internally, hidden from software). Six bytes per LED: on-R, on-G, on-B, off-R, off-G, off-B. The sixth byte auto-advances the global pointer. While `0xA4` bit 0 is 1 the colors go to the framebuffer's own color map (yellow on, black off after reset); otherwise to the active profile.|
+| `0xA4`| R/W | Mode register, resets to `0x06`. Bit 0: 0 = mirror capture chain, 1 = framebuffer (set it before writing the framebuffer's colors). Bit 1: refresh hold-off (resets to 1) -- while the T80's RFSH_n is low (M1 T3/T4 / HALT, I:R on the address bus) the capture chain's input registers freeze, so no sample is taken of refresh state. Bits 3:2: lamp model -- `00` snapshot (on/off, the window's last sample), `01` LED (brightness = duty cycle, reset default), `10` incandescent (lagged warm-up/cool-down), `11` as LED; the OSD item "Panel Lamps" can override it without affecting this register. Bits 7:4 read 0. See `Components/FRONTPANEL/README.md`. |
 | `0xA5`| R/W | Mapping-table entry at the global pointer. Both reads and writes auto-advance the pointer.|
 | `0xA6`| R/W | Framebuffer bit at the global pointer. Both reads and writes auto-advance the pointer.    |
-| `0xA7`| R/W | Active profile number (low 3 bits, 0 at reset). Selects the profile whose map/colours `0xA3`/`0xA5` access (`0xA3` only outside framebuffer mode) and that drives the LEDs (latched per refresh frame). The OSD item "Panel Profile" can override the displayed profile without affecting this register. See `Components/FRONTPANEL/README.md`. |
+| `0xA7`| R/W | Active profile number (low 3 bits, 0 at reset). Selects the profile whose map/colors `0xA3`/`0xA5` access (`0xA3` only outside framebuffer mode) and that drives the LEDs (latched per refresh frame). The OSD item "Panel Profile" can override the displayed profile without affecting this register. See `Components/FRONTPANEL/README.md`. |
 
 
 ## System Support Processor (SSP) monitor
