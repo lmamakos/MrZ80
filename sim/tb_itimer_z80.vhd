@@ -137,7 +137,7 @@ begin
     probe_n_int     <= << signal .tb_itimer_z80.dut.n_INT_ssp    : std_logic >>;
     -- fpChainEnd's per-bit (stretched / transparent) output, before the shifter.
     -- Bit 15 = timer INT request, 14/13 = ACIA INT outputs, 12 = INT at the CPU,
-    -- 11:8 = stretched /WR /RD /MREQ /IORQ, 7:0 = fpLatch; 19/18 are the raw
+    -- 11:8 = stretched /WR /RD /MREQ /IORQ, 7:0 unused (0); 19/18 are the raw
     -- (transparent) /MREQ and /IORQ copies; 23 = IFF1, 22 = IFF2, 21:20 = IM
     -- (chain 268-271); 31:24 and 17:16 are reserved zeros.
     chain_end       <= << signal .tb_itimer_z80.dut.fpChainEnd.captured_bits : std_logic_vector(31 downto 0) >>;
@@ -250,8 +250,9 @@ begin
             if chain_end(23) = '1' then seen_iff1 := true; end if;
             if chain_end(21 downto 20) = "01" then seen_im1 := true; end if;
             if chain_end(14) = '1' or chain_end(13) = '1' then bad_acia := true; end if;
-            -- 31:24 and 17:16 are the reserved filler (8 + 2 zeros)
-            if chain_end(31 downto 24) /= x"00" or chain_end(17 downto 16) /= "00" then
+            -- 31:24, 17:16 and 7:0 are the reserved filler (8 + 2 + 8 zeros)
+            if chain_end(31 downto 24) /= x"00" or chain_end(17 downto 16) /= "00"
+               or chain_end(7 downto 0) /= x"00" then
                 bad_rsvd := true;
             end if;
             if sim_done then

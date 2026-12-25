@@ -30,7 +30,7 @@
 #            request, the two ACIA INT outputs (not wired to the CPU) and
 #            INT as the T80 sees it
 #   280..283 WR RD MREQ IORQ strobes (stretched)
-#   284..291 fpLatch again (bit 7 first)
+#   284..291 tied 0
 #   292..299 edge strobes of 276..283
 #   300..303 cache read hit, read miss, write hit, write miss
 #   304..367 output latches, ports $F8..$FF, bit 7 of each first

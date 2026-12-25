@@ -51,7 +51,7 @@ ms-granular interrupt sources. See
 
 | Start | End | Width | Signal | Source | Segment | Notes |
 |------:|----:|------:|--------|--------|----------------------|-------|
-| 0 | 7 | 8 | `fpLatch[7:0]` | I/O port `$FF` write latch | `fpChain` | The output latch at `$FF`; `fpLatch(7)` = bit 0. Copies at 284 and 360. |
+| 0 | 7 | 8 | `fpLatch[7:0]` | I/O port `$FF` write latch | `fpChain` | The output latch at `$FF`; `fpLatch(7)` = bit 0. Copy at 360. |
 | 8 | 23 | 16 | `cpuAddress[15:0]` | Z-80 address bus | `fpChainStaticTest` | Live address bus; `A15` = bit 8. |
 | 24 | 31 | 8 | data bus `D[7:0]` | `cpuDataIn` when `n_WR = '1'`, else `cpuDataOut` | `fpChainStaticTest` | Bus contents during reads/idle; CPU-driven value during writes. `D7` = bit 24. |
 | 32 | 39 | 8 | `A` | T80 `REG` | `fpChainRegs` | Current register set. |
@@ -98,7 +98,7 @@ ms-granular interrupt sources. See
 | 281 | 281 | 1 | `/RD` (stretched) | `not n_RD` | `fpChainEnd` | Pulse-stretched. |
 | 282 | 282 | 1 | `/MREQ` (stretched) | `not n_MREQ` | `fpChainEnd` | Pulse-stretched. |
 | 283 | 283 | 1 | `/IORQ` (stretched) | `not n_IORQ` | `fpChainEnd` | Pulse-stretched. |
-| 284 | 291 | 8 | `fpLatch[7:0]` (echo) | I/O port `$FF` write latch | `fpChainEnd` | Second copy of the port `$FF` latch. `fpLatch(7)` = bit 284. |
+| 284 | 291 | 8 | reserved (tied `0`) | `b"0000_0000"` | `fpChainEnd` | Unused filler. |
 | 292 | 292 | 1 | `INT_TMR` (edge strobe) | `not n_int_itimer` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 276 (level-stretched, `fpChainEnd`). |
 | 293 | 293 | 1 | `INT_IO1` (edge strobe) | `not n_int1` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 277 (level-stretched, `fpChainEnd`). |
 | 294 | 294 | 1 | `INT_IO2` (edge strobe) | `not n_int2` | `fpChainStrobe` | `Strobe_Capture_Chain`: rising edge latched until the next refresh and held >= 20 ms. Comparison copy of bit 278 (level-stretched, `fpChainEnd`). |
@@ -118,7 +118,7 @@ ms-granular interrupt sources. See
 | 336 | 343 | 8 | `fpLatches(4)[7:0]` | I/O port `$FC` write latch | `fpChainLatches` | Output latch, bit 7 first. |
 | 344 | 351 | 8 | `fpLatches(5)[7:0]` | I/O port `$FD` write latch | `fpChainLatches` | Output latch, bit 7 first. |
 | 352 | 359 | 8 | `fpLatches(6)[7:0]` | I/O port `$FE` write latch | `fpChainLatches` | Output latch, bit 7 first. |
-| 360 | 367 | 8 | `fpLatches(7)[7:0]` | I/O port `$FF` write latch | `fpChainLatches` | The latch at `$FF` once more, next to the other seven. Same as 0 and 284. |
+| 360 | 367 | 8 | `fpLatches(7)[7:0]` | I/O port `$FF` write latch | `fpChainLatches` | The latch at `$FF` once more, next to the other seven. Same as 0–7. |
 
 Total: **368 bits** (0–367). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
 
@@ -133,7 +133,7 @@ Total: **368 bits** (0–367). Positions 276–283 are level-stretched (`Univers
   bits (280–283) hold high for `HOLD_CYCLES` (default 2,500,000 clk ≈ 50 ms
   at 50 MHz) after a brief pulse, so short bus strobes and interrupt
   requests remain visible in the LED display. The rest of the segment —
-  the raw `/MREQ` and `/IORQ` copies at 272/273, the `fpLatch` echo and the
+  the raw `/MREQ` and `/IORQ` copies at 272/273 and the
   reserved filler — is transparent.
 - **Stretching and fast pulse trains.** A stretched bit stays lit as long as
   pulses arrive faster than the hold time. RomWBW ticks the IntervalTimer at
@@ -169,7 +169,7 @@ Total: **368 bits** (0–367). Positions 276–283 are level-stretched (`Univers
 - **LED reach.** `FrontPanel_Subsystem` is instantiated with
   `NUM_LEDS => 256`, so an identity profile map exposes bits 0–255 only;
   bits 256–367 (upper CPU control signals, the four interrupt bits, the
-  `/WR` `/RD` `/MREQ` `/IORQ` strobes, the `fpLatch` echo, the cache signals and the output latches) require a
+  `/WR` `/RD` `/MREQ` `/IORQ` strobes, the cache signals and the output latches) require a
   profile that maps them explicitly.
 - **Register semantics.** `HL`/`DE`/`BC` are always the *current* register
   set — the T80 swaps the slots in `REG` on `EXX`, so these LED slots show

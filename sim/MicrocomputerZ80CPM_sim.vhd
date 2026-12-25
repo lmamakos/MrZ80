@@ -1246,7 +1246,7 @@ fpChainEnd :  entity work.Universal_Capture_Chain
                   --     [276]             [277]           [278]        [279]
                     not n_WR &         not n_RD &     not n_MREQ & not n_IORQ &  -- 4 bits
                   --     [280]             [281]           [282]        [283]
-                    fpLatch,                                  -- 8 bits
+                    b"0000_0000",                             -- 8 bits, unused
                   -- [284-291]
 		chain_in      => fpChainStrobeOut,
 		chain_out     => fpChainEndOut

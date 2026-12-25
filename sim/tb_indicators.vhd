@@ -216,7 +216,7 @@ begin
         assert chain_passes >= v + 2 report "FAIL: tb_indicators: the chain is not read" severity failure;
         check_chain(0, x"A5");                          -- $FF, where it has always been
         check_chain(260, x"00C");                       -- 8 spare, then IFF1, IFF2, IM
-        check_chain(284, x"A5");
+        check_chain(284, x"00");                        -- unused
         check_chain(300, x"0");                         -- the cache, off at 10 MHz
         check_chain(304, x"81422418C33C5AA5");          -- $F8 to $FF
         check_chain(368, x"0000");                      -- the rest of the chain is empty

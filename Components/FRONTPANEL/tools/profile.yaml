@@ -35,7 +35,7 @@
 #            (video terminal, serial; all three ANDed into the CPU INT),
 #            INT at the T80 (all stretched)
 #   280..283 WR RD MREQ IORQ strobes (stretched)
-#   284..291 fpLatch again (bit 7 first)
+#   284..291 tied 0
 #   292      INT_TMR (edge strobe)
 #   293      INT_IO1 (edge strobe)
 #   294      INT_IO2 (edge strobe)

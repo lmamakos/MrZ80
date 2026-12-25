@@ -314,7 +314,7 @@ in [`doc/t80_reg_debug_vector.md`](../../doc/t80_reg_debug_vector.md).
 | 274–275 | reserved, tied 0 |
 | 276–279 | Interrupts — **stretched**: `INT_TMR` (IntervalTimer request), `INT_IO1` (video-terminal ACIA INT output), `INT_IO2` (serial ACIA INT output), `INT_CPU` (`INT` at the T80, after the SSP single-step mask). All three requests drive the CPU's `INT` pin; these lamps show which one is asking |
 | 280–283 | `/WR` `/RD` `/MREQ` `/IORQ` — **stretched** (glow ≈ 50 ms per pulse) |
-| 284–291 | `fpLatch` again (bit 7 first) |
+| 284–291 | reserved, tied 0 |
 | 292–299 | Edge-strobe copies of 276–283, same order: `INT_TMR` `INT_IO1` `INT_IO2` `INT_CPU` `/WR` `/RD` `/MREQ` `/IORQ` — `fpChainStrobe`, a `Strobe_Capture_Chain` with every bit strobed |
 | 300–303 | Cache read hit, read miss, write hit, write miss — `fpChainCache`, one 100 ns pulse per event |
 | 304–367 | The output latches at `$F8` (304–311) to `$FF` (360–367), bit 7 of each first — `fpChainLatches` |
@@ -348,7 +348,7 @@ Notes:
   giving headroom for added segments. An identity profile map exposes
   bits 0–255 only — the upper bits at 256–367 (upper CPU control, the
   interrupt bits at 276–279, the stretched strobes at 280–283, the
-  `fpLatch` echo, the edge-strobe copies at 292–299, the cache signals and the output latches) need a profile
+  edge-strobe copies at 292–299, the cache signals and the output latches) need a profile
   that maps them explicitly (maps are 16-bit).
 * Edge-strobe bits (292–299) are the same eight signals captured by
   `Strobe_Capture_Chain` instead: only the rising edge counts, and the LED

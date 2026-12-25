@@ -374,7 +374,7 @@ source file for each device.
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
-| `0xF8`-`0xFF` | 8     | Eight output latches, **write** (`n_fpLatchCS`): each byte appears on the front panel's capture chain, `0xF8` at positions 304-311 up to `0xFF` at 360-367, bit 7 first.  `0xFF` is also at positions 0-7 and 284-291, and lights the title line's indicators 0 to 7 after a reset.  A machine reset clears them all.  They cannot be read back: a read gives the sense port above. |
+| `0xF8`-`0xFF` | 8     | Eight output latches, **write** (`n_fpLatchCS`): each byte appears on the front panel's capture chain, `0xF8` at positions 304-311 up to `0xFF` at 360-367, bit 7 first.  `0xFF` is also at positions 0-7, and lights the title line's indicators 0 to 7 after a reset.  A machine reset clears them all.  They cannot be read back: a read gives the sense port above. |
 
 ### Storage: SPI SD card (`0x88`) and HPS image block device (`0x90`)
 

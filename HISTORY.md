@@ -5625,8 +5625,12 @@ of the capture chain, with the earlier part of the chain unchanged.
 
 - Writes to `$F8`-`$FF` set `fpLatches(0)` to `(7)`; `fpLatch` is the one at `$FF`. Reads of these
   ports are the sense switches, as before, so the latches cannot be read back.
-- New segment `fpChainLatches` at positions 304-367, `$F8` first, bit 7 of each first. `$FF` is
-  now on the chain three times: 0-7, 284-291 and 360-367. `CHAIN_BITS` stays 384 with 16 left, so
-  existing profile files work as they are; the planned SSP export needs a longer chain.
+- New segment `fpChainLatches` at positions 304-367, `$F8` first, bit 7 of each first. The second
+  copy of `$FF` at 284-291 is gone and those positions read 0, so `$FF` is at 0-7 and 360-367.
+  `CHAIN_BITS` stays 384 with 16 left at the end; no shipped profile showed 284-291. The planned
+  SSP export needs a longer chain.
 - `make -C sim indicators` writes a different value to each latch, reads the whole chain back from
   its serial output and checks the ports' reads and the neighboring port numbers.
+
+FPGA: all timing checks met with placement seed 5, worst setup slack 0.483 ns. Seed 4 missed one in
+the HDMI clock by 0.013 ns. Not yet run on the board.
