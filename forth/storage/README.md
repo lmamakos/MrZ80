@@ -74,6 +74,12 @@ buffer remembers its volume, so changing volume never returns another
 volume's data, and `FLUSH` writes every updated buffer wherever it
 belongs.
 
+`MOUNT` does not change the current volume, which may be gone afterwards:
+another disk without a Forth partition, or with fewer slices.
+`VOL-BLOCKS` is then 0, and `BLOCK`, `BUFFER` and the loader (through
+`LD-SOURCE`) give up with `NO SUCH VOLUME` rather than address a sector.
+A disk that is exchanged without a `MOUNT` goes unnoticed.
+
 `LOAD` and the other loaders read from the current volume; a nested
 load stays in the volume it started in.
 
@@ -115,7 +121,9 @@ It builds a disk image with `tools/forthdisk.py` and runs
 on the 90h device and a blank file as the SD card) and in Mecrisp
 (`tools/qforth.py`, through the test port `test/mecrisp-port.fs`, with
 RAM disks in guest memory). The two transcripts must agree line for
-line, and `forthdisk.py` must read back what the Z-80 wrote. It needs
+line, and `forthdisk.py` must read back what the Z-80 wrote. CamelFORTH then
+gets failing sectors, and an image without a Forth partition in place of the
+one in use, which must stay unchanged. It needs
 `make -C forth/blocks` and `make -C ssp/fw qemu`.
 
 ```sh

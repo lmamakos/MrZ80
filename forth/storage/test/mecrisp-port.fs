@@ -28,7 +28,7 @@
 
 \ ==== blocks
 \ @include ../blocks.fth
-: LD-SOURCE ( -- tag )  VOL-TAG ;
+: LD-SOURCE ( -- tag )  VOL-HERE DROP VOL-TAG ;
 : LD-BLOCK ( n tag -- addr )  (BLOCK) B-DATA ;
 : LD-LIMIT ( tag -- u )  TAG>VOL VOL-BLOCKS ;
 \ ==== loader

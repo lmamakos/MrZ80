@@ -33,11 +33,12 @@ VAR VOL-S   VAR VOL-U            \ the current volume
 : UNIT? ( u -- )              \ must be a registered unit
   DUP #UNITS U< IF U# U-KIND @ IF EXIT THEN ELSE DROP THEN
   ." NO SUCH UNIT" CR LD-ERROR ;
-: VOL-BLOCKS ( s u -- n )     \ blocks in a volume
-  U# DUP U-KIND @ 1 = IF NIP U-PSIZE 2@ 2 UM/MOD NIP EXIT THEN
-  DROP 0< IF 1024 ELSE 8192 THEN ;
 
 \ ==== blocks: from a block to a sector
+: VOL-BLOCKS ( s u -- n )     \ blocks in a volume, 0: not there
+  U# DUP U-KIND @ 1 = IF NIP U-PSIZE 2@ 2 UM/MOD NIP EXIT THEN
+  OVER 0< IF NIP U-PSIZE 2@ OR IF 1024 ELSE 0 THEN EXIT THEN
+  U-SLICES @ 0 MAX < IF 8192 ELSE 0 THEN ;
 : VOL-LBA ( blk s u -- ud )   \ first sector of the block
   U# >R  SWAP 2* 0 ROT
   R@ U-KIND @ 2 =  OVER 0< 0= AND
@@ -94,8 +95,11 @@ VAR F-BLK  VAR F-TAG
 : (BLOCK) ( blk tag -- rec )
   2DUP B-FIND ?DUP IF NIP NIP ELSE B-CLAIM DUP 0 B-XFER THEN
   DUP B-LAST ! ;
+: VOL-HERE ( -- n )           \ the current volume's blocks
+  VOL-S @ VOL-U @ VOL-BLOCKS DUP IF EXIT THEN
+  ." NO SUCH VOLUME" CR LD-ERROR ;   \ MOUNT did not find it
 : VOL-CHECK ( n -- )          \ n must be a block of the volume
-  VOL-S @ VOL-U @ VOL-BLOCKS U< IF EXIT THEN
+  VOL-HERE U< IF EXIT THEN
   ." BLOCK OUTSIDE VOLUME" CR LD-ERROR ;
 
 \ ==== blocks: the standard words

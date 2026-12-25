@@ -5643,6 +5643,20 @@ Tests: `forth/storage/test/init_check.py` (new), `check.py`, `lib_check.py`,
 `forth/romwbw/wbw_check.py`, `sim/ssp/loader_test.py`, p1a smoke parts O to Q. Not yet run on the
 board. The core is unchanged; the kernels, `forth.ram`, `mrz80-ssp.mrz` and the RomWBW ROMs are new.
 
+## CamelFORTH: no blocks on a disk that is not mounted (2026-12-25)
+
+With the current volume on a disk, mounting another image and typing `1 MOUNT` left that
+volume selected even if `MOUNT` found no Forth partition. The unit's first sector was then 0,
+so `BUFFER ... UPDATE FLUSH` wrote into the new disk: on a RomWBW image, into its CP/M
+partition. `VOL-BLOCKS` is now 0 for a volume that is not there, and `BLOCK`, `BUFFER` and
+the loader say `NO SUCH VOLUME`. A disk that is exchanged without a `MOUNT` is still not
+noticed, and `MOUNT` writes pending changes before it reads the disk; the guides give the
+safe order. `doc/FORTH-STORAGE.md` also describes every unit, slice and volume word in one place.
+
+Tests: `forth/storage/test/check.py` (new lines in the shared scenario, and an image that is
+exchanged), `init_check.py`, `lib_check.py`, `forth/romwbw/wbw_check.py`. Not yet run on the
+board. `forth.ram`, `FORTH.LIB` and the RomWBW ROMs are new; the kernels are unchanged.
+
 ## Output latches at $F8 to $FE (2026-12-25)
 
 Asked for by the owner: seven more output latches like the one at `$FF`, and all eight at the end

@@ -24,7 +24,7 @@ DECIMAL
   DROP >R CATCH ?DUP IF R> EXECUTE THROW THEN R> DROP ;
 \ @include blocks.fth
 \ ==== storage: Camel port, the loader's source is a volume
-: LD-SOURCE ( -- tag )  VOL-TAG ;
+: LD-SOURCE ( -- tag )  VOL-HERE DROP VOL-TAG ;
 : LD-BLOCK ( n tag -- addr )  (BLOCK) B-DATA ;
 : LD-LIMIT ( tag -- u )  TAG>VOL VOL-BLOCKS ;
 \ @include loader.fth

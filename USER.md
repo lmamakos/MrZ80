@@ -836,6 +836,10 @@ can also carry RomWBW and CP/M. The partition is divided into **slices** of
 0 0 VOLUME           \ back to the RAM disk
 ```
 
+Before you mount another image in the OSD, or change the card, type `FLUSH` and
+`0 0 VOLUME`; afterwards type `1 MOUNT` (or `2 MOUNT` for the card). Forth can't tell
+that the disk was changed, and could otherwise write to the wrong place on the new one.
+
 To set up a disk: `2 1 MKPART` adds a 2-slice Forth partition to unit 1 in
 free space after its existing partitions, and `1 FORMAT` prepares it. A disk
 with no partition table at all must first be given one with `1 NEWMBR`; this

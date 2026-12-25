@@ -514,7 +514,7 @@ monitor. [`FORTH-STORAGE.md`](FORTH-STORAGE.md) explains units, volumes and disk
 | `VOLUME` | `s u --` | Use slice s of unit u (`META`, -1: the metadata area; 0 on a fixed unit) |
 | `VOL.` | `--` | Show the current volume |
 | `.UNITS` | `--` | Show each unit: its name, and its blocks or slices |
-| `MOUNT` | `u --` | Read unit u's partition table and header |
+| `MOUNT` | `u --` | Write changed blocks, then read unit u's partition table and header. The current volume stays the same; if it is no longer there, `BLOCK`, `LOAD` and the rest say `NO SUCH VOLUME` |
 | `UNIT!` | `rd wr sz kind u --` | Register a unit (kind 1 fixed, 2 MBR disk) |
 | `BLK-INIT` | `--` | Register the platform's units, use unit 0 |
 

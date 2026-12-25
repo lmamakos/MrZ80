@@ -9,12 +9,14 @@ Builds a disk image with tools/forthdisk.py, then runs scenario.fth:
     mecrisp-port.fs, the same image preloaded into guest RAM).
 The two transcripts must agree line for line, and forthdisk.py must read
 back what the Z-80 wrote to the SD card file.  Then CamelFORTH writes to
-sectors that fail, which must be reported.
+sectors that fail, which must be reported, and has its image replaced by
+one without a Forth partition, which it must not change.
 Needs: pip install --user z80; make -C forth/blocks; make -C ssp/fw qemu.
 Exit status 1 on any difference.  -v prints both transcripts.
 """
 import os
 import re
+import struct
 import sys
 import tempfile
 
@@ -22,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '../../..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import forthdisk                                  # noqa: E402
-from z80sim import Z80Forth, build_kernel          # noqa: E402
+from z80sim import BlockDev, Z80Forth, build_kernel          # noqa: E402
 from qforth import QForth                          # noqa: E402
 
 D1_SECTORS = 61440           # sizes match mecrisp-port.fs
@@ -150,6 +152,37 @@ def check_wrfail(img, sd):
     return bad
 
 
+def check_swap(img, other):
+    """Another image is mounted while a slice of the first is the current volume."""
+    mbr = bytearray(512)
+    mbr[446 + 4] = 0x2E
+    mbr[446 + 8:446 + 16] = struct.pack('<II', 2048, 57344)
+    mbr[510:] = b'\x55\xaa'
+    with open(other, 'wb') as f:
+        f.write(mbr + b'\xe5' * (D1_SECTORS * 512 - 512))
+    before = open(other, 'rb').read()
+    f = Z80Forth(build_kernel(), blk=os.path.join(ROOT, 'forth/blocks/forth.blk'), img=img)
+    bad = []
+
+    def expect(line, want):
+        text, ok = f.send(line, limit=20000)
+        if not ok or normal(text, line) != want:
+            bad.append('%s: %r' % (line, text))
+    expect('INIT', 'LOADING.. DONE')
+    expect('1 1 VOLUME 5 BLOCK DROP', '')
+    f.img = BlockDev(other)
+    expect('1 MOUNT', 'NO FORTH PARTITION')
+    for line in ('5 BUFFER 1024 BLANK UPDATE FLUSH', '5 BLOCK 1024 BLANK UPDATE FLUSH',
+                 '0 1 VOLUME', '0 LOAD', '0 LOADT', '0 LISTT'):
+        expect(line, 'NO SUCH VOLUME')
+    expect('FLUSH 0 0 VOLUME 3 BLOCK DROP VOL.', 'SLICE 0 UNIT 0')
+    if open(other, 'rb').read() != before:
+        bad.append('the image without a Forth partition was written to')
+    f.img = BlockDev(img)
+    expect('1 MOUNT 2 1 VOLUME 0 BLOCK 9 TYPE', '( BLOCK 0')
+    return bad
+
+
 def main():
     tmp = tempfile.mkdtemp()
     img, sd = os.path.join(tmp, 'd1.img'), os.path.join(tmp, 'd2.img')
@@ -166,6 +199,7 @@ def main():
             print('%s %s\n    camel:   %s\n    mecrisp: %s' % ('  ' if same else '!!', l, camel[i], mec[i]))
         fails += not same
     bad = check_sd(sd) + check_wrfail(img, sd)
+    bad += check_swap(img, os.path.join(tmp, 'cpm.img'))
     for b in bad:
         print('!! disk: %s' % b)
     print('storage: %d lines, %d differ; SD card file %s' %

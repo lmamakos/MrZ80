@@ -13,7 +13,8 @@ to know how to start the core and use its on-screen display (OSD), both covered 
   [A first session](#a-first-session)
 - How storage works:
   [Blocks](#blocks) ·
-  [Units, slices and volumes](#units-slices-and-volumes) ·
+  [Units, slices and volumes](#units-slices-and-volumes)
+  ([all their words](#the-words-at-a-glance)) ·
   [Two ways to lay out source](#two-ways-to-lay-out-source)
 - [Getting files to the right place](#getting-files-to-the-right-place)
 - Common jobs:
@@ -150,60 +151,155 @@ The SSP monitor has `BLOCK`, but can't write: there is no `UPDATE` or `FLUSH`.
 
 ## Units, slices and volumes
 
-The machine has several storage devices, so a block number alone isn't enough. Forth
-needs to know *which* device.
+This section explains the three terms, and then goes through every word that works with
+them. It is about CamelFORTH; the SSP monitor has none of this, as it reads one file that
+you pick in the OSD.
+
+### How they fit together
+
+A block number alone doesn't say where a block is, because the machine has several storage
+devices and each has a block 0. The full address of a block has three parts:
+
+- The **unit** is the device: the RAM disk, the disk image, or the SD card.
+- The **slice** is a part of that device, 8 MB long. A large device has many.
+- The **block** is 1024 bytes in that slice. Every slice has blocks 0 to 8191.
+
+```
+ UNIT                SLICE              BLOCKS
+
+ 0  RAM DISK    ───  0            ───   0 to 8191
+
+ 1  CARD IMAGE  ─┬─  0  WORK      ───   0 to 8191
+                 ├─  1  TOOLS     ───   0 to 8191   ◄─ the current volume here is
+                 └─  2            ───   0 to 8191      slice 1 of unit 1
+
+ 2  SD CARD     ─┬─  0            ───   0 to 8191
+                 └─  ...
+```
+
+You don't give all three each time. You choose a unit and a slice once, and from then on
+only give block numbers. The slice you have chosen is the **current volume**. So a volume
+isn't a fourth part of the address. The word just means "one slice of one unit", and
+`VOLUME` is the word that chooses it.
+
+Every word in this section follows from that. What a word acts on depends on the number you
+give it:
+
+| The word takes | It acts on | Example |
+|---|---|---|
+| a **block** number | that block of the current volume | `5 LIST` |
+| a **slice** number | that slice of the unit that the current volume is on | `2 LABEL@` |
+| a **unit** number | that unit, whatever the current volume is | `1 MOUNT` |
+| a **slice** and a **unit** number | that slice of that unit | `1 1 VOLUME` |
+
+Before Forth can use a disk, it has to **mount** it: read from the disk how many slices it
+has and where they are. That happens by itself the first time you go to a disk. You only
+have to do it yourself after changing the image or the card.
+
+> **RomWBW also has slices of 8 MB, but they are not these.** RomWBW's slices hold CP/M
+> drives and Forth's slices hold Forth blocks. They are in different parts of the disk,
+> and both count from 0.
 
 ### The units
 
-A **unit** is a storage device. Each has a fixed number:
+The unit numbers are fixed, but depend on how you started Forth:
 
 | Unit | Standalone | From RomWBW | Under CP/M |
 |:---:|---|---|---|
-| **0** | the RAM disk, holding the block library | the library in the ROM (text, read only) | the block file |
-| **1** | the disk image you mounted in the OSD | the disk image you mounted in the OSD | – |
-| **2** | the SD card in the I/O board's socket | the SD card in the I/O board's socket | – |
-| **3** | – | the RAM disk | – |
+| **0** | `RAM DISK`, holding the block library | `ROM LIBRARY` (text, read only) | `BLOCK FILE` |
+| **1** | `CARD IMAGE` | `CARD IMAGE` | – |
+| **2** | `SD CARD` | `SD CARD` | – |
+| **3** | – | `RAM DISK` | – |
 
-The SSP monitor has no units. It reads the file you picked in the OSD.
+Those are the names that `.UNITS` prints. This is what each one is:
 
-You don't have to remember the table: `.UNITS` prints the one for the Forth you are in.
-This is what each device really is:
+| Name | What it is | Slices | Are changes kept? |
+|---|---|---|---|
+| `RAM DISK` | 8 MB of the machine's memory. The OSD item **8MB Disk Image** fills it from a file, normally `forth.ram` | one, slice 0 | only until power-off |
+| `CARD IMAGE` | one file on the MiSTer, such as `forth.img`, that acts as a disk. You choose it with the OSD item **SD card image** | as many as it was made with; the `forth.img` supplied has one | yes, in that file |
+| `SD CARD` | a real card, in the socket on the I/O board. This is *not* the card the MiSTer itself starts from | as many as it was prepared with | yes |
+| `ROM LIBRARY` | the tools built into the RomWBW ROM | one, slice 0 | it can't be changed |
+| `BLOCK FILE` | an ordinary CP/M file, which you name when you start Forth. It has as many blocks as the file is long | one, slice 0 | yes, in that file |
 
-| Name in `.UNITS` | What it is | Are changes kept? |
-|---|---|---|
-| `RAM DISK` | 8 MB of the machine's memory. The OSD item **8MB Disk Image** fills it from a file, normally `forth.ram` | only until power-off |
-| `CARD IMAGE` | one file on the MiSTer, such as `forth.img`, that acts as a disk. You choose it with the OSD item **SD card image** | yes, in that file |
-| `SD CARD` | a real card, in the socket on the I/O board. This is *not* the card the MiSTer itself starts from | yes |
-| `ROM LIBRARY` | the tools built into the RomWBW ROM | it can't be changed |
-| `BLOCK FILE` | an ordinary CP/M file, which you name when you start Forth | yes, in that file |
+This guide calls `CARD IMAGE` and `SD CARD` **disks**. Only they have a partition table,
+labels and more than one slice.
 
 > **The OSD names are easy to mix up.** "SD card image" is a *file* that plays the part of
 > a card: unit 1. "8MB Disk Image" is what fills the RAM disk: unit 0 standalone, or 3
 > from RomWBW.
 
-### Slices
+### The words at a glance
 
-Units 1 and 2 can be very large, so they are divided into **slices** of 8 MB. Each slice
-has 8192 blocks, numbered from 0 to 8191, and slices are numbered from 0 as well. The
-other units aren't divided; they count as a single slice, number 0.
+| You want to | Type | Works on |
+|---|---|---|
+| **[Look around](#looking-around)** | | |
+| see all units | `.UNITS` | all |
+| see where you are | `VOL.` | all |
+| see the slices of the disk you are on | `.SLICES` | disks |
+| **[Move](#choosing-the-current-volume)** | | |
+| go to a slice of a unit | `slice unit VOLUME` | all |
+| read a disk again after changing it | `unit MOUNT` | all |
+| **[Use blocks](#using-blocks-on-the-current-volume)** | | |
+| show, compile or change a block | `block LIST` and others | the current volume |
+| **[Name slices](#naming-slices)** | | |
+| set or get a slice's label | `S" NAME" slice LABEL!`, `slice LABEL@` | the disk you are on |
+| set or get a slice's version number | `number 0 slice GEN!`, `slice GEN@` | the disk you are on |
+| get the number of slices | `SLICES` | the unit you are on |
+| **[Prepare a disk](#words-that-prepare-a-disk)** | | |
+| see the partition table | `unit .PARTS` | disks |
+| see how big a disk is | `IMGSIZE .UD`, `SDSIZE .UD` | unit 1, unit 2 |
+| write an empty partition table | `unit NEWMBR` | disks |
+| make room for slices | `slices unit MKPART` | disks |
+| write an empty list of slices | `unit FORMAT`, `unit REFORMAT` | disks |
 
-### The current volume
+The examples below were made standalone, with an image of three slices as unit 1. The
+`forth.img` supplied has only slice 0. To follow along, make this one **on your PC**, copy
+it to the MiSTer, and pick it with **SD card image**:
 
-A **volume** is one slice of one unit, and one volume at a time is the *current* one.
-`LIST`, `LOAD`, `BLOCK`, the editor and everything else that takes a block number work on
-it. `VOLUME` chooses it, with the **slice first and the unit second**:
-
-```forth
-VOL.               \ which one am I on?   prints SLICE 0 UNIT 0
-1 1 VOLUME         \ go to slice 1 of unit 1
-5 LIST             \ show block 5 there
-0 0 VOLUME         \ go back to slice 0 of unit 0
-5 LIST             \ also block 5, but a different one
+```sh
+python3 forthdisk.py create my.img --slices 3
+python3 forthdisk.py label my.img 0 WORK
+python3 forthdisk.py label my.img 1 TOOLS
 ```
 
-The first time you choose a slice of a disk, Forth reads what is on that disk. This is
-called **mounting** it. Afterwards `.UNITS` shows how many slices it has, and `.SLICES`
-lists the slices of the disk you are on:
+### Looking around
+
+These words only show something. They never change where you are.
+
+#### `.UNITS` `( -- )`
+
+Lists the units of the Forth you are in, with the number, the name and the size of each:
+
+```forth
+.UNITS
+0 RAM DISK     8192 BLOCKS
+1 CARD IMAGE   NOT MOUNTED
+2 SD CARD      NOT MOUNTED
+```
+
+It reports what Forth knows already, and doesn't look at the disks:
+
+| It says | Meaning |
+|---|---|
+| `8192 BLOCKS` | not a disk: one slice with that many blocks |
+| `NOT MOUNTED` | a disk that Forth hasn't read yet. `VOLUME` or `MOUNT` will read it |
+| `3 SLICES` | a mounted disk; you can go to slices 0 to 2 |
+| `0 SLICES` | Forth tried to read the disk and found nothing it can use. `MOUNT` tries again, and says what is wrong |
+
+#### `VOL.` `( -- )`
+
+Shows the current volume. After a start it is slice 0 of unit 0:
+
+```forth
+VOL.
+SLICE 0 UNIT 0
+```
+
+#### `.SLICES` `( -- )`
+
+Lists the slices of the disk that the current volume is on, each with its number, its label
+and its `GEN` number. It takes no unit number, so go to the disk first. Any slice of it will
+do:
 
 ```forth
 0 1 VOLUME
@@ -213,15 +309,208 @@ lists the slices of the disk you are on:
 2                  GEN 0
 ```
 
-The names are **labels**, there for you to read; you always choose a slice by its number.
-`GEN` is a counter that you can use as a version number. Nothing else uses it.
+On a unit that isn't a disk it says `VOLUME IS NOT ON A DISK: SEE VOLUME`.
 
-Changing volume is safe at any time. A changed block remembers where it belongs, and
-`FLUSH` writes it there.
+### Choosing the current volume
 
-> **RomWBW also has slices of 8 MB, but they are not these.** RomWBW's slices hold CP/M
-> drives and Forth's slices hold Forth blocks. They are in different parts of the disk,
-> and both count from 0.
+#### `VOLUME` `( slice unit -- )`
+
+Makes that slice of that unit the current volume. **The slice comes first, then the unit:**
+
+```forth
+1 1 VOLUME         \ go to slice 1 of unit 1
+VOL.
+SLICE 1 UNIT 1
+0 0 VOLUME         \ go back to slice 0 of unit 0
+```
+
+- It mounts the disk if `.UNITS` says `NOT MOUNTED`.
+- You can change volume at any time, even with changes that haven't been written. A changed
+  block remembers where it belongs, and `FLUSH` writes it there.
+- If it can't do what you ask, it prints a message and **you stay where you were**.
+  `NO SUCH UNIT` means the second number is wrong. `NO SUCH VOLUME` means the unit has no
+  such slice, or the disk couldn't be mounted.
+
+#### `MOUNT` `( unit -- )`
+
+Reads a disk's partition table and its number of slices, again if that was done before.
+First it writes all changed blocks, as `FLUSH` does.
+
+```forth
+1 MOUNT
+```
+
+- You need it after you change the image or the card, and to try again when `.UNITS` says
+  `0 SLICES`. Otherwise `VOLUME` does it for you.
+- **It doesn't move you.** To use the disk, follow it with `VOLUME`.
+- If all is well it prints nothing. Otherwise it says why:
+  [When something goes wrong](#when-something-goes-wrong) explains the messages.
+
+#### Changing the image or the card
+
+> **Leave the disk before you change it.** Forth can't tell that you picked another image
+> or put in another card. Until you type `MOUNT`, it goes on using the old disk's layout, and
+> what you write can **damage the new disk**. That includes changes you made before: `MOUNT`
+> itself writes them first, to the disk that is there now. So `FLUSH` *before* you change it.
+
+The safe order, here for unit 1:
+
+```forth
+FLUSH              \ write your changes to the old disk
+0 0 VOLUME         \ leave it
+                   \ now pick the other image in the OSD
+1 MOUNT            \ read the new disk
+0 1 VOLUME         \ go to it
+```
+
+If `1 MOUNT` prints an error, Forth found no slices that it can use on the new disk. It then
+refuses to read or write blocks there, with `NO SUCH VOLUME`, until a `MOUNT` succeeds.
+
+### Using blocks on the current volume
+
+These words take a block number, and always mean a block of the current volume. The same
+number is a different block after `VOLUME`:
+
+```forth
+1 1 VOLUME
+5 LIST             \ block 5 of slice 1 of unit 1
+0 0 VOLUME
+5 LIST             \ block 5 of slice 0 of unit 0
+```
+
+| Words | What they do | Explained in |
+|---|---|---|
+| `LIST` `LOAD` `THRU` | show or compile classic blocks | [Classic blocks](#classic-blocks) |
+| `LISTT` `LOADT` | show or compile text | [Text](#text) |
+| `EDIT` | edit a classic block | [Write code on the machine](#write-code-on-the-machine) |
+| `BLOCK` `BUFFER` | get a block's bytes in memory | [Blocks](#blocks) |
+
+A number that is too high gives `BLOCK OUTSIDE VOLUME`. Two groups of words are different:
+
+- **`FLUSH` and `EMPTY-BUFFERS` act on every volume.** `FLUSH` writes all changed blocks,
+  each to the volume it came from. You don't have to go back there first.
+- **`screen`, `see` and the other tools, and `LIB-THRU`, always load from the library** on
+  unit 0. Afterwards you are on the volume you were on before.
+
+### Naming slices
+
+Every slice of a disk has a label, for you to read, and a number called `GEN`, which you can
+use to keep count of versions. Both are optional. Forth itself uses neither, so you can't go
+to a slice by its label.
+
+These words take a slice number and act on **the disk that the current volume is on**. It
+needn't be the slice you are on. On a unit that isn't a disk, or with a number that is too
+high, they say `NO SUCH SLICE`.
+
+#### `LABEL!` `( addr len slice -- )`
+
+Sets a label, of up to 16 characters. `S" ..."` supplies the text, which is the `addr len`
+part:
+
+```forth
+0 1 VOLUME               \ any slice of unit 1
+S" GAMES" 2 LABEL!       \ name slice 2
+FLUSH                    \ write it to the disk
+```
+
+#### `GEN!` `( number 0 slice -- )`
+
+Sets the `GEN` number. It is stored as a number of double size, so it is given in two parts.
+The second part is 0 for any number up to 65535:
+
+```forth
+5 0 2 GEN!               \ set slice 2's number to 5
+FLUSH
+.SLICES
+0 WORK             GEN 0
+1 TOOLS            GEN 0
+2 GAMES            GEN 5
+```
+
+#### `LABEL@` `( slice -- addr len )` and `GEN@` `( slice -- number 0 )`
+
+Get them back, for use in a program. `TYPE` prints a text and `.UD` a number of double size:
+
+```forth
+2 LABEL@ TYPE
+GAMES
+2 GEN@ .UD
+5
+```
+
+#### `SLICES` `( -- n )`
+
+Leaves the number of slices of the unit that the current volume is on:
+
+```forth
+SLICES .
+3
+```
+
+### Words that prepare a disk
+
+You need these once for each new disk, to make a **partition** on it, which is the part of
+the disk that Forth's slices are in. [Preparing a disk](#preparing-a-disk) shows the layout
+and the whole job step by step. They take a unit number, and none of them moves you.
+
+#### `.PARTS` `( unit -- )`
+
+Shows the partition table, one line for each of its four entries: number, type, first sector
+and length in sectors. A sector is 512 bytes, so 2048 sectors are 1 MB. It changes nothing.
+This is the image from above:
+
+```forth
+1 .PARTS
+0 2F 2048 51200
+1 0 0 0
+2 0 0 0
+3 0 0 0
+```
+
+The type is `2F` for Forth, `2E` for RomWBW, `C` for a FAT partition and `0` for a free
+entry. `NO MBR` means there is no partition table.
+
+#### `IMGSIZE` `( -- ud )` and `SDSIZE` `( -- ud )`
+
+Leave the size of the mounted image (unit 1) and of the SD card (unit 2), in sectors. Print
+it with `.UD`; 0 means there is no disk, or that its size isn't known:
+
+```forth
+IMGSIZE .UD
+53248
+```
+
+#### `NEWMBR` `( unit -- )`
+
+Writes an empty partition table on a disk that has none. **If the disk does hold something,
+it may no longer be readable afterwards**, so use it only on a disk that you know is empty. If
+there is a table already it refuses, with `DISK HAS AN MBR`.
+
+#### `MKPART` `( slices unit -- )`
+
+Adds a Forth partition with room for that many slices. **The number of slices comes first,
+then the unit.** `4 2 MKPART` makes four slices on unit 2, which takes 33 MB: 8 MB for each
+and 1 MB for the list. It uses only free space, and leaves the other partitions alone.
+Afterwards the unit is `NOT MOUNTED`, and needs `FORMAT` before you can use it.
+
+It refuses if there isn't enough space (`NO ROOM`), if there is no partition table
+(`NO MBR: SEE NEWMBR`), or if the disk has a Forth partition already
+(`FORTH PARTITION EXISTS`). Forth can't make a partition larger.
+
+#### `FORMAT` `( unit -- )` and `REFORMAT` `( unit -- )`
+
+`FORMAT` writes an empty list of slices in the new partition, and mounts it. On a partition
+that has a list it refuses, with `ALREADY FORMATTED`. `REFORMAT` replaces the list: the
+labels and `GEN` numbers are lost, but the blocks stay as they are.
+
+So a card with free space and a partition table takes three commands, plus one to go there:
+
+```forth
+2 .PARTS           \ look first
+4 2 MKPART         \ four slices on unit 2
+2 FORMAT           \ an empty list of slices
+0 2 VOLUME         \ go to slice 0
+```
 
 ## Two ways to lay out source
 
@@ -355,8 +644,8 @@ into the card's `games/MrZ80` folder. Eject the card properly before you take it
 
 > **Don't change a disk image while the MrZ80 is using it.** First type `FLUSH` in Forth,
 > so that everything you wrote is in the file. Copy the image to your PC, change it, and
-> copy it back. Then pick it again in the OSD and type `1 MOUNT`, so that Forth reads the
-> disk afresh.
+> copy it back. Then follow [Changing the image or the card](#changing-the-image-or-the-card),
+> so that Forth reads the disk afresh.
 
 ### Writing to the card in the I/O board's socket
 
@@ -402,7 +691,8 @@ scp forth.img root@mister:/media/fat/games/MrZ80/
 ```
 
 **3. In the OSD**, choose **SD card image** and pick `forth.img`, or start the launcher
-again.
+again. If Forth is running and you are on unit 1, type `0 0 VOLUME` first
+([why](#changing-the-image-or-the-card)).
 
 **4. In Forth:**
 
@@ -605,7 +895,7 @@ You can do that while Forth is running.
 
 **1. In the OSD**, choose **SD card image** and pick `forth.img`.
 
-**2. In Forth:**
+**2. In Forth**, from unit 0, where you are after a start:
 
 ```forth
 1 MOUNT            \ read the disk that is mounted now
@@ -613,8 +903,9 @@ You can do that while Forth is running.
 .SLICES            \ see what it has
 ```
 
-**3.** When you have finished, type `FLUSH`. Then mount the RomWBW image again in the OSD
-before you type `bye` and go back to CP/M.
+**3.** When you have finished, type `FLUSH` and `0 0 VOLUME`, so that Forth can't write to
+the RomWBW disk by mistake. Then mount the RomWBW image again in the OSD, before you type
+`bye` and go back to CP/M.
 
 ### Copy a block from the RAM disk to your disk
 
@@ -805,10 +1096,10 @@ of a plain file:
 python3 mkforthlib.py -o tools.img --image greet.fth dos.fth
 ```
 
-Copy `tools.img` to the MiSTer and pick it with **SD card image**. In Forth, `1 MOUNT`,
-`0 1 VOLUME`, `0 LISTT`. It takes the place of `forth.img`, because only one image can be
-mounted. If `tools.img` already exists the script stops, as you may have written something
-on it; add `--force` to replace it.
+Copy `tools.img` to the MiSTer. In Forth, type `FLUSH` and `0 0 VOLUME`, and pick the image
+with **SD card image**. Then type `1 MOUNT`, `0 1 VOLUME`, `0 LISTT`. It takes the place of
+`forth.img`, because only one image can be mounted. If `tools.img` already exists the script
+stops, as you may have written something on it; add `--force` to replace it.
 
 **CamelFORTH, on a slice of the disk you work on.** Then the library and your own blocks
 are there together. You need a disk with a slice to spare, and the `forth.img` supplied
@@ -925,19 +1216,10 @@ Then add the Forth partition:
 0 2 VOLUME         \ ready: go to slice 0
 ```
 
-`MKPART ( slices unit -- )` uses free space only and leaves the other partitions alone. It
-says `NO ROOM` if the slices don't fit. To see how big the card is, type `SDSIZE .UD`; for
-the mounted image it is `IMGSIZE .UD`. The answer is in sectors, and 2048 sectors are 1 MB.
-If it is 0, the size isn't known and `MKPART` can't check it for you.
-
-To name a slice, go to any slice of that disk and give the name and the slice's number:
-
-```forth
-0 2 VOLUME
-S" MY-GAMES" 2 LABEL!      \ name slice 2; up to 16 characters
-FLUSH
-.SLICES
-```
+`MKPART` says `NO ROOM` if the slices don't fit. `SDSIZE .UD` shows how big the card is, in
+sectors; if it says 0, the size isn't known and `MKPART` can't check it for you. Each of
+these words is described under [Words that prepare a disk](#words-that-prepare-a-disk), and
+[Naming slices](#naming-slices) shows how to give the slices labels.
 
 ### Prepare a card on a PC
 
@@ -1004,7 +1286,8 @@ row 2.
 | Message | Meaning | What to do |
 |------|------|------|
 | `NO SUCH UNIT` | there is no unit with that number | `.UNITS` shows them. The slice comes first, then the unit |
-| `NO SUCH VOLUME` | that unit has no slice with that number, or it couldn't be mounted | `.UNITS`; if the disk shows `0 SLICES`, type `1 MOUNT` or `2 MOUNT` to see why |
+| `NO SUCH VOLUME` | that unit has no slice with that number, or it couldn't be mounted. A word that takes a block number says it when that is so of the current volume | `.UNITS`; if the disk shows `0 SLICES`, type `1 MOUNT` or `2 MOUNT` to see why |
+| `NO SUCH SLICE` | a label or `GEN` word was given a slice that the current disk doesn't have, or you aren't on a disk | `VOL.`, then go to the disk with `VOLUME` |
 | `DISK READ FAILED` | no image is mounted, or no card is in the socket | mount the image, or check the card. A card you have just put in needs a moment |
 | `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the disk didn't take the data: nothing mounted, a read-only file, the library in the RomWBW ROM, or a card that is failing | the changed block is still in memory, so solve the problem and `FLUSH` again. To give up the change instead, `EMPTY-BUFFERS` |
 | `NO MBR` | the disk has no partition table | [Preparing a disk](#preparing-a-disk) |
@@ -1017,9 +1300,9 @@ row 2.
 
 ## Reference: Forth words
 
-`u` is a unit number, `s` a slice number and `n` a block number. *Disk* means units 1 and 2
-of CamelFORTH, standalone or from RomWBW. [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) lists
-every word.
+These are the words for blocks and source; `n` is a block number. The words for units, slices
+and volumes have a table of their own: [The words at a glance](#the-words-at-a-glance).
+[`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) lists every word.
 
 | Word | Takes and leaves | What it does | Where |
 |------|---|---|---|
@@ -1031,17 +1314,6 @@ every word.
 | `BLOCK` | `( n -- addr )` | reads block n and leaves its address | all |
 | `BUFFER` | `( n -- addr )` | the same without reading it | CamelFORTH |
 | `UPDATE` `FLUSH` `EMPTY-BUFFERS` | `( -- )` | marks a change, writes all changes, forgets them | CamelFORTH |
-| `.UNITS` | `( -- )` | lists the units | CamelFORTH |
-| `VOLUME` | `( s u -- )` | goes to slice s of unit u | CamelFORTH |
-| `VOL.` | `( -- )` | shows where you are | CamelFORTH |
-| `MOUNT` | `( u -- )` | writes any changes, then reads the disk's partition table and slices again | CamelFORTH |
-| `.SLICES` | `( -- )` | lists the slices of the disk you are on | disks |
-| `LABEL!` | `( addr len s -- )` | names slice s of the disk you are on; then `FLUSH` | disks |
-| `GEN!` | `( ud s -- )` | sets slice s's `GEN` number, a double number such as `5 0`; then `FLUSH` | disks |
-| `.PARTS` | `( u -- )` | shows the partition table | disks |
-| `NEWMBR` | `( u -- )` | writes an empty partition table, if there is none | disks |
-| `MKPART` | `( slices u -- )` | adds a Forth partition | disks |
-| `FORMAT` `REFORMAT` | `( u -- )` | prepares that partition; `REFORMAT` even if that was done before | disks |
 | `file-info` | `( -- )` | shows the size of the source file | SSP monitor |
 
 ## Reference: forthdisk.py

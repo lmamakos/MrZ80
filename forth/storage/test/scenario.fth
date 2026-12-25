@@ -57,3 +57,21 @@ T-LBL 1 2 VOLUME 1 LABEL!  12345 0 1 GEN!  5 1 SFLAGS!
 2 MOUNT 1 2 VOLUME 1 BLOCK C@ .
 2 REFORMAT .SLICES
 DEPTH .
+\ The partition of the current volume goes away: no block can be used
+\ until the disk is mounted again.  MKPART puts the entry back.
+VOL.
+0 0 2 SEC@  0 0 PENT 4 + C!  0 0 2 SEC!
+2 MOUNT
+VOL.
+5 BLOCK
+5 BUFFER
+0 LOAD
+0 LOADT
+0 LABEL@
+0 2 VOLUME
+-1 2 VOLUME
+2 2 MKPART
+5 BUFFER
+2 MOUNT
+1 BLOCK C@ .
+DEPTH .
