@@ -33,12 +33,13 @@ rebuilt around two deliberate goals:
 Around those two goals sits a complete, practical microcomputer: 128 MB of
 SDRAM, an 80×25 color VT220-class terminal, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
-millisecond-resolution counters, a programmable interval timer and interrupt
+millisecond-resolution counters, hardware performance counters that show where a
+program's time goes, a programmable interval timer and interrupt
 source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler colour graphics
 page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
 running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
-none of this comes close to filling the chip: it occupies about 56 % of the
+none of this comes close to filling the chip: it occupies about 59 % of the
 FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -91,7 +92,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
 | `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. |
 
-Three details programmers will care about:
+Four details programmers will care about:
 
 * **Two independent block devices.** The physical SD socket and the mounted
   image can both be in service at once — two "drives" of genuinely different
@@ -102,6 +103,14 @@ Three details programmers will care about:
   independent snapshot channels. Write to any port of a channel to latch it,
   read the four bytes back little-endian, idempotently; elapsed time is
   `end − start` mod 2³². The µs counter rolls after ~71.6 minutes, plenty.
+* **A profiler built into the hardware.** A timer says how long your code took;
+  the twelve counters at `$D9` say why. They count cache hits and misses, T-states,
+  wait states, instructions, I/O operations and interrupts, all the time and at no
+  cost to the program. One `OUT` copies all twelve at the same instant and one `INIR`
+  reads them, so you subtract two readings to measure what lies between. They are 64
+  bits wide, so they will not roll over in your lifetime, and a CPU reset leaves them
+  alone. Forth has words for them (§5), and the SSP can measure a program that knows
+  nothing about them (§6).
 * **Color on the console.** The video terminal is an ANSI device: escape
   sequences for SGR color, cursor addressing and erasure, so CP/M software can
   be as vivid (or as WordStar-shaped) as you like. And because the terminal
@@ -196,6 +205,14 @@ serial port is unit 0, the screen and keyboard unit 1, and a key pressed on
 either at the boot loader prompt takes the console there. The arrow, Home/End,
 Page and function keys send the usual VT100/xterm sequences.
 
+**When it scrolled past too fast.** The terminal keeps the last 48 lines that left the
+top of the screen (8 at 132 columns). **Shift-Page Up** and **Shift-Page Down** move
+through them half a screen at a time, **Shift-Up** and **Shift-Down** line by line. The
+title line says how far back you are, the program carries on meanwhile, and any other
+key returns to the live screen. It works under every operating system, because the
+terminal does it and the software never knows. The SSP monitor's screen (§6) keeps 48
+lines of its own.
+
 ### Booting
 
 The boot path is short: the core loads, the Boot Rom Image streams in (the one it
@@ -235,6 +252,14 @@ What the LED string can show, straight out of the shipped core:
 * CPU **control signals**: `/WR` `/RD` `/INT` `/NMI` `/M1` `/HALT` `/BUSRQ`…
 * A legacy **8-bit output latch** at port `$FF`, because an IMSAI panel isn't
   complete without a byte you drive yourself.
+* The **memory cache**: read hits, read misses, write hits and write misses.
+
+**Watch the cache work.** Those four cache signals need no LED strip: they are also
+on the screen, among the 16 indicators in the title line, just left of the byte at
+`$FF`. Every event lights its lamp for the same 100 ns, so the brightness of the four
+shows their true proportions. A tight loop is nearly all read hits; a program that
+wanders through memory makes the miss lamp glow. At 10 MHz the cache is off, and so
+are they.
 
 **Choose the kind of lamp.** How a signal's activity turns into light is
 selectable, from software (port `$A4`) or live from the OSD item **Front Panel
@@ -326,6 +351,33 @@ diagnostics are one line long:
   **Life**, and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
   even decodes the custom instructions below. It is the same source the SSP
   monitor's `U` command uses (see §6).
+* The **performance counters** have words too. Load them with `perf`, then put
+  `PERF-START` and `PERF-STOP` around the code you wonder about:
+
+  ```
+  ok : T PERF-START 1000 0 DO I DROP LOOP PERF-STOP ;
+  ok T
+  Cache read hits              68039    94.4%
+  Cache read misses             4004
+  Cache write hits              4008   100.0%
+  Cache write misses               0
+  T-states                    313371
+  Instructions                 30023
+  I/O reads                        0
+  I/O writes                       0
+  Wait T-states                16165
+  50 MHz clocks               626742
+  M1 cycles                    43028
+  Interrupts                       0
+  ```
+
+  That is real output, at 25 MHz, with the cost of the measurement itself taken off.
+  The loop took 626,742 clocks of 20 ns, or 12.5 ms, and 94.4 % of its reads came from
+  the cache. Waiting for memory took about 5 % of the time.
+
+  Use `PERF-LAP` in place of `PERF-STOP` to collect many runs, and `.PERF-LAPS` shows
+  the average, the least and the most of each. Interrupts that arrive meanwhile are
+  counted, as they are part of what your program really experiences.
 
 The `MrZ80-CamelFORTH` launcher sets all this up. Type `0 LOAD 1 LOAD blocks` for
 the utilities and block system, then `disasm`, `see` or `screen` to load the
@@ -656,7 +708,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **23,275 of 41,910 ALMs, about 56 % of the FPGA's logic**, and 446 of
+history — uses **24,678 of 41,910 ALMs, about 59 % of the FPGA's logic**, and 476 of
 its 553 block-RAM units. Another serial port, new peripherals, whatever gets dreamed up
 next: there's a place for it.
 
