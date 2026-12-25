@@ -46,7 +46,8 @@
       <h2>A home-built micro, fifty years on</h2>
       <p>The MrZ80 is a complete microcomputer in the spirit of the S-100 machines. You boot CP/M, type at a prompt, and a wall of lamps shows the processor at work.</p>
       <p>There is no Z-80 chip in it. The processor, the terminal, the sound chips and the disk controllers are all written in a hardware description language and loaded into an FPGA, a chip whose wiring is set by a file. It runs on the <a href="https://misterfpga.org/">MiSTer</a>, an open platform many retro-computing fans already own.</p>
-      <p>That changes what a front panel can be. A real Z-80 keeps its registers sealed inside the package. In an FPGA they are wires like any other, so the MrZ80 brings them all out and puts a lamp on each one.</p>
+      <p class="lead">Which is where the name comes from: a <b>Z80</b> on a <b>MiSTer</b> can only be <b>Mr. Z80</b>.</p>
+      <p>Building it this way changes what a front panel can be. A real Z-80 keeps its registers sealed inside the package. In an FPGA they are wires like any other, so the MrZ80 brings them all out and puts a lamp on each one.</p>
     </div>
     <div class="versus">
       <p class="vh"><span>IMSAI 8080</span><span>MrZ80</span></p>
@@ -208,7 +209,7 @@ Boot [H=Help]: </pre>
         <li>RomWBW copies between banks of memory all the time. The MrZ80 has a port that reaches any byte of memory directly, which makes those copies twice as fast.</li>
         <li>The clock speed can change while a program runs. RomWBW notices within a fiftieth of a second and adjusts its delays.</li>
         <li>CP/M 2.2, CP/M 3 and the Z-System get the most use here. QP/M has had little testing so far.</li>
-        <li>Press <code>F</code> at the boot prompt for the MrZ80’s own Forth, with its library on the ROM disk.</li>
+        <li>Press <code>F</code> at the boot prompt for the MrZ80’s own version of CamelForth. It is a development environment in itself: it reads and writes its own storage, on a disk image or an SD card, and has a full-screen editor, a decompiler and a disassembler in the ROM. You can write, test and keep a program without ever leaving Forth.</li>
         <li>RomWBW itself does not take code written with AI. The MrZ80 version is therefore <a href="https://github.com/lmamakos/RomWBW/tree/MrZ80">a separate copy</a>, and questions about it belong with this project and not with Wayne.</li>
       </ul>
       <p><a href="https://github.com/lmamakos/MrZ80/blob/main/doc/ROMWBW_PORT.md">The full story of the port</a> is in the project’s documentation.</p>
@@ -270,7 +271,7 @@ jp   (hl)     <i>4</i></pre>
   <div class="two wideright">
     <div>
       <h2>A second computer watches the first</h2>
-      <p>On the IMSAI you stopped the machine and toggled through memory. The MrZ80 has a processor of its own for that: a small RISC-V, sitting beside the Z-80 in the same chip.</p>
+      <p>On the IMSAI you stopped the machine and toggled through memory. The MrZ80 has a processor of its own for that: a small RISC-V, sitting beside the Z-80 in the same chip. Of course, if you would rather flip switches, you can still do it the old way, at the front panel (coming soon!).</p>
       <p>Press one key and the Z-80 freezes between two instructions. Now you can read and change any register or any byte of memory, step through the program, or ask what it did just before. Type <code>G</code>, and it carries on as if nothing had happened.</p>
       <ul class="ticks">
         <li><b>It remembers.</b> The last 4,096 instructions are recorded as it runs, so after a crash you can look back at how it got there.</li>
@@ -380,7 +381,7 @@ ok</pre></div>
 <section class="band white" id="story">
   <div class="wrap story">
     <h2>Why would I do such a thing?</h2>
-    <p>In the 1980s I built an S-100 Z-80 system, the North Star Horizon. It was a handsome machine with a beautiful walnut cover, in complete disregard for any concerns about interference. With not one but <em>two</em> floppy disks, I was the envy of my peers. I gave it away after one too many moves, and recently got an itch to do the CP/M thing again.</p>
+    <p>In the 1980s I built an S-100 Z-80 system, the North Star Horizon. It was a handsome machine with a beautiful walnut cover, in complete disregard for any electromagnetic interference it radiated. With not one but <em>two</em> floppy disks, I was the envy of my peers. I gave it away after one too many moves, and recently got an itch to do the CP/M thing again.</p>
     <p>In between I was an Internet guy, running large backbone networks in the days before it went commercial. For a few years I worked at a router startup no one has ever heard of. We forwarded packets with FPGAs, and I worked closely with the people who spent their days on that. I learned enough to be a danger to myself.</p>
     <p>Flash forward 25 years, and AI models have let me extend that little bit of FPGA knowledge. Now I can be a danger to myself <em>and others.</em></p>
     <p>So this is a heads-up to those of you allergic to code written with AI. There’s a bunch in here, all lovingly directed by me, and it has let me build the fancy Z-80 system I always wanted. And I am still the envy of my friends with their hardware Z-80s.</p>
