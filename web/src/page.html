@@ -108,12 +108,13 @@
     <div>
       <h2>It boots CP/M, and most of its relatives</h2>
       <p>Turn it on, press <code>C</code>, and you are at a CP/M prompt. No disk is needed: CP/M 2.2, the Z-System, two BASICs, Forth and a game are all in the ROM. Add a disk and you can start CP/M 3 and several others.</p>
-      <p>Underneath are the things a CP/M user in 1979 dreamed of: a color terminal, a clock that sets itself, a RAM disk, and hard disks measured in gigabytes. Disks can be image files on the MiSTer or a real SD card.</p>
+      <p>Underneath are the things a CP/M user in 1979 dreamed of: a color terminal that scrolls back, a clock that sets itself, a RAM disk, and hard disks measured in gigabytes. Disks can be image files on the MiSTer or a real SD card.</p>
       <p>Hardware that had no place in 1979 is there for programs, too, such as timers that count single microseconds.</p>
       <details>
         <summary>More for CP/M people</summary>
         <ul>
           <li>There are two consoles, the screen and a serial port. Press a key on either one when it boots, and that is where you work.</li>
+          <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 48 lines, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
           <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a ringtone player and a chip-music player.</li>
@@ -265,7 +266,8 @@ jp   (hl)     <i>4</i></pre>
 </section>
 
 <section class="band paint" id="monitor">
-  <div class="wrap two wideright">
+  <div class="wrap">
+  <div class="two wideright">
     <div>
       <h2>A second computer watches the first</h2>
       <p>On the IMSAI you stopped the machine and toggled through memory. The MrZ80 has a processor of its own for that: a small RISC-V, sitting beside the Z-80 in the same chip.</p>
@@ -291,6 +293,41 @@ jp   (hl)     <i>4</i></pre>
       <p class="fine">Three steps, then a disassembly. A sample session, in the monitor’s own format.</p>
     </div>
   </div>
+  <div class="two even gap">
+    <div>
+      <h3>It can tell you why a program is slow</h3>
+      <p>Twelve counters in the hardware follow the Z-80 all the time: instructions, clock cycles, waits, interrupts, input and output, and every hit and miss in the memory cache. Counting costs the program nothing.</p>
+      <p>Read them from Forth or from your own code. Or let the monitor do it: put one breakpoint where a routine begins and another where it ends, and it collects the average, the least and the most of each count over many passes. The program needs no changes.</p>
+      <div class="crt solo"><pre tabindex="0">ok <u>: T PERF-START 1000 0 DO I DROP LOOP PERF-STOP ;</u>
+ok <u>T</u>
+Cache read hits              68039    94.4%
+Cache read misses             4004
+Cache write hits              4008   100.0%
+Cache write misses               0
+T-states                    313371
+Instructions                 30023
+I/O reads                        0
+I/O writes                       0
+Wait T-states                16165
+50 MHz clocks               626742
+M1 cycles                    43028
+Interrupts                       0
+
+ok</pre></div>
+      <p class="fine">Real output from the MrZ80 at 25 MHz: a Forth loop that goes round a thousand times. It took 12.5 milliseconds, and 94.4 percent of its reads came from the cache.</p>
+    </div>
+    <div>
+      <h3>And you can watch it happen</h3>
+      <p>At 25 MHz the Z-80 is faster than its main memory. A small cache keeps recently used bytes close by, and four lamps show how well that is going:</p>
+      <ul class="ticks">
+        <li><b>Read hit.</b> The byte was in the cache, so there was no waiting.</li>
+        <li><b>Read miss.</b> It had to come from main memory.</li>
+        <li><b>Write hit</b> and <b>write miss.</b> Whether a byte being stored was in the cache as well.</li>
+      </ul>
+      <p>Every event lights its lamp for the same ten-millionth of a second, so the brighter lamp is the one that happens more often. The four are in the line at the top of the screen, and a layout file can put them on the big panel too.</p>
+    </div>
+  </div>
+  </div>
 </section>
 
 <section class="band blue" id="sound">
@@ -314,8 +351,8 @@ jp   (hl)     <i>4</i></pre>
 
 <section class="band ink" id="inside">
   <div class="wrap">
-    <h2>A whole computer, in just over half a chip</h2>
-    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 56 percent of the chip’s capacity, so there is room for more.</p>
+    <h2>A whole computer, in three-fifths of a chip</h2>
+    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 59 percent of the chip’s capacity, so there is room for more.</p>
     <div class="die">
       <ul class="chip">
         <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
@@ -323,12 +360,13 @@ jp   (hl)     <i>4</i></pre>
         <li><b>Memory manager</b>Four 16 KB windows onto everything</li>
         <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints and instruction history</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
-        <li><b>Terminal</b>80 × 25 in color, like a VT220</li>
+        <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
         <li><b>Dazzler</b>Color graphics</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
-        <li class="w2"><b>Serial port</b>A 6850, as CP/M expects</li>
         <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
+        <li><b>Serial port</b>A 6850, as CP/M expects</li>
+        <li><b>Counters</b>Twelve, for cache, cycles, instructions and more</li>
       </ul>
       <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
     </div>

@@ -92,7 +92,7 @@ figcaption{font-size:14px;margin-top:8px}
 .crt pre{background:#000;color:#e9ebe6;font-size:clamp(13px,1.02vw,14.5px);line-height:1.45;padding:20px;border-radius:0 6px 6px;border:1px solid #3a3f46}
 #screen{min-height:28.5em}
 .crt pre b{font-weight:400;color:#ff6e63}.crt u{text-decoration:none;color:#ffe08a}
-.green pre{background:#04120a;color:#58f08c;border-radius:6px;border:0}.green u{color:#d6ffe2}
+.green pre{background:#04120a;color:#58f08c;border-radius:6px;border:0}.green u{color:#d6ffe2}p+.crt{margin-top:1.2em}.solo pre{border-radius:6px}
 .tabs{display:flex;gap:4px;overflow-x:auto}
 .tabs button{background:#23272e;color:#d7dbe0;border-radius:4px 4px 0 0;flex:none}
 .tabs [aria-selected=true]{background:var(--red);color:#130602}
