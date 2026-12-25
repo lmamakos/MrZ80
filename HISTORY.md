@@ -5640,8 +5640,11 @@ readers who know no Forth.
   makes `CAMEL80C` of it, without `.COM`. They now say to copy it as `CAMEL80.COM`.
 
 Tests: `forth/storage/test/init_check.py` (new), `check.py`, `lib_check.py`,
-`forth/romwbw/wbw_check.py`, `sim/ssp/loader_test.py`, p1a smoke parts O to Q. Not yet run on the
-board. The core is unchanged; the kernels, `forth.ram`, `mrz80-ssp.mrz` and the RomWBW ROMs are new.
+`forth/romwbw/wbw_check.py`, `sim/ssp/loader_test.py`, p1a smoke parts O to Q. The core is
+unchanged; the kernels, `forth.ram`, `mrz80-ssp.mrz` and the RomWBW ROMs are new.
+
+Works on the board in the standalone kernel (owner, 2026-12-25): `INIT` once and again, the names in
+`.UNITS`, `see` loaded from another volume, and text that ends at a Ctrl-Z.
 
 ## CamelFORTH: no blocks on a disk that is not mounted (2026-12-25)
 
@@ -5654,8 +5657,12 @@ noticed, and `MOUNT` writes pending changes before it reads the disk; the guides
 safe order. `doc/FORTH-STORAGE.md` also describes every unit, slice and volume word in one place.
 
 Tests: `forth/storage/test/check.py` (new lines in the shared scenario, and an image that is
-exchanged), `init_check.py`, `lib_check.py`, `forth/romwbw/wbw_check.py`. Not yet run on the
-board. `forth.ram`, `FORTH.LIB` and the RomWBW ROMs are new; the kernels are unchanged.
+exchanged), `init_check.py`, `lib_check.py`, `forth/romwbw/wbw_check.py`. `forth.ram`,
+`FORTH.LIB` and the RomWBW ROMs are new; the kernels are unchanged.
+
+Works on the board in the standalone kernel (owner, 2026-12-25): with a RomWBW image mounted in place
+of `forth.img`, `1 MOUNT` says `NO FORTH PARTITION` and `5 BUFFER` says `NO SUCH VOLUME`; with
+`forth.img` back, the block written before is still there.
 
 ## Output latches at $F8 to $FE (2026-12-25)
 
