@@ -643,8 +643,9 @@ definitions only); `panel_stop` is tied 0.
 5. Lever functions: STOP/RUN, LOAD, EXAM/DEP, ports, STEP, RESET pair (OQ-10),
    START-AT-A, MMU pair. Then the UX layer (pages, chrome, commentary, lock).
 Language for `fp_capture`/`fp_engine`: OQ-28b. Chain reserve: the P1a plan's
-"Step 4 — Top-level integration", item 3, says 300–355 (56 bits) for a 64-bit
-export; 300–363 is what fits.
+"Step 4 — Top-level integration", item 3, allotted bits 300–355 to the 64-bit export.
+The cache lamps (300–303) and the output latches (304–367) have them now, and 368–383 is
+too little: the export needs a larger `CHAIN_BITS` (up to 1024) and starts at 368.
 
 ---
 
@@ -1340,8 +1341,8 @@ monitor-absent).
      (shared truth, `SSP_DESIGN.md` §5.3).
    - Tie `dl_*` (MROM download, P1b) inactive.
 3. Capture chain: the 64-bit `SSP_CHAIN` export was allocated bits 292–355,
-   but `fpChainStrobe` (edge strobes, 2026-11-13) took 292–299 — the export
-   now has **300–355** free of `CHAIN_BITS => 384` (~line 1050). Not needed
+   but other signals have taken 292–367; it now starts at **368** and needs a
+   larger `CHAIN_BITS` than 384. Not needed
    for P1a; when added, update `SIGNAL-CAPTURES.md` in the same change.
 
 **Exit:** with OSD monitor-enable off, the core behaves exactly as before

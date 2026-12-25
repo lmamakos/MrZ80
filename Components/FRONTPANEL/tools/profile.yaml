@@ -48,7 +48,10 @@
 #   301      cache read miss
 #   302      cache write hit
 #   303      cache write miss
-#   304..383 headroom, reads 0 (no segment wired)
+#   304..311 output latch, port $F8, bit 7 first; then $F9 at 312, $FA at 320,
+#            $FB at 328, $FC at 336, $FD at 344, $FE at 352
+#   360..367 output latch, port $FF (the same as 0..7)
+#   368..383 headroom, reads 0 (no segment wired)
 
 chain_bits: 384          # matches the FPGA CHAIN_BITS build (384)
 leds: 256                # matches the default FPGA NUM_LEDS
@@ -63,6 +66,7 @@ signals:                 # named chain groups; a definition may reference
   LATCH:  ["0..7"]       # only EARLIER symbols; repeats are allowed
   ADDR:   ["8..23"]      # A15..A0, chain order left to right
   DATA:   ["24..31"]     # D7..D0
+  LATCHES: ["304..367"]  # the eight output latches, ports $F8..$FF
   AF:     ["32..47"]
   BC:     ["64..79"]
   DE:     ["96..111"]

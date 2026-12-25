@@ -338,7 +338,6 @@ architecture struct of MicrocomputerZ80CPM is
 	signal interface1DataOut		: std_logic_vector(7 downto 0);
 	signal interface2DataOut		: std_logic_vector(7 downto 0);
 	signal sdCardDataOut			: std_logic_vector(7 downto 0);
-	signal fpLatchDataOut			: std_logic_vector(7 downto 0);
 	signal fpSubsysDataOut			: std_logic_vector(7 downto 0);
 	signal timerDataOut				: std_logic_vector(7 downto 0);
 	signal rtcDataOut				: std_logic_vector(7 downto 0);
@@ -366,7 +365,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_sdCardCS				: std_logic :='1';
 	signal n_blockDevCS				: std_logic :='1';   -- hps_blockdev at $90-$97
 	signal blockDevDataOut			: std_logic_vector(7 downto 0);
-	signal n_fpLatchCS				: std_logic :='1';   -- I/O port 0xFF latch
+	signal n_fpLatchCS				: std_logic :='1';   -- output latches 0xF8..0xFF (write)
 	signal n_fpSenseCS				: std_logic :='1';   -- R50: panel sense reads $F8-$FF
 	signal fpSenseDataOut			: std_logic_vector(7 downto 0);
 	signal n_fpSubsysCS				: std_logic :='1';   -- FrontPanel_Subsystem 8-port window at 0xA0..0xA7
@@ -509,8 +508,10 @@ architecture struct of MicrocomputerZ80CPM is
 	-- the SDRAM FSM's stall.
 	signal cpu_wait_n				: std_logic;
 
-	-- Front-panel latch holding the 8 bits driven onto the capture chain.
-	signal fpLatch					: std_logic_vector(7 downto 0) := (others => '0');
+	-- Output latches at ports $F8 (0) to $FF (7), shown on the capture chain.
+	type fp_latches_t is array (0 to 7) of std_logic_vector(7 downto 0);
+	signal fpLatches				: fp_latches_t := (others => (others => '0'));
+	signal fpLatch					: std_logic_vector(7 downto 0);	-- the one at $FF
 
 	-- Front-panel refresh tick: ~60 Hz pulse (one clk-wide) generated
 	-- from the 50 MHz system clock to drive a frame of LED updates.
@@ -522,6 +523,8 @@ architecture struct of MicrocomputerZ80CPM is
 	-- segments are daisy-chained toward the FrontPanel_Subsystem, shifting
 	-- MSB-first, so the signal that leaves one segment enters the next:
 	--
+	--   fpChainLatches [304-367] --fpChainLatchesOut--> fpChainCache   [300-303]
+	--   fpChainCache   [300-303] --fpChainCacheOut-->  fpChainStrobe   [292-299]
 	--   fpChainStrobe  [292-299] --fpChainStrobeOut--> fpChainEnd      [260-291]
 	--   fpChainEnd     [260-291] --fpChainEndOut-->    fpChainCPUctl   [252-259]
 	--   fpChainCPUctl  [252-259] --fpChainCPUctlOut--> fpChainPhysAddrBus [224-251]
@@ -597,6 +600,7 @@ architecture struct of MicrocomputerZ80CPM is
 	type cache_pulse_t is array (0 to 3) of std_logic_vector(CACHE_PULSE_LEN-1 downto 0);
 	signal cache_pulse				: cache_pulse_t := (others => (others => '0'));
 	signal fpChainCacheOut			: std_logic;
+	signal fpChainLatchesOut		: std_logic;	-- fpChainLatches -> fpChainCache
 	signal cpu_tdiv					: integer range 2 to 63;	-- clk cycles of this T-state
 	signal sdClkCount				: std_logic_vector(5 downto 0); 	
 	-- CPU clock enable. The T80 is clocked by clk (50 MHz) and advances
@@ -1038,20 +1042,24 @@ port map(
 -- ____________________________________________________________________________________
 -- FRONT PANEL GOES HERE
 
--- Port 0xFF: 8-bit R/W latch. Software writes set the bit pattern
--- driven onto the front-panel transparent capture chain. Reads return
--- the last-written value.
+-- Ports $F8-$FF: eight 8-bit output latches, driven onto the front-panel
+-- capture chain. Write only: reads of these ports are the sense switches
+-- (n_fpSenseCS).
 process(clk)
 begin
 	if rising_edge(clk) then
 		if N_RESET = '0' then
-			fpLatch <= (others => '0');
-		elsif n_fpLatchCS = '0' and n_ioWR = '0' then
-			fpLatch <= cpuDataOut;
+			fpLatches <= (others => (others => '0'));
+		elsif n_fpLatchCS = '0' then
+			for i in 0 to 7 loop
+				if cpuAddress(2 downto 0) = i then
+					fpLatches(i) <= cpuDataOut;
+				end if;
+			end loop;
 		end if;
 	end if;
 end process;
-fpLatchDataOut <= fpLatch;
+fpLatch <= fpLatches(7);
 
 -- ~60 Hz refresh tick (one clk cycle wide) from the 50 MHz system
 -- clock. 50_000_000 / 60 = 833_333. The fpRefreshCount comparison
@@ -1302,8 +1310,29 @@ fpChainCache : entity work.Transparent_Capture_Chain
 			--       [300] read hit                 [301] read miss
 		                 cache_pulse(2)(CACHE_PULSE_LEN-1) & cache_pulse(3)(CACHE_PULSE_LEN-1),
 			--       [302] write hit                [303] write miss
-		chain_in      => '0',
+		chain_in      => fpChainLatchesOut,
 		chain_out     => fpChainCacheOut
+	);
+
+-- **** Signal Chain 304 - 367: the output latches, $F8 first, bit 7 of each first
+fpChainLatches : entity work.Transparent_Capture_Chain
+	generic map (
+		TOTAL_WIDTH => 64
+	)
+	port map (
+		clk           => clk,
+		reset         => not N_RESET,
+		latch         => fpChainLatch,
+		shift_en      => fpChainShiftEn,
+		freeze        => fpChainFreeze,
+
+		combined_data => fpLatches(0) & fpLatches(1) & fpLatches(2) & fpLatches(3) &
+			--       [304-311] $F8  [312-319] $F9  [320-327] $FA  [328-335] $FB
+		                 fpLatches(4) & fpLatches(5) & fpLatches(6) & fpLatches(7),
+			--       [336-343] $FC  [344-351] $FD  [352-359] $FE  [360-367] $FF
+
+		chain_in      => '0',
+		chain_out     => fpChainLatchesOut
 	);
 
 -- Front-panel controller. The 8-port window lives at $A0..$A7 in the
@@ -1549,10 +1578,9 @@ n_interface1CS <= '0' when cpuAddress(7 downto 1) = "1000000" and (n_ioWR='0' or
 n_interface2CS <= '0' when cpuAddress(7 downto 1) = "1000001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $82-$83
 n_sdCardCS <= '0' when cpuAddress(7 downto 3) = "10001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $88-$8F
 n_blockDevCS <= '0' when cpuAddress(7 downto 3) = "10010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $90-$97 (HPS image block device)
-n_fpLatchCS <= '0' when cpuAddress(7 downto 0) = x"FF" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $FF (front-panel data latch)
--- R50 (D-05, SSP_DESIGN 11.6): READS of $F8-$FF return the front-panel sense
--- ports; $FF writes still go to the fpLatch above (its read-back is gone -- no
--- Z80 program reads it, design 3).
+-- $F8-$FF: writes go to the output latches, reads return the front-panel sense
+-- ports (SSP_DESIGN 11.6). The latches cannot be read back.
+n_fpLatchCS <= '0' when cpuAddress(7 downto 3) = "11111" and n_ioWR = '0' else '1'; -- 8 Bytes $F8-$FF (output latches, write)
 n_fpSenseCS <= '0' when cpuAddress(7 downto 3) = "11111" and n_ioRD = '0' else '1'; -- 8 Bytes $F8-$FF (panel sense, read)
 fpSenseDataOut <= fp_sense_sw(31 downto 24) when cpuAddress(2 downto 0) = "111" else  -- $FF S31..S24
                   fp_sense_sw(23 downto 16) when cpuAddress(2 downto 0) = "110" else  -- $FE S23..S16
@@ -1607,7 +1635,6 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  sdCardDataOut       when (n_sdCardCS = '0') else
                  blockDevDataOut     when (n_blockDevCS = '0') else
                  fpSenseDataOut      when (n_fpSenseCS = '0') else
-                 fpLatchDataOut      when (n_fpLatchCS = '0') else
                  fpSubsysDataOut     when (n_fpSubsysCS = '0' or n_fpIndCS = '0') else
                  timerDataOut        when (n_timerCS = '0') else
                  itimerDataOut       when (n_itimerCS = '0') else

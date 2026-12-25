@@ -1011,8 +1011,10 @@ times a second:
 - CPU **control signals** (`/WR` `/RD` `/INT` `/NMI` `/M1` `/HALT` …);
 - bus strobes and interrupt lines, **stretched** (~50 ms per pulse) so a
   microsecond-wide `/RD` is visible to the eye;
-- an IMSAI-style **8-bit output latch** you drive yourself: `OUT ($FF),A` and
-  the lights show your byte.
+- eight IMSAI-style **8-bit output latches** you drive yourself, at ports `$F8` to
+  `$FF`: `OUT ($FF),A` and the lights show your byte. The seven at `$F8`–`$FE` appear
+  where a panel profile or a title line indicator is set to show them (capture-chain bits
+  304–359). They cannot be read back: `IN` from these ports reads the panel's switches.
 
 **Wiring the strip.** Connect the strip's data input to USER pin 9
 (`USER_IO[6]`) and its ground to USER pin 4. Power the strip from its **own

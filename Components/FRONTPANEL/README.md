@@ -16,7 +16,7 @@ documented in `../../doc/t80_reg_debug_vector.md`.
 |---|---|
 | LED data line | `USER_OUT[6]` of the MiSTer `USER_IO` header |
 | Subsystem I/O window | `$A0–$A7` (decoder: `cpuAddress(7 downto 3) = "10100"`) |
-| Latch port feeding chain bits | `$FF` (write; legacy IMSAI-style output latch -- a **read** of `$FF` returns the panel's sense switches S31..S24, see `HARDWARE.md`) |
+| Output latches feeding chain bits | `$F8`–`$FF` (write only, IMSAI style; a **read** of these ports returns the panel's switches and encoder, see `HARDWARE.md`) |
 | Capture-chain length | `CHAIN_BITS => 384` at the `FrontPanel_Subsystem` instantiation |
 | LED count | `NUM_LEDS = 256` |
 | Refresh rate | 75 Hz (a `refresh_tick` every 666 666 clk at 50 MHz) |
@@ -286,14 +286,14 @@ is an annotated example for the development panel (8 × 32 matrix)
 matching the signal chain below. Unit tests:
 `python3 -m unittest -v test_fpprofile` in `tools/`.
 
-## Current capture chain (`MicrocomputerZ80CPM.vhd`, 304 wired bits)
+## Current capture chain (`MicrocomputerZ80CPM.vhd`, 368 wired bits)
 
 > Authoritative bit map: [`doc/SIGNAL-CAPTURES.md`](../../doc/SIGNAL-CAPTURES.md)
 > — update that table whenever the chain changes. Summary below.
 
 Chain positions below are also the LED numbers under the identity
-profile, MSB-first throughout. The chain is built from eight daisy-chained
-segments, in order toward the LED controller: `fpChainCache` → `fpChainStrobe` →
+profile, MSB-first throughout. The chain is built from nine daisy-chained
+segments, in order toward the LED controller: `fpChainLatches` → `fpChainCache` → `fpChainStrobe` →
 `fpChainEnd` →
 `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain`. Source detail for the register bits is
@@ -317,6 +317,7 @@ in [`doc/t80_reg_debug_vector.md`](../../doc/t80_reg_debug_vector.md).
 | 284–291 | `fpLatch` again (bit 7 first) |
 | 292–299 | Edge-strobe copies of 276–283, same order: `INT_TMR` `INT_IO1` `INT_IO2` `INT_CPU` `/WR` `/RD` `/MREQ` `/IORQ` — `fpChainStrobe`, a `Strobe_Capture_Chain` with every bit strobed |
 | 300–303 | Cache read hit, read miss, write hit, write miss — `fpChainCache`, one 100 ns pulse per event |
+| 304–367 | The output latches at `$F8` (304–311) to `$FF` (360–367), bit 7 of each first — `fpChainLatches` |
 
 The register region (32–223) mirrors the T80 `REG` export through the
 symbolic `dbgReg_*` signals, in this exact LED order:
@@ -342,12 +343,12 @@ Notes:
   names the alternate bank: after an odd number of `EXX`, the T80
   reports both banks correctly through this fixed layout (the `REG`
   vector re-orders internally; verified by `sim/tb_cpuregs.vhd`).
-* The wired chain is 304 bits but `CHAIN_BITS => 384`: positions
-  304–383 exist and read 0 (shifted in from the far `chain_in = '0'`),
+* The wired chain is 368 bits but `CHAIN_BITS => 384`: positions
+  368–383 exist and read 0 (shifted in from the far `chain_in = '0'`),
   giving headroom for added segments. An identity profile map exposes
-  bits 0–255 only — the upper bits at 256–303 (upper CPU control, the
+  bits 0–255 only — the upper bits at 256–367 (upper CPU control, the
   interrupt bits at 276–279, the stretched strobes at 280–283, the
-  `fpLatch` echo, the edge-strobe copies at 292–299 and the cache signals) need a profile
+  `fpLatch` echo, the edge-strobe copies at 292–299, the cache signals and the output latches) need a profile
   that maps them explicitly (maps are 16-bit).
 * Edge-strobe bits (292–299) are the same eight signals captured by
   `Strobe_Capture_Chain` instead: only the rising edge counts, and the LED

@@ -7,7 +7,7 @@
 > and keep it current.
 
 The `MicrocomputerZ80CPM` core captures live system state onto a single
-304-bit serial capture chain (`chain_out` of the last segment feeds
+368-bit serial capture chain (`chain_out` of the last segment feeds
 `FrontPanel_Subsystem`, `CHAIN_BITS => 384`). The subsystem samples the
 whole chain continuously (≈ 130 kHz per bit, `FP_Duty_Sampler`) and each
 refresh frame shows every bit's duty cycle over the last window, routed to
@@ -21,7 +21,7 @@ chain bit (e.g. `cpuAddress(15)` is chain bit 8). Multi-bit buses are
 listed as one row; individual control signals each get their own row.
 
 Segments, in daisy-chain order toward the output:
-`fpChainCache` → `fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
+`fpChainLatches` → `fpChainCache` → `fpChainStrobe` → `fpChainEnd` → `fpChainCPUctl` → `fpChainPhysAddrBus` → `fpChainRegs` →
 `fpChainStaticTest` → `fpChain` → `FrontPanel_Subsystem`.
 
 The 16 indicators of the screen's title line show positions of the same chain, chosen
@@ -51,7 +51,7 @@ ms-granular interrupt sources. See
 
 | Start | End | Width | Signal | Source | Segment | Notes |
 |------:|----:|------:|--------|--------|----------------------|-------|
-| 0 | 7 | 8 | `fpLatch[7:0]` | I/O port `$FF` write latch | `fpChain` | Software-visible data latch; `fpLatch(7)` = bit 0. |
+| 0 | 7 | 8 | `fpLatch[7:0]` | I/O port `$FF` write latch | `fpChain` | The output latch at `$FF`; `fpLatch(7)` = bit 0. Copies at 284 and 360. |
 | 8 | 23 | 16 | `cpuAddress[15:0]` | Z-80 address bus | `fpChainStaticTest` | Live address bus; `A15` = bit 8. |
 | 24 | 31 | 8 | data bus `D[7:0]` | `cpuDataIn` when `n_WR = '1'`, else `cpuDataOut` | `fpChainStaticTest` | Bus contents during reads/idle; CPU-driven value during writes. `D7` = bit 24. |
 | 32 | 39 | 8 | `A` | T80 `REG` | `fpChainRegs` | Current register set. |
@@ -111,8 +111,16 @@ ms-granular interrupt sources. See
 | 301 | 301 | 1 | Cache read miss | `cache_pulse(1)` | `fpChainCache` | 100 ns pulse for each read that fetches a line from the SDRAM. |
 | 302 | 302 | 1 | Cache write hit | `cache_pulse(2)` | `fpChainCache` | 100 ns pulse for each write to a byte that is in the cache. |
 | 303 | 303 | 1 | Cache write miss | `cache_pulse(3)` | `fpChainCache` | 100 ns pulse for each write to a byte that is not. |
+| 304 | 311 | 8 | `fpLatches(0)[7:0]` | I/O port `$F8` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 312 | 319 | 8 | `fpLatches(1)[7:0]` | I/O port `$F9` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 320 | 327 | 8 | `fpLatches(2)[7:0]` | I/O port `$FA` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 328 | 335 | 8 | `fpLatches(3)[7:0]` | I/O port `$FB` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 336 | 343 | 8 | `fpLatches(4)[7:0]` | I/O port `$FC` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 344 | 351 | 8 | `fpLatches(5)[7:0]` | I/O port `$FD` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 352 | 359 | 8 | `fpLatches(6)[7:0]` | I/O port `$FE` write latch | `fpChainLatches` | Output latch, bit 7 first. |
+| 360 | 367 | 8 | `fpLatches(7)[7:0]` | I/O port `$FF` write latch | `fpChainLatches` | The latch at `$FF` once more, next to the other seven. Same as 0 and 284. |
 
-Total: **304 bits** (0–303). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
+Total: **368 bits** (0–367). Positions 276–283 are level-stretched (`Universal_Capture_Chain`); 292–299 are edge-strobe-captured copies of the same signals (`Strobe_Capture_Chain`) for comparison.
 
 ## Notes
 
@@ -149,6 +157,9 @@ Total: **304 bits** (0–303). Positions 276–283 are level-stretched (`Univers
   the same events as the counters at port `$D9` (`HARDWARE.md`, "Performance counters") and
   stay dark while the cache is off (10 MHz) and for programs in block RAM. The segment is not
   held during the refresh hold-off.
+- **Output latches (304–367).** Ports `$F8` to `$FF` in ascending order, for a program to
+  show whatever it likes. A machine reset clears them. They are write only: a read of these
+  ports gives the front panel's switches (`HARDWARE.md`).
 - **Polarity.** Active-low Z-80 control signals are inverted before capture,
   so throughout the chain a **logic 1 = the signal is asserted**.
 - **Sampling rate.** Every bit is sampled about 130,000 times a second. The LEDs
@@ -157,8 +168,8 @@ Total: **304 bits** (0–303). Positions 276–283 are level-stretched (`Univers
   counts.
 - **LED reach.** `FrontPanel_Subsystem` is instantiated with
   `NUM_LEDS => 256`, so an identity profile map exposes bits 0–255 only;
-  bits 256–303 (upper CPU control signals, the four interrupt bits, the
-  `/WR` `/RD` `/MREQ` `/IORQ` strobes, the `fpLatch` echo and the cache signals) require a
+  bits 256–367 (upper CPU control signals, the four interrupt bits, the
+  `/WR` `/RD` `/MREQ` `/IORQ` strobes, the `fpLatch` echo, the cache signals and the output latches) require a
   profile that maps them explicitly.
 - **Register semantics.** `HL`/`DE`/`BC` are always the *current* register
   set — the T80 swaps the slots in `REG` on `EXX`, so these LED slots show

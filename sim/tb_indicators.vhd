@@ -1,7 +1,7 @@
 -- tb_indicators.vhd -- the title line's indicators through the real MicrocomputerZ80CPM
--- fabric: sim/tb_indicators.asm checks the registers $A8-$AA and leaves port $FF and
--- the interrupt flip-flops in a known state; this bench then checks the light levels
--- that the core delivers.  Run from the project root:  sim/run_indicators.sh
+-- fabric: sim/tb_indicators.asm checks the registers $A8-$AA and leaves the output
+-- latches $F8-$FF and the interrupt flip-flops in a known state; this bench then checks
+-- the latches' positions on the capture chain and the light levels that the core delivers.  Run from the project root:  sim/run_indicators.sh
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -41,6 +41,12 @@ architecture sim of tb_indicators is
     signal ind_sel   : std_logic_vector(3 downto 0) := "0000";
     signal ind_level : std_logic_vector(7 downto 0);
     signal ind_used  : std_logic;
+
+    -- the last complete pass of the capture chain, position 0 first
+    constant CHAIN_BITS : positive := 384;
+    signal ch_latch, ch_shift, ch_serial : std_logic;
+    signal chain        : std_logic_vector(0 to CHAIN_BITS-1) := (others => 'U');
+    signal chain_passes : natural := 0;
 
     signal sh_fail : std_logic_vector(7 downto 0) := x"FF";
     signal sh_got  : std_logic_vector(7 downto 0) := (others => '0');
@@ -88,6 +94,7 @@ begin
             driveLED => driveLED,
 
             fpLED_serial => fpLED_serial,
+            fp_sense_sw => x"44332211", fp_sense_enc => x"77",
             fp_ind_sel => ind_sel, fp_ind_level => ind_level, fp_ind_used => ind_used,
 
             sdram_addr  => sdram_addr,
@@ -120,6 +127,30 @@ begin
     probe_bram_addr <= << signal .tb_indicators.dut.bram_address : std_logic_vector(15 downto 0) >>;
     probe_bram_data <= << signal .tb_indicators.dut.bram_data    : std_logic_vector(7 downto 0)  >>;
     probe_bram_wren <= << signal .tb_indicators.dut.bram_wren    : std_logic >>;
+
+    -- Read the chain the way the panel engine does: the bit that is out after the latch
+    -- pulse is position 0, and each clock with shift_en brings the next.
+    ch_latch  <= << signal .tb_indicators.dut.fpChainLatch   : std_logic >>;
+    ch_shift  <= << signal .tb_indicators.dut.fpChainShiftEn : std_logic >>;
+    ch_serial <= << signal .tb_indicators.dut.fpChainSerial  : std_logic >>;
+    chain_read: process(clk_sys)
+        variable bits : std_logic_vector(0 to CHAIN_BITS-1);
+        variable n    : natural := CHAIN_BITS;
+    begin
+        if rising_edge(clk_sys) then
+            if ch_latch = '1' then
+                n := 0;
+            elsif ch_shift = '1' and n < CHAIN_BITS then
+                bits(n) := ch_serial;
+                n := n + 1;
+                if n = CHAIN_BITS then
+                    chain <= bits;
+                    chain_passes <= chain_passes + 1;
+                end if;
+            end if;
+        end if;
+    end process;
+
     preload: process
         file f       : char_file_t open read_mode is BIN;
         variable c   : character;
@@ -164,8 +195,15 @@ begin
 
     report_proc: process
         type want_t is array (0 to 15) of natural range 0 to 2;     -- dark, lit, not assigned
-        constant WANT : want_t := (1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 2, 2, 2, 2);
+        constant WANT : want_t := (1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 2, 2, 2, 2);
         variable v : natural;
+        procedure check_chain(first : natural; want : std_logic_vector) is
+        begin
+            assert chain(first to first + want'length - 1) = want
+                report "FAIL: tb_indicators: chain from position " & integer'image(first) & " is "
+                     & to_hstring(chain(first to first + want'length - 1)) & " want " & to_hstring(want)
+                severity failure;
+        end procedure;
     begin
         wait until sim_done for 5 ms;
         wait for 500 ns;
@@ -173,6 +211,15 @@ begin
         assert sh_fail = x"00"
             report "FAIL: tb_indicators: check " & integer'image(to_integer(unsigned(sh_fail)))
                  & " got " & to_hstring(sh_got) & " want " & to_hstring(sh_want) severity failure;
+        v := chain_passes;
+        wait until chain_passes >= v + 2 for 100 us;    -- one pass begun after the program's end
+        assert chain_passes >= v + 2 report "FAIL: tb_indicators: the chain is not read" severity failure;
+        check_chain(0, x"A5");                          -- $FF, where it has always been
+        check_chain(260, x"00C");                       -- 8 spare, then IFF1, IFF2, IM
+        check_chain(284, x"A5");
+        check_chain(300, x"0");                         -- the cache, off at 10 MHz
+        check_chain(304, x"81422418C33C5AA5");          -- $F8 to $FF
+        check_chain(368, x"0000");                      -- the rest of the chain is empty
         -- End the first sampling window early, once the signals have been steady for most
         -- of it (the CPU starts 1.3 ms after the reset): its lit lamps are then more than
         -- half bright.  The levels follow the LED string's frame, 7.8 ms later.

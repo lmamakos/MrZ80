@@ -90,7 +90,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
-| `$F8`–`$FF` | Front-panel sense ports | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. |
+| `$F8`–`$FF` | Front-panel sense ports and output latches | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. **Write `$F8`–`$FE`:** seven more latches of the same kind, which a panel profile or the indicators can show. |
 
 Four details programmers will care about:
 
@@ -250,8 +250,8 @@ What the LED string can show, straight out of the shipped core:
   returns run.
 * The MMU's **28-bit physical address** — logical banking made visible.
 * CPU **control signals**: `/WR` `/RD` `/INT` `/NMI` `/M1` `/HALT` `/BUSRQ`…
-* A legacy **8-bit output latch** at port `$FF`, because an IMSAI panel isn't
-  complete without a byte you drive yourself.
+* An IMSAI-style **8-bit output latch** at port `$FF`, because such a panel isn't
+  complete without a byte you drive yourself, and seven more at `$F8`–`$FE`.
 * The **memory cache**: read hits, read misses, write hits and write misses.
 
 **Watch the cache work.** Those four cache signals need no LED strip: they are also

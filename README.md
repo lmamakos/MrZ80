@@ -161,7 +161,7 @@ on-FPGA block RAM. Peripherals:
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |
-| Front-panel data latch | `$FF` | IMSAI-style 8-bit output latch feeding the capture chain |
+| Output latches | `$F8`–`$FF` | Eight IMSAI-style 8-bit output latches feeding the capture chain (write only) |
 | Benchmark timers | `$C0`–`$CF` | Free-running µs/ms counters with snapshot channels |
 | DS12887 real-time clock | `$70`–`$71` | Time seeded from the MiSTer host |
 | Interval timer | `$D0`–`$D7` | Millisecond periodic/one-shot timer and tick count; drives `INT` (RomWBW's 50 Hz tick) |

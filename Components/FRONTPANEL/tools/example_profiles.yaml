@@ -31,7 +31,10 @@
 #            INT as the T80 sees it
 #   280..283 WR RD MREQ IORQ strobes (stretched)
 #   284..291 fpLatch again (bit 7 first)
-#   292..383 headroom, reads 0 (no segment wired)
+#   292..299 edge strobes of 276..283
+#   300..303 cache read hit, read miss, write hit, write miss
+#   304..367 output latches, ports $F8..$FF, bit 7 of each first
+#   368..383 headroom, reads 0 (no segment wired)
 
 chain_bits: 384          # must match the FPGA CHAIN_BITS build
 leds: 256                # matches the default FPGA NUM_LEDS
