@@ -1,6 +1,6 @@
 # Video terminal: VT220-class replacement
 
-Status: **implemented, V0 to V5, and confirmed on hardware** (milestones in §14). Figures marked
+Status: **implemented, V0 to V6, and confirmed on hardware** (milestones in §14). Figures marked
 *(est.)* are calculated; §12.3 has the measured sizes beside them.
 
 A new video terminal for ports `$80`/`$81` and for the SSP monitor's screen. It
@@ -657,7 +657,7 @@ developed in simulation without waiting for the V0 hardware check.
 | V3 (**done**; `sim/vt220/run_programs.py` compares vim, less, man, top, dialog, emacs and tmux with tmux's own screen, and `vttest` menus 3 and 11.1.3 pass, 2026-12-23; `vttest` menu 3 confirmed on hardware 2026-12-23) | Alternate page, UTF-8, DEC character sets | full-screen Linux programs run with `TERM=vt220` and `xterm-256color` |
 | V4 (**done**; double-size lines and bell confirmed on hardware 2026-12-23) | Double-size lines, bell, terminfo entries | `vttest` double-size tests pass |
 | V5 (**done**, confirmed on hardware 2026-12-23) | Title line with 16 indicators (§16) | titles and indicators are right in simulation and on hardware |
-| V6 (**done** in simulation, 2026-12-24; not yet on hardware) | Scrollback (§17) | it agrees with the model in directed and random tests |
+| V6 (**done**, confirmed on hardware 2026-12-25) | Scrollback (§17) | it agrees with the model in directed and random tests |
 
 **Documents to update** as behaviour changes: `USER.md` §6.1 and the OSD table,
 `HARDWARE.md` (terminal section, with the sequence tables from §6),

@@ -5553,7 +5553,7 @@ FPGA: all timing checks met, worst slack 0.047 ns. Confirmed on the board (owner
 
 ## Performance counters, cache lamps and scrollback (2026-12-24)
 
-Three additions, on the branch `perf-scrollback`. Not yet on hardware.
+Three additions, on the branch `perf-scrollback`. Confirmed on the board (owner, 2026-12-25).
 
 **Performance counters.** Twelve 64-bit counters at port `$D9` (`PerfCounters.vhd`;
 `HARDWARE.md`, "Performance counters"): the four cache events, T-states, instructions, I/O
@@ -5601,7 +5601,7 @@ Limits to know about:
   afterwards.
 - The monitor built into the core does not have the new words; `mrz80-ssp.mrz` does.
 
-To check on the board:
+Checked on the board, all passed (owner, 2026-12-25):
 
 1. Title line: at 25 MHz the four lamps left of the byte at `$FF` glow, read hits brightest; at 10
    MHz they are dark.
