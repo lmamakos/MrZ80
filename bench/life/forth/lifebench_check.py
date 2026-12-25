@@ -44,7 +44,7 @@ def session(label, custom):
         return out
 
 
-    for line in ('0 LOAD', '1 LOAD', 'blocks', '50 63 THRU', 'DECIMAL'):
+    for line in ('INIT', '50 63 THRU', 'DECIMAL'):
         send(line)
     window = int(re.search(r'(\d+)\s+ok', send('WIN U.')).group(1))
     depth = send('DEPTH .')

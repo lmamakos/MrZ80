@@ -27,7 +27,8 @@ FILES = {
     'one.fth': b'\\ one.fth -- the first file\n: ONE 1111 ;\nONE .\n',
     # longer than a block, CR LF, no line end after the last line
     'two.fth': b'( the second file )\r\n' + b'\\ filler\r\n' * 300 + b'2222 .',
-    'three.fth': b': THREE 3333 ;\nTHREE .\n',
+    # ends as a CP/M file does; the packer drops the ^Z and what follows
+    'three.fth': b': THREE 3333 ;\nTHREE .\n\x1a\x1a junk',
 }
 fails = []
 
@@ -60,8 +61,7 @@ def pack(tmp, out, *opts):
 
 def camel(**kw):
     f = Z80Forth(build_kernel(), **kw)
-    for cmd in ('0 LOAD', '1 LOAD', 'blocks'):
-        f.send(cmd, limit=20000)
+    f.send('INIT', limit=20000)
     return lambda line: f.send(line)[0]
 
 
@@ -88,8 +88,7 @@ def main():
     def cpm(line):
         c.type(line + '\n')
         return c.run()
-    for cmd in ('0 LOAD', '1 LOAD', 'blocks'):
-        cpm(cmd)
+    cpm('INIT')
     session('CP/M', cpm, base)
 
     q = QForth(loads=[(path('lib.fth'), loader_test.AT)])

@@ -281,8 +281,9 @@ are not specified by the ANS document; others are useful functions.
 | `BANNER` | `-- c-addr u` | The sign-on text (platform) |
 | `BOOTLINE` | `addr row blk --` | Read 64 bytes, row 0-15 of block blk of the boot unit (platform) |
 | `DEVICES` | `-- addr n` | The platform's storage units: n entries of read xt, write xt, size xt, kind |
+| `DEVNAME` | `u -- c-addr u` | The name of storage unit u, empty if there is none |
 | `HANDLER` | `-- a-addr` | The latest `CATCH` frame |
-| `INIT` | `--` | Short for `0 LOAD 1 LOAD` |
+| `INIT` | `--` | Load the block library: basics, block system, line editor, `CASE`. On RomWBW it runs at the start |
 | `?DNEGATE` | `d1 n -- d2` | Negate d1 if n negative |
 | `?NEGATE` | `n1 n2 -- n3` | Negate n1 if n2 negative |
 | `?NUMBER` | `c-addr -- n -1` | Convert string->number |
@@ -367,8 +368,7 @@ disassembler, `DISASM` *runs* it.
 
 | Type | What you get | Blocks |
 |------|--------------|--------|
-| `0 LOAD 1 LOAD` (or `INIT`) | `DUMP` and other basics; do this first | 0, 1 |
-| `blocks` | the block system, the line editor and `CASE` | 64–98, 2, 5–8 |
+| `INIT` | `DUMP` and other basics, the block system, the line editor and `CASE`; do this first | 0, 1, 64–98, 2, 5–8 |
 | `screen` | the full-screen editor, `EDIT` | 9–20 |
 | `see` | the decompiler, `SEE` | 21–24 |
 | `disasm` | the disassembler, `DISASM` | 30–49 |
@@ -380,7 +380,7 @@ disassembler, `DISASM` *runs* it.
 | `perf` | the performance counters | 132–142 |
 | `50 63 THRU 128 131 THRU` | the Life benchmark at every CPU speed | 50–63, 128–131 |
 
-## Basics (`0 LOAD 1 LOAD`)
+## Basics (`INIT`)
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
@@ -395,7 +395,7 @@ disassembler, `DISASM` *runs* it.
 | `-TRAILING` | `addr u1 -- addr u2` | Drop trailing spaces |
 | `.BASE` | `--` | Show the number base, in decimal |
 
-## `CASE` and stack words (`blocks`)
+## `CASE` and stack words (`INIT`)
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
@@ -498,9 +498,9 @@ In the SSP monitor there are also words for breakpoint hooks: `BP-PERF-START`,
 
 ## The block system
 
-`blocks` loads the block system (blocks 64-98), shared with the SSP monitor.
-See [`forth/storage/README.md`](../forth/storage/README.md) for the units,
-volumes and the disk layout.
+`INIT` loads the block system (blocks 64-98). Its source loader is shared with the SSP
+monitor. [`FORTH-STORAGE.md`](FORTH-STORAGE.md) explains units, volumes and disks, and
+[`forth/storage/README.md`](../forth/storage/README.md) the disk layout.
 
 ### Blocks and volumes
 
@@ -513,7 +513,7 @@ volumes and the disk layout.
 | `EMPTY-BUFFERS` | `--` | Forget all buffers, changed or not |
 | `VOLUME` | `s u --` | Use slice s of unit u (`META`, -1: the metadata area; 0 on a fixed unit) |
 | `VOL.` | `--` | Show the current volume |
-| `.UNITS` | `--` | Show each unit and what it holds |
+| `.UNITS` | `--` | Show each unit: its name, and its blocks or slices |
 | `MOUNT` | `u --` | Read unit u's partition table and header |
 | `UNIT!` | `rd wr sz kind u --` | Register a unit (kind 1 fixed, 2 MBR disk) |
 | `BLK-INIT` | `--` | Register the platform's units, use unit 0 |
@@ -525,9 +525,9 @@ volumes and the disk layout.
 | `LOAD` | `i*x n -- j*x` | Interpret block n: 16 rows of 64 characters |
 | `THRU` | `i*x n1 n2 -- j*x` | `LOAD` blocks n1 to n2 |
 | `LIST` | `n --` | Show block n |
-| `LOADT` | `i*x n -- j*x` | Interpret text from block n on: lines end with LF (or CR LF), the text with a NUL |
-| `LOAD-UNTIL` | `i*x n c -- j*x` | As `LOADT`, also ending at character c |
-| `LISTT` `LIST-UNTIL` | `n --` `n c --` | Show such text |
+| `LOADT` | `i*x n -- j*x` | Interpret text from block n on: lines end with LF (or CR LF), the text with a NUL or a Ctrl-Z |
+| `LISTT` | `n --` | Show such text |
+| `LIB-THRU` | `n1 n2 --` | `THRU` on the block library, whatever the current volume (not on RomWBW, which has `LIB`) |
 
 ### The Forth partition
 

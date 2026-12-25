@@ -40,7 +40,7 @@ def number(expr):
 
 
 # --- load: the editor/SEE set first, as on the real machine -------------
-for c in ['0 LOAD', '1 LOAD', 'blocks', 'editor', 'screen', 'see', '25 LOAD']:
+for c in ['INIT', 'editor', 'screen', 'see', '25 LOAD']:
     assert send(c, strict=False), c
 assert send('DECIMAL', strict=False)
 before = number('HERE')

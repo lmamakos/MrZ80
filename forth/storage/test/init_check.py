@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Test how CamelFORTH starts and finds its library: INIT, the tool loaders,
+.UNITS and text files that end as CP/M's do.
+
+  - both standalone kernels under tools/z80sim.py, a disk image mounted;
+  - camel80cpm.com under bench/life/cpmsim.py;
+  - each without a library, and with the older way of loading it.
+forth/romwbw/wbw_check.py tests the same for the version in the RomWBW ROM.
+Needs: pip install --user z80; make -C forth.  Exit status 1 on failure.
+"""
+import os
+import re
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '../../..'))
+sys.dont_write_bytecode = True
+sys.path[:0] = [HERE, os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'bench/life')]
+import forthdisk                                   # noqa: E402
+from check import make_image, normal               # noqa: E402
+from cpmsim import CPM                             # noqa: E402
+from z80sim import Z80Forth                        # noqa: E402
+
+FORTHBLK = os.path.join(ROOT, 'forth/blocks/forth.blk')
+AGAIN = 'THE LIBRARY IS ALREADY LOADED.'
+TEXT = b': T-Z 4 5 * . ;\r\nT-Z\r\n'
+# How a text file copied from CP/M ends: ^Z to the end of the record, and
+# whatever was in the block before; and the two characters each on its own
+ENDS = [(TEXT + b'\x1a').ljust(128, b'\x1a') + b' STALE ' * 128,
+        (TEXT + b'\x1a').ljust(1024, b'\0'),
+        TEXT + b'\0' + b' STALE ' * 146,
+        TEXT + b'T-Z\x1a' + b' STALE ' * 145]
+
+
+def library(path):
+    """The block library with ENDS behind it, from block 256."""
+    data = open(FORTHBLK, 'rb').read()
+    assert len(data) == 256 * 1024
+    with open(path, 'wb') as f:
+        f.write(data + b''.join(e[:1024].ljust(1024) for e in ENDS))
+
+
+class Boot:
+    """A standalone kernel."""
+
+    def __init__(self, kernel, blk, img=None):
+        self.f = Z80Forth(os.path.join(ROOT, 'forth', kernel), blk=blk, img=img,
+                          custom=kernel == 'camelf.bin')
+        self.start = getattr(self.f, 'banner', '')
+
+    def send(self, line):
+        return self.f.send(line, limit=20000)[0]
+
+
+class Cpm:
+    """The CP/M program, with DIR as its drive."""
+
+    def __init__(self, drive, name):
+        self.c = CPM(os.path.join(ROOT, 'forth/camel80cpm.com'), drive=drive, tail=name, block=True)
+        self.start = self.c.run()
+
+    def send(self, line):
+        self.c.type(line + '\n')
+        return self.c.run()
+
+
+def run(job):
+    what, kernel = job
+    bad = []
+    with tempfile.TemporaryDirectory(prefix='init_check.') as tmp:
+        blk, img = os.path.join(tmp, 'WORK.BLK'), os.path.join(tmp, 'd.img')
+        library(blk)
+        make_image(img)
+        with open(os.path.join(tmp, 'EMPTY.BLK'), 'wb') as f:
+            f.truncate(256 * 1024)
+        if kernel == 'cpm':
+            f = Cpm(tmp, {'empty': 'EMPTY.BLK', 'nofile': 'NONE.BLK'}.get(what, 'WORK.BLK'))
+        else:
+            f = Boot(kernel, os.path.join(tmp, 'EMPTY.BLK') if what == 'empty' else blk, img)
+
+        def expect(line, want):
+            got = normal(f.send(line), line)
+            if not (want.fullmatch(got) if hasattr(want, 'fullmatch') else got == want):
+                bad.append('%s: %r, not %r' % (line, got, want))
+
+        if what in ('empty', 'nofile'):
+            expect('INIT', re.compile('NO LIBRARY: .*'))
+            expect('INIT', re.compile('NO LIBRARY: .*'))
+            expect(': T 6 7 * . ; T', '42')
+            return bad
+        if kernel == 'cpm' and 'Type INIT to load the block library.' not in f.start:
+            bad.append('start: %r' % f.start)
+        if what == 'old':                       # as it was done before INIT did all
+            expect('0 LOAD 1 LOAD blocks', 'LOADING.. DONE')
+            expect('INIT', AGAIN)
+            expect('see SEE BOUNDS', re.compile(r'SEE\.\. DONE, \d+ BYTES : BOUNDS OVER \+ SWAP ;'))
+            return bad
+        expect('HEX INIT DECIMAL', 'LOADING.. DONE')
+        expect('DEPTH .', '0')
+        expect('HERE INIT HERE - .', AGAIN + ' 0')
+        expect('VOL.', 'SLICE 0 UNIT 0')
+        for n in range(len(ENDS)):
+            expect('%d LOADT' % (256 + n), '20 20' if n == 3 else '20')
+        expect('256 LISTT', '1 | : T-Z 4 5 * . ; 2 | T-Z')
+        expect('DEPTH .', '0')
+        if kernel == 'cpm':
+            expect('.UNITS', '0 BLOCK FILE 260 BLOCKS')
+            expect('0 DEVNAME TYPE 1 DEVNAME . .', 'BLOCK FILE0 0')
+        else:
+            expect('.UNITS', '0 RAM DISK 8192 BLOCKS 1 CARD IMAGE NOT MOUNTED 2 SD CARD NOT MOUNTED')
+            expect('2 1 VOLUME .UNITS',
+                   '0 RAM DISK 8192 BLOCKS 1 CARD IMAGE 3 SLICES 2 SD CARD NOT MOUNTED')
+            expect('3 DEVNAME . .', '0 0')
+        # The tools come from the library, whichever volume is current
+        here = 'SLICE 0 UNIT 0' if kernel == 'cpm' else 'SLICE 2 UNIT 1'
+        for tool in ('editor', 'screen', 'see', 'disasm', 'perf'):
+            expect(tool, re.compile(r'[A-Z ]+\.\. DONE, [1-9]\d{2,3} BYTES'))
+        expect('VOL. DEPTH .', here + ' 0')
+        expect('SEE BOUNDS', ': BOUNDS OVER + SWAP ;')
+        expect('HEX 100 1 DISASM DECIMAL', re.compile('0100: .*'))
+        # an error in the block that is loaded: back on the same volume
+        f.send('0 0 VOLUME 99 BUFFER 1024 BLANK S" NO-SUCH" 99 BUFFER SWAP CMOVE UPDATE')
+        f.send('%s VOLUME' % ('0 0' if kernel == 'cpm' else '2 1'))
+        expect('99 99 LIB-THRU', re.compile(r'NO-SUCH\? STOPPED IN BLOCK 99 ROW 0'))
+        expect('VOL. DEPTH .', here + ' 0')
+    return bad
+
+
+JOBS = [('new', 'camel80.bin'), ('new', 'camelf.bin'), ('new', 'cpm'),
+        ('old', 'camel80.bin'), ('old', 'cpm'),
+        ('empty', 'camel80.bin'), ('empty', 'cpm'), ('nofile', 'cpm')]
+
+
+def main():
+    bad = []
+    if forthdisk.text_image(ENDS[0]) != TEXT + b'\0':
+        bad.append('forthdisk.py put --text does not end the text at ^Z')
+    with ProcessPoolExecutor(max_workers=6) as pool:
+        for (what, kernel), b in zip(JOBS, pool.map(run, JOBS)):
+            print('%-8s %-12s %s' % (what, kernel, 'FAILED' if b else 'ok'))
+            for t in b:
+                print('  ' + t)
+            bad += b
+    print('init_check: %d failed' % len(bad))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

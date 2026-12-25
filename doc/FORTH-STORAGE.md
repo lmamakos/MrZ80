@@ -1,135 +1,249 @@
-# Forth storage: blocks, text files, volumes and disks
+# Forth storage: blocks, text files and disks
 
-This guide explains how the MrZ80's Forths read and keep source code and data.
-There are two Forths on the machine:
+This guide shows how to get Forth programs into the MrZ80, how to write and keep your
+own on the machine, and how to get them back out. It starts from the beginning: you need
+to know how to start the core and use its on-screen display (OSD), both covered in
+[`USER.md`](../USER.md), but you don't need to know any Forth.
 
-- **CamelFORTH** runs on the Z80, either on its own (*standalone*: `camel80.bin`
-  or `camelf.bin`), as a CP/M program (`camel80cpm.com`), or from RomWBW's boot menu.
-- **Mecrisp-Quintus** runs on the SSP, the small RISC-V processor behind the
-  debug monitor. You reach it by typing `F` in the monitor.
+**Contents**
 
-They load source with the same words, and one source file can work in both. What
-differs is where the source comes from, and whether you can write it back.
+- Start here:
+  [Which Forth do I have?](#which-forth-do-i-have) ·
+  [How to read the examples](#how-to-read-the-examples) ·
+  [A first session](#a-first-session)
+- How storage works:
+  [Blocks](#blocks) ·
+  [Units, slices and volumes](#units-slices-and-volumes) ·
+  [Two ways to lay out source](#two-ways-to-lay-out-source)
+- [Getting files to the right place](#getting-files-to-the-right-place)
+- Common jobs:
+  [CamelFORTH standalone](#common-jobs-camelforth-standalone) ·
+  [CamelFORTH from RomWBW](#common-jobs-camelforth-from-romwbw) ·
+  [CamelFORTH under CP/M](#common-jobs-camelforth-under-cpm) ·
+  [the SSP monitor](#common-jobs-the-ssp-monitor)
+- [A library: many files in one](#a-library-many-files-in-one)
+- [Preparing a disk](#preparing-a-disk)
+- [One file for both Forths](#one-file-for-both-forths)
+- [When something goes wrong](#when-something-goes-wrong)
+- Reference:
+  [Forth words](#reference-forth-words) ·
+  [`forthdisk.py`](#reference-forthdiskpy) ·
+  [`mkforthlib.py`](#reference-mkforthlibpy) ·
+  [Terms](#terms)
 
-**Contents:** [In a hurry](#in-a-hurry) ·
-[Which Forth has what](#which-forth-has-what) ·
-[Blocks](#blocks) ·
-[Two ways to lay out source](#two-ways-to-lay-out-source) ·
-[Units, slices and volumes](#units-slices-and-volumes) ·
-[The partition table (MBR) and labels](#the-partition-table-mbr-and-labels) ·
-[Common jobs: CamelFORTH standalone](#common-jobs-camelforth-standalone) ·
-[Common jobs: CamelFORTH from RomWBW](#common-jobs-camelforth-from-romwbw) ·
-[Common jobs: CamelFORTH under CP/M](#common-jobs-camelforth-under-cpm) ·
-[Common jobs: the SSP monitor](#common-jobs-the-ssp-monitor) ·
-[A library: many files in one](#a-library-many-files-in-one) ·
-[One file for both Forths](#one-file-for-both-forths) ·
-[When something goes wrong](#when-something-goes-wrong)
+## Which Forth do I have?
 
-## In a hurry
+There are two Forths on the machine. One of them can be started in three ways, so there
+are four cases. Find yours here; the rest of the guide uses the names in the first
+column.
 
-**A text file into standalone CamelFORTH.** Copy it into the Forth disk image, on
-a PC or on the MiSTer itself, while the image is not mounted:
+| Name in this guide | How you start it | What you see | Before you can use storage |
+|---|---|---|---|
+| **Standalone** | the `MrZ80-CamelFORTH` launcher in the MiSTer menu; press the space bar when it asks | `MrZ80 bare metal` | type `INIT` |
+| **From RomWBW** | press `F` at RomWBW's `Boot [H=Help]:` prompt | `MrZ80 RomWBW` | nothing, it is ready |
+| **Under CP/M** | type `CAMEL80` at the CP/M prompt, once you have [put it on a CP/M disk](#common-jobs-camelforth-under-cpm) | `MrZ80 CP/M` | type `INIT` |
+| **SSP monitor** | open the monitor (OSD → **Enter SSP Monitor**), then type `F` | `ok.` after each line | nothing, it is ready |
 
-```sh
-python3 forthdisk.py put forth.img 0 0 greet.fth --text
-```
+The first three are the same Forth, **CamelFORTH**, running on the Z80. The fourth is
+**Mecrisp-Quintus**, running on the SSP, the small separate processor behind the debug
+monitor. Both load source files with the same words. The SSP monitor can only read one
+file at a time, and has no disks, so if that is the one you use, you can skip everything
+here about units, slices and partitions.
 
-Start the `MrZ80-CamelFORTH` launcher and type:
+## How to read the examples
+
+**Where to type it.** Every example says where it belongs:
+
+| Label | Where that is |
+|---|---|
+| **On your PC** | a terminal (command line) on your own computer, in the folder that holds the files. The scripts need Python 3 |
+| **In Forth** | the keyboard or serial terminal of the MrZ80, when Forth shows `ok` |
+| **In the monitor** | the same, inside the SSP monitor |
+| **At the CP/M prompt** | the same, when CP/M shows a drive letter such as `A>` |
+| **In the OSD** | the MiSTer's on-screen menu |
+
+The PC examples are written for Linux and macOS. On Windows, type `py` instead of
+`python3`. The scripts also run on the MiSTer itself, which is a small Linux computer:
+log in with `ssh root@mister` (or its IP address) and go to `/media/fat/games/MrZ80`.
+
+**How Forth commands look.** A Forth command is a **word**, and its numbers come
+*before* it, separated by spaces:
 
 ```forth
-0 LOAD 1 LOAD blocks     \ once per start: the block system
-0 1 VOLUME               \ slice 0 of unit 1, the mounted image
-0 LOADT                  \ compile the text that starts at block 0
+5 LIST          \ show block 5
+0 1 VOLUME      \ use slice 0 of unit 1
 ```
 
-**A text file into the SSP monitor.** Pick it with OSD → **SSP Source File**, enter
-the monitor and type:
+In other languages the second line might be `VOLUME(0, 1)`. Everything from `\` to the
+end of a line is a comment, and so is everything between `( ` and `)`. You don't have to
+type the comments in the examples.
 
+To say what numbers a word needs, and what it leaves behind, this guide uses Forth's own
+notation: `( slice unit -- )` means "give it a slice number and then a unit number; it
+leaves nothing". `( n -- addr )` means "give it a number, and it leaves an address".
+Numbers that are left behind wait on the **stack** for the next word to use.
+
+**Capital letters matter in CamelFORTH.** `LIST` and `list` are different words. Most
+words are in capitals; the few that load a tool, such as `screen` and `see`, are in
+lowercase. In the SSP monitor, capitals and lowercase are the same.
+
+**Numbers** are decimal unless you change that. After `HEX`, `10` means sixteen, for
+block numbers as well. `DECIMAL` changes back.
+
+## A first session
+
+This is for the standalone version. **In Forth:**
+
+```forth
+INIT
 ```
-F
-0 loadt
+
+It answers `Loading.. done` after a few seconds. The Forth that starts up is a small
+core, and `INIT` loads the rest from the block library: a collection of useful words that
+the launcher put in memory for you. You need it once after every start. If you type it
+twice, it says that the library is already loaded and does nothing.
+
+Now see which storage the machine has:
+
+```forth
+.UNITS
+0 RAM DISK     8192 BLOCKS
+1 CARD IMAGE   NOT MOUNTED
+2 SD CARD      NOT MOUNTED
 ```
 
-No conversion is needed: it is the plain file from your PC.
+`NOT MOUNTED` only means that Forth hasn't looked at that disk yet. Look at a page of the
+library, then load a tool from it:
 
-**A whole set of files, into either Forth.** Pack them with `mkforthlib.py`, and pick
-what to load from the index: [A library: many files in one](#a-library-many-files-in-one).
-
-## Which Forth has what
-
-| | CamelFORTH standalone | CamelFORTH from RomWBW | CamelFORTH under CP/M | SSP monitor (Mecrisp) |
-|---|---|---|---|---|
-| Source comes from | RAM disk, disk image, SD card | library in the ROM, disk image, SD card, RAM disk | one CP/M file | one file picked in the OSD |
-| Block numbers | yes | yes | yes | yes |
-| Classic 64 × 16 blocks: `LOAD` `THRU` `LIST` | yes | yes | yes | yes |
-| Text lines: `LOADT` `LISTT` | yes | yes | yes | yes |
-| Units | 0, 1 and 2 | 0, 1, 2 and 3 | only 0 | none |
-| Slices and labels | on units 1 and 2 | on units 1 and 2 | no | no |
-| Partition table (MBR) | on units 1 and 2 | on units 1 and 2 | no | no |
-| Writing: `UPDATE` `FLUSH` | yes | yes, but not on unit 0 | yes | no, read only |
-| Ready to use | after `0 LOAD 1 LOAD blocks` | always | after `0 LOAD 1 LOAD blocks` | always |
-
-*From RomWBW* means the CamelFORTH in RomWBW's ROM: `F` in its boot menu. A disk written
-by one version can be read by the other.
-
-If you only use the monitor, you can skip everything below about units, slices and
-partition tables: it has one file, and block numbers count from the start of it.
+```forth
+3 LIST          \ show block 3, a summary of the storage words
+see             \ load the tool that shows how a word is written
+SEE DUMP        \ use it
+```
 
 ## Blocks
 
-A **block** is 1024 bytes. Everything here is addressed by block number, counted
-from 0 at the start of whatever you are using: a slice of a disk, the RAM disk, a
-CP/M file or an SSP source file. Block `n` starts at byte `n` × 1024. A block has no
-name and no type; what is in it is up to you.
+A **block** is a piece of storage of 1024 bytes. Forth has no files with names. Instead,
+blocks are numbered from 0, and you ask for one by its number. A block can hold source
+code or any other data; nothing on the disk says which, so it helps to keep a list.
+
+`5 LIST` shows block 5. When a program wants the bytes themselves, it uses these words:
 
 | Word | What it does |
 |------|------|
-| `n BLOCK` | leaves the address of block `n`'s 1024 bytes in memory, reading it if need be |
-| `UPDATE` | marks the block you used last as changed |
-| `FLUSH` | writes every changed block back |
-| `EMPTY-BUFFERS` | forgets changes that have not been written |
+| `n BLOCK` `( n -- addr )` | reads block `n` into memory, and leaves the address of its 1024 bytes |
+| `n BUFFER` `( n -- addr )` | the same without reading, for when you are going to replace all of it |
+| `UPDATE` `( -- )` | notes that you changed the block you used last |
+| `FLUSH` `( -- )` | writes every changed block to its disk |
+| `EMPTY-BUFFERS` `( -- )` | forgets changes that haven't been written |
 
-`UPDATE` and `FLUSH` are CamelFORTH only. It keeps four blocks in memory, and a
-changed block may be written earlier than your `FLUSH` when its buffer is needed for
-another. For the same reason, a `BLOCK` address is only good until you have used a
-few more blocks.
+You always work on a copy in memory. Changing it does nothing to the disk until you say
+`UPDATE` and then `FLUSH`. **If you remember only one of these words, remember `FLUSH`:
+use it before you switch off, change disks or leave Forth.**
 
-Block numbers follow the current number base, like any number: `HEX 10 LOADT` starts
-at block 16.
+Forth keeps the last four blocks in memory. When it needs room for another, it reuses the
+oldest, writing it first if you marked it with `UPDATE`. So an address from `BLOCK` is
+only good for as long as that block stays in memory. Ask for the block again rather than
+keeping its address.
+
+The SSP monitor has `BLOCK`, but can't write: there is no `UPDATE` or `FLUSH`.
+
+## Units, slices and volumes
+
+The machine has several storage devices, so a block number alone isn't enough. Forth
+needs to know *which* device.
+
+### The units
+
+A **unit** is a storage device. Each has a fixed number:
+
+| Unit | Standalone | From RomWBW | Under CP/M |
+|:---:|---|---|---|
+| **0** | the RAM disk, holding the block library | the library in the ROM (text, read only) | the block file |
+| **1** | the disk image you mounted in the OSD | the disk image you mounted in the OSD | – |
+| **2** | the SD card in the I/O board's socket | the SD card in the I/O board's socket | – |
+| **3** | – | the RAM disk | – |
+
+The SSP monitor has no units. It reads the file you picked in the OSD.
+
+You don't have to remember the table: `.UNITS` prints the one for the Forth you are in.
+This is what each device really is:
+
+| Name in `.UNITS` | What it is | Are changes kept? |
+|---|---|---|
+| `RAM DISK` | 8 MB of the machine's memory. The OSD item **8MB Disk Image** fills it from a file, normally `forth.ram` | only until power-off |
+| `CARD IMAGE` | one file on the MiSTer, such as `forth.img`, that acts as a disk. You choose it with the OSD item **SD card image** | yes, in that file |
+| `SD CARD` | a real card, in the socket on the I/O board. This is *not* the card the MiSTer itself starts from | yes |
+| `ROM LIBRARY` | the tools built into the RomWBW ROM | it can't be changed |
+| `BLOCK FILE` | an ordinary CP/M file, which you name when you start Forth | yes, in that file |
+
+> **The OSD names are easy to mix up.** "SD card image" is a *file* that plays the part of
+> a card: unit 1. "8MB Disk Image" is what fills the RAM disk: unit 0 standalone, or 3
+> from RomWBW.
+
+### Slices
+
+Units 1 and 2 can be very large, so they are divided into **slices** of 8 MB. Each slice
+has 8192 blocks, numbered from 0 to 8191, and slices are numbered from 0 as well. The
+other units aren't divided; they count as a single slice, number 0.
+
+### The current volume
+
+A **volume** is one slice of one unit, and one volume at a time is the *current* one.
+`LIST`, `LOAD`, `BLOCK`, the editor and everything else that takes a block number work on
+it. `VOLUME` chooses it, with the **slice first and the unit second**:
+
+```forth
+VOL.               \ which one am I on?   prints SLICE 0 UNIT 0
+1 1 VOLUME         \ go to slice 1 of unit 1
+5 LIST             \ show block 5 there
+0 0 VOLUME         \ go back to slice 0 of unit 0
+5 LIST             \ also block 5, but a different one
+```
+
+The first time you choose a slice of a disk, Forth reads what is on that disk. This is
+called **mounting** it. Afterwards `.UNITS` shows how many slices it has, and `.SLICES`
+lists the slices of the disk you are on:
+
+```forth
+0 1 VOLUME
+.SLICES
+0 WORK             GEN 0
+1 TOOLS            GEN 0
+2                  GEN 0
+```
+
+The names are **labels**, there for you to read; you always choose a slice by its number.
+`GEN` is a counter that you can use as a version number. Nothing else uses it.
+
+Changing volume is safe at any time. A changed block remembers where it belongs, and
+`FLUSH` writes it there.
+
+> **RomWBW also has slices of 8 MB, but they are not these.** RomWBW's slices hold CP/M
+> drives and Forth's slices hold Forth blocks. They are in different parts of the disk,
+> and both count from 0.
 
 ## Two ways to lay out source
 
-A block holds bytes. The word you load it with decides how they are read as source.
+Source code can be stored in blocks in two ways, and there are two sets of words to match:
 
-### Classic blocks: 16 rows of 64 characters
+| | Text | Classic blocks |
+|---|---|---|
+| What it is | an ordinary text file, as any editor on a PC writes it | 16 rows of exactly 64 characters, the traditional Forth layout |
+| Best for | files from a PC | writing on the MrZ80 itself, with the block editor |
+| Show it | `n LISTT` | `n LIST` |
+| Compile it | `n LOADT` | `n LOAD`, or `first last THRU` for several |
+| What `n` is | the block where the text *starts* | the one block to use |
+| Where it ends | by itself, at the end of the text | after row 16 |
 
-This is the traditional Forth screen. Every row is exactly 64 characters, padded with
-spaces, and there are **no line endings**. The first row starts at byte 0, the second
-at byte 64, and so on, so 16 rows fill the block exactly.
+To *load* or *compile* source means the same as typing it in at the keyboard: definitions
+are added to Forth, and commands are carried out.
 
-```
-byte    0  ( my first block ) DECIMAL                                    row 0
-byte   64  : SQUARED ( n -- n*n )  DUP * ;                               row 1
-byte  128  : CUBED ( n -- n*n*n )  DUP SQUARED * ;                       row 2
-byte  192  3 CUBED .                                                     row 3
-  ...      (spaces)                                                      rows 4-15
-```
+### Text
 
-```forth
-1 LIST          \ show block 1
-1 LOAD          \ compile it: prints 27
-50 55 THRU      \ compile blocks 50 to 55, in order
-```
-
-A longer program continues in the next block, and you load them all with `THRU`. The
-block editor (`screen`, then `n EDIT`) edits this layout, and the block library in
-`forth.ram` is written in it.
-
-### Text: lines of any length
-
-This is an ordinary text file. A line ends with **LF** (Linux, macOS) or **CR LF**
-(Windows, CP/M), and may be up to 255 characters long. The text runs on through as
-many blocks as it needs, and a line may cross from one block into the next.
+A text file goes in as it is, starting at a block you choose, and takes up as many blocks
+as it needs. This one is used in the rest of the guide. Save it on your PC as
+`greet.fth`:
 
 ```forth
 \ greet.fth -- a text file that both Forths accept
@@ -142,277 +256,279 @@ DECIMAL
 GREET
 ```
 
-You give only the block where the text **starts**:
+A line that starts with `:` defines a new word, up to the `;`. `STARS` takes a number and
+prints that many stars. `GREET` prints a message, then ten stars. The last line runs
+`GREET`, so you can see that loading worked.
+
+If the file starts at block 0 of the current volume:
 
 ```forth
-0 LISTT         \ show the text from block 0, with line numbers
+0 LISTT         \ show it, with line numbers; any key stops
 0 LOADT         \ compile it
+HELLO FROM A TEXT FILE
+**********
 ```
 
-The text stops at the first **NUL** byte (a zero), or at the end of the volume or
-file. Everything after the NUL in that block is ignored. A CP/M text file ends with
-`^Z` (character 26) instead, so tell the loader:
+Lines can be up to 255 characters long, and can end the way Linux, macOS, Windows or CP/M
+ends them.
+
+You don't have to say where the text ends. Loading stops at a zero byte (NUL), at a Ctrl-Z
+(which marks the end of a text file in CP/M), or at the end of the volume, whichever comes
+first. The tools described below put a NUL there for you.
+
+### Classic blocks
+
+Here one block holds 16 rows of 64 characters, filled up with spaces, with no line
+endings. This is block 1 of some disk:
+
+```
+row 0   ( my first block ) DECIMAL
+row 1   : SQUARED ( n -- n*n )  DUP * ;
+row 2   : CUBED ( n -- n*n*n )  DUP SQUARED * ;
+row 3   3 CUBED .
+row 4   (rows 4 to 15 are blank)
+```
 
 ```forth
-20 26 LOAD-UNTIL        \ start at block 20, stop at character 26
-20 26 LIST-UNTIL        \ the same, only showing it
+1 LIST          \ show block 1
+1 LOAD          \ compile it: prints 27
+50 55 THRU      \ compile blocks 50, 51, 52, 53, 54 and 55, in that order
 ```
 
-### Which one to use
+A longer program simply continues in the next block. The block library is written this
+way, and so is everything you make with the [block editor](#write-code-on-the-machine).
 
-| | Classic blocks | Text |
-|---|---|---|
-| Compile | `n LOAD`, `a b THRU` | `n LOADT`, `n c LOAD-UNTIL` |
-| Show | `n LIST` | `n LISTT`, `n c LIST-UNTIL` |
-| Lines | exactly 64 characters, no line ending | up to 255 characters, LF or CR LF |
-| `n` is | the one block to load | the block where the text starts |
-| Ends | after row 16 | at a NUL, at the character you name, or at the end |
-| Errors name | block and row, counting from 0 | starting block and line, counting from 1 |
-| Good for | editing on the machine itself | files from a PC editor, version control |
+### Rules for both
 
-**Both can live side by side** on one volume. Just keep a note of which blocks hold
-what:
-
-```
-block 0        greet.fth, text                   0 LOADT
-block 1        a classic block                   1 LOAD
-blocks 10-..   dos.fth, text with CR LF          10 LOADT
-```
-
-Nothing on the disk marks a block as one or the other, so it is up to you to use the
-matching word. Using the wrong one does no harm to the disk, but it won't compile:
+- A comment in `( )`, and a string in quotes, must end on the line or row where it starts.
+- A definition, from `:` to `;`, can span as many lines as you like.
+- Source can contain `LOAD`, `LOADT` and `THRU`, to load other source. That can go four
+  levels deep.
+- The two layouts can share a volume, but you have to remember which blocks hold which.
+  Using the wrong word does no harm; you just get an error:
 
 ```forth
-0 LOAD          \ text read as rows:   RS?  STOPPED IN BLOCK 0 ROW 1
-1 LOADT         \ rows read as text:   LINE TOO LONG  STOPPED IN BLOCK 1 LINE 1
+0 LOAD          \ text, read as rows:   RS?  STOPPED IN BLOCK 0 ROW 1
+1 LOADT         \ rows, read as text:   LINE TOO LONG  STOPPED IN BLOCK 1 LINE 1
 ```
 
-The one place that looks at the contents and decides for itself is the monitor's
-**SSP Autoload**: block 0 with neither a line feed nor a NUL is taken as a classic
-block, and anything else as text.
+## Getting files to the right place
 
-In both layouts a `( comment )` or a `." string"` has to finish on the row or line
-where it starts. A `:` definition may span as many as you like. Source may load
-other source, up to four levels deep.
+There may be two SD cards in your machine, and they do different jobs:
 
-## Units, slices and volumes
+- **The MiSTer's own card** is the one the MiSTer starts from. All the files you choose in
+  the OSD are on it, in the folder `games/MrZ80`. The MiSTer's Linux calls that folder
+  `/media/fat/games/MrZ80`.
+- **The card in the I/O board's socket** is optional. It belongs to the MrZ80, as unit 2.
+  The OSD and the MiSTer's Linux can't see it. It doesn't hold files either: Forth reads
+  its blocks directly.
 
-*CamelFORTH, standalone or from RomWBW. Under CP/M there is only unit 0, and the monitor
-has none of this.*
+### Copying a file to the MiSTer's card
 
-A disk can be very large, while a block number only goes so far. So storage is divided
-in steps:
+You need this whenever you make or change a file on the PC. There are two ways.
 
-- A **unit** is a device. Units have fixed numbers:
-
-  | Unit | Device | How it is divided |
-  |------|--------|-------------------|
-  | 0 | the RAM disk, filled from `forth.ram` | not divided: one volume of 8192 blocks |
-  | 1 | the image mounted with **SD card image** (`forth.img`) | a disk with slices |
-  | 2 | the SD card in the I/O board's socket | a disk with slices |
-
-  In the CamelFORTH from RomWBW, units 1 and 2 are the same, but the RAM disk is
-  **unit 3**, and unit 0 is the library in the ROM: text, and read only.
-
-- A **slice** is an 8 MB piece of a disk: 8192 blocks, numbered 0 to 8191. Slices are
-  numbered from 0 too.
-- A **volume** is the thing you are working on right now: one slice of one unit.
-  `BLOCK`, `LOAD`, `LOADT`, `LIST` and the editor all use the current volume.
-
-So "block 5" is not enough to find something on a disk; "block 5 of slice 1 on unit 1"
-is. You choose the slice and unit once, and then use plain block numbers:
-
-```forth
-VOL.               \ SLICE 0 UNIT 0     where am I? the RAM disk, at start
-1 1 VOLUME         \ slice 1 of unit 1
-5 LIST             \ block 5 of that slice
-0 0 VOLUME         \ back to the RAM disk
-5 LIST             \ block 5 of the RAM disk: a different block
-```
-
-`VOLUME` takes the **slice first, then the unit**. The first time you use a disk it
-also *mounts* it, which means reading what is on it. Three words show you around:
-
-```forth
-.UNITS             \ every unit, and what it holds
-0 FIXED SECTORS 16384 SLICES 1
-1 DISK SECTORS 51200 SLICES 3
-2 DISK NOT MOUNTED
-```
-
-`NOT MOUNTED` only means that nobody has looked yet, or that the unit has no Forth
-partition ready to use. After `0 1 VOLUME`, `.SLICES` lists the slices of that disk:
-
-```
-0 WORK             GEN 0
-1 TEXT             GEN 0
-2                  GEN 0
-```
-
-A changed block remembers which volume it belongs to. You can change volume with
-unsaved changes, and `FLUSH` still puts each block where it came from.
-
-> **RomWBW has slices as well.** They are also 8 MB, but they are separate: RomWBW's
-> hold CP/M drives and Forth's hold Forth blocks. Slice 0 in one has nothing to do
-> with slice 0 in the other, and the unit numbers differ too.
-
-## The partition table (MBR) and labels
-
-*Only disks: units 1 and 2 of CamelFORTH, standalone or from RomWBW.*
-
-The first sector of a disk, the **MBR** (master boot record), holds a table of up to
-four **partitions**: which part of the disk belongs to whom. Forth keeps to one
-partition of its own, which is why the same card can also carry RomWBW and CP/M:
-
-```
- sector 0     MBR: the partition table
-              ├─ RomWBW partition   type 2E   CP/M drives
-              ├─ FAT partition      type 0C   ordinary files
-              └─ Forth partition    type 2F ──┐
-                                              │
- the Forth partition:                         ▼
-   first 1 MB     header, and the slice table with the labels
-   next 8 MB      slice 0      blocks 0-8191
-   next 8 MB      slice 1      blocks 0-8191
-   ...
-```
-
-`u .PARTS` shows the table of unit `u`: entry, type in hex, first sector, length in
-sectors. This one is a RomWBW image with a Forth partition added:
-
-```forth
-1 .PARTS
-0 2E 2048 1048576
-1 6 1050624 786432
-2 2F 1837056 34816
-3 0 0 0
-```
-
-**Labels belong to slices, not to the MBR.** An MBR has no names in it, only types and
-positions. The names you see in `.SLICES` are kept in the Forth partition's own slice
-table. A label is up to 16 characters and is only there for you to read: you always
-select a slice by number.
-
-```forth
-0 1 VOLUME                      \ any slice of the disk will do
-S" MY-GAMES" 2 LABEL! FLUSH     \ name slice 2 of that disk
-.SLICES
-```
-
-The `GEN` number next to a label is a counter for your own use, such as a version
-number. Nothing changes it for you; `forthdisk.py gen` or `GEN!` sets it.
-
-### Where each idea applies
-
-| | RAM disk (unit 0; from RomWBW, unit 3) | Image or SD card (units 1, 2) | CP/M block file | SSP source file |
-|---|---|---|---|---|
-| Block number | 0-8191 | 0-8191 in each slice | 0 to the end of the file | 0 to the end of the file |
-| Slice | always 0 | yes | always 0 | - |
-| `VOLUME` | `0 0 VOLUME`, or `0 3 VOLUME` | `slice unit VOLUME` | not needed | - |
-| Label | - | one per slice | - (the file has a name) | - (the file has a name) |
-| Partition table | - | yes | - | - |
-
-### Preparing a disk
-
-The `forth.img` in the distribution is ready, with one slice. To make a bigger one, use
-`forthdisk.py`. It comes with the distribution and needs Python 3:
+**Over the network.** This is the easier way, with the MiSTer running. **On your PC:**
 
 ```sh
-python3 forthdisk.py create big.img --slices 4
-python3 forthdisk.py label big.img 0 WORK
-python3 forthdisk.py list big.img
+scp my.img root@mister:/media/fat/games/MrZ80/
 ```
 
-You can also prepare a disk from Forth. For an SD card that has no partition table yet:
+`scp` copies a file to another computer. Here `my.img` is the file, `root` is the user
+name on the MiSTer, `mister` is the MiSTer's name on your network (its IP address works as
+well), and the rest is the folder to put it in. To copy a file the other way, from the
+MiSTer into the folder you are in, swap the two parts:
 
-```forth
-2 .PARTS           \ look first: NO MBR
-2 NEWMBR           \ an empty partition table
-4 2 MKPART         \ add a Forth partition with 4 slices
-2 FORMAT           \ header and empty slice table
-0 2 VOLUME         \ ready to use
+```sh
+scp root@mister:/media/fat/games/MrZ80/my.img .
 ```
 
-If the card already has a partition table, leave out `NEWMBR`; `MKPART` uses free space
-and leaves the other partitions alone. The partition takes 1 MB plus 8 MB per slice.
+**With a card reader.** Switch the MiSTer off, move its card to your PC, and copy the file
+into the card's `games/MrZ80` folder. Eject the card properly before you take it out.
 
-Three things to watch:
+### Which file goes where
 
-- `MKPART` says `NO ROOM` if the partition doesn't fit on the disk. To see how big the
-  card or image is, type `SDSIZE .UD` or `IMGSIZE .UD`: the answer is in 512-byte
-  sectors, so 2048 of them make 1 MB. An older FPGA core can't report a size and gives
-  0; `MKPART` then can't check, so make sure yourself.
-- `NO MBR` can also mean a card in some other format. `NEWMBR` writes its first sector,
-  so use it only on a card with nothing you want to keep.
-- Adding a Forth partition to a **RomWBW image file** needs
-  `forthdisk.py mkpart IMG --slices N --grow`, and can make the file very large. The
-  partition goes after the space RomWBW has reserved, so a 49 MB `hd1k_combo.img` grows
-  to nearly 1 GB. A separate `forth.img` is usually simpler, though only one image can
-  be mounted at a time.
+| You want to use | Put on the MiSTer's card | Then, in the OSD |
+|---|---|---|
+| a Forth disk (unit 1) | a `.img` file made with `forthdisk.py` or `mkforthlib.py` | **SD card image** |
+| a different RAM disk | a `.ram` file, up to 8 MB | **8MB Disk Image** |
+| a source file for the SSP monitor | the text file itself | **SSP Source File** |
+
+> **Don't change a disk image while the MrZ80 is using it.** First type `FLUSH` in Forth,
+> so that everything you wrote is in the file. Copy the image to your PC, change it, and
+> copy it back. Then pick it again in the OSD and type `1 MOUNT`, so that Forth reads the
+> disk afresh.
+
+### Writing to the card in the I/O board's socket
+
+There are two ways to fill this card. You can copy blocks to it on the machine itself:
+[Copy blocks to the SD card](#copy-blocks-to-the-sd-card). Or you can put it in a card
+reader on a **Linux** PC, where `forthdisk.py` treats it like an image file:
+[Prepare a card on a PC](#prepare-a-card-on-a-pc).
 
 ## Common jobs: CamelFORTH standalone
 
-These assume you have typed `0 LOAD 1 LOAD blocks`. Take care with upper and lower
-case: CamelFORTH treats `loadt` and `LOADT` as different words.
+These examples assume you have started the `MrZ80-CamelFORTH` launcher and typed `INIT`.
+The launcher mounts `forth.img`, an empty Forth disk with one slice, as unit 1.
 
-### Bring in a file from the PC
+### Load a text file from the PC
+
+The file goes into a disk image, and the image goes to the MiSTer.
+
+**1. On your PC**, put `greet.fth` into `forth.img`. Both have to be in the current
+folder, together with `forthdisk.py`; you will find `forth.img` and `forthdisk.py` in the
+distribution, in `games/MrZ80`. If you have already written something on the machine,
+copy `forth.img` from the MiSTer first, because that copy is the one with your work in it.
 
 ```sh
 python3 forthdisk.py put forth.img 0 0 greet.fth --text
-python3 forthdisk.py put forth.img 0 10 dos.fth --text
 ```
 
-The numbers are the slice and the first block. `--text` checks the line lengths and
-adds the NUL that ends the text. Without it the file is copied as it is, which is right
-for classic blocks. The tool prints the blocks it used (`blocks 30-32`), so you know
-where the next free one is. It does not warn before overwriting blocks.
+| Part | Meaning |
+|---|---|
+| `put` | copy a file into the disk image |
+| `forth.img` | the image to change |
+| first `0` | the slice to put it in |
+| second `0` | the block where it starts |
+| `greet.fth` | the file to copy |
+| `--text` | it is a text file: check the line lengths, and mark where the text ends |
 
-On the machine: `0 1 VOLUME 0 LOADT`, or `10 LOADT` for the second file.
+It prints the blocks it used, here `blocks 0-0`. A second file can start at the next free
+block, 1. **It doesn't warn you when it overwrites blocks**, so check the numbers.
 
-> **Do this with the image unmounted**, or `FLUSH` first and mount it again in the OSD
-> afterwards. Then type `1 MOUNT`, so that Forth forgets what it remembers of the old
-> contents. Always `FLUSH` *before* you change images: `MOUNT` writes any unsaved blocks
-> first, and by then they would go to the new image.
+**2. On your PC**, copy the image to the MiSTer:
 
-### Write and keep your own code
+```sh
+scp forth.img root@mister:/media/fat/games/MrZ80/
+```
+
+**3. In the OSD**, choose **SD card image** and pick `forth.img`, or start the launcher
+again.
+
+**4. In Forth:**
 
 ```forth
-screen                  \ load the full-screen editor, from the RAM disk
-0 1 VOLUME              \ now switch to your disk
-5 EDIT                  \ write a classic block
-FLUSH                   \ save it
-5 LOAD                  \ try it
+1 MOUNT            \ read the disk again (only needed if you didn't restart)
+0 1 VOLUME         \ go to slice 0 of unit 1, the image
+0 LOADT            \ compile the text that starts at block 0
 ```
 
-> **Load the library's tools before you change volume.** `screen`, `see`, `disasm` and
-> the rest are blocks in `forth.ram`, and they load from the current volume like
-> anything else. If you are already on your own disk, type `0 0 VOLUME` first.
+### Write code on the machine
 
-The RAM disk accepts changes too, but they are gone at power-off. Anything you want to
-keep belongs on unit 1 or 2.
-
-You can also build a block without the editor. Fill it with spaces first, so that the
-unused rows are blank:
+The library has a full-screen editor for classic blocks. **In Forth:**
 
 ```forth
-3 BLOCK 1024 BLANK UPDATE
-S" : HI 42 . ;" 3 BLOCK SWAP CMOVE UPDATE           \ row 0
-S" HI" 3 BLOCK 64 + SWAP CMOVE UPDATE               \ row 1
-FLUSH  3 LOAD                                       \ prints 42
+screen             \ load the editor (it takes a moment)
+0 1 VOLUME         \ go to your disk
+5 EDIT             \ edit block 5
 ```
 
-### Copy blocks from the RAM disk to your disk
+The editor shows the 16 rows of the block. Type to write over what is there. It is an old
+design that works with the Ctrl key: **the arrow keys and Backspace don't work in it.**
+
+| Keys | What they do |
+|---|---|
+| Ctrl-P, Ctrl-N | up, down |
+| Ctrl-B, Ctrl-F | left, right |
+| Ctrl-A, Enter | start of the row, next row |
+| Ctrl-D | delete the character under the cursor |
+| Ctrl-G | switch between overwriting (`OVER`) and inserting (`INSERT`) |
+| Ctrl-K, Ctrl-I | take a row out, put it back in at the cursor |
+| Ctrl-T | clear the rest of the row |
+| Ctrl-L, Ctrl-V | previous block, next block |
+| Ctrl-R | throw away your changes and show the block as it was |
+| Ctrl-E | leave the editor |
+
+If you made changes, it asks whether to save them: press `S` to save or `D` to discard.
+Saving on the way out with Ctrl-E writes the block to the disk. Then try it:
 
 ```forth
-: SAVE-BLOCK ( from to -- ) SWAP 0 0 VOLUME BLOCK
-  SWAP 0 1 VOLUME BUFFER  1024 CMOVE UPDATE ;
-27 100 SAVE-BLOCK  FLUSH      \ RAM disk block 27 -> block 100, slice 0, unit 1
+5 LIST             \ see how it looks
+5 LOAD             \ compile it
 ```
 
-### Load your code with one word
+Your work is on unit 1, in the file `forth.img`, and will be there after a power-off.
+Unit 0, the RAM disk, will let you change its blocks too, but it is filled from
+`forth.ram` again at the next start.
 
-Classic block 0 is a good place for an index that loads the rest. Block 0 of a slice
-might read:
+### Write a block without the editor
+
+A program can fill a block itself. This writes two rows into block 3:
+
+```forth
+0 1 VOLUME
+3 BUFFER 1024 BLANK UPDATE
+S" : HI 42 . ;" 3 BLOCK SWAP CMOVE UPDATE
+S" HI" 3 BLOCK 64 + SWAP CMOVE UPDATE
+FLUSH
+3 LOAD
+```
+
+Line by line:
+
+1. Go to your disk.
+2. `3 BUFFER` gives the address of a memory buffer for block 3. `1024 BLANK` fills its
+   1024 bytes with spaces, so that unused rows are blank. `UPDATE` marks it as changed.
+3. `S" : HI 42 . ;"` leaves two numbers on the stack: where that text is, and how long it
+   is. `3 BLOCK` adds the address of the block, and `SWAP` puts the three in the order
+   `CMOVE` expects, which is from, to, length. `CMOVE` copies the text to row 0.
+4. The same for the text `HI`, but 64 bytes further on, which is row 1.
+5. Write the block to the disk.
+6. Compile it. Row 0 defines a word `HI` that prints 42, and row 1 runs it.
+
+### Copy a block from the library to your disk
+
+You may want your own copy of a library block, to change it. This defines a word that
+copies one block from unit 0 to slice 0 of unit 1, and uses it:
+
+```forth
+: COPY-BLOCK ( from to -- )
+  SWAP  0 0 VOLUME BLOCK
+  SWAP  0 1 VOLUME BUFFER
+  1024 CMOVE  UPDATE ;
+27 100 COPY-BLOCK
+FLUSH
+```
+
+- The first line names the new word, and says that it takes two block numbers.
+- `SWAP` brings `from` to the top of the stack. `0 0 VOLUME BLOCK` goes to the RAM disk
+  and reads that block, leaving its address in place of the number.
+- The next `SWAP` brings `to` to the top. `0 1 VOLUME BUFFER` goes to your disk, and
+  leaves the address of a buffer for that block.
+- Now both addresses are on the stack. `1024 CMOVE` copies the bytes from the one to the
+  other, and `UPDATE` marks the copy as changed.
+- `27 100 COPY-BLOCK` copies library block 27 to block 100 on your disk, and `FLUSH`
+  writes it.
+
+You are now on your own disk, slice 0 of unit 1, because that was the last `VOLUME`.
+
+### Copy blocks to the SD card
+
+This copies blocks from the mounted image (unit 1) to the card in the I/O board's socket
+(unit 2), keeping their numbers. The card must have been
+[prepared](#preparing-a-disk) first.
+
+```forth
+: TO-CARD ( n -- )
+  DUP   0 1 VOLUME BLOCK
+  SWAP  0 2 VOLUME BUFFER
+  1024 CMOVE  UPDATE ;
+: COPY-TO-CARD ( first last -- )
+  1+ SWAP DO  I TO-CARD  LOOP  FLUSH ;
+0 11 COPY-TO-CARD
+```
+
+- `TO-CARD` copies one block. It works like `COPY-BLOCK` above, except that there is only
+  one number, so `DUP` makes a second copy of it: one for reading, one for writing.
+- `COPY-TO-CARD` does this for a range. `DO ... LOOP` repeats what is between them, and
+  `I` is the number it has reached. `DO` stops *before* its upper limit, so `1+` adds one
+  to include the last block. At the end it writes everything to the card.
+- The last line copies blocks 0 to 11.
+
+### Load your whole program with one word
+
+Block 0 is a good place for a block that loads all the others. Suppose your program is in
+the classic blocks 1 to 3, with a text file at block 10. Write this in block 0 with the
+editor:
 
 ```forth
 ( my project: 0 LOAD )
@@ -420,252 +536,567 @@ might read:
 10 LOADT
 ```
 
-Nested loads stay on the volume where the first one started, so an index works from
-whichever slice you copy it to.
+From then on, `0 LOAD` loads everything. The blocks it names are read from the volume it
+is on itself, so it keeps working if you copy the whole slice somewhere else.
 
 ### Copy your work back to the PC
 
-```sh
-python3 forthdisk.py get forth.img 0 5 1 block5.blk     # slice 0, from block 5, 1 block
-python3 forthdisk.py copy forth.img backup.img          # the whole Forth partition
+**1. In Forth**, make sure everything is in the image:
+
+```forth
+FLUSH
 ```
 
-`get` writes whole blocks: a classic block has no line endings, and a text file has its
-NUL and padding at the end. For `copy`, the destination must already exist and have a
-partition table; `create` makes one, with at least as many slices as the original.
+**2. On your PC**, fetch the image from the MiSTer:
+
+```sh
+scp root@mister:/media/fat/games/MrZ80/forth.img .
+```
+
+That copy is a complete backup. To take blocks out of it as a separate file:
+
+```sh
+python3 forthdisk.py get forth.img 0 5 1 block5.blk
+```
+
+| Part | Meaning |
+|---|---|
+| `get` | copy blocks out of a disk image |
+| `forth.img` | the image to read |
+| `0` | the slice |
+| `5` | the first block |
+| `1` | how many blocks |
+| `block5.blk` | the file to write |
+
+You get the blocks exactly as they are. A classic block is 1024 characters in one long
+line, because there are no line endings in it. A text file has its end mark and some
+padding after it.
+
+### Where the tools come from
+
+`screen`, `see`, `disasm`, `editor` and `perf` always load from the library on unit 0 and
+leave you on the volume you were on. Other parts of the library are loaded by block
+number, such as the benchmarks in block 27. To load those while you are on your own disk,
+use `LIB-THRU ( first last -- )`, which works like `THRU` but always on the library:
+
+```forth
+27 27 LIB-THRU     \ the benchmarks, whichever volume you are on
+```
+
+[`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) lists what is in the library.
 
 ## Common jobs: CamelFORTH from RomWBW
 
-Press `F` in RomWBW's boot menu. The block system is ready when `ok` appears, so leave
-out `0 LOAD 1 LOAD blocks`. Everything under
-[CamelFORTH standalone](#common-jobs-camelforth-standalone) works in the same way on
-units 1 and 2; this is what differs.
+Everything under [CamelFORTH standalone](#common-jobs-camelforth-standalone) works here
+too, on units 1 and 2. These are the differences:
+
+- You don't need `INIT`. The library is in the ROM, and has been loaded when `ok` appears.
+- **Unit 0 is that library.** It is text and can't be changed. `0 LISTT` shows what is in
+  it.
+- **The RAM disk is unit 3**, not 0. In the examples, write `0 3 VOLUME` where they say
+  `0 0 VOLUME`.
+- Type `help` for a summary, instead of `3 LIST`.
 
 ### Use your Forth disk
 
-The image mounted for RomWBW, such as `hd1k_all.img`, normally has no Forth partition.
-Pick `forth.img` with **SD card image** instead; you can do that while Forth is running.
-Then:
+The `MrZ80` launcher mounts a RomWBW disk, which has CP/M drives on it but no blocks for
+Forth. Only one image can be mounted at a time, so you change over to your Forth disk.
+You can do that while Forth is running.
+
+**1. In the OSD**, choose **SD card image** and pick `forth.img`.
+
+**2. In Forth:**
 
 ```forth
-1 MOUNT                 \ look at the image that is mounted now
-0 1 VOLUME .SLICES
+1 MOUNT            \ read the disk that is mounted now
+0 1 VOLUME         \ go to slice 0 of it
+.SLICES            \ see what it has
 ```
 
-Before you go back to CP/M from that disk, `FLUSH` and mount the RomWBW image again.
+**3.** When you have finished, type `FLUSH`. Then mount the RomWBW image again in the OSD
+before you type `bye` and go back to CP/M.
 
-### Load the tools
+### Copy a block from the RAM disk to your disk
 
-```forth
-0 LISTT                 \ what is in the ROM's library
-screen                  \ the full-screen editor
-```
-
-`see`, `disasm`, `editor`, `screen`, `timing`, `mmu` and `help` find the library
-themselves, so they work whichever volume you are on, and leave you there.
-
-You can't change unit 0. If you `UPDATE` one of its blocks by mistake, `FLUSH` says
-`BLOCK WRITE FAILED`; `EMPTY-BUFFERS` throws away the change, and any others that have
-not been written yet.
-
-### Use the RAM disk
-
-Load a file such as `forth.ram` with **8MB Disk Image**, and select unit 3:
+The word is the same as [before](#copy-a-block-from-the-library-to-your-disk), except that
+it reads from unit 3:
 
 ```forth
-0 3 VOLUME
-27 LIST
-```
-
-The quick reference in blocks 3 and 4 of `forth.ram` is for the standalone version, whose
-unit numbers differ. Here, type `help` instead.
-
-To copy from it to your disk, the word is as before, but for the unit:
-
-```forth
-: SAVE-BLOCK ( from to -- ) SWAP 0 3 VOLUME BLOCK
-  SWAP 0 1 VOLUME BUFFER  1024 CMOVE UPDATE ;
-27 100 SAVE-BLOCK  FLUSH      \ RAM disk block 27 -> block 100, slice 0, unit 1
+: COPY-BLOCK ( from to -- )
+  SWAP  0 3 VOLUME BLOCK
+  SWAP  0 1 VOLUME BUFFER
+  1024 CMOVE  UPDATE ;
+27 100 COPY-BLOCK
+FLUSH
 ```
 
 ## Common jobs: CamelFORTH under CP/M
 
-Here the blocks are one ordinary CP/M file. There are no slices, labels or partition
-table to think about, because CP/M's own disk looks after all that. Name the file when
-you start:
+Here Forth is an ordinary CP/M program and its blocks are in an ordinary CP/M file, the
+**block file**. There is only unit 0, with one slice, so you never need `VOLUME`.
 
-```
-A>CAMEL80CPM WORK.BLK
-```
+### Set it up
 
-With no name it opens `FORTH.BLK` on the current drive. The file must begin with the
-block library, because `0 LOAD 1 LOAD blocks` reads it from there. Make your work file
-on a PC from `forth.ram`, with room for your own blocks after the library, and your text
-file already in place:
+You need two files on a CP/M disk: the program, and a block file that begins with the
+block library. You make the block file on your PC and copy both into the disk image.
+`cpmcp` does the copying; it is part of `cpmtools`, and it needs the `diskdefs` file from
+RomWBW in the current folder ([`USER.md`](../USER.md) §8.1).
+
+**1. On your PC**, in a folder with `forth.ram`, `mkforthlib.py`, `camel80cpm.com` and
+your source file, make the block file:
 
 ```sh
-cp forth.ram work.blk
-truncate -s 1M work.blk                                     # room up to block 1023
-dd if=greet.fth of=work.blk bs=1024 seek=256 conv=notrunc   # text at block 256
+python3 mkforthlib.py -o work.blk --after forth.ram greet.fth
 ```
 
-Copy `work.blk` to a CP/M disk with `cpmcp` ([`USER.md`](../USER.md) §8.1), start it as
-above, and:
+| Part | Meaning |
+|---|---|
+| `-o work.blk` | the file to make |
+| `--after forth.ram` | start with a copy of the block library |
+| `greet.fth` | your source file; you can name several |
+
+It prints where it put everything:
+
+```
+\ BLOCK  FILE
+\   257  greet.fth  a text file that both Forths accept
+work.blk: index at block 256, last block 257
+```
+
+**2. On your PC**, make the file longer, to leave room for blocks you will write
+yourself. Forth can't do that later. This makes it 1 MB, which is blocks 0 to 1023:
+
+```sh
+truncate -s 1M work.blk
+```
+
+**3. On your PC**, copy the program and the block file into the disk image. The program
+needs a shorter name, because CP/M allows only eight letters before the dot:
+
+```sh
+cpmcp -f wbw_hd1k_0 hd_mrz80.img camel80cpm.com 0:camel80.com
+cpmcp -f wbw_hd1k_0 hd_mrz80.img work.blk 0:work.blk
+```
+
+`-f wbw_hd1k_0` says what kind of disk it is: slice 0 of a RomWBW disk. `hd_mrz80.img` is
+the image, and `0:` is CP/M's user area 0, the one you are in when CP/M starts. Use an
+image of your own if you prefer; it must have a megabyte free.
+
+**4. On your PC**, copy the image to the MiSTer, while it isn't in use there:
+
+```sh
+scp hd_mrz80.img root@mister:/media/fat/games/MrZ80/
+```
+
+### Use it
+
+**In the OSD**, choose **SD card image** and pick that image. Start CP/M, and give the
+disk a drive letter if it has none ([`USER.md`](../USER.md) §9.2 shows how, with
+`ASSIGN`).
+
+**At the CP/M prompt**, go to that drive and start Forth with the name of the block file.
+Without a name it opens `FORTH.BLK`:
+
+```
+D>CAMEL80 WORK.BLK
+```
+
+**In Forth:**
 
 ```forth
-0 LOAD 1 LOAD blocks
-256 LOADT
+INIT               \ load the library from the block file
+256 LISTT          \ see the index that mkforthlib.py made
+257 LOADT          \ compile greet.fth
 ```
 
-`truncate` fills the new space with NULs, which end the text for you. The library uses
-the first 256 blocks, so 256 and up are yours.
+Blocks 0 to 255 are the library, and the rest is yours. The
+[block editor](#write-code-on-the-machine) works here as well. When you have finished:
 
-- **The file does not grow.** A block past its end gives `BLOCK OUTSIDE VOLUME`, so make
-  it big enough to begin with. CP/M 2.2 allows files up to 8 MB.
-- **It cannot open a second file.** A `.FTH` text file on the CP/M disk has to be copied
-  into the block file first, as above.
-- `FLUSH` before `bye`. `bye` does not save changed blocks.
+```forth
+FLUSH              \ write your changes; bye doesn't do that for you
+bye                \ back to CP/M
+```
+
+### Good to know
+
+- A block number past the end of the file gives `BLOCK OUTSIDE VOLUME`. CP/M 2.2 allows
+  files of up to 8 MB.
+- Forth can't open a `.FTH` file from the CP/M disk directly. Pack it into the block file
+  on your PC, as above. To get such a file from the CP/M disk to your PC:
+
+  ```sh
+  cpmcp -f wbw_hd1k_0 hd_mrz80.img 0:myprog.fth myprog.fth
+  ```
+
+  It can go into the block file, or onto any other Forth disk, just as it is.
 
 ## Common jobs: the SSP monitor
 
-The monitor reads one file, up to 8 MB, that you pick with OSD → **SSP Source File**.
-Picking it doesn't disturb the Z80 beyond a short pause. Block numbers count from the
-start of the file:
+The monitor reads your text file directly, with nothing to convert and no disk image to
+make. The file can be up to 8 MB.
+
+**1. On your PC**, copy it to the MiSTer:
+
+```sh
+scp greet.fth root@mister:/media/fat/games/MrZ80/
+```
+
+**2. In the OSD**, choose **SSP Source File** and pick it. The Z80 pauses for a moment and
+carries on.
+
+**3. In the monitor**, type:
 
 ```
-F
-file-info          \ SIZE 177 BLOCKS 1 GEN 1
-0 listt            \ have a look
+F                  \ go from the monitor's commands to Forth
+file-info          \ is it there?   SIZE 177 BLOCKS 1 GEN 1
+0 listt            \ show it
 0 loadt            \ compile it
-mon                \ back to the monitor
+mon                \ go back to the monitor's commands
 ```
 
-- **It is read only.** To change something, edit the file on the PC, copy it to the
-  MiSTer and pick it again. `GEN` goes up each time, so you can tell that the new one
-  has arrived.
-- **What you load lives in the monitor's RAM.** Load it again after a monitor reset, or
-  turn on **SSP Autoload**, which loads block 0 of the file for you.
-- Upper and lower case are the same here: `loadt` and `LOADT` both work.
-- Classic blocks work as well: `0 list`, `0 load`, `1 5 thru`.
-- The file is separate from the Forth disks. The monitor cannot read `forth.img`'s
-  slices, and CamelFORTH cannot read the SSP source file.
+Block numbers count from the start of the file, so an ordinary file always starts at
+block 0.
 
-To keep several tools in the one file, pack them into a
-[library](#a-library-many-files-in-one).
+- **It is read only.** To change something, edit the file on your PC, copy it again and
+  pick it again. `GEN` in `file-info` goes up by one each time, so you can tell that the
+  new one has arrived.
+- **What you load is gone after a monitor reset.** Turn on **SSP Autoload** in the OSD to
+  have the monitor load block 0 of the file by itself, each time you pick a file and after
+  each reset.
+- Classic blocks work too: `0 list`, `0 load`, `1 5 thru`. Autoload recognizes them.
+- The monitor can't read Forth disks, and CamelFORTH can't read the monitor's file.
+
+To have several tools at hand, pack them into a library, which is next.
 
 ## A library: many files in one
 
-None of these Forths has a file system with names in it. `mkforthlib.py` is the
-stand-in: on the PC, it packs any number of text files into one **library** and puts an
-index at the front. In Forth you read the index, find the block number, and load the
-file you want. It comes with the distribution and needs Python 3.
+As there are no file names in Forth, a set of source files would leave you with a list of
+block numbers to remember. `mkforthlib.py` keeps that list for you. **On your PC**, it
+packs any number of text files into one, with an index at the front:
 
 ```sh
 python3 mkforthlib.py -o tools.fth greet.fth dos.fth
 ```
+
+`-o tools.fth` names the library to make, and the rest are the files to put in it. In
+Forth, look at the index, and load the file you want by its number:
 
 ```forth
 0 LISTT            \ read the index
  1 | \ BLOCK  FILE
  2 | \     1  greet.fth  a text file that both Forths accept
  3 | \     2  dos.fth
-2 LOADT            \ compile dos.fth, and nothing else
+2 LOADT            \ compile dos.fth and nothing else
 ```
 
-- Each file starts on a block boundary and ends with a NUL, which the script adds. That
-  NUL is the delimiter: `LOADT` stops there and never runs on into the next file.
-- The text after a name is the file's first line, if that is a comment. Start your files
-  with one, like `\ greet.fth -- what it does`, and the index explains itself.
-- Your source files stay as they are. Keep them on the PC and pack again after a change;
-  read the index again too, because block numbers move when a file grows.
+The words after a file's name come from its first line, if that is a comment. So start
+each file with one, like `\ greet.fth -- what it does`. After a change, pack the files
+again and look at the new index, since block numbers move when a file grows.
 
 ### Getting a library to each Forth
 
-| Forth | Make it with | Then |
-|---|---|---|
-| SSP monitor | `-o tools.fth` | OSD → **SSP Source File**; `F`, then `0 loadt` or `2 loadt` |
-| CamelFORTH, its own disk | `-o tools.img --image` | OSD → **SD card image**; `0 1 VOLUME`, `0 LISTT` |
-| CamelFORTH, a slice of your disk | `-o tools.fth`, then `forthdisk.py put` | `1 1 VOLUME`, `0 LISTT` |
-| CamelFORTH under CP/M | `-o work.blk --after forth.ram` | `CAMEL80CPM WORK.BLK`; `256 LISTT` |
-| CamelFORTH, the RAM disk | `-o work.ram --after forth.ram` | OSD → **8MB Disk Image**; `256 LISTT`. From RomWBW, `0 3 VOLUME` first |
+**The SSP monitor.** Copy `tools.fth` to the MiSTer and pick it with **SSP Source File**.
+Then type `F`, `0 listt`, `2 loadt`.
 
-**As its own disk.** `--image` makes a complete Forth disk with one slice, labelled with
-the file's name. Only one image can be mounted at a time, so it takes the place of
-`forth.img`. If the image already exists the script stops, because it may hold your
-work; `--force` replaces it.
-
-**On a slice of the disk you already use.** This is the handiest way if you also write
-code on the machine: the library and your work are mounted together. It needs a disk
-with a slice to spare (the `forth.img` supplied has only one):
+**CamelFORTH, as a disk of its own.** Add `--image` to make a complete Forth disk instead
+of a plain file:
 
 ```sh
-python3 forthdisk.py create forth.img --slices 4      # a new, empty disk
-python3 forthdisk.py put forth.img 1 0 tools.fth      # library to slice 1, block 0
-python3 forthdisk.py label forth.img 1 TOOLS
+python3 mkforthlib.py -o tools.img --image greet.fth dos.fth
 ```
 
-`create` starts the image from nothing, so don't use it on one that holds your work. To
-update the library later, only the `put` line is needed. Always put a library at block 0
-of a slice: the numbers in its index count from there. It overwrites the start of that
-slice, so give the library a slice of its own.
+Copy `tools.img` to the MiSTer and pick it with **SD card image**. In Forth, `1 MOUNT`,
+`0 1 VOLUME`, `0 LISTT`. It takes the place of `forth.img`, because only one image can be
+mounted. If `tools.img` already exists the script stops, as you may have written something
+on it; add `--force` to replace it.
 
-**After the block library.** `--after forth.ram` makes one file with the standard blocks
-first and your library behind them, which is what CamelFORTH under CP/M needs, and it
-saves changing volume on the standalone kernel (from RomWBW, select unit 3). The index is
-then at block 256, and its numbers already allow for that (`257 LOADT`). The script prints where it put the index.
+**CamelFORTH, on a slice of the disk you work on.** Then the library and your own blocks
+are there together. You need a disk with a slice to spare, and the `forth.img` supplied
+has only one, so make a new disk first:
 
-### Loading a set at once
+```sh
+python3 forthdisk.py create my.img --slices 4         # a new, empty disk
+python3 forthdisk.py put my.img 1 0 tools.fth         # library to slice 1, block 0
+python3 forthdisk.py label my.img 1 TOOLS             # name that slice
+```
 
-`--load` makes the index load files too. Repeat it for each file, in the order you want:
+There is no `--text` this time, because the ends of the texts are already marked in a
+library. In Forth, `1 1 VOLUME` and `0 LISTT`. When the library changes, only the `put` line has to
+be repeated. Always put it at block 0, because the numbers in the index count from there,
+and give it a slice of its own, because it overwrites what is there.
+
+**CamelFORTH under CP/M.** Use `--after forth.ram`, as shown
+[above](#set-it-up). The index is then at block 256.
+
+**The RAM disk.** The same with a name that ends in `.ram`, which you then pick with **8MB
+Disk Image**:
+
+```sh
+python3 mkforthlib.py -o work.ram --after forth.ram greet.fth dos.fth
+```
+
+In Forth, `256 LISTT`. From RomWBW, type `0 3 VOLUME` first.
+
+### Load a set at once
+
+With `--load`, the index loads files as well as listing them. Use it once for each file,
+in the order you want them loaded:
 
 ```sh
 python3 mkforthlib.py -o tools.fth --load greet.fth --load dos.fth greet.fth dos.fth
 ```
 
-Now `0 LOADT` loads both, while `2 LOADT` still loads just the one. In the monitor, with
-**SSP Autoload** on, that happens by itself as soon as you pick the file.
+Now `0 LOADT` loads both, while `2 LOADT` still loads only the second. In the monitor,
+with **SSP Autoload** on, picking the file is enough.
 
-The files are loaded in the number base you are in, so put `DECIMAL` or `HEX` at the top
-of each.
+## Preparing a disk
+
+`forth.img`, which comes with the distribution, is ready to use. You need this section to
+make a larger disk, or to use an SD card in the I/O board's socket (unit 2).
+
+### What is on a disk
+
+The first sector of a disk holds the **partition table**, also called the MBR. It lists up
+to four **partitions**, which are parts of the disk that belong to different systems.
+Forth uses one partition and leaves the others alone, so Forth, CP/M and ordinary files
+can share a card:
+
+```
+ sector 0     the partition table
+              ├─ RomWBW partition   type 2E   CP/M drives
+              ├─ FAT partition      type 0C   ordinary files
+              └─ Forth partition    type 2F ──┐
+                                              │
+ the Forth partition:                         ▼
+   first 1 MB     the number of slices, and their labels
+   next 8 MB      slice 0      blocks 0-8191
+   next 8 MB      slice 1      blocks 0-8191
+   ...
+```
+
+So a disk with N slices needs 1 MB plus N times 8 MB.
+
+### Make a new disk image
+
+**On your PC:**
+
+```sh
+python3 forthdisk.py create big.img --slices 4
+python3 forthdisk.py label big.img 0 WORK
+python3 forthdisk.py list big.img
+```
+
+The first line makes `big.img` with four slices, the second names slice 0 `WORK`, and the
+third shows the result. Copy the image to the MiSTer and pick it with **SD card image**.
+`create` always starts with an empty disk, so give it a new name.
+
+### Prepare a card on the machine
+
+**In Forth**, with the card in the I/O board's socket, look at what is on it first:
+
+```forth
+2 .PARTS           \ show the partition table of unit 2
+```
+
+You get a line for each of the four entries: its number, its type, where it starts and how
+long it is, in sectors of 512 bytes. This card has a RomWBW partition, a FAT partition and
+two free entries:
+
+```
+0 2E 2048 1048576
+1 C 1050624 786432
+2 0 0 0
+3 0 0 0
+```
+
+What to do next depends on what you see:
+
+| You see | Do this |
+|---|---|
+| a table with a free entry, and unused space on the card | go on below |
+| `NO MBR` | the card has no partition table. If you are sure there is nothing on it that you want to keep, type `2 NEWMBR` to write an empty one |
+| one FAT partition that fills the card | there is no room for Forth yet. This is how new cards are sold. Delete or shrink that partition on a PC, with a program such as GParted or Windows Disk Management. **Deleting it erases what is on the card** |
+
+Then add the Forth partition:
+
+```forth
+4 2 MKPART         \ a Forth partition with 4 slices, on unit 2
+2 FORMAT           \ write an empty list of slices in it
+0 2 VOLUME         \ ready: go to slice 0
+```
+
+`MKPART ( slices unit -- )` uses free space only and leaves the other partitions alone. It
+says `NO ROOM` if the slices don't fit. To see how big the card is, type `SDSIZE .UD`; for
+the mounted image it is `IMGSIZE .UD`. The answer is in sectors, and 2048 sectors are 1 MB.
+If it is 0, the size isn't known and `MKPART` can't check it for you.
+
+To name a slice, go to any slice of that disk and give the name and the slice's number:
+
+```forth
+0 2 VOLUME
+S" MY-GAMES" 2 LABEL!      \ name slice 2; up to 16 characters
+FLUSH
+.SLICES
+```
+
+### Prepare a card on a PC
+
+On **Linux**, `forthdisk.py` can work on a card in a card reader. Find out what the card is
+called, for example with `lsblk`, before and after you put it in. **Take care: with the
+wrong name you would change a different disk.** Here it is `/dev/sdX`:
+
+```sh
+sudo python3 forthdisk.py mkpart /dev/sdX --slices 4
+sudo python3 forthdisk.py format /dev/sdX
+sudo python3 forthdisk.py put /dev/sdX 0 0 greet.fth --text
+```
+
+These do the same as `MKPART` and `FORMAT` above, and then copy a file to slice 0, block
+0. If the card has no partition table, start with
+`sudo python3 forthdisk.py newmbr /dev/sdX`. Then move the card to the I/O board's socket.
+
+### Add Forth to a RomWBW disk image
+
+This is possible, and then you don't have to change images, but the file gets very large:
+Forth's partition goes after the space RomWBW has reserved, so the 49 MB `hd1k_combo.img`
+grows to nearly 1 GB. A separate `forth.img` is usually simpler. **On your PC:**
+
+```sh
+python3 forthdisk.py mkpart hd1k_combo.img --slices 2 --grow
+python3 forthdisk.py format hd1k_combo.img
+```
+
+`--grow` allows the file to be made longer.
 
 ## One file for both Forths
 
-`greet.fth` above loads unchanged in both. To write such a file:
+`greet.fth` loads unchanged in CamelFORTH and in the SSP monitor. To write such a file:
 
 - **Use capitals** for the standard words. CamelFORTH insists; Mecrisp doesn't mind.
-- **Set the number base** at the top, with `DECIMAL` or `HEX`.
-- **Mind the cell size:** 16 bits in CamelFORTH, 32 bits in Mecrisp. Use `CELLS` and
-  `CELL+` rather than 2 or 4.
-- **`VARIABLE` differs.** Mecrisp expects a starting value (`0 VARIABLE X`), and
-  CamelFORTH doesn't.
-- Keep each comment and string on one line.
+- **Start with `DECIMAL` or `HEX`**, so that it doesn't matter which was in use.
+- **Mind the size of a number.** It is 16 bits in CamelFORTH and 32 in Mecrisp. Use `CELLS`
+  and `CELL+` instead of 2 or 4 when you calculate addresses.
+- **`VARIABLE` differs.** Mecrisp wants a starting value (`0 VARIABLE X`), and CamelFORTH
+  doesn't.
 
 ## When something goes wrong
 
+An error stops the load. The message before `STOPPED IN` says what is wrong, and that line
+says where. In text, `BLOCK 10 LINE 3` is line 3 of the text that *starts* at block 10,
+and `10 LISTT` shows it. In classic blocks, `BLOCK 1 ROW 2` is what `1 LIST` shows as
+row 2.
+
+**Loading**
+
 | Message | Meaning | What to do |
 |------|------|------|
-| `STOPPED IN BLOCK 10 LINE 3` | an error in text; the message before it says what | the block is where the text starts; `10 LISTT` shows the line |
-| `STOPPED IN BLOCK 1 ROW 2` | the same, in a classic block | `1 LIST` |
-| `dup?`, `loadt?` | CamelFORTH doesn't know the word | check the case: `DUP`, `LOADT` |
-| `RS?` or another cut-off word, after `screen` or `see` | the library's block numbers were read from your own disk | `0 0 VOLUME`, then try again |
-| `VOLUME?`, `LOADT?` | the block system isn't loaded | `0 LOAD 1 LOAD blocks` |
-| `FORTH.LIB is not on the ROM disk.` | CamelFORTH from RomWBW started without its library, so it has only the kernel's words | use the `MRZ80_std.rom` of the distribution |
-| `LINE TOO LONG` | a line over 255 characters, or a classic block read as text | shorten it, or use `LOAD` |
-| `BLOCK OUTSIDE FILE` | the load starts past the end of the volume or file | check the number, the base and `VOL.` or `file-info` |
-| `BLOCK OUTSIDE VOLUME` | `BLOCK` or `BUFFER` past the end | the same |
-| `NO FILE` in `file-info` | no SSP source file is loaded | pick one in the OSD |
-| `DISK READ FAILED` | no image is mounted, no card is in the socket, or the read went past the card's end | mount the image or check the card. A card you have just put in takes a moment to be ready, so try again |
-| `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the card or image did not take the block: nothing mounted, a read-only image, unit 0 of the CamelFORTH from RomWBW, or a card that is failing or write protected | a changed block stays in its buffer, so fix the cause and `FLUSH` again. If a card keeps doing it, copy off what you need and replace the card |
-| `NO MBR` | the disk has no partition table | see [Preparing a disk](#preparing-a-disk) |
-| `NO FORTH PARTITION` | there is a table, but nothing in it for Forth | `n u MKPART`, then `u FORMAT` |
-| `NOT FORMATTED` | the Forth partition is new | `u FORMAT` |
-| `HEADER AND MBR DISAGREE` | the partition's size changed after it was formatted | copy out what you need; `u REFORMAT` clears the labels |
-| `NO SUCH VOLUME` | no slice with that number, or the disk isn't ready | `.UNITS`; remember it is slice, then unit |
-| `NO SUCH UNIT` | there is no such device; under CP/M only 0 exists | `.UNITS` |
+| a word and `?`, such as `loadt?` | CamelFORTH doesn't know that word | check the spelling, and capitals: `LOADT` |
+| `VOLUME?`, `LOADT?`, `.UNITS?` | the library isn't loaded | `INIT` |
+| `No library:` and a hint | `INIT` didn't find the library on unit 0 | standalone: pick `forth.ram` under **8MB Disk Image**. CP/M: name a block file that begins with the library |
+| `FORTH.LIB is not on the ROM disk.` | the same, from RomWBW | use the `MRZ80_std.rom` of the distribution |
+| `LINE TOO LONG` | a line of more than 255 characters, or a classic block read as text | shorten the line, or use `LOAD` |
+| `RS?` or another cut-off word | text read as a classic block | use `LOADT` |
+| `BLOCK OUTSIDE FILE`, `BLOCK OUTSIDE VOLUME` | there is no block with that number | check the number, and whether you are in `HEX`; `VOL.` shows where you are |
+| `NO FILE` in `file-info` | the monitor has no source file | pick one with **SSP Source File** |
+
+**Disks**
+
+| Message | Meaning | What to do |
+|------|------|------|
+| `NO SUCH UNIT` | there is no unit with that number | `.UNITS` shows them. The slice comes first, then the unit |
+| `NO SUCH VOLUME` | that unit has no slice with that number, or it couldn't be mounted | `.UNITS`; if the disk shows `0 SLICES`, type `1 MOUNT` or `2 MOUNT` to see why |
+| `DISK READ FAILED` | no image is mounted, or no card is in the socket | mount the image, or check the card. A card you have just put in needs a moment |
+| `BLOCK WRITE FAILED`, `DISK WRITE FAILED` | the disk didn't take the data: nothing mounted, a read-only file, the library in the RomWBW ROM, or a card that is failing | the changed block is still in memory, so solve the problem and `FLUSH` again. To give up the change instead, `EMPTY-BUFFERS` |
+| `NO MBR` | the disk has no partition table | [Preparing a disk](#preparing-a-disk) |
+| `GPT DISK` | the disk has a newer kind of partition table, which Forth can't use | use a disk with an MBR |
+| `NO FORTH PARTITION` | the disk has partitions, but none for Forth. A RomWBW disk is like this | mount your Forth disk, or see [Preparing a disk](#preparing-a-disk) |
+| `NOT FORMATTED` | `MKPART` was done, `FORMAT` wasn't | `1 FORMAT` or `2 FORMAT` |
+| `NO ROOM` | not enough free space for that many slices | use fewer slices, or make room |
+| `ALREADY FORMATTED` | `FORMAT` protects a disk that is in use | leave it, or use `REFORMAT`, which clears the labels |
+| `HEADER AND MBR DISAGREE` | the partition's size was changed after it was formatted | copy out what you need, then `REFORMAT` |
+
+## Reference: Forth words
+
+`u` is a unit number, `s` a slice number and `n` a block number. *Disk* means units 1 and 2
+of CamelFORTH, standalone or from RomWBW. [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) lists
+every word.
+
+| Word | Takes and leaves | What it does | Where |
+|------|---|---|---|
+| `INIT` | `( -- )` | loads the block library | standalone, CP/M |
+| `LOADT` `LISTT` | `( n -- )` | compiles, or shows, the text that starts at block n | all |
+| `LOAD` `LIST` | `( n -- )` | compiles, or shows, classic block n | all |
+| `THRU` | `( first last -- )` | compiles a range of classic blocks | all |
+| `LIB-THRU` | `( first last -- )` | the same, always from the library | standalone, CP/M |
+| `BLOCK` | `( n -- addr )` | reads block n and leaves its address | all |
+| `BUFFER` | `( n -- addr )` | the same without reading it | CamelFORTH |
+| `UPDATE` `FLUSH` `EMPTY-BUFFERS` | `( -- )` | marks a change, writes all changes, forgets them | CamelFORTH |
+| `.UNITS` | `( -- )` | lists the units | CamelFORTH |
+| `VOLUME` | `( s u -- )` | goes to slice s of unit u | CamelFORTH |
+| `VOL.` | `( -- )` | shows where you are | CamelFORTH |
+| `MOUNT` | `( u -- )` | writes any changes, then reads the disk's partition table and slices again | CamelFORTH |
+| `.SLICES` | `( -- )` | lists the slices of the disk you are on | disks |
+| `LABEL!` | `( addr len s -- )` | names slice s of the disk you are on; then `FLUSH` | disks |
+| `GEN!` | `( ud s -- )` | sets slice s's `GEN` number, a double number such as `5 0`; then `FLUSH` | disks |
+| `.PARTS` | `( u -- )` | shows the partition table | disks |
+| `NEWMBR` | `( u -- )` | writes an empty partition table, if there is none | disks |
+| `MKPART` | `( slices u -- )` | adds a Forth partition | disks |
+| `FORMAT` `REFORMAT` | `( u -- )` | prepares that partition; `REFORMAT` even if that was done before | disks |
+| `file-info` | `( -- )` | shows the size of the source file | SSP monitor |
+
+## Reference: forthdisk.py
+
+It works on Forth disks from your PC. `DISK` is an image file or, on Linux, a card in a
+reader. `SLICE`, `BLOCK` and `COUNT` are numbers. It comes with the distribution, in
+`games/MrZ80`.
+
+| Command | What it does |
+|---|---|
+| `create IMG --slices N` | makes a new image, ready to use, with N slices |
+| `list DISK` | shows the partition, the slices and their labels |
+| `put DISK SLICE BLOCK FILE --text` | copies a text file in, starting at that block |
+| `put DISK SLICE BLOCK FILE` | copies any other file in as it is, such as classic blocks or a library |
+| `get DISK SLICE BLOCK COUNT OUT` | copies that many blocks out, to the file `OUT` |
+| `label DISK SLICE TEXT` | names a slice |
+| `gen DISK SLICE N` | sets a slice's `GEN` number |
+| `copy SRC DST` | copies the whole Forth partition from one disk to another. `DST` must exist and have at least as many slices |
+| `newmbr DISK` | writes an empty partition table, if there is none |
+| `mkpart DISK --slices N` | adds a Forth partition; with `--grow`, an image file may get longer |
+| `format DISK` | prepares that partition; with `--force`, even if that was done before |
+
+## Reference: mkforthlib.py
+
+It packs text files into a library: `python3 mkforthlib.py -o OUT [options] FILE...`
+
+| Option | What it does |
+|---|---|
+| `-o OUT` | the file to make |
+| `--image` | makes a complete Forth disk image, with the library at block 0 of slice 0 |
+| `--force` | with `--image`: replaces `OUT` if it exists |
+| `--after FILE` | puts a copy of `FILE`, normally `forth.ram`, before the library |
+| `--load NAME` | loads that file when the index itself is loaded; can be repeated |
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **block** | 1024 bytes of storage, known by its number |
+| **block file** | the CP/M file that holds the blocks of CamelFORTH under CP/M |
+| **block library** | the collection of words and tools that comes with CamelFORTH, in `forth.ram` |
+| **disk image** | a file that holds everything a disk would |
+| **label** | a name for a slice, for people to read |
+| **load** | carry out source code as if it were typed in |
+| **MBR**, **partition** | the table at the start of a disk, and the parts that it divides the disk into |
+| **mount** | make a disk available. You *mount an image* in the OSD; Forth *mounts a unit* by reading what is on it |
+| **OSD** | the MiSTer's on-screen display, its menu |
+| **sector** | 512 bytes, half a block; the unit in which disks are measured |
+| **slice** | 8 MB of a disk, with blocks 0 to 8191 |
+| **unit** | a storage device, known by its number |
+| **volume** | one slice of one unit; the current volume is where block numbers count |
 
 ## See also
 
 - [`USER.md`](../USER.md) §9.3 (CamelFORTH) and §12.5 (the monitor's source files)
-- [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md): every word, with its stack effect
+- [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md): every word, and what is in the block library
 - [`forth/storage/README.md`](../forth/storage/README.md): the exact disk layout and the
   source code, for programmers

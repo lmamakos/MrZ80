@@ -5618,6 +5618,31 @@ Checked on the board, all passed (owner, 2026-12-25):
 Tests: `make -C sim perf-count perf-words`, `sim/ssp/p1a_smoke.sh` Parts S and T,
 `vt220` (scrollback in directed and random streams and in pictures), `indicators`.
 
+## CamelFORTH: INIT, text that ends like CP/M's, unit names (2026-12-25)
+
+Asked for by the owner after reading `doc/FORTH-STORAGE.md`, which has been rewritten for
+readers who know no Forth.
+
+- **Text ends at a NUL or a Ctrl-Z on every platform**, in the shared loader. `LOAD-UNTIL` and
+  `LIST-UNTIL` are gone: nothing used them, and a CP/M file had to be loaded with `26 LOAD-UNTIL`.
+  There is no constant for the platform: such a file can be on any disk and has to load the same
+  way everywhere. `forthdisk.py put --text` and `mkforthlib.py` cut a file at its Ctrl-Z.
+- **`INIT` loads the whole block library**, not just blocks 0 and 1. It says so if the library is
+  loaded already or is not there, and the sign-on says to type it. `0 LOAD 1 LOAD blocks` still
+  works. The SSP monitor has no such word: `init` is what Mecrisp runs at the start.
+- **`screen`, `see`, `disasm`, `editor` and `perf`** load from unit 0 whatever the current volume
+  is (`LIB-THRU`), as in the RomWBW version. On another volume they used to load blank blocks and
+  say `done`.
+- **`.UNITS` names the units.** The names are in each platform file (`DEVNAME`). `DEVICES` is as it
+  was, so a new kernel works with an older block library; an older kernel does not work with the
+  new library, which needs `DEVNAME`.
+- The guides told CP/M users to type `CAMEL80CPM`. That name is too long for CP/M, and `cpmcp`
+  makes `CAMEL80C` of it, without `.COM`. They now say to copy it as `CAMEL80.COM`.
+
+Tests: `forth/storage/test/init_check.py` (new), `check.py`, `lib_check.py`,
+`forth/romwbw/wbw_check.py`, `sim/ssp/loader_test.py`, p1a smoke parts O to Q. Not yet run on the
+board. The core is unchanged; the kernels, `forth.ram`, `mrz80-ssp.mrz` and the RomWBW ROMs are new.
+
 ## Output latches at $F8 to $FE (2026-12-25)
 
 Asked for by the owner: seven more output latches like the one at `$FF`, and all eight at the end

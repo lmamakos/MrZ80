@@ -118,7 +118,7 @@ def main():
     use('crlf')
     expect('0 loadt', '22 ', 'ok.')
     use('eofz')
-    expect('0 26 load-until', '1 2 ', 'ok.', absent=('3 ',))
+    expect('0 loadt', '1 2 ', 'ok.', absent=('3 ',))         # as a CP/M text file ends
     use('long')
     expect('0 loadt', '1 ', 'LINE TOO LONG', 'STOPPED IN BLOCK 0 LINE 2')
     expect('depth . 5 .', '0 5 ', 'ok.')

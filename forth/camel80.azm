@@ -119,7 +119,11 @@
 ;   DEVICES   -- addr n )  the storage units, n entries of four
 ;             cells: sector read xt, write xt, size xt, kind
 ;             (1 fixed, 2 MBR disk); unit 0 is the boot unit
-; plat-hbios.azm has no BOOTLINE: it leaves out the bootstrap LOAD
+;   DEVNAMS   (label) one cell per unit, the address of its name
+;             as a counted string, for DEVNAME
+;   NOLIB     (label) counted string, what INIT says if the boot
+;             unit does not hold the block library
+; plat-hbios.azm has no BOOTLINE or NOLIB: it leaves out the bootstrap LOAD
 ; of blocks and has its own LOADT and INIT for a library of text,
 ; which COLD runs after the banner.
 TIBSIZE$  EQU	     512

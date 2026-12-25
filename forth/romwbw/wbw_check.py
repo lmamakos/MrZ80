@@ -126,6 +126,7 @@ def t_packages(tmp):
     f = Forth(ram=BLK)
     f.started()
     f.expect('DEPTH .', '0')
+    f.expect('HERE INIT HERE - .', 'THE LIBRARY IS ALREADY LOADED. 0')
     size = re.compile(r'\w+\.\. \d+ BYTES')
     for name in ('see', 'disasm', 'editor', 'screen', 'timing', 'perf', 'mmu'):
         f.expect(name, size)
@@ -241,8 +242,8 @@ def t_units(tmp):
     f.expect('1 MOUNT', re.compile('.*'))
     f.expect('2 MOUNT', re.compile('.*'))
     f.expect('3 MOUNT', '')
-    f.expect('.UNITS', re.compile('0 FIXED SECTORS 74 SLICES 1 1 DISK SECTORS 0 SLICES 0 '
-                                  '2 DISK SECTORS 0 SLICES 0 3 FIXED SECTORS 16384 SLICES 1'))
+    f.expect('.UNITS', '0 ROM LIBRARY 37 BLOCKS 1 CARD IMAGE 0 SLICES '
+             '2 SD CARD 0 SLICES 3 RAM DISK 8192 BLOCKS')
     f.expect('CREATE B1 512 ALLOT CREATE B2 512 ALLOT', '')
     f.expect('0 0 B1 IMGSEC@ .', '-1')
     f.expect('0 0 B1 SDSEC@ .', '-1')
@@ -362,7 +363,7 @@ def t_storage(tmp):
         if line == '300 BLOCK 20 TYPE':
             f.send('0 0 VOLUME')
         if line == '.UNITS':
-            cut = lambda t: re.sub('^.*?(?=1 DISK)| 3 FIXED.*', '', t)
+            cut = lambda t: re.sub('^.*?(?=1 CARD)| 3 RAM.*', '', t)
             got, w = cut(got), cut(w)
         if got != w:
             f.bad.append('%s\n    bare metal %r\n    RomWBW     %r' % (line, w, got))

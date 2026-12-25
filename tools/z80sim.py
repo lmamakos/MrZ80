@@ -41,7 +41,7 @@ Command line:
               question; -e and -f lines and the output use it (default serial)
     --echo    print the whole transcript (default: only output after boot)
   e.g.  tools/z80sim.py --build --blk forth/blocks/forth.blk \\
-            -e '0 LOAD' -e '1 LOAD' -e 'blocks' -e '30 49 THRU'
+            -e INIT -e disasm
 
 As a library (tools/ on sys.path):
   from z80sim import Z80Forth

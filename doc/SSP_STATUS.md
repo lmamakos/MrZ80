@@ -718,7 +718,8 @@ The monitor dictionary is now 57,384 of 110,592 bytes (was 65,719). Simulation
 green: p1a smoke parts A-R and `lifebench_check.py`, same timings as before.
 Not yet run in that form on hardware. `tools/mkforthlib.py` now also makes
 libraries for CamelFORTH (disk image, or after `forth.ram`) and ships in `dist/`;
-test: `forth/storage/test/lib_check.py`.
+test: `forth/storage/test/lib_check.py`. Since 2026-12-25 text also ends at a Ctrl-Z, and
+`load-until` / `list-until` are gone (not yet on hardware).
 
 ### 4.8 Z80 register write (R54, D-48): built, run on hardware (owner, reported 2026-12-22)
 

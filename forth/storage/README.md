@@ -5,7 +5,7 @@ Mecrisp-Quintus monitor:
 
 | File | What |
 |------|------|
-| `loader.fth` | `LOAD`, `THRU`, `LIST`, and the text loaders `LOADT`, `LOAD-UNTIL`, `LISTT`, `LIST-UNTIL` |
+| `loader.fth` | `LOAD`, `THRU`, `LIST`, and the text loaders `LOADT` and `LISTT`, which end at a NUL or a Ctrl-Z on every platform |
 | `blocks.fth` | units, volumes, block buffers: `BLOCK`, `BUFFER`, `UPDATE`, `SAVE-BUFFERS`, `FLUSH`, `EMPTY-BUFFERS` |
 | `disk.fth` | the Forth partition on an MBR disk: `MOUNT`, `VOLUME`, `MKPART`, `NEWMBR`, `FORMAT`, `REFORMAT`, slice labels, `.UNITS`, `.PARTS`, `.SLICES`, `VOL.` |
 | `camel-port.fth` | CamelFORTH's port: the words the shared source needs, and `BLK-INIT` |
@@ -43,6 +43,7 @@ A port defines, before the shared files:
 | `BUFFER:` | `( u "name" -- )` | u bytes of RAM |
 | `L@` `L!` | `( a -- ud )` `( ud a -- )` | 32-bit little-endian fetch and store |
 | `D+` `D-` `DU<` `D=` `D0=` | standard | double-cell arithmetic |
+| `DEVNAME` | `( unit -- addr u )` | the unit's name, for `.UNITS`; empty if it has none |
 | `LD-ERROR` | `( -- )` | give up after a message (Camel: `ABORT`; Mecrisp: `quit`) |
 | `LD-RUN` | `( i*x body stop outer -- j*x )` | run `body`; if it fails, run `stop` (it says where), then let the error go on |
 
@@ -60,8 +61,8 @@ The port then registers its units with
 returns the device's size in sectors as a ud, or `0 0` if the device
 cannot tell. `kind` is 1 for a fixed unit, which is one whole volume
 (slice 0), or 2 for an MBR disk. On CamelFORTH the kernel's
-`DEVICES ( -- addr n )` lists the platform's units and `BLK-INIT`
-registers them.
+`DEVICES ( -- addr n )` lists the platform's units, `DEVNAME` gives their
+names, and `BLK-INIT` registers them.
 
 ## Units, volumes and blocks
 
@@ -116,6 +117,14 @@ on the 90h device and a blank file as the SD card) and in Mecrisp
 RAM disks in guest memory). The two transcripts must agree line for
 line, and `forthdisk.py` must read back what the Z-80 wrote. It needs
 `make -C forth/blocks` and `make -C ssp/fw qemu`.
+
+```sh
+python3 forth/storage/test/init_check.py
+```
+
+tests the start in both standalone kernels and under CP/M: `INIT` with and without a
+library, the tool loaders on another volume, `.UNITS`, and text that ends with a Ctrl-Z.
+It needs `make -C forth`.
 
 ```sh
 python3 forth/storage/test/lib_check.py

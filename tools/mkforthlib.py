@@ -50,6 +50,7 @@ def read_source(path):
         data = open(path, 'rb').read()
     except OSError as e:
         sys.exit('mkforthlib: %s' % e)
+    data = data.split(b'\x1a')[0]       # the end of a CP/M text file
     if b'\0' in data:
         sys.exit('mkforthlib: %s contains a NUL byte' % path)
     for n, line in enumerate(data.split(b'\n'), 1):

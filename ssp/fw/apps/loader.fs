@@ -6,11 +6,11 @@
   dup 0 ld-limit u< 0= if ." BLOCK OUTSIDE FILE" cr quit then
   0 ld-block ;
 
-: ld-classic? ( -- f )                  \ block 0 holds no LF and no NUL: 64-column rows
+: ld-classic? ( -- f )                  \ block 0 holds no LF, NUL or Ctrl-Z: 64-column rows
   ld-end 1024 u< if false exit then
   0 block
   1024 0 do
-    dup i + c@ dup 10 = swap 0= or if drop false unloop exit then
+    dup i + c@ ld-end? if drop false unloop exit then
   loop
   drop true ;
 : ld-auto ( -- )                        \ what autoload runs: block 0 of the whole file

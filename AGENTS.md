@@ -248,7 +248,7 @@ real `forth/blocks/forth.blk`. A whole session takes seconds.
 ```sh
 # build the stock bootable kernel, load the blocks, run commands:
 tools/z80sim.py --build --blk forth/blocks/forth.blk \
-    -e '0 LOAD' -e '1 LOAD' -e 'blocks' -e '30 49 THRU' -e 'HEX 0 4 DISASM'
+    -e INIT -e disasm -e 'HEX 0 4 DISASM'
 tools/z80sim.py --bin forth/camel80.bin -f myscript.fth   # prebuilt kernel
 ```
 
@@ -327,7 +327,9 @@ through `mkblocks.py`; never edit `forth/blocks/*-storage.fth`); the monitor
 splices it in through `ssp/fw/apps/loader-port.fs`. Rules, port contract and
 disk layout: `forth/storage/README.md`. `python3 forth/storage/test/check.py`
 runs the same scenario in both Forths (z80sim with `--img`/`--sd` disk files,
-qforth with RAM disks) and requires identical transcripts. CamelFORTH's
+qforth with RAM disks) and requires identical transcripts. After changing
+`INIT`, the tool loaders in block 2 or a platform file, also run
+`python3 forth/storage/test/init_check.py` (seconds). CamelFORTH's
 platform code is one file per platform (`forth/plat-boot.azm`,
 `forth/plat-cpm.azm`, `forth/plat-hbios.azm`); the contract is in `forth/camel80.azm`.
 `bench/life/cpmsim.py` runs `camel80cpm.com` with a host directory as its

@@ -560,8 +560,14 @@ XLDT1:  DW LIT,1,TXTNUM,PLUSSTORE
 LOADT1: DW EXIT
 
 ;X INIT     --       compile the first file of the library, block 1
+;   help is the last word in that file.
     head INIT,4,'INIT',docolon
-        DW LIBSIZE,DROP,qbranch,INIT1
+        DW LIT,INITW,FIND,NIP,qbranch,INIT0
+        DW XSQUOTE
+        DB 30,'The library is already loaded.'
+        DW TYPE,CR,EXIT
+INITW:  DB 4,'help'
+INIT0:  DW LIBSIZE,DROP,qbranch,INIT1
         DW XSQUOTE
         DB 21,'Loading FORTH.LIB .. '
         DW TYPE,LIT,1,LOADT,XSQUOTE
@@ -590,6 +596,11 @@ devtab: DW libsecfetch,libsecstore,libsize,1
         DW imgsecfetch,imgsecstore,imgsize,2
         DW sdsecfetch,sdsecstore,sdsize,2
         DW rdsecfetch,rdsecstore,rdsize,1
+DEVNAMS: DW dvnam0,dvnam1,dvnam2,dvnam3 ; their names, for DEVNAME
+dvnam0: DB 11,'ROM LIBRARY'
+dvnam1: DB 10,'CARD IMAGE'
+dvnam2: DB 7,'SD CARD'
+dvnam3: DB 8,'RAM DISK'
 
 ;Z platcold  --        platform start-up run by COLD (nothing here)
     head PLATCOLD,8,'platcold',docolon

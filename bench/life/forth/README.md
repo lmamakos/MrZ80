@@ -8,7 +8,7 @@ All of it is high-level Forth.
 ## On the machine
 
 ```
-0 LOAD 1 LOAD blocks 50 63 THRU
+INIT 50 63 THRU
 LB-ALL
 ```
 

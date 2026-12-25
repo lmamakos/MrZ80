@@ -186,6 +186,11 @@ nofile: DB 'No block file',0Dh,0Ah,0
         ld bc,1
         next
 devtab: DW cpmsecfetch,cpmsecstore,cpmsize,1
+DEVNAMS: DW dvnam0          ; its name, for DEVNAME
+dvnam0: DB 10,'BLOCK FILE'
+
+; What INIT says if the block file does not hold the block library.
+NOLIB:  DB 61,'No library: start with a copy of forth.ram as the block file.'
 
 ;Z CPMSEC@  ud addr -- ior   read sector ud of the block file
 ;Z CPMSEC!  ud addr -- ior   write sector ud of the block file

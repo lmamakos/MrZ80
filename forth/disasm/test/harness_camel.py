@@ -3,7 +3,7 @@
 
 Boots the stock bootable kernel with forth/blocks/forth.blk as the RAM disk,
 loads the generated disassembler blocks exactly as a user does
-(0 LOAD  1 LOAD  blocks  30 49 THRU), then runs driver.fth's DZT over the
+(INIT  30 49 THRU), then runs driver.fth's DZT over the
 test image.  Writes the decoded result to the JSON file given as argv[1].
 Needs: pip install --user z80;  make -C forth/blocks   (builds forth.blk).
 """
@@ -20,7 +20,7 @@ def main(out):
     if not os.path.exists(blk):
         sys.exit('harness_camel: %s missing -- run make -C forth/blocks' % blk)
     f = Z80Forth(build_kernel(), blk=blk)
-    for cmd in ('0 LOAD', '1 LOAD', 'blocks', '30 49 THRU'):
+    for cmd in ('INIT', '30 49 THRU'):
         text, ok = f.send(cmd)
         if not ok or '?' in text.split('\n')[-2:][0] + text.split('\n')[-1]:
             sys.exit('harness_camel: %r failed:\n%s' % (cmd, text[-300:]))

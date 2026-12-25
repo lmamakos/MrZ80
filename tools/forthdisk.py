@@ -269,7 +269,9 @@ def slice_table(disk):
 
 
 def text_image(data):
-    """A text file as the loader takes it: checked, NUL-terminated."""
+    """A text file as the loader takes it: checked, NUL-terminated.  A Ctrl-Z
+    ends it, as in a file copied from CP/M."""
+    data = data.split(b'\x1a')[0]
     if b'\0' in data:
         raise DiskError('text contains a NUL byte')
     for n, line in enumerate(data.split(b'\n'), 1):

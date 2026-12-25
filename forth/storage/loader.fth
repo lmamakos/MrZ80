@@ -1,5 +1,5 @@
 \ loader.fth -- load Forth source from blocks: classic 16 x 64 blocks,
-\ or delimited text lines (LF or CR LF) up to an end character.
+\ or text lines (LF or CR LF) up to a NUL or a Ctrl-Z.
 \ Shared by CamelFORTH and the SSP monitor (Mecrisp-Quintus); see
 \ README.md for the rules.  The port defines, before this file:
 \   LD-SOURCE ( -- x )      names the current source (a volume);
@@ -15,8 +15,8 @@
 \   BUFFER: ( u "name" -- ) u bytes of RAM
 \ Loaded text owns the data stack, so the loader keeps its state
 \ in variables.  A comment, string or other parsing word cannot
-\ cross a row or line.  Text ends at the end of the source, at a
-\ NUL, or at the end character given to LOAD-UNTIL.
+\ cross a row or line.  Text ends at a NUL, at a Ctrl-Z (the end
+\ of a CP/M text file), or at the end of the source.
 
 \ ==== loader: one record per nesting level
 4 CONSTANT LD-MAX
@@ -27,7 +27,6 @@ LD-MAX CELLS BUFFER: LD-BLK     \ first block
 LD-MAX CELLS BUFFER: LD-NUM     \ classic: row 0-15; text: line
 LD-MAX CELLS BUFFER: LD-PB      \ text: block of the next line
 LD-MAX CELLS BUFFER: LD-PO      \ text: offset in it, -1 at end
-LD-MAX CELLS BUFFER: LD-EOF     \ text: end character
 LD-MAX CELLS BUFFER: LD-TEXT    \ 0 = classic block
 LD-MAX CELLS BUFFER: LD-LIST    \ 0 = interpret, else show
 LD-BUFSZ LD-MAX * BUFFER: LD-BUFS
@@ -81,8 +80,8 @@ VAR LD-ULEN
     0 LD-PO LD-LV !  1 LD-PB LD-LV +! THEN ;
 
 \ ==== loader: text, the end of a line
-: LD-END? ( c -- f )             \ LF, NUL or the end character
-  DUP 10 =  OVER 0= OR  SWAP LD-EOF LD-LV @ = OR ;
+: LD-END? ( c -- f )             \ LF, NUL or Ctrl-Z
+  DUP 10 =  OVER 0= OR  SWAP 26 = OR ;
 : LD-SCAN ( addr u -- i )        \ first line end, or -1
   -1 LD-HIT !  DUP 0= IF 2DROP -1 EXIT THEN
   0 DO DUP I + C@ LD-END? IF I LD-HIT ! LEAVE THEN LOOP
@@ -134,20 +133,18 @@ VAR LD-ULEN
   LD-TEXT LD-LV @ IF
     LD-BLK LD-LV @ LD-PB LD-LV !  0 LD-PO LD-LV !  LD-LINES
   ELSE LD-ROWS THEN ;
-: LD-GO ( i*x n text eof list -- j*x )
-  >R >R >R  DUP LD-CHECK  LD-ENTER
+: LD-GO ( i*x n text list -- j*x )
+  >R >R  DUP LD-CHECK  LD-ENTER
   LD-BLK LD-LV !  LD-SOURCE LD-SID LD-LV !
-  R> LD-TEXT LD-LV !  R> LD-EOF LD-LV !  R> LD-LIST LD-LV !
+  R> LD-TEXT LD-LV !  R> LD-LIST LD-LV !
   0 LD-NUM LD-LV !
   ['] LD-BODY ['] LD-STOPPED  LD-DEPTH @ 1 =  LD-RUN
   -1 LD-DEPTH +! ;
 
 \ ==== loader: user words
-: LOAD ( i*x n -- j*x )  0 0 0 LD-GO ;
+: LOAD ( i*x n -- j*x )  0 0 LD-GO ;
 : THRU ( i*x first last -- j*x )
   1+ SWAP 2DUP > IF DO I LOAD LOOP ELSE 2DROP THEN ;
-: LIST ( n -- )  0 0 -1 LD-GO ;
-: LOAD-UNTIL ( i*x n c -- j*x )  -1 SWAP 0 LD-GO ;
-: LOADT ( i*x n -- j*x )  0 LOAD-UNTIL ;
-: LIST-UNTIL ( n c -- )  -1 SWAP -1 LD-GO ;
-: LISTT ( n -- )  0 LIST-UNTIL ;
+: LIST ( n -- )  0 -1 LD-GO ;
+: LOADT ( i*x n -- j*x )  -1 0 LD-GO ;
+: LISTT ( n -- )  -1 -1 LD-GO ;

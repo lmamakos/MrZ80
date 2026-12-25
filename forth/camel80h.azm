@@ -1237,10 +1237,32 @@ XLOAD1: DW II,LDROW,STORE
 LOAD1:  DW THROW
 LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
 
-;X INIT     --          load blocks 0 and 1 of the boot unit
+;X INIT     --          load the block library of the boot unit
+;   Blocks 0 and 1 hold basic words and blocks, which loads the block
+;   system and, last, block 8: ENDCASE shows that all of it is there.
+;   The library is known by the first characters of its block 0.
     head INIT,4,'INIT',docolon
-        DW LIT,0,LOAD,LIT,1,LOAD,EXIT
+        DW LIT,INITW,FIND,NIP,qbranch,INIT1
+        DW XSQUOTE
+        DB 30,'The library is already loaded.'
+        DW TYPE,CR,EXIT
+INIT1:  DW PAD,LIT,0,LIT,0,BOOTLINE
+        DW PAD,LIT,INITS,LIT,11,SEQUAL,qbranch,INIT2
+        DW LIT,NOLIB,COUNT,TYPE,CR,EXIT
+INIT2:  DW LIT,0,LOAD,LIT,1,LOAD,XSQUOTE
+        DB 6,'blocks'
+        DW EVALUATE,EXIT
+INITW:  DB 7,'ENDCASE'
+INITS:  DB '( 0 start.f'
     ENDIF ; HBIOS
+
+;Z DEVNAME  u -- c-addr u    name of storage unit u, empty if none
+;   DUP DEVICES NIP U< IF  CELLS devnams + @ COUNT
+;   ELSE DROP 0 0 THEN ;
+    head DEVNAME,7,'DEVNAME',docolon
+        DW DUP,DEVICES,NIP,ULESS,qbranch,DEVNA1
+        DW CELLS,LIT,DEVNAMS,PLUS,FETCH,COUNT,EXIT
+DEVNA1: DW DROP,LIT,0,LIT,0,EXIT
 
 ; STARTUP =======================================
 
@@ -1248,6 +1270,7 @@ LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
 ;   UINIT U0 #INIT CMOVE      init user area
 ;   PLATCOLD                  platform start-up
 ;   BANNER TYPE
+;   INIT (RomWBW), or a line that says to type it
 ;   ABORT ;
     head COLD,4,'COLD',docolon
         DW UINIT,U0,NINIT,CMOVE
@@ -1256,6 +1279,10 @@ LOAD2:  DW LIT,-1,LDDEPTH,PLUSSTORE,EXIT
         DW LIT,0,HANDLER,STORE   ; no CATCH frame yet (also after RST 0)
     IFDEF HBIOS
         DW INIT        ; load the library from the ROM disk
+    ELSE
+        DW XSQUOTE
+        DB 38,'Type INIT to load the block library.',0Dh,0Ah
+        DW TYPE
     ENDIF
 	DW ABORT       ; ABORT never returns
 	DW XSQUOTE

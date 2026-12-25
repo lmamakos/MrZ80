@@ -802,5 +802,12 @@ dsget:	dec c
 devtab:	DW rdsecfetch,rdsecstore,rdsize,1
 	DW imgsecfetch,imgsecstore,imgsize,2
 	DW sdsecfetch,sdsecstore,sdsize,2
+DEVNAMS: DW dvnam0,dvnam1,dvnam2 ; their names, for DEVNAME
+dvnam0:	DB 8,'RAM DISK'
+dvnam1:	DB 10,'CARD IMAGE'
+dvnam2:	DB 7,'SD CARD'
+
+; What INIT says if the RAM disk does not hold the block library.
+NOLIB:	DB 60,'No library: pick forth.ram in the OSD, under 8MB Disk Image.'
 
  ENDIF ; PLATSECT 2

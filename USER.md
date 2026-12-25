@@ -748,9 +748,11 @@ ways from the same dictionary:
   > kernel and the CPU have to agree about the custom instructions; if they don't,
   > the kernel says so and stops.
 - **Under CP/M** — `camel80cpm.com` (in the distribution's `cpm/`), a normal
-  CP/M 2.2 or CP/M 3 program. Its blocks are a file:
-  `CAMEL80CPM B:WORK.BLK` uses `WORK.BLK` on drive B, and with no name it
-  opens `FORTH.BLK` on the current drive. `bye` returns to CP/M.
+  CP/M 2.2 or CP/M 3 program. Copy it to a CP/M disk under a name of at most eight
+  letters, such as `CAMEL80.COM`. Its blocks are a file: `CAMEL80 B:WORK.BLK` uses
+  `WORK.BLK` on drive B, and with no name it opens `FORTH.BLK` on the current drive.
+  [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md#common-jobs-camelforth-under-cpm) shows
+  how to make that file. `bye` returns to CP/M.
 - **From RomWBW's boot menu** — `F` at the loader prompt. It is in the ROM with its
   library, so there is nothing to mount or load:
   [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
@@ -776,7 +778,7 @@ is described [below](#camelforth-in-the-romwbw-rom).)
 You are now at the Forth prompt. Type:
 
 ```forth
-0 LOAD 1 LOAD blocks
+INIT
 ```
 
 That loads the basic utilities, the block system and a simple line editor. The
@@ -795,7 +797,8 @@ want for yourself:
 | `50 63 THRU 128 131 THRU` | the **Life benchmark** at all three speeds: `100 LIFE3` takes about two minutes and prints a table |
 
 These names are lowercase, and CamelFORTH cares: `disasm` loads the tool, `DISASM`
-uses it.
+uses it. The ones with a name load whichever disk you are working on. The ones with
+block numbers need the block library to be the current volume (`0 0 VOLUME`, below).
 
 A few words worth knowing from the start: `DUMP` and `DUMPW` show memory in hex;
 `PC@` and `PC!` read and write I/O ports (try writing to `$FF` and watch the LEDs);
@@ -804,10 +807,11 @@ A few words worth knowing from the start: `DUMP` and `DUMPW` show memory in hex;
 #### Keeping your work: blocks on disk
 
 > This section is the short version. [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md)
-> explains blocks, text files, slices, volumes and partitions step by step, with
-> examples for every version of Forth on the machine.
+> starts from the beginning and explains it step by step, with worked examples for every
+> version of Forth on the machine: getting files from your PC onto it, writing code on it,
+> and preparing an SD card.
 
-After `blocks`, `BLOCK`, `LOAD`, `LIST` and the editor work on the current
+After `INIT`, `BLOCK`, `LOAD`, `LIST` and the editor work on the current
 **volume**, and `FLUSH` writes changed blocks back. On the standalone kernel
 the storage units are:
 
@@ -825,7 +829,7 @@ can also carry RomWBW and CP/M. The partition is divided into **slices** of
 8 MB (8192 blocks); each slice is one volume and has a 16-character label:
 
 ```forth
-.UNITS               \ what each unit holds
+.UNITS               \ the units, by name, and what each holds
 1 MOUNT              \ read unit 1's partition table and header
 3 1 VOLUME .SLICES   \ use slice 3 of unit 1; list unit 1's slices
 0 LIST  0 LOAD       \ list and load its block 0
@@ -841,14 +845,11 @@ slot, type in hex (2E RomWBW, C FAT, 2F Forth), start sector and size.
 `.SLICES` lists the slices of the disk the current volume is on, and
 `S" PROJECT" 0 LABEL! FLUSH` names slice 0 of that disk.
 
-The library's own tools (`screen`, `see`, `disasm`) load from the RAM disk, so load
-them before you change volume, or type `0 0 VOLUME` first.
-
 Blocks 3 and 4 of the RAM disk are a quick reference to these words: `3 LIST`
 and `4 LIST`.
 
 Besides 16 × 64 screens, `LOADT` loads ordinary text: lines of any length up
-to 255 characters, ending at the first NUL byte. `n LOADT` starts at block n
+to 255 characters, ending at the first NUL byte or Ctrl-Z. `n LOADT` starts at block n
 and carries on through the following blocks.
 
 On a PC or on the MiSTer itself, `forthdisk.py` (it comes with the distribution,
@@ -894,8 +895,8 @@ Z80 CamelForth v1.02, MrZ80 RomWBW
 Loading FORTH.LIB .. done (help lists what is in it)
 ```
 
-The utility words, `CASE` and the block system are then ready; there is no
-`0 LOAD 1 LOAD blocks` to type. `bye` returns to the boot loader. The other tools
+The utility words, `CASE` and the block system are then ready; there is no `INIT` to
+type. `bye` returns to the boot loader. The other tools
 load by name, as above, from the ROM: `see`, `disasm`, `screen`, and also `editor`
 (the line editor), `timing` (`MS@`, `US@`, `timed`, `utimed`, `times`),
 `perf` (performance counters) and `mmu`.
@@ -1268,15 +1269,13 @@ be kept on the PC and loaded when needed.
 The file may be up to 8 MB. **Block `n` is the 1 KB at offset `n`×1024**, and
 there are two ways to lay text out from there:
 
-- **Lines** ending in LF or CR LF, of any number up to an end character. This is
-  an ordinary text file; a line may be up to 255 characters.
+- **Lines** ending in LF or CR LF, as many as you like. This is an ordinary text file; a line may be up to 255 characters.
 - **Classic blocks**: 16 rows of 64 characters with no line ends.
 
 | Word | Function |
 |------|----------|
-| `n LOADT` | Compile lines from block `n` up to a NUL byte or the end of the file. |
-| `n c LOAD-UNTIL` | The same, ending at character `c` (`26` for a CP/M `^Z`). |
-| `n LISTT`, `n c LIST-UNTIL` | Show those lines, numbered, without compiling. Any key stops. |
+| `n LOADT` | Compile lines from block `n` up to a NUL byte, a Ctrl-Z (the end of a CP/M text file) or the end of the file. |
+| `n LISTT` | Show those lines, numbered, without compiling. Any key stops. |
 | `n LOAD`, `first last THRU` | Compile classic blocks. |
 | `n LIST` | Show a classic block. |
 | `n BLOCK ( -- addr )` | The block's 1 KB in memory, read only. |

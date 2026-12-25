@@ -379,7 +379,7 @@ diagnostics are one line long:
   the average, the least and the most of each. Interrupts that arrive meanwhile are
   counted, as they are part of what your program really experiences.
 
-The `MrZ80-CamelFORTH` launcher sets all this up. Type `0 LOAD 1 LOAD blocks` for
+The `MrZ80-CamelFORTH` launcher sets all this up. Type `INIT` for
 the utilities and block system, then `disasm`, `see` or `screen` to load the
 disassembler, the decompiler or the full-screen editor. Three tools then cover
 "what is this machine doing": `SEE` reads a Forth definition back as source,

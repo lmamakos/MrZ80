@@ -70,7 +70,7 @@ About 6 seconds. It needs the `z80` Python package (`pip install --user z80`),
 `AGENTS.md` ("Running bare-metal code without hardware").
 
 1. `harness_camel.py` boots the stock Camel kernel in the Python Z-80 emulator,
-   loads the generated blocks the way a user does (`0 LOAD 1 LOAD blocks
+   loads the generated blocks the way a user does (`INIT
    30 49 THRU`), and disassembles all 1,784 encodings.
 2. `harness_mecrisp.py` feeds the same core, comment-stripped, to the SSP
    firmware's REPL under QEMU with `compiletoflash`, and does the same.

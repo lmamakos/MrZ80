@@ -14,6 +14,9 @@
   nip >r  dup r@ c!  dup 8 rshift r@ 1+ c!
   dup 16 rshift r@ 2 + c!  24 rshift r> 3 + c! ;
 : LD-ERROR ( -- )  quit ;
+: DEVNAME ( u -- addr u )
+  case 0 of s" RAM DISK" endof  1 of s" CARD IMAGE" endof
+       2 of s" SD CARD" endof  >r 0 0 r> endcase ;
 0 variable ld-oldq
 0 variable ld-stop
 : ld-quit ( -- )

@@ -26,9 +26,10 @@ contract a platform file meets is in the comment above the include.
 `make` builds all four.  Each platform's `DEVICES` table lists its
 storage units, unit 0 being the one blocks 0 and 1 are loaded from.
 
-Start-up is the same on bare metal and CP/M: `0 LOAD 1 LOAD` (or `INIT`) loads the
-bootstrap words, then `blocks` loads the block system (`forth/storage`)
-and a simple line editor.  The larger tools load when you ask for them:
+Start-up is the same on bare metal and CP/M: `INIT` loads the bootstrap words in blocks
+0 and 1, then runs `blocks`, which loads the block system (`forth/storage`)
+and a simple line editor.  It refuses a boot unit that does not hold the library, and
+does nothing if it has run already.  The larger tools load when you ask for them:
 `screen` (full-screen editor), `see` (decompiler) and `disasm`
 (disassembler).  The user guide, `../USER.md` section 9.3, has the details.
 

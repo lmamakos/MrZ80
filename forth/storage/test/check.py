@@ -80,7 +80,7 @@ def normal(text, line):
 def run_camel(img, sd):
     f = Z80Forth(build_kernel(), blk=os.path.join(ROOT, 'forth/blocks/forth.blk'),
                  img=img, sd=sd)
-    for cmd in ('0 LOAD', '1 LOAD', 'blocks'):
+    for cmd in ('INIT',):
         _, ok = f.send(cmd, limit=20000)
         if not ok:
             sys.exit('camel: no prompt after %r' % cmd)
@@ -129,7 +129,7 @@ def check_wrfail(img, sd):
     """A write the device reports as failed after taking the data."""
     f = Z80Forth(build_kernel(), blk=os.path.join(ROOT, 'forth/blocks/forth.blk'),
                  img=img, sd=sd)
-    for cmd in ('0 LOAD', '1 LOAD', 'blocks', '2 MOUNT', '0 2 VOLUME'):
+    for cmd in ('INIT', '2 MOUNT', '0 2 VOLUME'):
         f.send(cmd, limit=20000)
     bad = []
 

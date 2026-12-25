@@ -262,6 +262,8 @@ shared source of §10.2 layer 4 over the port `ld-read`/`ld-size`/`ld-gen`/
 `ld-flags`, with a check target that runs it in both `tools/z80sim.py` and
 `tools/qforth.py`.
 
+*As built:* the loader takes no end character. Text ends at a NUL or a `^Z` everywhere.
+
 - CamelFORTH has `DEFER` but no `CATCH`/`THROW`, and `QUIT` cannot be redirected
   (`camel80h.azm`). The Mecrisp loader relies on `hook-quit` to report the error
   position and unwind nested loads. Add `CATCH`/`THROW` to the Camel kernel.
