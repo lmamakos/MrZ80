@@ -20,7 +20,7 @@ use  work.sim_compat_pkg.all; -- STD_LOGIC_ARITH/UNSIGNED lines; see sim/sim_com
 
 entity MicrocomputerZ80CPM is
 	generic(
-		RX_BUFFER_SIZE	: positive := 128  -- serial (ACIA $82/$83) RX buffer depth, see bufferedUART
+		RX_BUFFER_SIZE	: positive := 4096  -- serial (ACIA $82/$83) RX buffer depth, see bufferedUART
 	);
 	port(
 		N_RESET	   		: in std_logic;

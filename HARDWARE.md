@@ -1003,14 +1003,14 @@ be truncated or lost — as on a real 6850.
 
 Received characters are buffered in a RAM `RX_BUFFER_SIZE` bytes deep.
 `bufferedUART`'s own default is 64; `MicrocomputerZ80CPM` overrides it to
-**128**. One slot is always kept empty to tell full from empty, so the
+**4096**. One slot is always kept empty to tell full from empty, so the
 usable capacity is `RX_BUFFER_SIZE`-1 bytes and a further character arriving
 when full is dropped (no overrun is reported, as elsewhere in this core).
 
 `n_rts` is driven from the buffer fill level, not from the 6850 control
 register, with hysteresis scaled to the buffer depth: flow is stopped above
 `RX_BUFFER_SIZE`/8 characters and re-enabled below `RX_BUFFER_SIZE`/16 —
-above 16 and below 8 at depth 128. The headroom left above the stop point
+above 512 and below 256 at depth 4096. The headroom left above the stop point
 (about 7/8 of the buffer) absorbs characters already in flight when RTS is
 raised.
 

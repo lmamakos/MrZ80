@@ -30,7 +30,7 @@ entity bufferedUART is
     generic (
         -- RX input buffer depth, at least 16; one slot is kept empty, so usable
         -- capacity is RX_BUFFER_SIZE-1.  MicrocomputerZ80CPM overrides this
-        -- default to 128.  See the assertion in the architecture body.
+        -- default to 4096.  See the assertion in the architecture body.
         RX_BUFFER_SIZE : positive := 64
     );
     port (
