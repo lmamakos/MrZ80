@@ -279,7 +279,9 @@ def t_readonly(tmp):
     f.w.img = wbwsim.BlockDev(img, readonly=True)
     f.expect('1 MOUNT IMGSIZE D.', str(storage.D1_SECTORS))
     f.expect('1 1 VOLUME VOL.', 'SLICE 1 UNIT 1')
-    f.expect('5000 0 B1 IMGSEC@ . 5000 0 B1 IMGSEC! .', '0 -1')
+    # HBIOS reports a failed disk access itself (at its default message level)
+    f.expect('5000 0 B1 IMGSEC@ . 5000 0 B1 IMGSEC! .',
+             '0 MRZ80SD0: READ-ONLY [WRITE @ LBA=0x00001388]-1')
     f.w.img = wbwsim.BlockDev(None)
     f.expect('IMGSIZE D. 0 0 B1 IMGSEC@ .', '0 -1')
     return f.bad, f.log

@@ -40,7 +40,7 @@ PAGE = 16384
 PHYS = 3 << 20
 SLICE = 1000
 MS = 1_000_000                          # ns
-CIOIN, CIOIST = 0, 2
+CIOIN, CIOIST, CIODEVICE = 0, 2, 6
 ROM = os.path.expanduser('~/RomWBW/Binary/MRZ80_std.rom')
 
 
@@ -250,13 +250,15 @@ class Wbw:
 
     def settle(self, ms=60, limit=60000):
         """Run until all input has been read and for `ms` the machine has done
-        nothing but ask HBIOS for console input or its status; False if that
-        has not happened after `limit` ms."""
+        nothing but ask HBIOS for console input, its status or the console's
+        type (the boot loader's prompt asks for all three); False if that has
+        not happened after `limit` ms."""
         self.idle = 0                   # since when, 0 = busy
         end = self.periph._ns() + limit * MS
         while self.periph._ns() < end:
             self.step()
-            busy = self.con.typed or self.con.rx or self.call not in (CIOIN, CIOIST)
+            busy = (self.con.typed or self.con.rx or
+                    self.call not in (CIOIN, CIOIST, CIODEVICE))
             self.idle = 0 if busy else self.idle or self.periph._ns()
             if self.idle and self.periph._ns() - self.idle >= ms * MS:
                 return True

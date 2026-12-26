@@ -613,10 +613,12 @@ are to be carried over when the newer RomWBW version is merged (item 15).
 
 25 MHz is the default speed (`HISTORY.md`, "25 MHz by default").
 
-### 15. Future: merge the newer RomWBW version (recorded 2026-12-23)
+### 15. Merge the newer RomWBW version (recorded 2026-12-23)
 
-**Status.** Not started. The newer version changes serial I/O considerably, so the
-serial drivers of our copy stay as they are until then (owner).
+**Status.** `v3.7.0-dev.28` is merged and passes in the emulator (`HISTORY.md`, "RomWBW
+v3.7.0-dev.28"). To do: try it on the board, and the characters lost in unpaced input, below.
+Its ACIA driver still has a ring buffer of 32 characters filled by interrupt, so the loss is
+expected to be the same; not measured again.
 
 **To check after the merge: characters lost in unpaced input.** Text pasted at the
 CamelFORTH prompt in the RomWBW ROM without pauses loses characters after 40 to 50 of

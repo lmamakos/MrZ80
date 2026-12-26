@@ -5680,3 +5680,25 @@ of the capture chain, with the earlier part of the chain unchanged.
 
 FPGA: all timing checks met with placement seed 5, worst setup slack 0.483 ns. Seed 4 missed one in
 the HDMI clock by 0.013 ns. Not yet run on the board.
+
+## RomWBW v3.7.0-dev.28 (2026-12-26)
+
+The RomWBW fork moved from upstream `bbe7fd84` (dev.15 plus 13 commits) to the tag
+`v3.7.0-dev.28`, by a merge. It is on the fork's branch `MrZ80-dev28`; the tag
+`mrz80-before-dev28` marks the state before. Upstream reserved platform ID 29 for this port.
+
+- Upstream changed the interface of the disk drivers: a standard data block for each device, which
+  begins with the address of the driver's function table, and HBIOS status codes in it.
+  `mrz80sd.asm` merged without a conflict but would not have worked; it is converted. `itim.asm`
+  needed only its module header and two renamed routines.
+- `ASSIGN`, `DEVLIST` and CBIOS now ask HBIOS for device names, so our entries in their tables are gone.
+- `Build.sh` is replaced by a makefile. `make romwbw` uses it, and now builds `hd1k_combo.img` too.
+- HBIOS reports each failed disk access on the console, as for all its disk drivers. New for ours.
+- The boot loader's prompt asks HBIOS for the type of each console all the time; `tools/wbwsim.py`
+  counts that as waiting for input.
+
+Tests, all in the emulator: `forth/romwbw/wbw_check.py`; CP/M 2.2, CP/M 3, ZPM3, ZSDOS and the MrZ80
+slice start from the new `hd1k_all.img`, on the image device or the SD card; files copied with `PIP`
+under CP/M 2.2, CP/M 3 and ZPM3 are right when read back on the host; disk images of the old version start with
+the new ROM. The ROMs of RCZ80, SBC and SCZ180 (SC126) are the same, byte for byte, as upstream's.
+Not yet run on the board.

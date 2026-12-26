@@ -112,8 +112,8 @@ rbf-mark:
 
 romwbw: utils
 	$(MAKE) -C forth wbw-install ROMWBW=$(ROMWBW)
-	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=std bash Build.sh
-	cd $(ROMWBW)/Source/HBIOS && ROM_PLATFORM=MRZ80 ROM_CONFIG=debug bash Build.sh
+	@# -B: RomWBW's makefile does not know which files hbios.asm includes
+	$(MAKE) -B -C $(ROMWBW)/Source/HBIOS ROM="MRZ80_std MRZ80_debug"
 	$(MAKE) -C utils slice ROMWBW=$(ROMWBW)
 
 # dist/ mirrors the MiSTer's /media/fat.  It is rebuilt from scratch each

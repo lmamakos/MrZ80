@@ -571,6 +571,10 @@ Once an OS is up, RomWBW's `ASSIGN` command (no arguments) shows which drive
 letter is which disk unit and slice. `ASSIGN D:=MRZ80SD0:2` maps drive `D:`
 to slice 2 of the mounted image.
 
+If a disk access fails, HBIOS prints a line that names the disk and the reason, for
+example `MRZ80SD0: READ-ONLY [WRITE @ LBA=0x00001388]` when a program writes to an
+image that is mounted read-only. The program gets its error as well.
+
 **Forth without a disk.** `F` at the loader prompt starts CamelFORTH from the ROM,
 with its library: see [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
 

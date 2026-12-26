@@ -11,9 +11,13 @@ RomWBW side.
 ## Building and loading it
 
 ```
-cd ~/RomWBW/Source/HBIOS
-ROM_PLATFORM=MRZ80 ROM_CONFIG=std bash Build.sh      # -> Binary/MRZ80_std.rom (+ .upd, .com)
+cd ~/RomWBW
+make tools && make -C Source prop shared      # once, and after a new RomWBW version
+make -B -C Source/HBIOS ROM=MRZ80_std         # -> Binary/MRZ80_std.rom (+ .upd, .com)
 ```
+
+The port is based on RomWBW `v3.7.0-dev.28`. `-B` rebuilds everything, because RomWBW's
+makefile does not know which files `hbios.asm` includes.
 
 `MRZ80_std.rom` **is** the `.BIN` the core loads: pick it as the **Boot Rom
 Image** in the OSD and the machine boots RomWBW. It is 512 KB: four 32 KB HBIOS
@@ -66,6 +70,13 @@ the check expects.
 ## Drivers and ports
 
 Everything is a stock RomWBW driver except the block device and the timer.
+
+`mrz80sd.asm` uses RomWBW's standard device data block and its common disk routines. The
+block number in the data block has HBIOS's LBA flag in bit 31, which the driver masks before
+it compares or sends the number. The driver has its own geometry routine because the common
+one wraps above 8 GB. HBIOS prints a line for each disk access that fails, such as
+`MRZ80SD0: READ-ONLY [WRITE @ LBA=0x00001388]`; the loader's `V` command sets how much HBIOS
+reports (below 4: nothing).
 
 | Function | Ports | RomWBW driver and notes |
 |----------|-------|-------------------------|
