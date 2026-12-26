@@ -615,8 +615,8 @@ are to be carried over when the newer RomWBW version is merged (item 15).
 
 ### 15. Merge the newer RomWBW version (recorded 2026-12-23)
 
-**Status.** `v3.7.0-dev.28` is merged and passes in the emulator (`HISTORY.md`, "RomWBW
-v3.7.0-dev.28"). To do: try it on the board, and the characters lost in unpaced input, below.
+**Status.** `v3.7.0-dev.28` is merged and confirmed on the board (`HISTORY.md`, "RomWBW
+v3.7.0-dev.28"). To do: the characters lost in unpaced input, below.
 Its ACIA driver still has a ring buffer of 32 characters filled by interrupt, so the loss is
 expected to be the same; not measured again.
 

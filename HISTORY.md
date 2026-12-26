@@ -5684,8 +5684,8 @@ the HDMI clock by 0.013 ns. Not yet run on the board.
 ## RomWBW v3.7.0-dev.28 (2026-12-26)
 
 The RomWBW fork moved from upstream `bbe7fd84` (dev.15 plus 13 commits) to the tag
-`v3.7.0-dev.28`, by a merge. It is on the fork's branch `MrZ80-dev28`; the tag
-`mrz80-before-dev28` marks the state before. Upstream reserved platform ID 29 for this port.
+`v3.7.0-dev.28`, by a merge on its branch `MrZ80`; the tag `mrz80-before-dev28` (local) marks the
+state before. Upstream reserved platform ID 29 for this port.
 
 - Upstream changed the interface of the disk drivers: a standard data block for each device, which
   begins with the address of the driver's function table, and HBIOS status codes in it.
@@ -5701,4 +5701,5 @@ Tests, all in the emulator: `forth/romwbw/wbw_check.py`; CP/M 2.2, CP/M 3, ZPM3,
 slice start from the new `hd1k_all.img`, on the image device or the SD card; files copied with `PIP`
 under CP/M 2.2, CP/M 3 and ZPM3 are right when read back on the host; disk images of the old version start with
 the new ROM. The ROMs of RCZ80, SBC and SCZ180 (SC126) are the same, byte for byte, as upstream's.
-Not yet run on the board.
+
+Confirmed on the board (owner, 2026-12-26).
