@@ -642,3 +642,23 @@ leaves the characters in the UART until they are asked for:
 
 If the new driver still loses characters, polling is the simple remedy. The polled ROM
 passes `forth/romwbw/wbw_check.py`. Until then: 19200 baud, or pauses in the input.
+
+### 16. Future: block serial I/O in HBIOS (recorded 2026-12-26)
+
+**Status.** Not started; to be investigated (owner).
+
+RomWBW `v3.7.0-dev.28` has two new HBIOS calls, `BF_CIOBLKIN` and `BF_CIOBLKOUT`, which move
+up to 255 characters per call without waiting. Its new `RZ` and `SZ` (ZModem) use them.
+
+What we have now is the common version of both (`CIO_BLKIN`, `CIO_BLKOUT` in `hbios.asm`). It
+saves calls to HBIOS, but still calls the driver's status and data routines for every
+character, and the ACIA driver still takes each one by interrupt through its 32-character ring
+buffer. A driver may have its own version.
+
+To find out:
+
+- How fast `RZ` and `SZ` are on the board, at which baud rates, and whether they lose characters.
+- Whether a version of our own in `acia.asm` is worth it: with polled receive (`ACIAINTS`
+  FALSE) it could empty the UART's 127-character buffer in one loop. This belongs with the lost
+  characters of item 15.
+- Whether CamelFORTH's console input could use the block call for pasted text.
