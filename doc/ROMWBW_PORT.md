@@ -162,23 +162,25 @@ CPU speed port `MRZ80SPIO` = `$D8` (`HARDWARE.md`, "CPU speed").
 
 `forth/romwbw/wbw_check.py` tests all this on the finished ROM.
 
-## `ACIAINTS`: interrupt-driven or polled ACIA receive
+## `ACIAINTS`: polled ACIA receive
 
-Turning on `INTMODE=1` for the timer has a side effect that is easy to miss.
-RomWBW's ACIA driver ties **interrupt-driven receive** to `INTMODE`: with
-`INTMODE=1` it reads characters only from its interrupt handler, into a ring
-buffer, and its "character waiting?" test looks only at that buffer. On a core
-whose ACIA interrupt outputs do not reach `INT`, the console would print but never
-receive.
+RomWBW's ACIA driver normally ties **interrupt-driven receive** to `INTMODE`: with
+`INTMODE=1` its interrupt handler moves each character into a ring buffer of 32
+characters. The **`ACIAINTS`** setting in `acia.asm` separates the two. It is TRUE by
+default and FALSE in `cfg_MRZ80.asm`: both ACIAs are polled, and a character stays in
+the hardware's receive buffer (4,095 characters for the serial port, 64 for the
+keyboard) until a program asks for it. The interrupt timer still interrupts, so the
+HBIOS tick is not affected.
 
-The **`ACIAINTS`** setting in `acia.asm` separates the two: interrupt-driven
-receive is used only when `ACIAINTS` is TRUE *and* `INTMODE` is 1. It is TRUE by
-default, and TRUE in `cfg_MRZ80.asm`, because this core does wire both ACIAs to
-`INT`; the boot banner reports `ACIA: … INTERRUPTS ENABLED` for both consoles. The
-three sources share the level interrupt because every handler in the
-interrupt-mode-1 call list checks its own device's status and returns "not
-handled" otherwise, so the next entry gets its turn. Set `ACIAINTS` FALSE to go
-back to polling, for example with an older core that lacks the wiring.
+Polling is the better choice here because an interrupt takes about 780 T-states and a
+character arrives every 868 at 115200 baud and 10 MHz. The handler also discards what does
+not fit in the ring, while the hardware's buffer stays empty, so flow control cannot help.
+
+`BF_CIOBLKIN`, the block read that `RZ`, `SZ` and `XM` use, has its own version in the
+polled driver (`ACIA_BLKIN`). It reads directly from the UART in about 66 T-states a
+character. `BF_CIOBLKOUT` is RomWBW's common version: the transmitter holds only one
+character, so there is nothing to gain. The buffer for either call must start at 8000h or
+above and end below the HBIOS proxy at FE00h.
 
 Related and worth knowing: with `INTMODE=1`, HBIOS and CP/M applications run with
 interrupts enabled, so page zero needs the RST 38h vector in every bank.

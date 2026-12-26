@@ -5703,3 +5703,39 @@ under CP/M 2.2, CP/M 3 and ZPM3 are right when read back on the host; disk image
 the new ROM. The ROMs of RCZ80, SBC and SCZ180 (SC126) are the same, byte for byte, as upstream's.
 
 Confirmed on the board (owner, 2026-12-26).
+
+## Serial input: polled ACIAs and a deeper UART buffer (2026-12-26)
+
+With the RomWBW ROM, `RZ` failed at 115200 baud at any CPU speed, and text pasted at the CamelFORTH
+prompt was damaged. The ACIA driver took each character by interrupt into a ring of 32 and discarded
+the rest, while the UART's own buffer stayed empty.
+
+- RomWBW fork: `ACIAINTS` is FALSE for the MrZ80, and the polled driver has its own block read.
+- Core: `RX_BUFFER_SIZE` is 4096, it was 128. For pasted text, which Forth takes in more slowly than
+  even 9600 baud: what counts is that all of it fits.
+- RTS/CTS is not available in the owner's setup. The sender must then wait while `RZ` writes to the
+  disk: `sz -l 1024`.
+
+Measured in the emulator with a timed model of the UART: 60 KB received by `RZ` at 115200 baud
+without flow control, 10 ms for each disk sector, the sender waiting for an answer after every 1,024
+bytes; characters per second. The peer was a small ZModem program, not the real `sz`.
+
+| Driver | UART buffer | 10 MHz | 25 MHz |
+|---|---|---|---|
+| interrupts, ring of 32, as before | 127 | not run | fails (disk 2 ms) |
+| the same, but it leaves in the UART what does not fit | 127 | fails | 7,445 |
+| the same | 4,095 | 4,437 | not run |
+| ring of 128 with high and low marks, own block read | 127 | fails | 7,526 |
+| the same | 4,095 | 5,755 | not run |
+| polled, common block read | 127 | fails | 7,530 |
+| **polled, own block read** | 127 | 6,839 | 7,529 |
+| the same | 4,095 | 6,839 | not run |
+
+A block write of our own made `SZ` slower at 10 MHz: it finds the transmitter busy sooner, so each call
+sends less. 1,525 pasted characters are complete with a buffer of 4,095, damaged with 1,023.
+
+Tests: `forth/romwbw/wbw_check.py`; upstream's `CIOBLK` with a loopback; `make -C sim terminal`, which
+now also fills and empties the UART's buffer at the size the machine has (`sim/tb_uart_depth.vhd`).
+
+FPGA: all timing checks met with placement seed 5, worst setup slack 0.497 ns; 479 of 553 memory
+blocks, 3 more than before. Not yet run on the board.

@@ -365,9 +365,14 @@ Windows: PuTTY → Serial, 115200, 8N1. macOS: the device appears under
 
 Details worth knowing:
 
-- The receiver is buffered 128 bytes deep; with flow control enabled, RTS is
-  asserted/de-asserted with hysteresis around that buffer, so bursts are
-  absorbed.
+- The receiver has a buffer of 4,095 characters. Text pasted into a program that
+  is slower than the line waits there; without flow control, what does not fit is
+  lost, so paste long text in pieces of up to about 4,000 characters. With flow
+  control enabled, RTS stops the sender when the buffer is 1/8 full.
+- **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem.
+  Without flow control, the sender must wait while `RZ` writes to the disk. On a
+  Linux PC, `sz -l 1024 FILE` does that: it waits for an answer after every 1,024
+  bytes. `SZ` on the MrZ80 needs no such option.
 - A **master reset** of the ACIA (a 6850-style control write) discards
   buffered input and can truncate a character in flight — RomWBW's driver
   detection relies on this behaviour; nothing to do, just be aware.
