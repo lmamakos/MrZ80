@@ -12,12 +12,17 @@ RomWBW side.
 
 ```
 cd ~/RomWBW
+make -C Source clean                          # after moving to a new RomWBW version
 make tools && make -C Source prop shared      # once, and after a new RomWBW version
 make -B -C Source/HBIOS ROM=MRZ80_std         # -> Binary/MRZ80_std.rom (+ .upd, .com)
 ```
 
 The port is based on RomWBW `v3.7.0-dev.28`. `-B` rebuilds everything, because RomWBW's
 makefile does not know which files `hbios.asm` includes.
+
+Do not leave out the `clean`: some of RomWBW's makefiles, CP/M 3's for one, never rebuild a
+file that exists, and the disk images would keep the old version's CP/M 3. Do not use `-B`
+instead: with `shared` it hangs. The `clean` leaves `Binary/` alone.
 
 `MRZ80_std.rom` **is** the `.BIN` the core loads: pick it as the **Boot Rom
 Image** in the OSD and the machine boots RomWBW. It is 512 KB: four 32 KB HBIOS
