@@ -231,7 +231,7 @@ module ssp_bridge #(
                                              //  live FW refreshes by kicking)
 
     wire [9:0] widx     = mem_addr[11:2];
-    assign is_bridge    = (mem_addr[31:12] == 20'h20000);
+    assign is_bridge    = ((mem_addr ^ `SSP_BRIDGE_BASE) < 32'h1000);
     wire rd_fire = rst_n && mem_rstrb  && is_bridge;
     wire wr_fire = rst_n && (mem_wmask != 4'b0) && is_bridge;
     // Per-lane write data.  A 32-bit store (sw) delivers byte n of the value on

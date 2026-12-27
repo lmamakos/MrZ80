@@ -1,4 +1,4 @@
--- ssp_sdp_ram.vhd -- explicit 16K x 32 dual-port (write port A / read port
+-- ssp_sdp_ram.vhd -- explicit DEPTH x 32 dual-port (write port A / read port
 -- B -- simple-dual-port usage) M10K RAM IP for the SSP fabric (D-36; proven
 -- shape from the OQ-20 bake-off, R21, bakeoff/ssp_sdp_ram.vhd).  R31: promoted
 -- to ssp/rtl with an INIT_FILE generic -- the MROM instance carries the factory
@@ -18,8 +18,8 @@
 -- (ADDRESS_REG_B=CLOCK0) and unregistered output: q valid the cycle after
 -- the address edge -- SSP fabric read timing truth for both bake-off cores.
 --
--- R43: DEPTH/AWIDTH generics (defaults = the original 16K x 32 shape, so the
--- RV RAM instance is unchanged); the MROM instance is 32K x 32 (128 KiB).
+-- DEPTH/AWIDTH: ssp_top sets them for each instance.  DEPTH need not be a power of
+-- two (the RV RAM is 24K x 32); the decode in ssp_top never addresses past it.
 
 LIBRARY ieee;
 USE ieee.std_logic_1164.all;

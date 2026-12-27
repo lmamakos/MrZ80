@@ -5,6 +5,7 @@
 #   ssp/rtl/ssp_regs.vh          Verilog localparams  (header `SSP_REGS_VH)
 #   ssp/rtl/ssp_regs_pkg.vhd     VHDL package         (D-33 VHDL side)
 #   ssp/fw/ssp-regs.fs           Mecrisp constants     (forth source)
+#   ssp/fw/ssp-regs.inc          the same addresses    (assembler)
 #   doc/SSP_REGS.md              Markdown table        (authoritative view)
 # Regenerate:  python3 tools/ssp_regmap.py
 # Consistency: make -C sim regmap-check

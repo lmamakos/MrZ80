@@ -108,7 +108,7 @@ TAG=A
   printf '\x1d'; printf 'R\r'
   printf 'G 300\r'
   printf '\x1d'; printf 'R\rF\r'                    # leave to Forth
-  printf '$2000000C @ hex. cr\r'                    # STATUS (RV_ALIVE = bit 20)
+  printf 'SSP_STATUS @ hex. cr\r'                    # STATUS (RV_ALIVE = bit 20)
 } | runmodel A +OM=1 +LINEWAIT=2 +QUIET=150000
 
 echo "--- Part A console ---"; cat "$WORK/A.norm.log"
@@ -145,7 +145,7 @@ raw   "colour: the banner is bright blue"            '\x1b\[1;34m[\r\n]+MrZ80 SS
 raw   "colour: typed input is bright green"          '\.\x1b\[1;32mE '
 raw   "colour: responses go back to bright blue"     '\x1b\[1;32m[^\x1b]*\x1b\[1;34m[\r\n]+[0-9A-F]{4}: '
 raw   "colour: G resets the terminal before the hand-over" 'GO[\r\n]+\x1b\[0m'
-check "STATUS.RV_ALIVE (bit 20) set: the core is seen reading" '^[$]2000000[cC] @ hex\. cr 00[13579bdfBDF][0-9a-fA-F]{5} *$'
+check "STATUS.RV_ALIVE (bit 20) set: the core is seen reading" '^SSP_STATUS @ hex\. cr 00[13579bdfBDF][0-9a-fA-F]{5} *$'
 ev    "G aaaa writes CTRL = 133 (arm + vent while parked)"   'p1a-ctrl .*CTRL <= 133 '
 ev    "G aaaa writes CTRL = 030 (release, hold dropped, console back)" 'p1a-ctrl .*CTRL <= 030 '
 ev    "plain G writes CTRL = 020 (no TRAMP_EN left set)"      'p1a-ctrl .*CTRL <= 020 '
@@ -300,7 +300,7 @@ TAG=F
   printf 'SSP_STEP_CTL @ hex.\r'
   printf '$203 SSP_STEP_CTL !\r'                   # N = 3 in ONE kick (INT held across all 3)
   printf 'SSP_PC_LATCH @ hex.\r'
-  printf '$20000010 @ hex.\r'                # re-park reason: 3 = step
+  printf 'SSP_HALT_REASON @ hex.\r'                # re-park reason: 3 = step
 } | runmodel F +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part F console ---"; cat "$WORK/F.norm.log"
 # oracle 1: the console's step lines walk the loop one instruction at a time
@@ -363,7 +363,7 @@ n_e1=$(grep -aEc 'SSP_STEP_CTL @ hex\. 0*1201 +ok' "$WORK/F.norm.log")
 [ "$n_e1" -eq 3 ] && echo "  ok: STEP_ERR (bit 12) set by a kick while running, MODE=MCYCLE and N=0" \
   || { echo "  FAIL: expected 3 STEP_ERR reads, got $n_e1"; fail=1; }
 check "STEP_ERR is read-clear"                         'SSP_STEP_CTL @ hex\. 0*201 +ok'
-check "HALT_REASON = 3 after a step re-park"           '[$]20000010 @ hex\. 0*3 +ok'
+check "HALT_REASON = 3 after a step re-park"           'SSP_HALT_REASON @ hex\. 0*3 +ok'
 absent "no unknown words"                              'not found'
 if grep -aq 'p1a-step.*timeout' "$WORK/F.events.log"; then
   echo "  FAIL: a step timed out in the normal session"; fail=1; else echo "  ok: no step timeout"; fi
@@ -617,13 +617,13 @@ TAG=I
   printf '\x1d'
   printf 'F\r'
   printf 'up @ boot-task = .\r'                    # cold boot: up points at boot-task
-  printf 'boot-task @ boot-task = .\r'              # ... and the ring is boot-task alone
+  printf 'boot-task @ @ boot-task = .\r'            # ... in a ring with the service task
   printf 'task: t-beat\r'
   printf 'task: t-dog\r'
   printf '0 variable beats\r'
   printf '0 variable kicks\r'
   printf ': beat& ( -- )  t-beat activate begin 1 beats +! pause again ;\r'
-  printf ': dog& ( -- )  t-dog activate begin 1 kicks +! 0 $200000B4 ! pause again ;\r'
+  printf ': dog& ( -- )  t-dog activate begin 1 kicks +! 0 SSP_WDG_PARK_KICK ! pause again ;\r'
   printf ': lap ( -- )  100 0 do pause loop ;\r'
   printf 'multitask\r'
   printf 'beat&\r'
@@ -640,7 +640,7 @@ TAG=I
 } | runmodel I +OM=1 +LINEWAIT=1 +QUIET=150000          # Forth: wait for each line's ok.
 echo "--- Part I console (tail) ---"; tail -24 "$WORK/I.norm.log" | grep -v '^$'
 check "up = boot-task after a cold boot"              'up @ boot-task = \. +-1 +ok\.'
-check "boot-task links to itself"                     'boot-task @ boot-task = \. +-1 +ok\.'
+check "boot-task and one other are the ring"          'boot-task @ @ boot-task = \. +-1 +ok\.'
 check "heartbeat task: one beat per pause round"      'beats @ lap beats @ swap - \. +100 +ok\.'
 check "watchdog-kick task: one kick per round"        'kicks @ lap kicks @ swap - \. +100 +ok\.'
 check "both tasks ran while the monitor idled"        'kicks @ 0 > and \. +-1 +ok\.'
@@ -680,7 +680,7 @@ TAG=J
   printf 'QX\r'                                      # (R50: B is BREAK now)
   printf 'REG\r'
   printf 'MA\r'
-  printf 'ST\r'                                      # one step ...
+  printf 'STE\r'                                      # one step ...
   printf '\r'                                        # ... and bare CR repeats it
   printf 'REG\r'                                     # any other command forgets the repeat ...
   printf '\r'                                        # ... so this bare CR does nothing
@@ -708,7 +708,7 @@ n_qJ=$(grep -ac '^?$' "$WORK/J.norm.log")
 check "REG = REGISTERS"                               '^PC=[0-9A-F]{4} SP='
 check "MA = MAP"                                      '^F0  page '
 n_stj=$(grep -aEc '^[0-9A-F]{4}: .*AF=[0-9A-F]{4} BC=' "$WORK/J.norm.log")
-[ "$n_stj" -eq 2 ] && echo "  ok: ST steps, bare CR repeats it, and not after another command (2 step lines)" \
+[ "$n_stj" -eq 2 ] && echo "  ok: STE steps, bare CR repeats it, and not after another command (2 step lines)" \
   || { echo "  FAIL: expected 2 step lines, got $n_stj"; fail=1; }
 absent "no reset was performed by any of the rejected forms"  '(CPU|SYSTEM) RESET( FAILED)?$'
 absent "no unknown words"                             'not found'
@@ -798,12 +798,12 @@ TAG=J4
   printf 'RESET SYSTEM\r'
   printf 'E 100 2\r'
   printf 'F\r'
-  printf '$20000004 @ hex. cr\r'                     # CTRL: bit 10 withdrawn
+  printf 'SSP_CTRL @ hex. cr\r'                     # CTRL: bit 10 withdrawn
 } | runmodel J4 +OM=1 +LINEWAIT=2 +QUIET=5500000 +NOSYSRST +IDLE=12000000
 echo "--- Part J4 console (request ignored) ---"; cat "$WORK/J4.norm.log"
 check "an ignored request is reported after 100 ms"   '^SYSTEM RESET FAILED$'
 check "the monitor is still alive afterwards"         '^0100: C3 00 '
-check "CTRL bit 10 was withdrawn (CTRL = 00000122)"   '^[$]20000004 @ hex\. cr +00000122 *$'
+check "CTRL bit 10 was withdrawn (CTRL = 00000122)"   '^SSP_CTRL @ hex\. cr +00000122 *$'
 case "$(grep -aoE 'sysrst=[0-9]+' "$WORK/J4.info.log" | tail -1)" in
   sysrst=0) echo "  ok: the mock latch never fired";;
   *) echo "  FAIL: sysrst should be 0";  fail=1;; esac
@@ -814,16 +814,16 @@ TAG=J5
 {
   printf '\x1d'
   printf 'F\r'
-  printf '$20000004 @ $400 or $20000004 !\r'         # raise the request ...
-  printf '$20000004 @ hex. cr\r'
-  printf '$2000000C @ $400000 and hex. cr\r'         # ... STATUS.SYS_RST follows
-  printf '$20000004 @ $400 invert and $20000004 !\r' # ... and drops again
-  printf '$2000000C @ $400000 and hex. cr\r'
+  printf 'SSP_CTRL @ $400 or SSP_CTRL !\r'         # raise the request ...
+  printf 'SSP_CTRL @ hex. cr\r'
+  printf 'SSP_STATUS @ $400000 and hex. cr\r'         # ... STATUS.SYS_RST follows
+  printf 'SSP_CTRL @ $400 invert and SSP_CTRL !\r' # ... and drops again
+  printf 'SSP_STATUS @ $400000 and hex. cr\r'
 } | runmodel J5 +OM=1 +LINEWAIT=2 +QUIET=150000 +NOSYSRST
 echo "--- Part J5 console (CTRL/STATUS bits) ---"; tail -12 "$WORK/J5.norm.log" | grep -v '^$'
-check "CTRL reads back bit 10 (CTRL = 00000522)"      '^[$]20000004 @ hex\. cr +00000522 *$'
-check "STATUS.SYS_RST (bit 22) follows"               '^[$]2000000[cC] @ \$400000 and hex\. cr +00400000 *$'
-check "...and drops with it"                          '^[$]2000000[cC] @ \$400000 and hex\. cr +00000000 *$'
+check "CTRL reads back bit 10 (CTRL = 00000522)"      '^SSP_CTRL @ hex\. cr +00000522 *$'
+check "STATUS.SYS_RST (bit 22) follows"               '^SSP_STATUS @ \$400000 and hex\. cr +00400000 *$'
+check "...and drops with it"                          '^SSP_STATUS @ \$400000 and hex\. cr +00000000 *$'
 absent "no unknown words"                             'not found'
 fi
 
@@ -862,8 +862,8 @@ TAG=K
   printf 'G\r'                                       # nothing enabled: plain continue
   printf '\x1d'
   printf 'F\r'
-  printf '$20000064 @ hex. cr\r'                     # BP_HIT read-clear: 0
-  printf '$20000054 @ hex. cr\r'                     # BP0 cleared
+  printf 'SSP_BP_HIT @ hex. cr\r'                     # BP_HIT read-clear: 0
+  printf 'SSP_BP0 @ hex. cr\r'                     # BP0 cleared
 } | runmodel K +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part K console ---"; cat "$WORK/K.norm.log"
 check "help lists B"                                  '^B \[N AAAA \[T\] \[WORD\]\] BREAKPOINTS'
@@ -892,8 +892,8 @@ n_rK=$(grep -ac '^BREAK 1 R @EEFD234 BY 0600 PC=0603$' "$WORK/K.norm.log")
   || { echo "  FAIL: expected 2 read-hit reports, got $n_rK"; fail=1; }
 check "PHY: a physical slot with all three types"     '^B3 XRW PHYS EEFC100$'
 check "BC clears all"                                 '^CLEARED$'
-check "BP_HIT is clear afterwards"                    '^[$]20000064 @ hex\. cr +00000000 *$'
-check "BP0 register cleared"                          '^[$]20000054 @ hex\. cr +00000000 *$'
+check "BP_HIT is clear afterwards"                    '^SSP_BP_HIT @ hex\. cr +00000000 *$'
+check "BP0 register cleared"                          '^SSP_BP0 @ hex\. cr +00000000 *$'
 n_go=$(grep -ac '^GO$' "$WORK/K.norm.log")
 [ "$n_go" -eq 2 ] && echo "  ok: GO printed only when the Z80 was really let go (2)" \
   || { echo "  FAIL: expected 2 'GO', got $n_go"; fail=1; }
@@ -955,7 +955,7 @@ TAG=L
   printf '\x1d'
   printf 'PANEL OFF\r'
   printf 'F\r'
-  printf '$2000014C @ $70000 and hex. cr\r'          # FP_SCAN: VIRTUAL/PRESENT/VALID now 0
+  printf 'SSP_FP_SCAN @ $70000 and hex. cr\r'          # FP_SCAN: VIRTUAL/PRESENT/VALID now 0
 } | runmodel L +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part L console ---"; cat "$WORK/L.norm.log"
 check "help lists PANEL"                              '^PANEL \[ON\|OFF\]'
@@ -1003,7 +1003,7 @@ n_bL=$(grep -ac 'MrZ80 SSP MONITOR' "$WORK/L.norm.log")
 [ "$n_bL" -eq 2 ] && echo "  ok: two banners (start, escape after RUN)" \
   || { echo "  FAIL: expected 2 banners, got $n_bL"; fail=1; }
 check "PANEL OFF"                                    '^VIRTUAL OFF ABSENT '
-check "FP_SCAN flags clear after OFF"                '^[$]2000014C @ [$]70000 and hex\. cr +00000000 *$'
+check "FP_SCAN flags clear after OFF"                '^SSP_FP_SCAN @ [$]70000 and hex\. cr +00000000 *$'
 ev    "the switch interface saw the board"           'p1a-fp .*present -> 1'
 ev    "...the encoder commit"                        'p1a-fp .*enc commit 02'
 ev    "...the escape toggle"                         'p1a-fp .*esc -> 1'
@@ -1049,13 +1049,13 @@ TAG=M
   printf 'G 600\r'                                  # fill the history well past 1024 entries
   printf '\x1d'
   printf 'F\r'
-  printf '$3FF $20000168 ! $20000170 @ hex. cr\r'   # entry 1023: the last with registers (REGS, REP 1)
-  printf '$400 $20000168 ! $20000170 @ hex. cr\r'   # entry 1024: its address, no registers
-  printf '$400 $20000168 ! $2000016C @ $0FFFFFFF and $3FFF and hex. cr\r'  # ... and its address is there
-  printf '$20000164 @ $3E00000 and hex. cr\r'       # HIST_STAT.LOG2RDEPTH = 10
-  printf '0 $20000168 ! $20000174 @ hex. cr\r'      # newest entry: ENT2 = A F B C
-  printf '$20000160 @ hex. cr\r'                    # HIST_CTL: EN (recording back on after T)
-  printf '$20000164 @ $1F0000 and hex. cr\r'        # HIST_STAT.LOG2DEPTH = 12
+  printf '$3FF SSP_HIST_IDX ! SSP_HIST_ENT1 @ hex. cr\r'   # entry 1023: the last with registers (REGS, REP 1)
+  printf '$400 SSP_HIST_IDX ! SSP_HIST_ENT1 @ hex. cr\r'   # entry 1024: its address, no registers
+  printf '$400 SSP_HIST_IDX ! SSP_HIST_ENT0 @ $0FFFFFFF and $3FFF and hex. cr\r'  # ... and its address is there
+  printf 'SSP_HIST_STAT @ $3E00000 and hex. cr\r'       # HIST_STAT.LOG2RDEPTH = 10
+  printf '0 SSP_HIST_IDX ! SSP_HIST_ENT2 @ hex. cr\r'      # newest entry: ENT2 = A F B C
+  printf 'SSP_HIST_CTL @ hex. cr\r'                    # HIST_CTL: EN (recording back on after T)
+  printf 'SSP_HIST_STAT @ $1F0000 and hex. cr\r'        # HIST_STAT.LOG2DEPTH = 12
 } | runmodel M +OM=1 +LINEWAIT=2 +QUIET=600000
 echo "--- Part M console ---"; cat "$WORK/M.norm.log"
 check "help lists T"                                  '^T \[N\] \[R\]  '
@@ -1092,13 +1092,13 @@ check "a self-loop is one entry with its count"       '^0000 0100 EEFC100  C3 00
 n_jM=$(grep -aEc '^0000 0100 EEFC100  C3 00 01 +JP 0100h +X1023' "$WORK/M.norm.log")
 [ "$n_jM" -eq 2 ] && echo "  ok: T 5 and T10 both clamp to the single entry (2 lines)" \
   || { echo "  FAIL: expected 2 loop-entry lines, got $n_jM"; fail=1; }
-check "HIST_CTL reads EN (reset 1, on again)"         '^[$]20000160 @ hex\. cr +00000001 *$'
-check "HIST_STAT.LOG2DEPTH = 12 (4096 entries)"       '^[$]20000164 @ [$]1F0000 and hex\. cr +000C0000 *$'
-check "entry 1023 has registers (REGS, REP 1)"         '^[$]3FF [$]20000168 ! [$]20000170 @ hex\. cr +00000401 *$'
-check "entry 1024 has none"                           '^[$]400 [$]20000168 ! [$]20000170 @ hex\. cr +00000001 *$'
-check "...but its address is there"                   '^[$]400 [$]20000168 ! [$]2000016C @ .*hex\. cr +0000060[036] *$'
-check "HIST_STAT.LOG2RDEPTH = 10 (1024 entries)"      '^[$]20000164 @ [$]3E00000 and hex\. cr +01400000 *$'
-check "newest entry: A = 26, F = 00 in ENT2"          '^0 [$]20000168 ! [$]20000174 @ hex\. cr +26000000 *$'
+check "HIST_CTL reads EN (reset 1, on again)"         '^SSP_HIST_CTL @ hex\. cr +00000001 *$'
+check "HIST_STAT.LOG2DEPTH = 12 (4096 entries)"       '^SSP_HIST_STAT @ [$]1F0000 and hex\. cr +000C0000 *$'
+check "entry 1023 has registers (REGS, REP 1)"         '^[$]3FF SSP_HIST_IDX ! SSP_HIST_ENT1 @ hex\. cr +00000401 *$'
+check "entry 1024 has none"                           '^[$]400 SSP_HIST_IDX ! SSP_HIST_ENT1 @ hex\. cr +00000001 *$'
+check "...but its address is there"                   '^[$]400 SSP_HIST_IDX ! SSP_HIST_ENT0 @ .*hex\. cr +0000060[036] *$'
+check "HIST_STAT.LOG2RDEPTH = 10 (1024 entries)"      '^SSP_HIST_STAT @ [$]3E00000 and hex\. cr +01400000 *$'
+check "newest entry: A = 26, F = 00 in ENT2"          '^0 SSP_HIST_IDX ! SSP_HIST_ENT2 @ hex\. cr +26000000 *$'
 absent "no unknown words"                             'not found'
 if grep -aq 'p1a-ERR' "$WORK/M.events.log"; then echo "  FAIL: BUSRQ released during an engine cycle (Part M)"; fail=1; fi
 fi
@@ -1135,7 +1135,7 @@ TAG=N
   printf 'R\r'                                       # the operator has the console again
   printf 'F\r'
   printf 'hits @ . cr\r'                             # 20
-  printf '$20000184 @ hex. cr\r'                     # BP_HOOK: slots 0 and 1
+  printf 'SSP_BP_HOOK @ hex. cr\r'                     # BP_HOOK: slots 0 and 1
   printf '0 hits !\r'
   printf 'mon\r'
   printf 'BC 0\r'
@@ -1166,7 +1166,7 @@ TAG=N
   printf 'mon\r'
   printf 'BC\r'
   printf 'F\r'
-  printf '$20000184 @ hex. cr\r'                     # BP_HOOK clear
+  printf 'SSP_BP_HOOK @ hex. cr\r'                     # BP_HOOK clear
 } | runmodel N +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part N console ---"; cat "$WORK/N.norm.log"
 check "unknown hook word"                             '^\? NO SUCH WORD$'
@@ -1176,7 +1176,7 @@ check "word alone: execute slot"                      '^B2 X-- 1235 -> EEFD235  
 check "BC clears slot 2's hook"                       '^B2 OFF$'
 check "20 hits ran the hook; BP-STOP stopped on the 20th" '^BREAK 0 X @EEFC100 PC=0100$'
 check "hits = 20"                                     '^hits @ \. cr +20 *$'
-check "BP_HOOK = slots 0 and 1"                       '^[$]20000184 @ hex\. cr +00000003 *$'
+check "BP_HOOK = slots 0 and 1"                       '^SSP_BP_HOOK @ hex\. cr +00000003 *$'
 check "data hook: BREAK after the 3rd read"           '^BREAK 1 R @EEFD234 BY 0600 PC=0603$'
 check "hits = 3"                                      '^hits @ \. cr +3 *$'
 check "context: slot"                                 '^vn @ \. cr +1 *$'
@@ -1187,7 +1187,7 @@ check "context: BY"                                   '^vb @ hex\. cr +00000600 
 check "G's own step hit a hooked write slot"          '^BREAK 2 W @EEFD235 BY 0603 PC=0606$'
 check "interactive slot beside a hook slot: reported" '^BREAK 3 R @EEFD234 BY 0600 PC=0603$'
 check "...and the hook slot's word ran first"         '^hits @ \. cr +1 *$'
-check "BC clears BP_HOOK"                             '^[$]20000184 @ hex\. cr +00000000 *$'
+check "BC clears BP_HOOK"                             '^SSP_BP_HOOK @ hex\. cr +00000000 *$'
 n_brN=$(grep -ac '^BREAK ' "$WORK/N.norm.log")
 [ "$n_brN" -eq 4 ] && echo "  ok: 4 BREAK lines (the 20 + 3 + 1 quiet hook hits printed nothing)" \
   || { echo "  FAIL: expected 4 BREAK lines, got $n_brN"; fail=1; }

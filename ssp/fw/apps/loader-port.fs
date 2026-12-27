@@ -26,7 +26,7 @@
 
 1024 buffer: ld-blkbuf
 : ld-block ( n x -- addr )
-  drop
+  drop  pause                            \ once a line: other tasks get a turn
   dup ld-cblk @ =  ld-gen ld-cgen @ =  and if drop ld-blkbuf exit then
   -1 ld-cblk !
   ld-blkbuf 1024 0 fill

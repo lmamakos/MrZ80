@@ -136,7 +136,7 @@ dist: software
 	cp -p tools/forthdisk.py tools/mkforthlib.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
 	cp -p forth/camel80cpm.com utils/mzinfo.com utils/rtttl.com $(GAMES)/cpm/
-	cp -p bench/life/ssp/lifebench.fs $(GAMES)/ssp/
+	cp -p bench/life/ssp/lifebench.fs ssp/fw/build/profile.fs $(GAMES)/ssp/
 	@for f in MRZ80_std.rom MRZ80_debug.rom hd1k_combo.img hd1k_all.img; do \
 	  src=$(ROMWBW)/Binary/$$f; \
 	  if [ -f $$src ]; then ln -f $$src $(GAMES)/$$f 2>/dev/null || cp -p $$src $(GAMES)/$$f; \

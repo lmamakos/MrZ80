@@ -79,6 +79,7 @@ cat "$PTY" > "$WORK/console_build.bin" & CATPID=$!
 sleep 0.5
 
 send_line "$PTY" 'compiletoflash'
+send_line "$PTY" "$(grep -oE '^\$[0-9A-F]+ constant SSP_ID ' "$FW/ssp-regs.fs")"
 while IFS= read -r line; do
   case "$line" in ''|\\*) continue ;; esac   # skip blanks and \ comments
   send_line "$PTY" "$line"

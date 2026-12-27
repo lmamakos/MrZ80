@@ -8,7 +8,7 @@
  * takes many minutes, nearly all of it serial line time.
  *
  * What there is: an RV32IMC core with M-mode CSRs, the ROM (128 KB at 0,
- * writable from DICT up), the RAM (64 KB at 0x10000000) and the console UART
+ * writable from DICT up), the RAM (96 KB at 0x10000000) and the console UART
  * of the bridge (0x20000120..12C), always ready.  Compiling needs no more.
  * Anything else (another bridge register, a misaligned access, a write to the
  * kernel, an unknown instruction) stops the run with an error, so that a source
@@ -23,7 +23,7 @@
 #include <string.h>
 
 #define ROM_LEN 0x20000u
-#define RAM_LEN 0x10000u
+#define RAM_LEN 0x18000u
 #define RAM 0x10000000u
 #define DICT 0x5000u
 #define UART 0x20000120u

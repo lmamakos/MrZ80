@@ -38,7 +38,9 @@
 
 `timescale 1 ns / 1 ps
 
-module ssp_p1a_top (
+module ssp_p1a_top #(
+    parameter [27:0] RAM_BYTES = 28'h0018000   // the RV RAM (ssp_top)
+) (
     input  wire        clk,
     input  wire        rst_n,
     input  wire        dump_req,         // 1-cycle: dump MROM -> +DUMP
@@ -467,7 +469,8 @@ module ssp_p1a_top (
             $display("[p1a-fp @%0d] enc commit %02h", tb_cycle, fp_cnt);
     end
 
-    ssp_top #(.STEP_TIMEOUT_T(25'd1_000_000), .VESC_T(27'd400_000)) u_dut (
+    ssp_top #(.STEP_TIMEOUT_T(25'd1_000_000), .VESC_T(27'd400_000),
+              .RAM_BYTES(RAM_BYTES)) u_dut (
         .clk (clk), .rst_n (core_rst_n),
         .z_hold (file_busrq), .file_base (file_base), .file_len (file_len),
         .file_stat (file_stat),

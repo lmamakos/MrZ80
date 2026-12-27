@@ -5,7 +5,8 @@
 #
 #   make            the monitor: build/mrz80-ssp.mrz, the 128 KiB image the OSD
 #                   loads ("SSP Monitor ROM"), kernel + compiled monitor
-#   make image      the same
+#                   and build/profile.fs, the profiler, to load as "SSP Source File"
+#   make image      only the monitor
 #   make check      only see whether apps/monitor.fs compiles
 #   make install    scp the image to the MiSTer (MISTER_DEST=host:path)
 #   make boot-check boot the image on the SSP's RTL (Verilator, seconds)
@@ -29,7 +30,7 @@ MECRISP ?= $(HOME)/mecrisp-quintus/mecrisp-quintus-source
 CROSS   ?= riscv64-unknown-elf-
 OBJROOT ?= build
 
-SRCS := mecrisp-quintus-ssp.s terminal.s flash.s
+SRCS := mecrisp-quintus-ssp.s terminal.s flash.s ssp-regs.inc
 
 AS     := $(CROSS)as
 LD     := $(CROSS)ld
@@ -47,13 +48,13 @@ IFLAGS := -I$(MECRISP)/common
 # A target left behind by a failed recipe must not look up to date next time
 .DELETE_ON_ERROR:
 
-all: image
+all: image $(OBJROOT)/profile.fs
 
 ssp: $(OBJROOT)/mecrisp-ssp.hex
 
 qemu: $(OBJROOT)/mecrisp-ssp-qemu.elf
 
-# ---- silicon / stub-SoC image: rom@0, dtcm@0x1000_0000 ----------------------
+# ---- silicon / stub-SoC image: rom@0, ram@0x1000_0000 -----------------------
 $(OBJROOT)/mecrisp-ssp.hex: $(SRCS) memmap-ssp | $(OBJROOT)
 	$(AS) $(AFLAGS) $(IFLAGS) mecrisp-quintus-ssp.s -o $(OBJROOT)/ssp.o
 	$(LD) -m elf32lriscv -nostdlib -T memmap-ssp -Map $(OBJROOT)/mecrisp-ssp.map \
@@ -64,7 +65,7 @@ $(OBJROOT)/mecrisp-ssp.hex: $(SRCS) memmap-ssp | $(OBJROOT)
 
 # ---- qemu virt smoke variant: everything in DRAM, ns16550 console -----------
 QEMU_DEFS := --defsym QEMU_NS16550=1 \
-             --defsym RamAnfang=0x80020000 --defsym RamEnde=0x80030000 \
+             --defsym RamAnfang=0x80020000 --defsym RamEnde=0x80038000 \
              --defsym FlashAnfang=0x80000000 --defsym FlashEnde=0x80020000 \
              --defsym FlashDictionaryAnfang=0x80005000 \
              --defsym FlashDictionaryEnde=0x80020000
@@ -102,6 +103,11 @@ image: $(IMAGE)
 # (the simulator lanes read the .hex)
 $(IMAGE): $(IMAGE_DEPS) | $(OBJROOT)
 	python3 $(TOOLS)/ssp_image.py -o $@
+
+# ---- loadable Forth source ----------------------------------------------------
+$(OBJROOT)/profile.fs: apps/profile.fs apps/z80class.fs ssp-regs.fs \
+                       $(TOOLS)/ssp_loadable.py | $(OBJROOT)
+	python3 $(TOOLS)/ssp_loadable.py $< $@
 
 rom: $(ROM_MIF)
 

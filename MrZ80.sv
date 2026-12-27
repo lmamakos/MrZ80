@@ -1533,6 +1533,7 @@ vt_keys vt_keys
 // none).  Each address entry is 40 bits, each register entry 112: M10K blocks used are
 // about 4 x 2**(AW-10) + 12 x 2**(RW-10).
 ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
+          .RAM_BYTES(28'h0018000),       // 96 KB: goes with RamEnde in ssp/fw/mecrisp-quintus-ssp.s
           .HIST_AW(12), .HIST_RW(10)) ssp_top
 (
     .clk            (clk_sys),

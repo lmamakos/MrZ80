@@ -6,8 +6,10 @@ Shared by tools/ssp_image.py (the build) and sim/ssp/dictbuild.sh (the check on
 the RTL), so both see the same input.
 
   1. `\\ @include <repo-relative file>` lines are expanded in place
-  2. the SSP_* constants the source uses are picked out of ssp/fw/ssp-regs.fs
-     by name and emitted first (an unknown SSP_* name is an error)
+  2. the constants of ssp/fw/ssp-regs.fs are emitted first: the address of every
+     register (SSP_TICK_US), so that whatever is typed or loaded later can name it,
+     and the masks of their fields (SSP_STATUS_BUSACK) that the source uses.  An
+     unknown SSP_* name is an error
   3. blank lines, full-line comments and trailing `\\ ...` comments are
      dropped (every input byte costs 4.3k cycles of UART time in the model;
      no string in monitor.fs contains a backslash)
@@ -31,9 +33,11 @@ def build_lines(regs, app):
         l for l in src if not l.lstrip().startswith("\\"))))
     consts = {}
     for l in open(regs):
-        m = re.match(r"(\$[0-9A-F]+ constant (SSP_[A-Z0-9_]+))", l)
+        m = re.match(r"(\$[0-9A-F]+ constant (SSP_[A-Z0-9_]+)) \( (field )?", l)
         if m:
             consts[m.group(2)] = m.group(1)
+            if not m.group(3):
+                used.add(m.group(2))
     missing = sorted(used - set(consts))
     if missing:
         sys.exit("%s uses constants missing from ssp-regs.fs: %s" % (app, " ".join(missing)))

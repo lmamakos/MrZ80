@@ -5,8 +5,7 @@
 \ fed to the REPL AFTER `compiletoflash`, i.e. these words land in the
 \ contiguous MROM dictionary window at FlashDictionaryAnfang.
 
-$20000000 constant SSP_BASE ( ssp_bridge base, ssp/regs/ssp_regs.csv )
-$20000000 constant SSP_ID   ( bridge ID register )
+\ SSP_ID comes from ssp/fw/ssp-regs.fs (sim/ssp/dictbuild_qemu.sh types it first).
 
 : reg-id       SSP_ID @ ;             ( -- u  bridge ID word )
 : 42answer     42 ;                 ( -- n  pipeline canary value )

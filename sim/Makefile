@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -72,6 +72,19 @@ p1a:
 	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
 	  ssp/rtl/ssp_filedl.v \
 	  -Mdir sim/ssp/obj_p1a
+
+# a monitor image on a core with less SSP RAM than it was made for
+ssp-ram:
+	cd $(ROOT) && verilator --cc --exe --build \
+	  -CFLAGS "-std=c++17" \
+	  -Issp/rtl "-GRAM_BYTES=28'h0010000" \
+	  --top-module ssp_p1a_top -o ssp_p1a_ram \
+	  sim/ssp/tb_p1a_main.cpp sim/ssp/p1a_sim_top.v sim/ssp/z80_bfm.v ssp/rtl/fp_capture.v \
+	  ssp/rtl/ssp_top.v ssp/rtl/ssp_bridge.v ssp/rtl/ssp_hist.v ssp/rtl/fp_engine.v ssp/rtl/ssp_uart.v \
+	  sim/ssp/ssp_sdp_ram.v Components/RISCV/femtorv32_gracilis_mrz80.v \
+	  ssp/rtl/ssp_filedl.v \
+	  -Mdir sim/ssp/obj_p1a_ram
+	python3 $(ROOT)/sim/ssp/ram_test.py
 
 # trace-instrumented twin for problem triage (+VCD -> sim/ssp/p1a.vcd)
 p1a-vcd:
@@ -166,6 +179,17 @@ boot-hold:
 
 loader:
 	python3 -B $(ROOT)/sim/ssp/loader_test.py
+
+# The Z80 profiler (ssp/fw/apps/profile.fs): its instruction classes against the
+# disassembler (qemu, seconds) and the whole of it on the SSP's RTL (needs `make p1a`)
+ssp-profile:
+	python3 -B $(ROOT)/ssp/fw/apps/profile_check.py
+	python3 -B $(ROOT)/sim/ssp/profile_test.py
+
+# The monitor beside a running Z80: entry without a park, hooks at the prompts, and the
+# examples of doc/SSP_MANUAL.md (needs `make p1a`; a minute)
+ssp-live:
+	python3 -B $(ROOT)/sim/ssp/live_test.py
 
 # MuxLink physical layer (doc/MUXLINK_DESIGN.md): UART at 1 and 2 Mbaud
 # against a peer 2% fast and slow (Icarus Verilog, seconds)

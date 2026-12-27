@@ -211,24 +211,17 @@ SSP_CTRL_ESC_BREAK_EN
   begin SSP_TICK_US @ over - 200 u>= until
   drop ;
 
-\ ---- Z80 memory through the D-30 sequencer (Z80 must be parked) ----------
-\ m-wait blocks until the sequencer goes idle, then reports success via the
-\ engine error latch (RC: reading ENG_STAT clears it).  A rejected kick --
-\ e.g. MD=physical before M3 -- never sets SEQ_BUSY, so the ERR check is the
-\ only way to see it; without it the caller would echo stale MEM_DATA.
-: m-wait ( -- f )
-  begin SSP_STATUS @ SSP_STATUS_SEQ_BUSY and 0= until
-  SSP_ENG_STAT @ SSP_ENG_STAT_ENGINE_ERR and 0= ;
-: gc@ ( addr -- b f )
-  SSP_MEM_ADDR !
-  SSP_MEM_CTL_START SSP_MEM_CTL_RNW or SSP_MEM_CTL !
-  m-wait 0= if 0 false exit then            \ keep the ( b f ) contract on error (M3)
-  SSP_MEM_DATA @ $FF and true ;
-: gc! ( b addr -- f )
-  SSP_MEM_ADDR !  SSP_MEM_DATA !
-  SSP_MEM_CTL_START SSP_MEM_CTL !
-  m-wait ;
-
+\ ---- the Z80's park: who wants it stopped ------------------------------------------
+\ The Z80 is parked for one of two reasons.
+\   z-op    the operator wants it stopped: the serial escape, STOP, a breakpoint.  It
+\           stays parked until G, RUN or a restart.
+\   z-take  somebody needs its bus for a moment.  z-take ( -- f ) parks it, z-give lets it
+\           go again unless there is another reason.  They nest.  No PAUSE between the
+\           two: the other tasks would find the Z80 parked and not know why.
+\ GC@ GC! M-IO@ M-IO! do this by themselves, so commands work on a running Z80; code that
+\ needs several accesses in one go puts them between z-take and z-give.
+\ Events (escape, breakpoints, Enter SSP Monitor) are left to the service task (z-serve):
+\ z-give does not release a park that one of them has asked for meanwhile.
 \ The park is granted at the next instruction boundary: allow it a moment.
 : m-parked? ( -- f )
   200000
@@ -237,8 +230,52 @@ SSP_CTRL_ESC_BREAK_EN
     1- dup 0=
   until
   drop false ;
-: m-need-park ( -- f )
-  m-parked? dup 0= if ." NOT PARKED" cr then ;
+0 variable z-op
+0 variable z-n                                \ z-takes not given back
+0 variable z-ok                               \ the outermost one got its park
+0 variable z-ow                               \ console owner and route at that time
+SSP_IRQ_PENDING_ESC $F or constant z-events   \ escape, breakpoints 0-3
+: z-ev? ( -- f )  SSP_IRQ_PENDING @ z-events and 0<> ;
+: z-cons ( -- x )  SSP_CTRL @ SSP_CTRL_CONSOLE_OWN and  SSP_CONN_ROUTE @ or ;
+: z-hold ( -- )  SSP_CTRL @ SSP_CTRL_Z_BUSRQ_N or SSP_CTRL !  0 SSP_WDG_PARK_KICK ! ;
+: z-free ( -- )  SSP_CTRL @ SSP_CTRL_Z_BUSRQ_N invert and SSP_CTRL ! ;
+: z-take ( -- f )
+  z-n @ 0= if z-cons z-ow !  z-hold  m-parked? z-ok ! then
+  1 z-n +!  z-ok @ ;
+: z-give ( -- )
+  -1 z-n +!
+  z-n @ z-op @ or if exit then
+  z-ev?  z-cons z-ow @ <>  or if exit then    \ the service task decides
+  z-free ;
+: z-stop ( -- f )  1 z-op !  z-hold  m-parked? ;
+
+\ ---- Z80 memory through the D-30 sequencer -----------------------------------
+\ m-wait blocks until the sequencer goes idle, then reports success via the
+\ engine error latch (RC: reading ENG_STAT clears it).  A rejected kick --
+\ e.g. MD=physical before M3 -- never sets SEQ_BUSY, so the ERR check is the
+\ only way to see it; without it the caller would echo stale MEM_DATA.
+: m-wait ( -- f )
+  begin SSP_STATUS @ SSP_STATUS_SEQ_BUSY and 0= until
+  SSP_ENG_STAT @ SSP_ENG_STAT_ENGINE_ERR and 0= ;
+: (gc@) ( addr -- b f )
+  SSP_MEM_ADDR !
+  SSP_MEM_CTL_START SSP_MEM_CTL_RNW or SSP_MEM_CTL !
+  m-wait 0= if 0 false exit then            \ keep the ( b f ) contract on error (M3)
+  SSP_MEM_DATA @ $FF and true ;
+: (gc!) ( b addr -- f )
+  SSP_MEM_ADDR !  SSP_MEM_DATA !
+  SSP_MEM_CTL_START SSP_MEM_CTL !
+  m-wait ;
+: gc@ ( addr -- b f )
+  z-op @ if (gc@) exit then
+  z-take if (gc@) else drop 0 false then  z-give ;
+: gc! ( b addr -- f )
+  z-op @ if (gc!) exit then
+  z-take if (gc!) else 2drop false then  z-give ;
+
+: m-need-park ( -- f )                       \ for what makes no sense on a running Z80
+  z-op @ if m-parked? else false then
+  dup 0= if ." NOT PARKED (STOP PARKS THE Z80)" cr then ;
 : m-console? ( -- f )  SSP_STATUS @ SSP_STATUS_FW_CONSOLE_OK and ;
 
 \ ---- line input and parsing ---------------------------------------------------
@@ -274,20 +311,25 @@ SSP_CTRL_ESC_BREAK_EN
 \ The result flags from m-wait still catch genuine engine faults -- without
 \ them a failed op would echo stale MEM_DATA.
 0 variable m-ioa                                  \ last I/O port
-: m-io@ ( p -- b true | false )
+: (m-io@) ( p -- b true | false )
   SSP_MEM_ADDR !
   SSP_MEM_CTL_START SSP_MEM_CTL_RNW or SSP_MEM_CTL_IS_IO or SSP_MEM_CTL !
   m-wait 0= if false exit then
   SSP_MEM_DATA @ $FF and true ;
-: m-io! ( b p -- f )
+: (m-io!) ( b p -- f )
   SSP_MEM_ADDR !  SSP_MEM_DATA !
   SSP_MEM_CTL_START SSP_MEM_CTL_IS_IO or SSP_MEM_CTL !
   m-wait ;
+: m-io@ ( p -- b true | false )
+  z-op @ if (m-io@) exit then
+  z-take if (m-io@) else drop false then  z-give ;
+: m-io! ( b p -- f )
+  z-op @ if (m-io!) exit then
+  z-take if (m-io!) else 2drop false then  z-give ;
 : m-port-r ( -- )
   0 m-bad !
   m-ioa @ m-arg $FFFF and m-ioa !  m-end
   m-bad @ if m-q exit then
-  m-need-park 0= if exit then
   m-ioa @ m-io@ if
     ." I " m-ioa @ m-h4 space ." =" space m-h2 cr
   else ." I/O ERR" cr then ;
@@ -297,7 +339,6 @@ SSP_CTRL_ESC_BREAK_EN
   m-num if dup $FF u> if drop 1 m-bad ! else m-n ! then else 1 m-bad ! then
   m-end
   m-bad @ if m-q exit then
-  m-need-park 0= if exit then
   m-n @ m-ioa @ m-io! if
     ." O " m-ioa @ m-h4 space ." =" space m-n @ m-h2 cr
   else ." O ERR" cr then ;
@@ -322,7 +363,6 @@ SSP_CTRL_ESC_BREAK_EN
   m-pg @ 14 lshift m-h7
   m-pg @ 8192 = if space space ." BRAM" then cr ;
 : m-map ( -- )
-  m-need-park 0= if exit then
   0 m-bad !
   4 0 do i m-map1 loop
   m-bad @ if m-q exit then ;
@@ -385,7 +425,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ B n aaaa [t] WORD makes slot n a HOOK slot.  m-bph holds the word's xt per slot (0 =
 \ interactive) and m-bphn its name for the listing (24 bytes: length, characters).  The
 \ hardware mask SSP_BP_HOOK is set in step with m-bph, so a hook-only hit parks the Z80
-\ without taking its console; m-hrun (the idle wait in `mon`) then runs the word and
+\ without taking its console; the service task (z-serve) then runs the word and
 \ lets the Z80 go.  A hit that includes any non-hook slot is interactive as before.
 \ The word is called  ( n type paddr pc by -- )  with n = slot, type = BP-X / BP-R /
 \ BP-W (or'd), paddr = physical address of the hit, pc = where the Z80 is stopped
@@ -446,6 +486,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ step (FW loops single kicks); any key aborts the trace.  Bare CR repeats
 \ the last S count; any other command forgets it.
 : m-w ( addr shift -- )  swap @ swap rshift m-h4 space ;
+0 variable z-in                                  \ breakpoints are being dealt with: z-serve waits
 0 variable m-iff1                                \ IFF1 before the step
 : m-iffs ( -- u )  SSP_SNAP_REG6 @ 18 rshift 3 and ;   \ bit0 IFF1, bit1 IFF2
 : m-stepwait ( -- f )   \ true = re-parked cleanly; false = STEP_ERR latched
@@ -493,7 +534,9 @@ SSP_CTRL_ESC_BREAK_EN
   drop ;
 : m-step-lg ( n -- )   \ the Z80's own bytes are LOGICAL whatever MD says
   0 m-pa !                                     \ ... so dz@ must not mask as PHYSICAL
-  SSP_MD @  swap  0 SSP_MD !  m-step-n  SSP_MD ! ;
+  1 z-in !                                     \ a data hit is ours to report
+  SSP_MD @  swap  0 SSP_MD !  m-step-n  SSP_MD !
+  0 z-in ! ;
 : m-step ( -- )
   0 m-bad !
   1 m-arg $FFFF and  m-end
@@ -541,12 +584,11 @@ SSP_CTRL_ESC_BREAK_EN
 \ @include ssp/fw/mecrisp/multitask.fs
 
 \ ---- Forth source loader (ssp/fw/apps/loader.fs): its port ---------------------
-\ The file picked with OSD "SSP Source File" sits in SDRAM.  It is read through
-\ the physical-memory client, which needs the Z-80 parked: each copy parks it
-\ only if no park is already requested, and puts CTRL and MD back afterwards, so
-\ loaded text always runs with the park state its caller had.
-0 variable m-fctl
+\ The file picked with OSD "SSP Source File" sits in SDRAM and is read through the
+\ physical-memory client, which needs the Z-80 parked: a few bytes at a time, so a
+\ running Z80 hardly notices.
 0 variable m-fmd
+0 variable m-fs  0 variable m-fa  0 variable m-fu  0 variable m-fk
 : ld-size ( -- u )  SSP_FILE_LEN @ ;
 : ld-gen ( -- u )  SSP_FILE_STAT @ 8 rshift $FF and ;
 : ld-flags ( -- u )  SSP_FILE_STAT @ $F and ;
@@ -556,21 +598,17 @@ SSP_CTRL_ESC_BREAK_EN
     over i + c!
   loop
   2drop true ;
-: m-funpark ( -- )                          \ drop a park m-fpark asked for
-  m-fctl @ SSP_CTRL_Z_BUSRQ_N and if exit then
-  SSP_CTRL @ dup SSP_CTRL_CONSOLE_OWN and    \ an escape meanwhile keeps the park
-  if drop else SSP_CTRL_Z_BUSRQ_N invert and SSP_CTRL ! then ;
-: ld-read ( off addr u -- f )
-  SSP_CTRL @ m-fctl !  SSP_MD @ m-fmd !
-  m-fctl @ SSP_CTRL_Z_BUSRQ_N and 0= if m-fctl @ SSP_CTRL_Z_BUSRQ_N or SSP_CTRL ! then
-  m-parked? if
-    SSP_MD_PHYS SSP_MD !  0 SSP_WDG_PARK_KICK !
-    rot SSP_FILE_BASE @ + -rot m-fcopy
-  else
-    2drop drop false
-  then
-  m-funpark
-  m-fmd @ SSP_MD ! ;
+: ld-read ( off addr u -- f )                \ 32 bytes at a time: the Z80 waits ~0.2 ms
+  m-fu !  m-fa !  SSP_FILE_BASE @ + m-fs !
+  begin m-fu @ while
+    m-fu @ 32 min m-fk !
+    SSP_MD @ m-fmd !  SSP_MD_PHYS SSP_MD !
+    z-take if m-fs @ m-fa @ m-fk @ m-fcopy else false then  z-give
+    m-fmd @ SSP_MD !
+    0= if false exit then
+    m-fk @ dup m-fs +!  dup m-fa +!  negate m-fu +!
+    pause
+  repeat true ;
 \ @include ssp/fw/apps/loader-port.fs
 \ @include forth/storage/loader.fth
 \ @include ssp/fw/apps/loader.fs
@@ -605,7 +643,8 @@ SSP_CTRL_ESC_BREAK_EN
     SSP_FILE_STAT @ SSP_FILE_STAT_AUTO and 0= if exit then
     key? if exit then                       \ else the key wait in `accept` takes over
     m-auto? if cr m-autoload ." ." then
-    0 SSP_WDG_PARK_KICK !  pause            \ what the kernel's key wait does
+    0 SSP_WDG_PARK_KICK !                   \ what the kernel's key wait does
+    1 key-wait !  pause  0 key-wait !
   again ;
 
 \ ---- U : unassemble -----------------------------------------------------------
@@ -621,7 +660,6 @@ SSP_CTRL_ESC_BREAK_EN
   m-next@ m-arg-a m-a !
   $10 m-arg $FFFF and m-n !  m-end
   m-bad @ m-n @ 0= or if m-q exit then
-  m-need-park 0= if exit then
   begin m-n @ while
     0 m-dzbad !
     m-a @ m-dlen m-k !
@@ -631,7 +669,7 @@ SSP_CTRL_ESC_BREAK_EN
     m-a @ dz-op drop cr
     m-k @ m-a +!  m-a @ m-amask and m-a !
     -1 m-n +!
-    m-key? if ." BREAK" cr m-a @ m-next! exit then
+    m-key? if ." BREAK" cr m-a @ m-next! exit then  pause
   repeat
   m-a @ m-next! ;
 
@@ -653,12 +691,11 @@ SSP_CTRL_ESC_BREAK_EN
   m-next@ m-arg-a m-a !
   $80 m-arg $FFFF and m-n !  m-end
   m-bad @ if m-q exit then
-  m-need-park 0= if exit then
   begin m-n @ while
     m-n @ 16 min m-k !
     m-a @ m-a. ." : "
     m-a @ m-k @ m-rd-row 0= if ." RD ERR" cr m-a @ m-next! exit then
-    m-k @ m-pr-row cr
+    m-k @ m-pr-row cr  pause
     m-k @ m-a +!  m-a @ m-amask and m-a !
     m-k @ negate m-n +!
   repeat
@@ -679,39 +716,45 @@ SSP_CTRL_ESC_BREAK_EN
   0 m-bad !  m-phys? m-pa !
   m-next@ m-arg-a m-a !  m-end
   m-bad @ if m-q exit then
-  m-need-park 0= if exit then
   begin m-dep1  m-a @ m-amask and m-a !  until
   m-a @ m-next! ;
 
 \ ---- R : registers ----------------------------------------------------------------
+28 buffer: m-sn                               \ SNAP_REG0..6 and STATUS, taken in one go
+0 variable m-sst
+: m-r ( n -- addr )  cells m-sn + ;
+: m-snap ( -- f )                             \ from a running Z80 too
+  z-take dup if
+    7 0 do  SSP_SNAP_REG0 i cells + @  i m-r !  loop  SSP_STATUS @ m-sst !
+  then  z-give ;
 : m-regs ( -- )
-  m-need-park 0= if exit then
-  SSP_STATUS @ SSP_STATUS_AT_BOUNDARY and 0= if ." *MID-INSN* " then
-  SSP_STATUS @ SSP_STATUS_ALT and if ." *EXX* " then
-  SSP_STATUS @ SSP_STATUS_HALT_N and 0= if ." *HALT* " then
+  m-snap 0= if ." NOT PARKED" cr exit then
+  m-sst @ SSP_STATUS_AT_BOUNDARY and 0= if ." *MID-INSN* " then
+  m-sst @ SSP_STATUS_ALT and if ." *EXX* " then
+  m-sst @ SSP_STATUS_HALT_N and 0= if ." *HALT* " then
   cr
-  ." PC=" SSP_SNAP_REG2 0 m-w
-  ." SP=" SSP_SNAP_REG1 16 m-w
-  ." AF=" SSP_SNAP_REG0 @ dup $FF and m-h2 8 rshift m-h2 space
-  ." BC=" SSP_SNAP_REG2 16 m-w
-  ." DE=" SSP_SNAP_REG3 0 m-w
-  ." HL=" SSP_SNAP_REG3 16 m-w cr
-  ." IX=" SSP_SNAP_REG4 0 m-w
-  ." IY=" SSP_SNAP_REG6 0 m-w
-  ." AF'=" SSP_SNAP_REG0 @ 16 rshift dup $FF and m-h2 8 rshift m-h2 space
-  ." BC'=" SSP_SNAP_REG4 16 m-w
-  ." DE'=" SSP_SNAP_REG5 0 m-w
-  ." HL'=" SSP_SNAP_REG5 16 m-w cr
-  ." I=" SSP_SNAP_REG1 @ m-h2 space
-  ." R=" SSP_SNAP_REG1 @ 8 rshift m-h2 space
-  ." IM=" SSP_SNAP_REG6 @ 16 rshift 3 and m-h1 space
-  ." IFF=" SSP_SNAP_REG6 @ 18 rshift 3 and m-h1 cr ;
+  ." PC=" 2 m-r 0 m-w
+  ." SP=" 1 m-r 16 m-w
+  ." AF=" 0 m-r @ dup $FF and m-h2 8 rshift m-h2 space
+  ." BC=" 2 m-r 16 m-w
+  ." DE=" 3 m-r 0 m-w
+  ." HL=" 3 m-r 16 m-w cr
+  ." IX=" 4 m-r 0 m-w
+  ." IY=" 6 m-r 0 m-w
+  ." AF'=" 0 m-r @ 16 rshift dup $FF and m-h2 8 rshift m-h2 space
+  ." BC'=" 4 m-r 16 m-w
+  ." DE'=" 5 m-r 0 m-w
+  ." HL'=" 5 m-r 16 m-w cr
+  ." I=" 1 m-r @ m-h2 space
+  ." R=" 1 m-r @ 8 rshift m-h2 space
+  ." IM=" 6 m-r @ 16 rshift 3 and m-h1 space
+  ." IFF=" 6 m-r @ 18 rshift 3 and m-h1 cr ;
 
 \ ---- G : go ---------------------------------------------------------------------
 \ m-launch ( a -- ): reset vent + reset-vector JP a, console and park released.
 \ Shared by G aaaa and RESET CPU (a=0).
 : m-launch ( a -- )
-  m-bpirq-clr                                  \ R50: only a NEW hit ends mon's wait
+  z-stop drop  0 z-op !  m-bpirq-clr
   SSP_TRAMP_ADDR !
   m-c-arm SSP_CTRL !
   m-c-go  SSP_CTRL !
@@ -725,21 +768,31 @@ SSP_CTRL_ESC_BREAK_EN
   SSP_STEP_CTL_MODE 2/ SSP_STEP_CTL_MODE and 1 or SSP_STEP_CTL !
   m-stepwait 0= if ." STEP ERR" cr false exit then
   m-bphit? 0= ;
+: m-over ( -- f )  1 z-in !  m-step-over  0 z-in ! ;
+\ RUN lets the Z80 go and keeps the console; STOP parks it.
+: z-run ( -- f )                              \ f = it runs (a step into a breakpoint: no)
+  z-op @ if m-over 0= if false exit then  m-bpirq-clr  0 z-op !  z-free then  true ;
+: m-runz ( -- )
+  0 m-bad !  m-end  m-bad @ if m-q exit then
+  z-run if ." Z80 RUNNING" cr then ;
+: m-stopz ( -- )
+  0 m-bad !  m-end  m-bad @ if m-q exit then
+  z-stop if ." STOPPED PC=" SSP_PC_LATCH @ $FFFF and m-h4 cr else ." NOT PARKED" cr then ;
 \ Print and drain BEFORE the CTRL writes: once console_own drops the monitor's
 \ TX is no longer on the pin (R25/R26).  Register recipe: SSP_STATUS App. A.3 Step 1.
 : m-go ( -- )
-  m-spaces m-getc 0= if                         \ G : continue
-    m-need-park 0= if exit then
-    m-step-over 0= if exit then
-    ." GO" cr col-reset m-drain
-    m-bpirq-clr
+  m-spaces m-getc 0= if                         \ G : continue, console to the Z80
+    z-op @ if
+      m-over 0= if exit then
+      ." GO" cr col-reset m-drain
+      m-bpirq-clr  0 z-op !
+    else ." GO" cr col-reset m-drain then       \ it runs already
     m-c-cont SSP_CTRL !
     1 m-state ! exit
   then
   0 m-bad !
   0 m-arg $FFFF and m-a !  m-end                \ G aaaa
   m-bad @ if m-q exit then
-  m-need-park 0= if exit then
   ." GO " m-a @ m-h4 cr col-reset m-drain
   m-a @ m-launch ;
 
@@ -756,7 +809,6 @@ SSP_CTRL_ESC_BREAK_EN
 \                the monitor is in the reset domain.  If the request is ignored
 \                (SSP inactive) the bit is withdrawn after 100 ms and we say so.
 : m-rst-cpu ( -- )
-  m-need-park 0= if exit then
   ." CPU RESET" cr col-reset m-drain
   0 m-launch ;
 : m-rst-sys ( -- )
@@ -777,7 +829,7 @@ SSP_CTRL_ESC_BREAK_EN
 \ is the old glued form (E100, DA00, S10).  More than one prefix match, or a
 \ serious command (RESET) not spelled in full, prints the candidates.
 \ Command codes: 1 E 2 D 3 G 4 R 5 I 6 O 7 M 8 S 9 U 10 P 11 L 12 F 13 H 14 B 15 BC,
-\ 16 PANEL, 17 TRACE (T), 20 RESET
+\ 16 PANEL, 17 TRACE (T), 18 RUN, 19 STOP, 20 RESET
 \ (>= 20 = serious: must be typed in full).
 0 variable m-tok                              \ address of the command token
 0 variable m-tl                               \ its length
@@ -825,6 +877,8 @@ SSP_CTRL_ESC_BREAK_EN
   s" BCLEAR"     15 0        m-try
   s" PANEL"      16 0        m-try
   s" TRACE"      17 [char] T m-try
+  s" RUN"        18 0        m-try
+  s" STOP"       19 0        m-try
   s" RESET"      20 0        m-try ;
 : m-cands ( -- )                              \ ? TOKEN: NAME NAME ...
   ." ? " m-tok @ m-tl @ type ." :"
@@ -1029,7 +1083,6 @@ SSP_CTRL_ESC_BREAK_EN
     m-a @  -1
   else
     m-a @ $FFFF u> if m-q exit then
-    m-need-park 0= if exit then
     m-a @ m-xlate 0= if ." I/O ERR" cr exit then
     m-a @
   then
@@ -1226,6 +1279,7 @@ $10 constant m-tdef                           \ entries shown by a bare T
 0 variable m-tmd                              \ MD, restored after the listing
 0 variable m-ten                              \ HIST_CTL.EN, restored likewise
 0 variable m-treg                             \ T R: show the registers
+0 variable hist-busy                          \ somebody holds the history still
 : m-hcount ( -- n )  SSP_HIST_STAT @ SSP_HIST_STAT_COUNT and ;
 : m-hstate ( -- )   \ HISTORY ON  ENTRIES=0123 OF 1000
   ." HISTORY "
@@ -1271,13 +1325,14 @@ $10 constant m-tdef                           \ entries shown by a bare T
   m-treg @ if m-hregs then ;
 : m-tlist ( n -- )                            \ the n newest, oldest first
   m-tn !
+  begin hist-busy @ while pause repeat  1 hist-busy !
   SSP_MD @ m-tmd !  SSP_HIST_CTL @ SSP_HIST_CTL_EN and m-ten !
   0 SSP_HIST_CTL !                            \ freeze while reading
   begin m-tn @ while
     -1 m-tn +!  m-tn @ m-hline
-    m-key? if ." BREAK" cr 0 m-tn ! then
+    m-key? if ." BREAK" cr 0 m-tn ! then  pause
   repeat
-  m-ten @ SSP_HIST_CTL !  m-tmd @ SSP_MD ! ;
+  m-ten @ SSP_HIST_CTL !  m-tmd @ SSP_MD !  0 hist-busy ! ;
 : m-trace ( -- )                              \ T [n] | T CLEAR | T ON | T OFF
   0 m-bad !
   m-pos @  m-token
@@ -1299,39 +1354,91 @@ $10 constant m-tdef                           \ entries shown by a bare T
   then
   m-end
   m-bad @ m-n @ 0= or if m-q exit then
-  m-need-park 0= if exit then
   m-hcount dup 0= if drop ." HISTORY EMPTY" cr exit then
   m-n @ min m-tlist ;
 
-\ ---- hook service: the idle wait in `mon` (hook-only hits) -------------------------
-\ The Z80 is parked, its console still its own.  Run the hooked slots' words, then let it
-\ go: an execute hit is stepped over first (one step; the hardware suppresses execute
-\ matches during it), and a hit made by that step is served in turn.  The park watchdog
-\ is kicked at each pass, so a word may take up to ~0.4 s.  m-hpend carries a BP-STOP
-\ hit (or a step error, m-herr) to `mon`, which then shows the banner and the report.
+\ ---- the service task ----------------------------------------------------------------
+\ It runs beside the prompt, the Forth REPL and anything else that calls PAUSE (the waits
+\ for a key and for the transmitter do), and deals with what the hardware reports:
+\   a breakpoint   the hooked slots' words run here, in this task; then the Z80 goes on (an
+\                  execute hit is stepped over first: the hardware suppresses execute
+\                  matches during a step), or stays parked for the operator
+\   the escape     the Z80 stays parked
+\   Enter SSP Monitor   the hardware parks the Z80.  On the video terminal it is let go at
+\                  once -- the serial port is still its own -- and on the serial port it
+\                  stays parked, as for the escape
+\ and tells the operator, if the console is waiting for a key.  The park watchdog is kicked
+\ once per round, so a hook word may take up to ~0.4 s.
 0 variable m-hh
-0 variable m-hpend
-0 variable m-herr
-: m-hrun ( -- )
+0 variable z-rep                              \ a hit to report
+0 variable m-herr                             \ a step went wrong
+0 variable z-cnt                              \ rounds of the service task
+0 variable z-note                             \ the operator came in by another way
+0 variable m-mon                              \ the monitor's prompt is showing
+: z-halt ( -- )                               \ stay parked, for the operator
+  1 z-op !  SSP_CTRL @ SSP_CTRL_CONSOLE_OWN or SSP_CTRL ! ;
+: z-slots ( hit -- hit' )                     \ without the slots cleared since (BC)
+  4 0 do  i m-bpreg @ SSP_BP0_EN and 0= if 1 i lshift invert and then  loop ;
+: z-hit ( -- done? )                          \ one hit
+  0 SSP_WDG_PARK_KICK !  m-bpirq-clr
+  SSP_BP_HIT @ $7F and z-slots m-hh !
+  m-hh @ $F and 0= if true exit then
+  0 m-hstop !
+  m-hh @ m-hooks  m-hstop @ if drop m-hh @ then    \ BP-STOP: report all of it, else the rest
+  dup $F and if z-rep !  z-halt true exit then  drop
+  z-op @  m-hh @ SSP_BP_HIT_X and 0=  or if true exit then
+  SSP_STEP_CTL_MODE 2/ SSP_STEP_CTL_MODE and 1 or SSP_STEP_CTL !
+  m-stepwait if false else 1 m-herr !  z-halt true then ;
+: z-bp ( -- )
   m-parked? 0= if m-bpirq-clr exit then
-  begin
+  z-take drop  begin z-hit until  z-give ;
+: z-serve ( -- )
+  1 z-cnt +!
+  z-in @ if exit then  1 z-in !
+  SSP_IRQ_PENDING @ SSP_IRQ_PENDING_ESC and if
+    SSP_IRQ_PENDING_ESC SSP_IRQ_PENDING !  z-hold z-halt  1 z-note !
+  then
+  m-bpirq? if z-bp then
+  SSP_CTRL @ SSP_CTRL_Z_BUSRQ_N and if
+    z-op @ z-ev? or 0= if                     \ nobody we know: the OSD's Enter SSP Monitor
+      SSP_CONN_ROUTE @ SSP_CONN_ROUTE_OUT_HDMI and if z-free else 1 z-op ! then
+      1 z-note !
+    then
     0 SSP_WDG_PARK_KICK !
-    m-bpirq-clr
-    SSP_BP_HIT @ $7F and m-hh !
-    m-hh @ 0= if m-c-cont SSP_CTRL ! exit then
-    0 m-hstop !
-    m-hh @ m-hooks drop
-    m-hstop @ if m-hh @ m-hpend !  m-c-park SSP_CTRL !  exit then
-    m-hh @ SSP_BP_HIT_X and 0= if m-c-cont SSP_CTRL ! exit then
-    SSP_STEP_CTL_MODE 2/ SSP_STEP_CTL_MODE and 1 or SSP_STEP_CTL !
-    m-stepwait 0= if 1 m-herr !  m-c-park SSP_CTRL !  exit then
-  again ;
+  else 0 z-op ! then                          \ the panel's RUN
+  0 z-in ! ;
+: z-events. ( -- )                            \ what there is to report
+  m-herr @ if 0 m-herr ! ." HOOK STEP ERR" cr then
+  z-rep @ ?dup if 0 z-rep ! m-bpreport then ;
+: m-banner ( -- )
+  0 z-note !
+  col-output cr ." MrZ80 SSP MONITOR  ? = HELP" cr
+  z-op @ 0= if ." Z80 RUNNING (STOP PARKS IT)" cr then ;
+: z-tell ( -- )
+  key-wait @ 0=  m-console? 0=  or if exit then
+  z-rep @ m-herr @ or z-note @ or 0= if exit then
+  z-note @ if m-banner else col-output cr then
+  z-events.
+  m-mon @ if ." ." col-input else col-reset then ;
+task: z-task
+: z-sync ( -- )                               \ until the service task has looked at everything
+  z-cnt @ begin pause z-cnt @ over - 2 u< 0= until drop ;
+: z-start ( -- )  z-task activate  begin z-serve z-tell pause again ;
+\ `quit` resets the stacks to the console task's.  In another task that means: drop the task,
+\ go on as the console.
+: z-quit ( -- )
+  up @ boot-task <> if
+    up @ z-task = if m-hh @ z-rep !  z-halt then       \ in a hook: stop there
+    false up @ cell+ !  boot-task up !  true boot-task cell+ !
+    0 z-n !  0 z-in !  0 hist-busy !  z-start  ." TASK STOPPED" cr
+  then (quit) ;
 
 \ ---- command loop -----------------------------------------------------------------
 : m-help ( -- )
   ." E [AAAA [N]]  EXAMINE" cr
   ." D [AAAA]      DEPOSIT: HEX=SET  CR=SKIP  .=END" cr
   ." G [AAAA]      GO (NO ADDRESS = CONTINUE)" cr
+  ." RUN / STOP   LET THE Z80 RUN AND STAY HERE / PARK IT" cr
   ." R [NAME VAL]  REGISTERS: SHOW / SET ONE (A F BC DE HL IX IY SP PC I R IM IFF;" cr
   ."               B C D E H L; ' = SHADOW SET: AF' HL' ...)" cr
   ." I AAAA       INPUT: READ Z80 I/O PORT" cr
@@ -1377,6 +1484,8 @@ $10 constant m-tdef                           \ entries shown by a bare T
   dup 15 = if drop m-bclear exit then
   dup 16 = if drop m-panel exit then
   dup 17 = if drop m-trace exit then
+  dup 18 = if drop m-runz exit then
+  dup 19 = if drop m-stopz exit then
   dup 20 = if drop m-reset exit then
   drop ;
 : m-cmd ( -- )
@@ -1384,33 +1493,28 @@ $10 constant m-tdef                           \ entries shown by a bare T
   m-token  m-pick
   dup 8 <> if 0 m-stepn ! then                     \ any other command forgets S
   m-run ;
-: m-banner ( -- )  col-output cr ." MrZ80 SSP MONITOR  ? = HELP" cr ;
 
 : mon ( -- )
   begin
-    begin m-console? 0= while                 \ the operator's escape (or a breakpoint) ends it;
-      m-bpirq? if m-hrun then                 \ a hook-only hit is served here, Z80 undisturbed
-      m-auto? if m-autoload then
+    begin m-console? 0= while                 \ the Z80 has the console, until somebody comes in
+      m-auto? if m-autoload then  pause
     repeat
+    z-sync                                    \ the service task has seen why
     m-banner
-    m-herr @ if 0 m-herr ! ." HOOK STEP ERR" cr then
     m-afail @ if 0 m-afail ! ." AUTOLOAD FAILED (0 LOADT SHOWS WHY)" cr then
-    m-hpend @ if m-hpend @ 0 m-hpend ! m-bpreport  \ BP-STOP from a hook word
-    else m-bphit? drop then                   \ R50: why we are here
-    0 m-state !
+    z-events.
+    0 m-state !  1 m-mon !
     begin ." ." m-prompt-wait m-line-in
           cr m-cmd
           m-state @ until
+    0 m-mon !
     m-state @ 2 = if col-reset ." FORTH  (TYPE MON TO RETURN TO THE MONITOR)" cr exit then
-    \ Z80 has the console again -- or (R50) a breakpoint already took it back:
-    \ a hit can follow G within microseconds, before this loop sees the release,
-    \ so the sticky BPn event bits end the wait too
-    begin m-console? 0= m-bpirq? or until
   again ;
 
 : init ( -- )  0 m-next !  0 m-nextp !  m-dis-reg
   4 0 do -1 i m-bpl! loop                     \ R50: listing shadow (RAM)
   0 SSP_BP_HOOK !  4 0 do 0 i cells m-bph + ! loop   \ the hook table is RAM: after a
-  0 m-hstop !  0 m-hpend !  0 m-herr !  0 m-hafter !        \ Reset SSP every slot is interactive again
-  ['] mon m-again !
+  0 m-hstop !  0 m-hafter !                          \ Reset SSP every slot is interactive again
+  ['] mon m-again !  ['] z-quit hook-quit !
+  z-start multitask
   mon ;

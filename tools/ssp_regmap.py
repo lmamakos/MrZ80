@@ -6,6 +6,7 @@ Emits:
   ssp/rtl/ssp_regs.vh         Verilog localparams (`SSP_REGS_VH include)
   ssp/rtl/ssp_regs_pkg.vhd    VHDL package        (D-33 VHDL side)
   ssp/fw/ssp-regs.fs          Mecrisp-Quintus constants (forth source)
+  ssp/fw/ssp-regs.inc         the same addresses for the kernel (assembler)
   doc/SSP_REGS.md             authoritative Markdown table
 
 Modes:
@@ -25,6 +26,7 @@ OUTS = {
     "vh":  os.path.join(ROOT, "ssp", "rtl", "ssp_regs.vh"),
     "vhd": os.path.join(ROOT, "ssp", "rtl", "ssp_regs_pkg.vhd"),
     "fs":  os.path.join(ROOT, "ssp", "fw", "ssp-regs.fs"),
+    "inc": os.path.join(ROOT, "ssp", "fw", "ssp-regs.inc"),
     "md":  os.path.join(ROOT, "doc", "SSP_REGS.md"),
 }
 BASE = 0x2000_0000
@@ -149,6 +151,11 @@ def emit_fs(regs):
     return o.getvalue()
 
 
+def emit_inc(regs):
+    return "# " + GEN_TAG + "\n\n" + "".join(
+        ".equ SSP_%-16s 0x%08X\n" % (r["name"] + ",", BASE + r["off"]) for r in regs)
+
+
 def emit_md(regs):
     o = io.StringIO()
     o.write("# SSP Bridge Register Map (generated)\n\n")
@@ -189,7 +196,8 @@ def maybe_write(path, content, check):
 def main():
     check = "--check" in sys.argv[1:]
     regs = load()
-    emitters = {"vh": emit_vh, "vhd": emit_vhd, "fs": emit_fs, "md": emit_md}
+    emitters = {"vh": emit_vh, "vhd": emit_vhd, "fs": emit_fs,
+                "inc": emit_inc, "md": emit_md}
     ok = all(maybe_write(OUTS[k], emitters[k](regs), check) for k in OUTS)
     n_fields = sum(len(r["fields"]) for r in regs)
     if check:

@@ -15,10 +15,7 @@ $D9 constant pfp
   96 0 do pfp m-io@ 0= if drop false unloop exit then  over i + c! loop
   drop true ;
 : pf-park ( xt -- f )                       \ run it ( -- f ) with the Z80 parked
-  SSP_CTRL @ m-fctl !
-  m-fctl @ SSP_CTRL_Z_BUSRQ_N and 0= if m-fctl @ SSP_CTRL_Z_BUSRQ_N or SSP_CTRL ! then
-  m-parked? if 0 SSP_WDG_PARK_KICK !  execute else drop false then
-  m-funpark ;
+  z-take if execute else drop false then  z-give ;
 0 variable pf-set
 : pf-get1 ( -- f )  pf-set @ pf-get ;
 : pf-clr1 ( -- f )  2 pfp m-io! ;

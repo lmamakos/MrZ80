@@ -2,12 +2,13 @@
 // the VHDL Z80/CPM world is this module's port list).
 //
 // Core: FemtoRV32-gracilis (D-37, R23 owner ruling), ADDR_WIDTH=30 (D-34).
-// Memory map (SSP_DESIGN 5.2; R43: MROM 64K -> 128K, RV RAM unchanged):
+// Memory map (SSP_DESIGN 5.2):
 //   0x0000_0000  MROM 128K (core-visible; core writes land only in the
 //                            dictionary window DICT_BASE..0x20000 -- the
 //                            Mecrisp `compiletoflash` region, on silicon as
 //                            in sim; writes below it are counted, never land)
-//   0x1000_0000  RV RAM 64K  byte-enable
+//   0x1000_0000  RV RAM      byte-enable, RAM_BYTES long; all the addresses up
+//                            to the bridge (256 MB) are kept free for it
 //   0x2000_0000  ssp_bridge 4K
 //   else         decoder error (reads 0, counted)
 // Memories are explicit ssp_sdp_ram instances (D-36): synthesis resolves the
@@ -73,6 +74,10 @@ module ssp_top #(
     // R43: first byte of the dictionary window = Mecrisp FlashDictionaryAnfang
     // (ssp/fw/mecrisp-quintus-ssp.s); `make -C sim ssp-map` checks they agree
     parameter [16:0] DICT_BASE = 17'h05000,
+    // size of the RV RAM, a multiple of 1 KB = one M10K block each.  The kernel
+    // puts its variables at the top of the RAM, so this and RamEnde
+    // (ssp/fw/mecrisp-quintus-ssp.s) go together: `make -C sim ssp-map`
+    parameter [27:0] RAM_BYTES = 28'h0018000,
     // R39: step phase watchdog, passed to ssp_bridge (default = WDG_PARK budget)
     parameter [24:0] STEP_TIMEOUT_T = 25'd20_000_000,
     parameter [26:0] VESC_T = 27'd100_000_000,    // R51 virtual ESC dead-man
@@ -296,12 +301,13 @@ module ssp_top #(
     );
 
     // ------------------------------------------------ decode -------------
-    // The two memories have different index widths: rom_ix (15 bits, 128 KiB)
-    // must never feed the RV RAM, nor ram_ix (14 bits) the MROM.
+    // rom_ix must never feed the RV RAM, nor ram_ix the MROM: their widths
+    // follow the size of each memory.
+    localparam RAM_AW = $clog2(RAM_BYTES / 4);
     wire is_rom    = (mem_addr[31:17] == 15'd0);
-    wire is_rram   = (mem_addr[31:16] == 16'h1000);
+    wire is_rram   = (mem_addr[31:28] == 4'h1) && (mem_addr[27:0] < RAM_BYTES);
     wire [14:0] rom_ix = mem_addr[16:2];
-    wire [13:0] ram_ix = mem_addr[15:2];
+    wire [RAM_AW-1:0] ram_ix = mem_addr[RAM_AW+1:2];
 
     wire wr_fire = srst_n && rv_run_n && (mem_wmask != 4'b0);
     wire dict_window = (mem_addr[16:0] >= DICT_BASE);   // D-35
@@ -328,7 +334,7 @@ module ssp_top #(
         .wren      (rom_we),
         .q         (q_rom)
     );
-    ssp_sdp_ram u_rram (
+    ssp_sdp_ram #(.DEPTH (RAM_BYTES / 4), .AWIDTH (RAM_AW)) u_rram (
         .address_w (ram_ix),
         .address_r (ram_ix),
         .clock     (clk),

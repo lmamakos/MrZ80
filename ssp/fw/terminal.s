@@ -1,7 +1,7 @@
 #
 #    MrZ80 SSP terminal driver -- console UART on the ssp_bridge.
 #
-#    Register offsets: ssp/regs/ssp_regs.csv (canonical), 0x120..0x12C.
+#    Register addresses: ssp-regs.inc, generated from ssp/regs/ssp_regs.csv.
 #    Polling-only (D-27): TX waits for tx_ready, RX waits for rx_avail.
 #    Escape bytes are consumed by hardware before FW ever sees them (D-14).
 #
@@ -11,6 +11,14 @@
 #
 
 .include "../common/terminalhooks.s"
+
+# key-wait: not 0 while `key` waits for a character, so that another task can tell
+# whether the console's own task is idle and a message would not fall into its output.
+  Definition Flag_visible|Flag_variable, "key-wait" # ( -- addr )
+  CoreVariable key_wait
+  pushdaaddrf key_wait
+  ret
+  .varinit 0
 
 # `pause` (the multitasker's switch point, a Forth word) may clobber every scratch
 # register, but callers of key and emit (accept keeps its state in x10-x12) rely on the
@@ -78,13 +86,19 @@ serial_qemit: # ( -- ? )
 
 serial_key: # ( -- c )  waits in `pause` so other tasks run
   push x1
+  jal x1, pause_safe          # one turn for them even if a character is there
 1:laf x14, UART_LSR
   lb x15, 0(x14)
   andi x15, x15, LSR_DR
   bne x15, zero, 2f
+  laf x14, key_wait
+  li x15, 1
+  sw x15, 0(x14)
   jal x1, pause_safe
   j 1b
-2:laf x14, UART_RBR_THR
+2:laf x14, key_wait
+  sw zero, 0(x14)
+  laf x14, UART_RBR_THR
   pushdatos
   lbu x8, 0(x14)
   pop x1
@@ -103,12 +117,11 @@ serial_qkey: # ( -- ? )
 # SSP bridge UART (real silicon + sim/ssp stub SoC)
 # -----------------------------------------------------------------------------
 
-.equ BRIDGE_BASE,   0x20000000
-.equ UART_TXDATA,   BRIDGE_BASE + 0x120 # WO  byte lane: TX holding
-.equ UART_RXDATA,   BRIDGE_BASE + 0x124 # RC  byte lane: RX FIFO pop
-.equ UART_STAT,     BRIDGE_BASE + 0x128 # R   bit0 tx_ready, bit1 rx_avail, bit2 rx_overrun
-.equ UART_CTRL,     BRIDGE_BASE + 0x12C # RW  bit0 en, bit1 rx_clr, bit2 tx_clr (self-clearing)
-.equ WDG_PARK_KICK,  BRIDGE_BASE + 0x0B4 # WO  any write refreshes the park watchdog
+.equ UART_TXDATA,   SSP_UART_TXDATA     # WO  byte lane: TX holding
+.equ UART_RXDATA,   SSP_UART_RXDATA     # RC  byte lane: RX FIFO pop
+.equ UART_STAT,     SSP_UART_STAT       # R   bit0 tx_ready, bit1 rx_avail, bit2 rx_overrun
+.equ UART_CTRL,     SSP_UART_CTRL       # RW  bit0 en, bit1 rx_clr, bit2 tx_clr (self-clearing)
+.equ WDG_PARK_KICK,  SSP_WDG_PARK_KICK  # WO  any write refreshes the park watchdog
 
 .equ STAT_TX_READY, 0x01
 .equ STAT_RX_AVAIL, 0x02
@@ -143,17 +156,24 @@ serial_qemit: # ( -- ? )
 serial_key: # ( -- c )  blocks until a byte arrives
   # R30: a human at the prompt must not trip the ~0.4 s WDG_PARK (D-13): the
   # park is held for as long as the FW sits here, so refresh it while waiting.
-  # Each lap also calls `pause`, so other tasks run while the monitor waits.
+  # Each lap also calls `pause`, so other tasks run while the monitor waits, and it is
+  # called once if a character is there already: pasted text does not keep them waiting.
   push x1
+  jal x1, pause_safe
 1:laf x14, UART_STAT
   lw x15, 0(x14)
   andi x15, x15, STAT_RX_AVAIL
   bne x15, zero, 2f
   laf x15, WDG_PARK_KICK
   sw zero, 0(x15)             # any write re-arms (ssp_regs.csv 0x0B4)
+  laf x14, key_wait
+  li x15, 1
+  sw x15, 0(x14)
   jal x1, pause_safe
   j 1b
 2:
+  laf x14, key_wait
+  sw zero, 0(x14)
   laf x14, UART_RXDATA
   pushdatos
   lbu x8, 0(x14)
