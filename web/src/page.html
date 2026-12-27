@@ -275,22 +275,35 @@ jp   (hl)     <i>4</i></pre>
       <ul class="ticks">
         <li><b>It remembers.</b> The last 4,096 instructions are recorded as it runs, so after a crash you can look back at how it got there.</li>
         <li><b>It waits.</b> Four hardware breakpoints stop the Z-80 when it runs, reads or writes an address you choose.</li>
-        <li><b>It is written in Forth.</b> You can add your own commands while a program is stopped.</li>
+        <li><b>It is written in Forth.</b> You can add your own commands, even while a program runs.</li>
       </ul>
     </div>
     <div class="crt green">
       <pre tabindex="0">MrZ80 SSP MONITOR  ? = HELP
+BREAK 0 X @0270100 PC=0100
+.<u>T 5 R</u>
+0004 D124 027D124  B6            OR (HL)
+     A=00 F=40 BC=00FF DE=E5FF HL=D7EF SP=D7A9 IX=EB4A IY=1D2C
+0003 D125 027D125  32 04 00      LD (0004h), A
+     A=01 F=00 BC=00FF DE=E5FF HL=D7EF SP=D7A9 IX=EB4A IY=1D2C
+0002 D128 027D128  C9            RET
+     A=01 F=00 BC=00FF DE=E5FF HL=D7EF SP=D7A9 IX=EB4A IY=1D2C
+0001 D75C 027D75C  CD 00 01      CALL 0100h
+     A=01 F=00 BC=00FF DE=E5FF HL=D7EF SP=D7AB IX=EB4A IY=1D2C
+0000 0100 0270100  C3 00 50      JP 5000h
+     A=01 F=00 BC=00FF DE=E5FF HL=D7EF SP=D7A9 IX=EB4A IY=1D2C
 .<u>S 3</u>
-0100: C3 00 50 00 AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE JP 5000h
-5000: 21 00 80 7E AF=005A BC=0000 DE=0000 HL=0000 SP=FFFE LD HL, 8000h
-5003: 7E 23 B7 20 AF=005A BC=0000 DE=0000 HL=8000 SP=FFFE LD A, (HL)
+5000: 21 00 80 7E AF=0100 BC=00FF DE=E5FF HL=D7EF SP=D7A9 LD HL, 8000h
+5003: 7E 23 B7 20 AF=0100 BC=00FF DE=E5FF HL=8000 SP=D7A9 LD A, (HL)
+5004: 23 B7 20 FB AF=4800 BC=00FF DE=E5FF HL=8000 SP=D7A9 INC HL
 .<u>U 5003 4</u>
 5003: 7E            LD A, (HL)
 5004: 23            INC HL
 5005: B7            OR A
 5006: 20 FB         JR NZ, 5003h
 .</pre>
-      <p class="fine">Three steps, then a disassembly. A sample session, in the monitor’s own format.</p>
+      <p class="fine">A breakpoint stops a program at its first instruction. <code>T 5 R</code> shows the last 5 of the 4,096 instructions on record: CP/M notes the current drive, then calls the program. Each has its logical address, as the program sees it, and its physical address in the 128 MB of memory. Below it are the registers as they were when it began, saved for the newest 1,024 instructions.</p>
+      <p class="fine">Three steps follow, then a disassembly. A sample session, in the monitor’s own format.</p>
     </div>
   </div>
   </div>
@@ -390,7 +403,7 @@ ok</pre></div>
 <section class="band ink" id="inside">
   <div class="wrap">
     <h2>A whole computer, in three-fifths of a chip</h2>
-    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 59 percent of the chip’s capacity, so there is room for more.</p>
+    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 60 percent of the chip’s capacity, so there is room for more.</p>
     <div class="die">
       <ul class="chip">
         <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
