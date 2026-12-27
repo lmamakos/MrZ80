@@ -218,8 +218,8 @@ to start*: the Z80 is held in reset until you pick one.
 
 | Item | Options | What it does |
 |------|---------|--------------|
-| **Enter SSP Monitor** | (action) | Parks the Z80 and enters the monitor immediately, without needing the escape byte. Closes the OSD. |
-| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched). |
+| **Enter SSP Monitor** | (action) | Enters the monitor immediately, without needing the escape byte. With **SSP Console: Video** the Z80 runs on; with **Serial** it is parked. Closes the OSD. |
+| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched, and the Z80 keeps running). |
 | **SSP Enable** | Off, On | Enables the debug subsystem. Off = it is electrically indistinguishable from absent and claims no resources (§12). |
 | **Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
 | **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
@@ -1110,6 +1110,10 @@ whose whole job is to know everything the Z-80 is doing and let you
 interrogate it. It is the PDP-11/ODT experience: type a letter and an address,
 the machine shows you memory; poke bytes; land the CPU wherever you like.
 
+**[`doc/SSP_MANUAL.md`](doc/SSP_MANUAL.md) is the manual for it**: working beside a running
+program, breakpoints and hooks, the profiler, and writing your own tools. This chapter is the short
+introduction, with the table of commands.
+
 It never disturbs the machine when you are not using it: with **SSP Enable**
 Off it is electrically indistinguishable from absent and claims no Z80 I/O
 ports; while it watches you, the Z80's state, ports and MMU come back
@@ -1129,8 +1133,9 @@ bit-identical when you type `G`.
      **SSP Console = Video**, the monitor comes up on its own green-on-black
      80×25 screen with the keyboard; the Z80's screen is put aside untouched
      until `G`, and the serial port stays the Z80's.
-3. The Z80 is parked **at an instruction boundary** — never mid-instruction —
-   and the console hands over:
+3. On its own screen the monitor lets the **Z80 run on**, and says so; `STOP` parks it. On the
+   serial port, which the two have to share, the Z80 is parked **at an instruction boundary** —
+   never mid-instruction — and the console hands over:
 
    ```
    MrZ80 SSP MONITOR  ? = HELP
@@ -1146,23 +1151,24 @@ bit-identical when you type `G`.
 Numbers are hex (1–8 digits, any case). Routine commands are one letter, and
 every command also answers to any **unique prefix** of its name (`EX`, `STEP`,
 `PHYSICAL`); an ambiguous prefix lists the candidates instead of guessing. A
-letter glued straight to hex digits works (`E100`, `DA00`, `S10`). Everything
-but `F`, `?` and `RESET SYSTEM` needs the Z80 parked (the escape or
-**Enter SSP Monitor** does that).
+letter glued straight to hex digits works (`E100`, `DA00`, `S10`). Only `S` and
+`R name value` need the Z80 parked, and say so otherwise. The others also work beside the running
+Z80, which they hold for some microseconds at a time.
 
 | Command | Function |
 |---------|----------|
 | `E [aaaa [n]]` | **Examine** — `n` bytes (default `$80`) at `aaaa`, hex + ASCII, 16 per line. A bare `E` continues where the last examine/deposit stopped. |
 | `D [aaaa]` | **Deposit** — prompts with each address and its current byte; type a value to replace it, a bare CR to skip, `.` to end. |
-| `G [aaaa]` | **Go** — bare `G` resumes the parked Z80 (console back to it); `G aaaa` restarts it at `aaaa`. |
+| `RUN` / `STOP` | Let the Z80 run and stay in the monitor / park it. |
+| `G [aaaa]` | **Go** — bare `G` gives the console back to the Z80, and resumes it if it is parked; `G aaaa` restarts it at `aaaa`. |
 | `R [name value]` | **Registers** — bare `R` shows PC, SP, AF, BC, DE, HL, IX, IY, the whole shadow bank, I, R, interrupt mode and flip-flops (`*HALT*` when the CPU is halted). `R name value` **sets one** and shows them again: `A F B C D E H L I R`, the pairs `AF BC DE HL IX IY SP PC`, the shadow set with a `'` (`AF'`, `HL'`, `B'` …), `IM` (0–2) and `IFF` (bit 0 IFF1, bit 1 IFF2, as `R` shows it). Setting `PC` also takes a halted CPU out of HALT, so `G` carries on from the new address with everything else intact. |
 | `S [n]` | **Single-step** — `n` instructions (default 1), one line each: the next instruction (PC, bytes, mnemonic) and the registers after the step. Interrupts are held off for the whole sequence so a 50 Hz tick cannot hijack your trace; bare CR repeats; any key breaks out. |
 | `U [aaaa [n]]` | **Unassemble** — `n` instructions (default 16): address, bytes, Z-80 mnemonic; `JR`/`DJNZ` show their target; knows the custom instructions by name; any key breaks out. |
 | `T [n] [R]` | **Instruction history** — the last `n` (hex, default 16) instructions the Z-80 executed, oldest first: back-count, logical and physical address, bytes, mnemonic. A loop that repeats in place (`JR $`, `DJNZ $`, `LDIR`) is one line with its count (`X1023`). `R` adds a line per entry with `A F BC DE HL SP IX IY` as they were when that instruction started (newest 1024 entries). `T CLEAR` / `T OFF` / `T ON` empty / stop / resume recording. Recorded in hardware at zero CPU cost; survives `RESET CPU`. |
-| `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port while the CPU is parked. |
+| `I aaaa` / `O aaaa dd` | Read / write a Z80 I/O port. |
 | `MAP` | The four MMU frames: logical range → physical page. |
 | `PHY` / `LOG` | Switch examine/deposit between the Z80's **logical** 64 KB view (default) and the **28-bit physical** SDRAM view (`0000000`–`7FFFFFF`, bypassing the MMU). The 64 KB block-RAM page at physical `0x8000000` is reachable through the logical view only. |
-| `B [n aaaa [t] [word]]` | **Breakpoints** — four hardware slots. Bare `B` lists them. `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read/wrote it; the Z-80 runs at 10 MHz while an `R` or `W` slot is set). The hardware compares **physical** addresses, so the same logical address in another bank never matches. A hit parks the Z80 and prints `BREAK n T @ppppppp PC=aaaa`; `G` steps off and carries on. Naming a Forth **hook word** last makes a hit call that word instead of stopping (see below). |
+| `B [n aaaa [t] [word]]` | **Breakpoints** — four hardware slots. Bare `B` lists them. `B n aaaa` sets slot `n` (0–3) at a logical address (translated through the current MMU map; physical after `PHY`), type `X` (stop *before* executing it, the default), `R` or `W` (stop *after* the instruction that read/wrote it; the Z-80 runs at 10 MHz while an `R` or `W` slot is set). The hardware compares **physical** addresses, so the same logical address in another bank never matches. A hit parks the Z80 and prints `BREAK n T @ppppppp PC=aaaa`; `RUN` or `G` steps off and carries on. Naming a Forth **hook word** last makes a hit call that word instead of stopping (see below). |
 | `BC [n]` | Clear breakpoint slot `n`, or all four. |
 | `PANEL …` | **Virtual front panel** — a stand-in for the (not-yet-built) panel board: `PANEL ON`/`OFF`, `PANEL SW xxxxxxxx` (32 toggles), levers by name (`PANEL EXAMINE`, `RUN`, `STOP`, `STEP`, `RESET CPU` …) or number (`F1+` … `F9-`), `PANEL ENC` / `PUSH` / `ESC` (encoder and escape toggle). Each lever shows the panel engine's result line. |
 | `RESET CPU` | Reset the **Z80 only** (its own `/RESET`: restarts at `$0000`; the MMU map, peripherals and memory keep their state). |
@@ -1192,52 +1198,22 @@ then set the breakpoint:
 ```
 F
 0 variable hits
-: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;
+: tally  2drop 2drop drop  1 hits +! ;
 mon
 PHY
 B 0 0270100 X tally
-G
+RUN
 ```
 
-The word is called as `( n type paddr pc by -- )`: the slot, the access type
-(`BP-X`/`BP-R`/`BP-W`, or'd together), the physical address, the Z80's PC and
-the address of the instruction that made the access. `tally` drops all five,
-counts, and after a thousand hits calls `BP-STOP`, which parks the Z80 and
-hands you the monitor with a normal `BREAK` line. `F` and `hits @ .` read the
-count while the machine runs; `B` lists the slot as `HOOK tally`.
+`F` and `hits @ .` read the count while the machine runs; `B` lists the slot as `HOOK tally`, and `BC 0`
+ends it. Under RomWBW, run `MZINFO` (§9.2) to get the physical address to put after `B 0`.
+A hit parks the Z80 for about 80 µs, so a hook belongs at a place that is reached
+hundreds of times a second, not a hundred thousand.
 
-Costs and limits: a hit parks the Z80 for the monitor's service time — about
-**33 µs** per hit for an empty counting word (the Z80 is simply not clocked; a
-pending interrupt stays pending). That is ~0.2 % on code that runs once per
-20 ms RomWBW tick, but a hook on an address hit tens of thousands of times a
-second is no longer invisible; a heavier word costs more in proportion, and one
-that runs longer than ~0.4 s trips the park watchdog. Hooks run only while the
-monitor sits at its idle wait (not at the `F` prompt); `^]` is not recognised
-while the Z80 is parked, so on an almost-continuously-hit address use the OSD
-**Enter SSP Monitor** or have the word call `BP-STOP`; **Reset SSP** turns
-hooked slots back into ordinary breakpoints. Under RomWBW, run `MZINFO` (§9.2)
-to get the physical address to put after `B 0`.
-
-**Measuring a piece of a program.** The monitor has words that read the performance
-counters (§13), made to be used as hooks. Set one breakpoint where the code
-of interest begins and one where it ends:
-
-```
-B 0 0270100 BP-PERF-START
-B 1 0270180 BP-PERF-LAP
-G
-```
-
-| Hook at the end | |
-|---|---|
-| `BP-PERF-LAP` | adds this run to a series; `F` and `.PERF-LAPS` show the number of runs and the average, least and most of each counter. `PERF-CLEAR` starts a new series |
-| `BP-PERF-BREAK` | stops at the breakpoint and prints the counts of this run |
-| `BP-PERF-STOP` | goes on. With the monitor on its own screen (**SSP Console** = Video) the counts of every run are printed there, to be read when you are back in the monitor. On the serial port, which the program has meanwhile, nothing is printed; `.PERF` shows the last run |
-
-The Z80 is parked while the counters are read, and they stand still, so the measurement
-does not count itself. It does take real time, a millisecond or two at each breakpoint, in
-which timers go on. At the `F` prompt, `PERF-START`, `PERF-STOP` and `PERF-RESET` do the
-same by hand.
+Ready-made hooks measure a piece of a program with the performance counters (§13):
+`BP-PERF-START` where it begins and `BP-PERF-LAP` where it ends; `.PERF-LAPS` shows the result.
+[The manual](doc/SSP_MANUAL.md#5-breakpoint-hooks) explains hooks in full, with examples: counting the BDOS calls a program makes,
+stopping when a byte gets a certain value, and more.
 
 ### 12.4 A taste of it
 
@@ -1339,10 +1315,44 @@ happen at the Forth `F` prompt (type `mon`, or load by hand). Output printed
 while the Z80 owns the console is not seen; if the load fails, the next
 monitor banner says `AUTOLOAD FAILED`, and `0 LOADT` shows why.
 
-Loading needs a Z80 boot image to have been loaded, and pauses the Z80 briefly
-for each line read.
+Loading needs a Z80 boot image to have been loaded. The Z80 may run meanwhile; it is
+paused for a fraction of a millisecond at a time.
 
-### 12.6 Monitor firmware and housekeeping
+### 12.6 Profiling a running program
+
+`ssp/profile.fs` in the distribution is a profiler: it shows, live, where a Z80
+program spends its time and what kinds of instructions it runs. The program keeps
+running at full speed, with its console on the serial port, while the profile is on the video terminal.
+
+1. Start the program with its console on the **serial port**.
+2. OSD → **SSP Console: Video**, and **SSP Source File** → `ssp/profile.fs`.
+3. OSD → **Enter SSP Monitor**, and type:
+
+   ```
+   F
+   0 loadt
+   profile
+   ```
+
+After some seconds of loading, the screen is redrawn every second:
+
+```
+ Z80 PROFILE  SAMPLING  12 s  48210 time samples  192840 instructions
+
+TIME% instr%  addr  physical instruction        |MIX              instr%  time%
+ 37.8   33.4  0600  0270600  LD A, (1234h)      |Call, RST           0.0    0.0
+ 35.3   33.7  0603  0270603  LD (1235h), A      |Conditional call    0.0    0.0
+ 26.8   32.7  0606  0270606  JP 0600h           |Return              0.0    0.0
+```
+
+`T` and `I` order the list by time or by instructions, `P` pauses, `C` starts again from zero. `Q` closes the
+view, and the sampling goes on in the background, also after `G`; `prof-view` opens the view again and `prof-off`
+ends the sampling. [The manual](doc/SSP_MANUAL.md#6-the-profiler) tells how to read the figures, how to profile one part of a
+program, and how the profiler works.
+
+The profiler stays loaded until a **Reset SSP**.
+
+### 12.7 Monitor firmware and housekeeping
 
 - The monitor is a file, `mrz80-ssp.mrz`. Pick it (or a newer one) once with
   **SSP Monitor ROM**, and the MiSTer loads it every time the core starts; both
@@ -1356,7 +1366,7 @@ for each line read.
   hung prompt is only released by **Reset SSP**.
 - The monitor *is* Forth: the ODT command layer is a skin over a live,
   extensible RISC-V Forth dictionary — you can define new commands on the
-  console itself at the `F` prompt.
+  console itself at the `F` prompt. See [the manual](doc/SSP_MANUAL.md#8-writing-tools).
 
 ## 13. Clock, calendar and timers
 
@@ -1573,6 +1583,7 @@ must be made available free of charge.
 | [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | front-panel datasheet: registers, profile file format, capture chain |
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | the capture-chain bit map (which LED is which signal) |
 | [`Components/FRONTPANEL/tools/fpprofile.md`](Components/FRONTPANEL/tools/fpprofile.md) | authoring front-panel profiles (YAML → `.FPP`) |
+| [`doc/SSP_MANUAL.md`](doc/SSP_MANUAL.md) | the SSP monitor in use: running and stopped Z80, breakpoint hooks, the profiler, writing your own tools |
 | [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth source and data: blocks, text files, slices, volumes and partitions, in CamelFORTH and the monitor |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | the CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | the custom Z-80 instructions and what they do for Forth |

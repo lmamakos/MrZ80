@@ -219,6 +219,8 @@ $D0–$D3 as the seed of HBIOS cooperation.
 | D-45 | `[decided, owner directed]` **Instruction history: a hardware ring of executed-instruction addresses, with registers for the newest.** `ssp_hist` (`ssp/rtl/ssp_hist.v`, in the bridge) records one entry per instruction the T80 starts, fed by `ssp_bp`'s `istart` pulse (the opcode fetch of the first byte, from the T80's own bus: not a prefixed byte, interrupt acknowledge, HALT re-fetch, engine cycle or the trampoline's injected `JP`). An entry is the logical and physical address of that fetch -- stored as `{rep, page, frame, offset}`, 40 bits, since the MMU only remaps A15:A14 into a 14-bit page -- in a `2**HIST_AW` ring (4096). The same instruction executed again at once (`JR $`, `DJNZ $`, `LDIR`: the T80 re-fetches per iteration) bumps the newest entry's repeat count (saturating at 1023) instead of adding one; matching is on both addresses, and a multi-instruction loop is not collapsed. The newest `2**HIST_RW` (1024) entries also carry `A F BC DE HL SP IX IY` as they were at the start of the instruction, copied from the T80's existing registered `REG` export (the active set, so BC/DE/HL follow `EXX`) at the same pulse; a repeat keeps its latest iteration's registers. Nothing in the T80 changes and nothing it waits on: the recording is a passive copy, one write per instruction (>= 4 Z80 clocks apart). The buffer survives a Z80 reset and is emptied only by `HIST_CTL.CLR` and the SSP reset; firmware stops recording (`HIST_CTL.EN`) while it reads. Read through `HIST_IDX` (0 = newest) and `HIST_ENT0..5`; the monitor's `T [n] [R]` lists oldest first, reading the bytes for the disassembly from SDRAM by physical address, or from block RAM by logical address when the map still agrees. | T80 `CTEV*` jump side-band + 16-entry ring (D-06: needs `Ret` classification, OQ-06, and only sees jumps); software trace by single-step (too slow, and changes timing); registers for every entry (4096 x 112 bits = 64 M10K for the extra depth, which nobody has asked for yet -- `HIST_RW` is the knob) |
 | D-46 | `[decided, owner directed]` **Breakpoint hooks: a slot may name a Forth word that runs on a hit instead of the interactive stop.** `B n aaaa [t] WORD`; the word is called with the Z80 parked as `( n type paddr pc by -- )` and the Z80 is released afterwards (execute hits are stepped over first). Bridge register `BP_HOOK` (one bit per slot): a hit of only hook slots parks the Z80 but does not set `CTRL.CONSOLE_OWN`, so the Z80's serial console is not switched to the monitor (which would cut off a character in flight and divert received bytes); any non-hook slot in the hit hands the console over as before. Dispatch is firmware: `m-hrun` in `mon`'s idle wait, and `m-bphit?` for hits seen at the banner, in `S` and in `G`'s step. `BP-STOP` from the word makes the hit interactive. Hold time ~33 us per hit for an empty word (p1a lane). Limits: hooks are not served at the `F` prompt; `^]` is not recognised while the Z80 is parked, so a hook on a near-continuously hit address makes it unreliable; Reset SSP clears `BP_HOOK` because the word table is RAM. |
 | D-48 | `[decided, new R54, owner directed]` **Z80 register write: a T80 direct register load, settled by an injected NOP.** (1) **T80 port** `DIRSet`/`DIRUnhalt`/`DIR(211:0)` on `T80` and `T80s` (defaults inactive), the write side of `REG` in the same layout, derived from the `DIRSet`/`DIR` inputs of Sorgelig's MiSTer T80 (T80(c) v350) as used by the Amstrad PCW core (`github.com/MiSTer-devel/Amstrad-PCW_MiSTer`, `rtl/T80/`). Three changes to it: the file slots load through `REG`'s own EXX half-swap (`DIRp`), so a vector read from `REG` writes back unchanged with `Alternate`=1 and `Alternate` is never touched (the reference swaps BC/DE/HL with the shadows there); the previous instruction's overlapped write-back (`Save_ALU_r`, `Read_To_Reg_r`, `ALU_Op_r`; the `EI`/`IM`/block-P/V re-decode of the old `IR` in the next M1) is dropped and the core is left as at the end of a NOP's M1 (`IR`=00, `MCycle`=1, `TState`=4, `MCycles`=1), else `T_Res` desynchronises after a multi-cycle instruction; `DIRUnhalt` clears `Halt_FF`, and `A` loads the new PC. (2) **Settle.** A park holds the previous instruction's write-back pending, so `REG` can be stale (the R50 "one instruction late" effect) and a copy-modify-write would lose it: bridge `REG_CTL.SETTLE` runs one-instruction step (the R39 sequencer, N=1, INT held) with `ssp_bp.nop_inj` feeding `00` on the opcode fetch -- no history entry, no breakpoint match, `HALT_REASON` unchanged -- then loads the vector read after the step with the PC and R from before it. Nothing executed, `REG` is now exact, and a load cannot be clobbered. (3) **Bridge** `WR_REG0..6` (0x194-0x1AC, `SNAP_REG` packing) + `REG_CTL` (0x1B0: `COPY`, `SETTLE`, `LOAD`, `UNHALT`; `BUSY`, `SETTLED`, `ERR` RC); `LOAD` and `SETTLE` need a boundary park nothing else is using (no step, engine cycle, trampoline, `ctr_eff` live) and `LOAD` a settled one -- `SETTLED` falls at any release; `SNAP_REG`/`PC_LATCH` refresh after every load. (4) **Monitor** `R name value`: `A F B C D E H L I R AF BC DE HL IX IY SP PC`, primes with `'`, `IM` (0-2), `IFF` (2 bits as `R` shows); `PC` adds `UNHALT`. Known effect: the settle NOP ends an `EI` shadow. | per-register write-back suppression inside the T80 (hold flags with different lifetimes per target: hard to prove); instruction injection with no T80 change (`LD`/`POP AF` sequences: IFF2 not settable apart from IFF1, R drifts, stack reads to fake); a write port without the settle (a stale `REG` written back loses the last load) |
+| D-49 | `[decided, new R58, owner directed]` **The monitor works beside a running Z80.** Entry on the video terminal does not keep the Z80 parked; entry on the serial port and the serial escape do. Breakpoints and entry events are served by a Forth task that runs from boot, not by the idle wait. A park has a stated reason: the operator (`z-op`) or a short access (`z-take`/`z-give`, nested). Only stepping and register writes require an operator's stop. Firmware only |
+| D-50 | `[decided, new R59, owner directed]` **SSP RAM 96 KiB; registers only by name.** The ROM stays at 128 KiB. RAM and registers were never adjacent (`0x1000_0000`, `0x2000_0000`), so the RAM grows in place and the registers stay where they are. The RAM size is one RTL parameter, any multiple of 1 KiB. Every register address is a Forth constant of the monitor, an equate of the kernel, and nowhere else a number; `sim/check_ssp_map.py` enforces it. Loaded tools go into RAM. | 128 KiB (leaves 10 of 553 M10K); moving the registers (no gain, and breaks every existing image) |
 | D-21 | `[decided, session R1]` **Code is data lifecycle**: monitor boots before/independent of Z80 image; ROM image (index 6) and FORTH pack (index 7: text source staged in RV RAM, auto-`EVAL`'d at boot, magic+length trailer; position-independent, survives kernel rebuilds) both OSD-loadable; serial upload path (P2) reuses the same "eval a buffer" primitive. No NVRAM machinery in v1. | refit-per-change; battery-backed dict (deferred OQ-13) |
 | D-22 | `[decided, session R5]` Addressing is **modal** on both surfaces: logical (MMU-translated, 16-bit) ⟷ physical (28-bit). FW keeps a live MMU shadow from the `mmu_frame` HW tap (state-neutral) and can translate/report either view; serial mode command (`PHY`/`LOG`); panel physical mode = **S31 = '1'** (§11.2). | single addressing mode |
 | D-23 | `[decided, new v0.5 (R8)]` Panel UX package (full spec `SSP_PANEL_UX.md`): sovereignty-with-`PANEL_LOCK` (G-8) · S28=**BP ARM** (LOAD-ADDR also sets BP at encoder-cursor slot), S29=**FREEZE**, S30=**START-AT-A** (hardware trampoline start, firmware-free — closes D-07 panel gap) · per-page lamp remap with pinned chrome + page-ID lamps (G-9; cold default = identity ⇒ CLASSIC) · encoder: hold-cursor after commit, rapid double-press zeroes (no commit) · hybrid `*` commentary · color conventions · WDG-dead ⇒ page forced to CLASSIC, lock cleared. | static-map/paged-content (rejected R8 in favour of per-page layout); unconditional RUN; zero-after-commit; queue-only or silent commentary |
@@ -406,7 +408,7 @@ Z80-side VHDL (D-33).
 | Range | Content |
 |---|---|
 | `0x0000_0000–0x0001_FFFF` | "ROM" — **128 KiB** M10K `[rev R43]`; RV-writable only in the dictionary window `DICT_BASE..0x1FFFF` (`DICT_BASE` = `0x5000`; writes below it are counted, never land); mount write-port (ioctl route, index 6, monitor held in reset during mount); factory init from committed `ssp/fw/forth_rom.mif`; a mounted image persists across core resets, full FPGA reconfig restores factory (D-10) |
-| `0x1000_0000–0x1000_FFFF` | RV RAM 64 KiB byte-enable: Mecrisp RAM variables + stacks + **the entire compiled dictionary** (RAM-only, D-32) + **pack staging** (§5.4) |
+| `0x1000_0000–0x1001_7FFF` | RV RAM **96 KiB** `[rev R59, D-50; was 64 KiB]`, `ssp_top.RAM_BYTES`; the addresses up to `0x1FFF_FFFF` are kept for it to grow. Byte-enable: Mecrisp RAM variables + stacks + **the entire compiled dictionary** (RAM-only, D-32) + **pack staging** (§5.4) |
 | `0x2000_0000–0x2000_0FFF` | `ssp_bridge` (§6) |
 | else | decoder error → `resp.error`; FW trap word prints |
 
@@ -3507,3 +3509,87 @@ a burst, 9600 baud. The old code fails all seven cases. `bufferedUART` receives 
 line without loss at the nominal rate and 1.5% fast (GHDL, one-off). Smoke, `vdu`,
 `dl-path` and the panel lane green. The earlier benches had missed it because the FIFO
 bench runs with the relay off and Part C sends only a few bytes.
+
+### R57 (2026-12-27) — A statistical profiler for the Z80, as loadable source
+
+*Built.* `ssp/fw/apps/profile.fs`, loaded with "SSP Source File". It keeps the console on the video terminal
+(`CONN_ROUTE` = video, `CTRL.CONSOLE_OWN` set) and clears only `Z_BUSRQ_N`: the serial pin then stays with the Z80
+in both directions, because `snac_txd` and `z80_rxd` leave it only for `OUT_SNAC` / `IN_SNAC`. Prototype; no RTL
+or monitor change.
+
+*Two samples, both from `ssp_hist`.* (1) Entry 0 read at random moments while recording goes on: proportional to
+time, wait states, `LDIR` and `HALT` included. After a clear, an empty history means the Z80 is still at the last
+known entry (`HALT` makes no entries). (2) Recording held (`HIST_CTL.EN` = 0, the Z80 runs on), 64 entries counted, one
+at random in each of 64 equal steps, then `CLR`. Equal spacing was tried first and gave 256/128/64 for a
+loop of three instructions that run equally often: it falls into step with loops. An entry counts once whatever its repeat
+count, which saturates and would let one `LDIR` outweigh everything else. The next newer entry tells whether
+a conditional instruction was followed by the next address (taken if it is not 1 to 4 bytes on).
+
+*Parking.* Only to read the bytes of new addresses, eight at a time, and the text of a row that enters the list.
+The monitor's own disassembler is used, its output caught through `hook-emit`; a second copy would take 9 KB of the 60 KB of RAM,
+of which the table (1536 entries of 20 bytes) takes 30. Loading the file takes about 30 ms a line, some 12 s in all:
+each number in the source is first looked for in the whole dictionary.
+
+*Memory (owner: use the spare ROM first).* The dictionary window above the monitor is writable by the SSP (D-35, R43),
+so the file switches to `compiletoflash`: 15 KB of code go there and only the tables and variables to RAM. Left after
+loading: 31 KB of ROM and 28 KB of RAM (12 KB with the code in RAM). Such words survive Reset SSP and cannot be removed singly, so
+the file ends its own load (`LD-PO` = -1) when `pr-n` exists or the room is short, and the tables, which are RAM, are
+cleared at first use after a reset (`pr-init`). The 128 KB / 64 KB split of ROM and RAM stays. If data collection needs more, add block RAM
+to the SSP's RAM (owner): 74 of 553 M10K were free on 2026-12-26, and 32 KB take 32. Moving 32 KB from ROM to RAM takes none, but leaves
+the monitor 14 KB to grow. Either way the RTL, `memmap-ssp`, the kernel's map, `ssp_emu.c` and the models change together, and
+a monitor built for more RAM does not run on an older core.
+
+*Measured on the p1a lane.* A loop of 12, 12 and 9 clocks: time 37.8 / 35.3 / 26.8 % in 1,664 samples (exact: 36.4 /
+36.4 / 27.3 `[R58 erratum: the model's loop takes 25, 25 and 15 clocks, exact 38.5 / 38.5 / 23.1]`), instructions 33.4 / 33.7 / 32.7 %. A redraw takes about 50 ms with a full table, once a second (more if the busiest
+entries come last in it);
+nothing is sampled meanwhile, and a breakpoint hook may wait that long.
+The classes agree with the shared disassembler for all 1,784 test encodings.
+
+### R58 (2026-12-27) — The monitor beside a running Z80; tasks; the profiler in the background (D-49)
+
+*Owner:* enter the monitor without parking the Z80, from the video terminal; let the multitasker serve hooks and the profiler; a manual for users.
+All in firmware, no RTL change.
+
+*Service task.* `z-task` runs `z-serve` (hits, escape, **Enter SSP Monitor**) and `z-tell` (messages) once per round of `pause`. `osd_take`
+sets `Z_BUSRQ_N` without an `IRQ_PENDING` bit, so it is recognized as a park that nobody asked for, and dropped when the route is video.
+Messages appear only while the console waits for a key (`key-wait`, set in `terminal.s`). `key` now also calls `pause` once when a character is there already: pasted
+text had starved the tasks. `quit` in a task would have reset the stacks to the console's; `hook-quit` drops the task and carries on as the console.
+A hook that ends that way leaves the Z80 stopped at its breakpoint, or it would fail again at once, without end.
+
+*Park control.* `m-funpark` took `CONSOLE_OWN` for "the operator wants it parked", which is wrong on a video terminal with the Z80 running. `z-give` releases
+only when neither `z-op`, an outer `z-take`, a pending event nor a changed console says otherwise. The rule for all code: no `pause` between
+`z-take` and `z-give`.
+
+*Slots cleared since the hit.* A hit of a slot that `BC` has cleared meanwhile is dropped (`z-slots`); with the task serving in between, it was reported as a break.
+
+*Profiler.* One task, one small step per turn; the window over the history is cut into slices of four entries, and `hist-busy` owns the history across them. Two errors found on the
+lane: time samples taken while the Z80 stood at a breakpoint not yet served; and a clear of the history that lost the last entry of a halted
+Z80. A sweep over the table replaces the queue of addresses whose bytes are to be read.
+
+*Accuracy.* The loop of the p1a model takes 25, 25 and 15 clocks: time 38.5 / 38.5 / 23.1 %. 3,000 samples each, taken as a busy wait, as the
+task takes them, and at moments fixed beforehand, all gave 38 / 39 / 22 to 24 %: running as a task costs no accuracy.
+
+*Measured on the p1a lane.* Entry on video parks the Z80 for 10 to 16 us. A hook on a loop: 78 us per hit all told (33 us when only the idle wait
+served them, R50 onwards; 44 us in the first experiment, which did no more than serve them). Loading: parks of 0.35 ms at most. Profiler: 0.16 ms at most.
+
+*Documentation.* `doc/SSP_MANUAL.md` is for users, without project history; `USER.md` §12 keeps the introduction and the command table. The manual's `forth` blocks
+are loaded and used by `sim/ssp/live_test.py manual`.
+
+### R59 (2026-12-27) — 96 KB of RAM for the SSP; registers only by name (D-50)
+
+*Owner:* more RAM now, contiguous, with a good gap below the registers for later; registers referenced only through Forth constants.
+
+*Map.* There was nothing to move: the RAM is at `0x1000_0000` and the bridge at `0x2000_0000`, 256 MB apart. `RAM_BYTES` (`ssp_top`) replaces the
+decode of a fixed 64 KB; it need not be a power of two. 32 KB more take 32 M10K. The bridge's own decode now uses the generated base.
+
+*Image and core.* Mecrisp gives the variables of the ROM dictionary the top of the RAM, at addresses fixed when the image is compiled. So an image for
+96 KB cannot run on a core with 64 KB, while the old image runs on the new core. The kernel tests the last word of its RAM before anything
+else and, if it is not there, repeats `THIS SSP MONITOR NEEDS A NEWER MrZ80 CORE` on the console the hardware has chosen. It
+does not feed the watchdog, so a parked Z80 is let go. `make -C sim ssp-ram` runs the image on a model with 64 KB.
+
+*Names.* The monitor used to define only the registers it mentions; others had to be typed as numbers. It now defines all 104 (1.9 KB of ROM);
+field masks still only as used. `tools/ssp_loadable.py` leaves register names in the files it makes, so they no longer depend on the
+map. The kernel takes its five registers from a generated `ssp-regs.inc`. Kernel-only tests (`p1a_tramp.sh`, `p1a_engine_golden.sh`) still type addresses: no constants exist there.
+
+*Profiler.* It compiles to wherever definitions go, RAM by default (49 KB with its tables), or ROM after a typed `compiletoflash`. Left with it loaded: 42 KB of ROM and 42 KB of RAM.
+It still refuses a second copy, which would not fit; a Reset SSP now is enough to be rid of the first.

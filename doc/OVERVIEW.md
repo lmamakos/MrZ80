@@ -453,8 +453,8 @@ experience, *improved in every dimension the FPGA makes possible*.
    the running software never sees the byte. (Or pick **Enter SSP Monitor** in
    the OSD; with **SSP Console** set to Video the monitor comes up on its own
    green-on-black screen with the keyboard, the Z80's screen put aside
-   untouched until `G`.)
-3. The Z80 is parked **at an instruction boundary** — never mid-instruction:
+   untouched until `G`, and the Z80 runs on.)
+3. On the serial port the Z80 is parked **at an instruction boundary** — never mid-instruction:
    the CPU's own freeze logic grants the bus only where the next state is an
    M1 cycle, prefix-aware, honoring the EI shadow and completing interrupt
    acknowledges. The console silently hands over to the monitor:
@@ -571,12 +571,11 @@ to put after `B 0`.
 
 **What it costs the Z80.** Each hit parks the Z80 for the time the monitor
 needs to read the hit, run the word, step the Z80 off an execute breakpoint and
-release it. Measured in simulation, an empty counting word holds the Z80 for
-about 1,670 clocks of the 50 MHz system clock, roughly **33 µs** per hit.
+release it. Measured in simulation, that is about **80 µs** per hit with an empty counting word.
 Nothing is lost during the hold: the Z80 is simply not clocked, and a pending
 interrupt stays pending. A hook on code that runs once per 20 ms RomWBW tick
-costs about 0.2 %; on a tight loop it is a slowdown of whatever that loop's
-period is plus 33 µs per pass, so a hook on an address hit tens of thousands of
+costs about 0.4 %; on a tight loop it is a slowdown of whatever that loop's
+period is plus 80 µs per pass, so a hook on an address hit tens of thousands of
 times a second is no longer invisible. A heavier word costs more in proportion
 (the monitor's Forth runs on a small RISC-V core), and a word that runs longer
 than about 0.4 s trips the park watchdog.
@@ -586,8 +585,8 @@ where it ends collect the performance counters of every pass; `.PERF-LAPS` at th
 prompt then shows the average, least and most cache misses, T-states, instructions and
 so on, of a program that knows nothing about it ([`USER.md`](../USER.md) §12.3).
 
-Limits: hooks run only while the monitor sits at its idle wait, not at the `F`
-prompt; `^]` is not recognised while the Z80 is parked, so on an address that
+Hooks are served whether you are at the monitor's prompt, at the `F` prompt or have left
+the monitor. Limits: `^]` is not recognised while the Z80 is parked, so on an address that
 is hit almost continuously use the OSD **Enter SSP Monitor** item or have the
 word call `BP-STOP`; **Reset SSP** turns hooked slots back into ordinary
 breakpoints.
@@ -645,7 +644,7 @@ The monitor is itself a Forth program, and you can add to it in two ways:
 
 * **Load source from a file.** Write your words in a text file, pick it with the
   OSD's **SSP Source File**, then type `F` and `0 LOADT`. Turn on **SSP Autoload** to
-  have it loaded every time. [`USER.md`](../USER.md) §12.5 has the details.
+  have it loaded every time. [`SSP_MANUAL.md`](SSP_MANUAL.md) shows how, with the profiler as the example.
 * **Build a new monitor.** The whole monitor is one Forth source file. A few minutes
   of building gives you a `.mrz` image to load with **SSP Monitor ROM**; the monitor
   restarts on it by itself, and the machine it is watching carries on throughout. No

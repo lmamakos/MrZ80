@@ -25,7 +25,7 @@ From the top of the tree:
 | `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | `utils/mzinfo.com`, `utils/rtttl.com` |
-| `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz` |
+| `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
 | `make fpga` | `output_files/MrZ80.rbf`, rebuilt unconditionally |
@@ -78,7 +78,8 @@ dist/
     ├── example_profiles.fpp
     ├── cpm/                  CP/M programs, to copy onto a disk image:
     │                         camel80cpm.com, mzinfo.com, rtttl.com
-    ├── ssp/                  Forth source for the SSP monitor: lifebench.fs
+    ├── ssp/                  Forth source for the SSP monitor: lifebench.fs,
+    │                         profile.fs
     └── diags/                test and diagnostic programs (testing/)
 ```
 
@@ -119,6 +120,10 @@ with `scp` to the same places.
   `make -C ssp/fw rom` changes it: run it, rebuild the core and commit both
   when the built-in monitor should catch up. That is needed when the RTL
   changes in a way the old monitor can't work with, such as an SSP register.
+- The size of the SSP's RAM is `RAM_BYTES` in `ssp_top.v` and `MrZ80.sv`, and
+  `RamEnde` in the kernel; `make -C sim ssp-map` finds every place that has to
+  agree. A monitor made for more RAM than the core has does not run (it says
+  so), so install the core and the monitor together after such a change.
 - `dist/`, `output_files/` and the subdirectories' build outputs are not
   tracked.
 
@@ -152,7 +157,7 @@ it, the core runs its built-in monitor.
 | Input | What it is |
 |-------|-----------|
 | `ssp/fw/apps/monitor.fs` | The monitor itself: every command, the banner, the prompt loop. This is the file you edit. Its `\ @include <file>` lines splice in shared source such as the Z-80 disassembler, `forth/disasm/z80dis.fth` |
-| `ssp/regs/ssp_regs.csv` | The bridge's register file, the one source for both RTL and firmware. It is generated into `ssp/fw/ssp-regs.fs`; the build picks out the `SSP_*` constants that `monitor.fs` mentions *by name*, so a register you add to the CSV is usable in Forth by its name |
+| `ssp/regs/ssp_regs.csv` | The bridge's register file, the one source for both RTL and firmware. It is generated into `ssp/fw/ssp-regs.fs` for Forth and `ssp/fw/ssp-regs.inc` for the kernel. Every register's address becomes a constant of the monitor, so a register you add to the CSV is usable by its name (`SSP_TICK_US`); of the masks of their fields, those that `monitor.fs` mentions. Sources never contain an address: `make -C sim ssp-map` checks that |
 | `ssp/fw/*.s` + Mecrisp-Quintus | The Forth kernel for the RV32 core: our three board-specific assembly files plus the Mecrisp-Quintus source tree, which is referenced in place (`~/mecrisp-quintus/mecrisp-quintus-source`, or set `MECRISP`) |
 
 The tools needed are the `riscv64-unknown-elf-` binutils, a C compiler and

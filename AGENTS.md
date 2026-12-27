@@ -128,6 +128,12 @@ the RISC-V core, the SSP memories, the kernel or the emulator, run
 the RTL and requires the same image. `make -C ssp/fw boot-check` boots the image
 on the RTL in seconds.
 
+SSP registers are named by their `SSP_*` constants everywhere (Forth, assembler, docs, tests that
+have the monitor), never by address: `tools/ssp_regmap.py` generates them from
+`ssp/regs/ssp_regs.csv`, and the monitor defines them all. `make -C sim ssp-map` checks this, and
+that the sizes of the SSP's ROM and RAM agree in the RTL, the kernel and the tools. After changing
+the RAM size, run it and `make -C sim ssp-ram`, refresh the built-in monitor and rebuild the core.
+
 ### OSD menu
 
 After changing `CONF_STR` in `MrZ80.sv`, run `make -C sim osd-check` (page and line
@@ -372,7 +378,7 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
 ## Documentation audiences
 
 `USER.md` (the user guide) and the reference documents it links to
-(`README.md`, `HARDWARE.md`, `doc/OVERVIEW.md`, `doc/ARCHITECTURE.md`,
+(`README.md`, `HARDWARE.md`, `doc/SSP_MANUAL.md`, `doc/OVERVIEW.md`, `doc/ARCHITECTURE.md`,
 `doc/DAZZLER.md`, `Components/FRONTPANEL/README.md`, …) are written for people
 who use the machine. Keep project bookkeeping out of them: no round numbers
 (`R44`), decision or question IDs (`D-27`, `OQ-27`), milestone, owner or
@@ -386,7 +392,8 @@ document.
 
 ## SSP documentation
 
-The System Support Processor work is documented in two files in `doc/`:
+For users: `doc/SSP_MANUAL.md` (its ```` ```forth ```` blocks are tested by `make -C sim ssp-live`; run it
+after changing them, or the monitor). The development work is documented in two files in `doc/`:
 
 - `doc/SSP_STATUS.md` — current state, the active and next milestone plans
   with checklists, backlog, owner questions, hazards, commands and

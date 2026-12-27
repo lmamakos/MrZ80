@@ -1,6 +1,10 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-25** (branch `perf-scrollback`, confirmed on hardware, owner: the monitor has words
+Updated: **2026-12-27** (**96 KB of RAM for the SSP** (R59), registers only by name, the profiler in RAM; new core build with the current
+monitor built in; needs the new `.mrz` and core together — §4.11) · **2026-12-27** (**the monitor works beside a running Z80** (R58): entry on the video terminal without a park,
+`RUN`/`STOP`, breakpoint hooks served by a background task at every prompt, the profiler as a background task with
+a view opened on demand; user manual `doc/SSP_MANUAL.md`; simulation only, firmware only, no core change — §4.10) · **2026-12-27** (a Z80 profiler as a loadable Forth source, `ssp/fw/apps/profile.fs`: a
+prototype, works on hardware, owner — §4.9) · **2026-12-25** (branch `perf-scrollback`, confirmed on hardware, owner: the monitor has words
 for the performance counters at port `$D9`, and `BP-PERF-START`/`-STOP`/`-LAP`/`-BREAK` hooks
 that measure any program between two breakpoints; its own screen scrolls back 48 lines; `T80s`
 now drives its `MC`/`TS` exports, which `STATUS` had always read as 0) · **2026-12-23** (the monitor's screen has a title line, `OSC 0`/`OSC 2` set its text, and the 16
@@ -301,8 +305,8 @@ exercised until an INT source exists.
   specifies (rationale `SSP_DESIGN.md` §7.2c); hence the two-half proof.
 - `R` typed while a step is hung waits (up to ~200k polls) for the late park
   instead of saying NOT PARKED (monitor `m-parked?`).
-- The monitor dictionary does not define every register constant; Forth test
-  lines use raw addresses where needed (e.g. `$20000010` HALT_REASON).
+- The monitor defines the address of every register, but only the field masks it uses
+  itself; `tools/ssp_loadable.py` puts the others into loadable files as numbers.
 
 ---
 
@@ -418,6 +422,7 @@ starts single-task; nothing changes until someone runs `multitask`.
   is about 1,500 cycles against 4,342 per serial character; the 128-byte RX FIFO
   (D-41) absorbs the rest. More tasks lengthen the lap, so keep the task count small.
   Dictionary: +1.7 KB (24,244 B used).
+- **[R58: multitasking is on from boot; the service task, `pause` in the listings and the loader: §4.10.]**
 - **Not done:** `multitask-debug.txt`'s `tasks` listing (needs `dictionary-tools.txt`);
   no monitor command knows about tasks; the monitor's own long loops (`S` trace, long
   `E`/`U` listings, the engine waits) do not call `pause`, so tasks stall during them.
@@ -740,6 +745,79 @@ continues with A = 00, not the loaded byte; `T` shows no entry for the settle.
 Follow-up, if wanted: `R`/`S` could settle before they display, which would end
 the "loaded one instruction late" display effect (§5) at the cost of the EI shadow.
 
+### 4.9 Z80 profiler (prototype, R57): works on hardware (owner, 2026-12-27)
+
+`ssp/fw/apps/profile.fs` (+ `z80class.fs`, the instruction classes), made into one loadable file by
+`tools/ssp_loadable.py` (`make ssp` → `ssp/fw/build/profile.fs`, shipped as `games/MrZ80/ssp/profile.fs`).
+No RTL and no monitor change. Use: `USER.md` §12.6; reasons and measurements: `SSP_DESIGN.md` §17 R57.
+Tests: `make -C sim ssp-profile`; the load of the real file on the RTL, about ten minutes, only by name:
+`sim/ssp/profile_test.py load`.
+
+**On hardware (owner, 2026-12-27):** loaded, `profile` run, and the program on the serial console resumed and worked as
+usual. Changed since, simulation only: **Enter SSP Monitor** during a profile now ends it (it sets the park bit
+but, unlike `^]`, no `IRQ_PENDING` bit, so the profiler had missed it).
+
+**Hardware checks still to report (1 is done):**
+1. With a program on the serial console and **SSP Console** = Video: load the file, `profile`. The serial
+   session must stay usable, both ways, while the screen updates every second.
+2. A known loop: the time shares must follow the T-states (wait states included).
+3. A program idling in `HALT`, and RomWBW at its prompt: the hot spots must be the idle code.
+4. `prof-arm` with the two hooks around a routine; a plain breakpoint; `^]` on the serial port.
+5. A large program: how many addresses it uses, and whether `no room` stays 0.
+6. Load the file twice (the second must be refused), **Reset SSP** (the words must be gone), load it again.
+
+If this works out and data collection needs more room, the next step is more block RAM for the SSP (owner); figures in R57.
+
+**Superseded in part by §4.10** (R58): it is a background task now, `prof-more` is gone (`prof-on`), `Q` closes the view only, and
+**Enter SSP Monitor** no longer ends a profile. Checks 1 to 6 are to be read with that in mind.
+
+**Later:** totals by routine or by page, and labels from the `.sym` files on the PC, for which `prof-dump` prints the data.
+
+### 4.10 The monitor beside a running Z80 (R58): simulation-green, not on hardware
+
+Firmware only: `monitor.fs`, `terminal.s` (`key-wait`), `loader-port.fs`, `perf-port.fs`, `profile.fs`. **Needs the new
+`mrz80-ssp.mrz`**; the new `profile.fs` does not run on an older monitor, nor the old one on this. The monitor in the bitstream
+(`forth_rom.mif`) is the old one until the next core build (`make -C ssp/fw rom`). Reasons: `SSP_DESIGN.md` §17 R58, D-49.
+
+**What there is**
+- *Service task* (`z-serve`, `z-tell`): multitasking is on from boot; hits, `^]` and **Enter SSP Monitor** are dealt with
+  wherever something calls `pause`: both prompts, the listings, the loader (once a line), the idle wait.
+- *Park control*: `z-op` (the operator wants it stopped), `z-take`/`z-give` (short, nested). `m-funpark` and its guess from `CONSOLE_OWN`
+  are gone. `gc@ gc! m-io@ m-io!` park by themselves, so all commands but `S` and `R name value` work on a running Z80.
+- *Entry*: video lets the Z80 go at once (parked about 10 to 16 us on the lane); serial and `^]` park as before. `STOP`, `RUN`; `G` gives the console back.
+- *Loader*: 32 bytes per park (longest 0.35 ms, was 5 ms).
+- *Profiler*: a task with short turns; longest park 0.16 ms. `hist-busy` is the owner flag of the history, shared with `T`.
+
+**Tests:** `make -C sim ssp-live` (entry, hooks at the prompts, break, escape, serial, an error in a hook, loading, and the examples of the
+manual), `make -C sim ssp-profile`, smoke Parts A-T, `vdu`.
+
+**Hardware checks to do**
+1. New `.mrz`; program on serial, **SSP Console** = Video, **Enter SSP Monitor**: the program must not stop. `E`, `U`, `R`, `T` beside it; `STOP`, `S`, `RUN`, `G`.
+2. Load `profile.fs` while a program prints on the serial port; `profile`, `Q`, `mon`, `G`, enter again, `prof-view`.
+3. A hook (`tally`) while at the `F` prompt; `BP-PROF-START`/`-STOP` around a routine.
+4. `^]` on the serial port while the monitor is on the video terminal: it must move to the serial port, the Z80 parked.
+
+**Next core build:** done, §4.11. Still open: an RTL entry that never sets `Z_BUSRQ_N` on the video route would remove the last
+10 us; the front-panel switch as a way in.
+
+### 4.11 96 KB of RAM for the SSP (R59, D-50): simulation-green, core built, not on hardware
+
+RAM `0x1000_0000`..`0x1001_7FFF`, registers still at `0x2000_0000`, everything between kept for the RAM. `ssp_top.RAM_BYTES`; the places that
+must agree are checked by `make -C sim ssp-map`. All 104 register addresses are words of the monitor; no Forth source, and no test that has the monitor, uses a number.
+`forth_rom.mif` is refreshed, so the built-in monitor is the one of §4.10.
+
+**Core and monitor go together:** the new `.mrz` does not run on the old core (it says so; `make -C sim ssp-ram`). The old `.mrz` runs on the new core,
+but the new `profile.fs` needs the new `.mrz`.
+
+**Core build:** 2026-12-27 (`build_id` 261227), 24,781 ALMs (59 %), 511 of 553 M10K (92 %), no negative slack. Worst setup slack (the build before): PLL outputs 0 and 2 0.85 (1.13) and 2.20 (3.07) ns, HDMI 0.57 (0.50) ns; worst hold 0.064 (0.109) ns.
+
+**Free memory** (bytes): fresh monitor 42,568 ROM, 92,376 RAM; with the profiler (all in RAM) 42,568 and 43,080.
+
+**More RAM later:** 128 KB is `RAM_BYTES` = `28'h0020000` and the places `ssp-map` names; it takes 32 M10K more and leaves 10. Nine more could come from
+`vt_keys`, whose nine small tables (`Mux14`..`Mux52`) take a block each for 256 to 512 bits.
+
+**Hardware checks to do:** those of §4.10, with the new core. `compiletoram unused .` in a fresh monitor must show 92376.
+
 ## 5. Owner questions outstanding
 
 | # | Question | Blocks |
@@ -876,6 +954,7 @@ make -C forth/disasm check
 make -C sim lint-ssp              # ssp_top + bridge + uart + gracilis lint
 make -C sim smoke-qemu dict-qemu
 make -C sim seam-check ssp-map    # MrZ80.sv seam; one SSP memory map everywhere (R43)
+make -C sim ssp-ram               # a monitor image on a core with too little SSP RAM says so (~1.5 min)
 make -C sim p1a                   # P1a lane -> sim/ssp/obj_p1a/ssp_p1a
 make -C sim p1a-vcd               # traced twin, +VCD -> sim/ssp/p1a.vcd
 make -C sim tramp                 # G aaaa: ssp_tramp vs the REAL T80 (GHDL, 176 checks)
@@ -902,6 +981,8 @@ make -C sim panel                 # R50 fp_capture (production params, + R51 vir
 make -C sim engine-golden         # real bridge engine vs the golden T80 waveforms
 # Conway's Game of Life bench (SSP leg, bench/life/ssp/): rebuilds the monitor
 # image if stale, then escape -> F -> 0 LOADT -> the four cases on the p1a lane, checked against bench/life/lifecommon.py.
+make -C sim ssp-profile            # the Z80 profiler: classes (qemu) and the whole of it on the p1a lane
+make -C sim ssp-live               # R58 the monitor beside a running Z80, and the examples of doc/SSP_MANUAL.md
 python3 bench/life/ssp/lifebench_check.py
 
 # P1a interactive run (escape = ^] = 0x1d)
@@ -1024,10 +1105,9 @@ FIFO push/pop, TXDATA writes). The `[p1a] done:` line counts whole-core resets a
 
 ### 9.2 SSP memory map and FW console
 
-ROM `0x0000_0000` (64K; writable only in dictionary window
-`0x4400..0x10000`, D-35), RV RAM `0x1000_0000` (64K), bridge
-`0x2000_0000` (4K, decode `mem_addr[31:12] == 20'h20000`, word index
-`mem_addr[11:2]`). FW console (`ssp/fw/terminal.s`): TXDATA `+0x120`,
+ROM `0x0000_0000` (128K; writable only in dictionary window
+`0x5000..0x20000`, D-35), RV RAM `0x1000_0000` (96K, room to grow up to the
+bridge, D-50), bridge `0x2000_0000` (4K, word index `mem_addr[11:2]`). FW console (`ssp/fw/terminal.s`): TXDATA `+0x120`,
 RXDATA `+0x124`, STAT `+0x128` (bit0 tx_ready, bit1 rx_avail, bit2
 overrun), CTRL `+0x12C`.
 

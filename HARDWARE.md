@@ -1501,11 +1501,9 @@ not by the SSP firmware.
   leaves `CTRL.CONSOLE_OWN` clear, so the Z80's serial and video console is not
   switched away while the monitor firmware runs the word.  Any hit that includes a
   non-hook slot hands the console over as before.  Cost to the Z80: it is parked
-  (not clocked, INT stays pending) for the firmware's service time, about 1,670
-  `clk_sys` cycles (~33 us at 50 MHz) per hit for an empty counting word such as
-  `: tally  2drop 2drop drop  1 hits +!  hits @ 1000 = if bp-stop then ;`
-  (simulation, p1a lane); a longer word adds its own run time.  See `doc/OVERVIEW.md`
-  §6 "Breakpoint hooks".
+  (not clocked, INT stays pending) for the firmware's service time, about 80 us per hit
+  for an empty counting word; a longer word adds its own run time.  See `doc/SSP_MANUAL.md`
+  §5.
 * **Front-panel levers:** the macro sequencer (`ssp/rtl/fp_engine.v`)
   runs EXAMINE, DEPOSIT, PORT, LOAD, RESET CPU / SYSTEM, RUN / STOP, STEP and the
   MMU switch in hardware, without the firmware.  Until the panel board exists
@@ -1513,17 +1511,16 @@ not by the SSP firmware.
   `PANEL ON`, `PANEL SW xxxxxxxx`, `PANEL F1+` ... `PANEL F9-`, `PANEL ENC`,
   `PANEL PUSH`, `PANEL ESC` -- see the `PANEL` notes in `ssp/fw/apps/monitor.fs`.
 
-* **Entry from the OSD:** **Enter SSP Monitor** parks the Z80 and enters the
+* **Entry from the OSD:** **Enter SSP Monitor** enters the
   monitor without needing **Serial Escape**; **SSP Console** chooses where:
-  *Serial*, or *Video* -- the monitor's own 80x25 terminal (green text), which
-  replaces the Z80's screen on HDMI/VGA and takes the keyboard until `G`
-  resumes the Z80.  The Z80's terminal is untouched (screen, cursor, unread
+  *Serial*, with the Z80 parked, or *Video*, with the Z80 running on after some microseconds -- the monitor's own 80x25 terminal (green text), which
+  replaces the Z80's screen on HDMI/VGA and takes the keyboard until `G`.  The Z80's terminal is untouched (screen, cursor, unread
   keys), and with the monitor on video the serial port stays the Z80's.
 * **Entry:** the escape character (`^]` by default; OSD **Serial Escape**
   on) typed on the active serial port parks the Z80 and hands that serial
   console to the monitor (whatever **SSP Console** says).  `G` hands it back.
 * **Commands:** `E`/`D` examine/deposit, `R [name value]` registers (show / set
-  one), `G [aaaa]` go/continue,
+  one), `G [aaaa]` go/continue, `RUN` / `STOP` let the Z80 run / park it and stay in the monitor,
   `I`/`O` Z80 I/O ports, `MAP` MMU frames, `S [n]` single-step (interrupts held
   off during the sequence), `U [aaaa [n]]` unassemble, `T [n] [R]` instruction history
   (see below), `PHY`/`LOG` address mode,
@@ -1535,7 +1532,7 @@ not by the SSP firmware.
   after `PHY`, **physical**: up to 7 hex digits covering the SDRAM window
   `0x0000000`-`0x7FFFFFF`, bypassing the MMU.  The block-RAM page (physical
   `0x8000000`) is not reachable in physical mode (rejected with `?`); use the
-  logical view for it.  Physical access works only while the Z80 is parked.
+  logical view for it.  The Z80 is parked for each physical access.
 * **Instruction history (`T`):** `ssp/rtl/ssp_hist.v` records one entry per
   instruction the Z80 starts -- the logical and physical address of its first opcode
   byte, from the opcode fetch itself, so it costs the CPU nothing and survives a
@@ -1560,7 +1557,7 @@ not by the SSP firmware.
   breakpoint.
 * **Loading Forth source:** the OSD's **SSP Source File** puts a text file in
   SDRAM at `0x7000000`, from where the monitor compiles it (`USER.md` §12.5).
-* **Reference:** user guide `USER.md` §12; tour `doc/OVERVIEW.md` §6; register map
+* **Reference:** user guide `USER.md` §12; manual `doc/SSP_MANUAL.md`; tour `doc/OVERVIEW.md` §6; register map
   `doc/SSP_REGS.md`; design, for developers, `doc/SSP_DESIGN.md`.
 
 ## Undocumented Z-80 instructions

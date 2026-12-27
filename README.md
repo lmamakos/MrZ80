@@ -259,8 +259,8 @@ CPU-side signal source is in [`doc/t80_reg_debug_vector.md`](doc/t80_reg_debug_v
 The **System Support Processor** (SSP) is a small RISC-V CPU, tucked into the same
 FPGA and running Mecrisp-Quintus Forth. Think of it as a very patient engineer
 with a logic analyser. Press **`^]`** on the serial console, or choose **Enter SSP
-Monitor** in the OSD, and it stops the Z80 between two instructions and gives you
-a prompt:
+Monitor** in the OSD, and it gives you a prompt, with the Z80 stopped between two
+instructions or, on the monitor's own screen, running on:
 
 ```
 MrZ80 SSP MONITOR  ? = HELP
@@ -396,6 +396,7 @@ For people using the machine:
 | Where | Contents |
 |-------|----------|
 | [`USER.md`](USER.md) | **User guide**: installing, the OSD, consoles, storage, software, sound, front panel, SSP monitor, troubleshooting |
+| [`doc/SSP_MANUAL.md`](doc/SSP_MANUAL.md) | **SSP monitor manual**: debugging beside a running Z80, breakpoint hooks, the profiler, writing your own tools |
 | [`doc/OVERVIEW.md`](doc/OVERVIEW.md) | Technical tour: RomWBW/CP/M environment, OSD workflow, blinkenlights, CamelFORTH diagnostics, SSP monitor |
 | [`HARDWARE.md`](HARDWARE.md) | Memory map, full I/O port map, boot/reset behaviour, SD-card board options, SSP monitor summary, custom instructions |
 | [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md) | The machine in one block diagram, with the port map |
