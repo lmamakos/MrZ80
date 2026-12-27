@@ -3604,3 +3604,6 @@ It still refuses a second copy, which would not fit; a Reset SSP now is enough t
 *New output `ssp_top.ser_own`* (`ssp_active & mon_rx_ser`): while the monitor reads the line, the port's RTS stays on. The Z80's ACIA goes on receiving
 beside the monitor or stands full, and with the HPS port's 16 characters its RTS would soon stop the operator's keys. Until the monitor is entered, RTS is the Z80's: a `^]` typed after more
 than eight unread characters waits in Linux. The OSD entry does not depend on the line.
+
+*[R60 addendum, 2026-12-27: the HPS port's buffer became 1,024 characters, which take the same one memory block as 16. Its RTS goes off after 128 unread characters, not eight; `ser_own` is
+as described.]*

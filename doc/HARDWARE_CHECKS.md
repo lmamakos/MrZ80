@@ -42,14 +42,14 @@ documentation of MiSTer's Altair 8800 core. Not confirmed here.
 - [ ] Change **Serial at $82** while a CP/M prompt is waiting: the prompt goes on at the other port, and nothing hangs.
 - [ ] Console on `$82`, CP/M 2.2: `STAT PUN:=UP1:`, then `PIP PUN:=` and a text file: the text arrives at the port at `$84`, complete.
 
-**Flow control of the HPS port**, the reason why 16 characters of buffer are enough
+**Flow control of the HPS port**, which has to cover what does not fit in 1,023 characters of buffer
 
 - [ ] In `screen /dev/ttyS1 115200,crtscts`, paste 5,000 or more characters at the CamelFORTH prompt (or into `PIP X.TXT=CON:`) at
   115200 baud: nothing is lost. **This is the important one.** If characters are lost, Linux does not
-  stop soon enough: raise `RX_BUFFER_SIZE2` in `MicrocomputerZ80CPM.vhd`. Up to 1024 costs one memory block.
+  stop within some 900 characters. Check that the port has `crtscts` (next item).
 - [ ] While `screen` runs, `stty -F /dev/ttyS1 -a` in a second SSH session shows `crtscts`, not `-crtscts`. (`screen` 4.9.1 and
   5.0.2 were tried on a PC; the MiSTer's own version is not known. A plain `screen /dev/ttyS1 115200` switches it off, whatever `stty` set before.)
-- [ ] The same paste without `crtscts`: characters are lost, and nothing worse happens.
+- [ ] Without `crtscts`: 900 characters arrive complete; of 5,000 some are lost, and nothing worse happens.
 - [ ] **Flow Control** = RTS/CTS and no program in Linux has the port open: boot with **Serial at $82** = HPS Port. All three
   ACIAs are found and the boot does not hang. (If it hangs, the sense of DTR, `UART_DSR` in `rtl/serial_route.v`, is wrong.)
 - [ ] The same with the port open: output is complete when Linux is slow, for example `cat /dev/ttyS1 | (sleep 20; wc -c)`
@@ -65,7 +65,7 @@ documentation of MiSTer's Altair 8800 core. Not confirmed here.
 **The monitor on the serial port**, **SSP Enable** and **Serial Escape** on
 
 - [ ] `^]` enters the monitor on the port at `$82`, for both settings of **Serial at $82**. On the port at `$84` it is an ordinary character.
-- [ ] HPS port with `crtscts`; a program that does not read (`: X BEGIN AGAIN ; X`); type 20 characters, then
+- [ ] HPS port with `crtscts`; a program that does not read (`: X BEGIN AGAIN ; X`); type 200 characters or paste them, then
   **Enter SSP Monitor** with **SSP Console** = Serial: the monitor answers what you type.
 
 ## 2. 96 KB of RAM for the SSP

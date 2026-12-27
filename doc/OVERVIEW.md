@@ -39,7 +39,7 @@ source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler color graphics
 page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
 running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
-none of this comes close to filling the chip: it occupies about 59 % of the
+none of this comes close to filling the chip: it occupies about 60 % of the
 FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -709,7 +709,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **24,846 of 41,910 ALMs, about 59 % of the FPGA's logic**, and 512 of
+history — uses **24,937 of 41,910 ALMs, about 60 % of the FPGA's logic**, and 512 of
 its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 

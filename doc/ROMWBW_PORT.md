@@ -190,7 +190,7 @@ RomWBW's ACIA driver normally ties **interrupt-driven receive** to `INTMODE`: wi
 `INTMODE=1` its interrupt handler moves each character into a ring buffer of 32
 characters. The **`ACIAINTS`** setting in `acia.asm` separates the two. It is TRUE by
 default and FALSE in `cfg_MRZ80.asm`: all ACIAs are polled, and a character stays in
-the hardware's receive buffer (4,095 characters for the user port, 15 for the HPS port, whose
+the hardware's receive buffer (4,095 characters for the user port, 1,023 for the HPS port, whose
 far end waits, and 64 for the keyboard) until a program asks for it. The interrupt timer still interrupts, so the
 HBIOS tick is not affected.
 

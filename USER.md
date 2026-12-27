@@ -333,7 +333,7 @@ There are two serial ports, and both are always there:
 
 | Port | Where it goes | Receive buffer |
 |---|---|---|
-| **HPS port** | to the MiSTer's own Linux, as the device `/dev/ttyS1`. No cable needed | 15 characters; Linux buffers the rest |
+| **HPS port** | to the MiSTer's own Linux, as the device `/dev/ttyS1`. No cable needed | 1,023 characters; Linux buffers the rest |
 | **User port** | to 3.3 V TTL pins on the USER connector (§6.3), for a serial cable or USB-serial adapter | 4,095 characters |
 
 To the Z80 each is a 6850 ACIA: status and control at an even I/O port, data at the next
@@ -361,7 +361,7 @@ screen /dev/ttyS1 115200,crtscts
 ```
 
 `crtscts` matters: it makes Linux wait when the MrZ80 has no room for more. Without it,
-text that arrives faster than the program reads it is lost after some 15 characters. Setting it with
+text that arrives faster than the program reads it is lost after about 1,000 characters. Setting it with
 `stty` beforehand does not help, because `screen` sets up the port anew. Other terminal programs call it
 hardware or RTS/CTS flow control (`tio -f hard`).
 
@@ -392,7 +392,7 @@ Details worth knowing:
   User port without flow control, what does not fit is
   lost, so paste long text in pieces of up to about 4,000 characters. With flow
   control enabled, RTS stops the sender when the buffer is 1/8 full.
-- **`^]` and flow control.** If a program has stopped reading and a few characters are already
+- **`^]` and flow control.** If a program has stopped reading and more than 128 characters are already
   waiting, Linux holds back whatever you type next on the HPS port, `^]` included. **Enter SSP Monitor** in the OSD always
   works.
 - **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem, through

@@ -10,8 +10,8 @@
 // RTS and CTS are active low.  flow is the OSD's Flow Control.
 //  - The user port's RTS and CTS pins are in use only with flow on (MrZ80.sv
 //    releases RTS otherwise), and never while the ESP link has them.
-//  - The HPS port's RTS is always driven: that ACIA has a small buffer, and
-//    Linux waits when told to (stty crtscts).  Its CTS counts with flow on, but
+//  - The HPS port's RTS is always driven: that ACIA has the smaller buffer, and
+//    Linux waits when told to (crtscts).  Its CTS counts with flow on, but
 //    not while hps_dsr_n (Linux's DTR) says that no program has the port open:
 //    what is sent then is lost, and nobody waits for it.
 //  - While the monitor reads the line at $82 (ser_own), that port's RTS stays on,

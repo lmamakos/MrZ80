@@ -21,7 +21,7 @@ use  work.sim_compat_pkg.all; -- STD_LOGIC_ARITH/UNSIGNED lines; see sim/sim_com
 entity MicrocomputerZ80CPM is
 	generic(
 		RX_BUFFER_SIZE	: positive := 4096;	-- receive buffer of serial port 1, see bufferedUART
-		RX_BUFFER_SIZE2	: positive := 16	-- the same for serial port 2, whose far end buffers and obeys RTS
+		RX_BUFFER_SIZE2	: positive := 1024	-- the same for serial port 2, whose far end buffers and obeys RTS; fills one M10K
 	);
 	port(
 		N_RESET	   		: in std_logic;

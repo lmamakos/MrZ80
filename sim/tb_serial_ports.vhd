@@ -244,14 +244,15 @@ begin
         send(1, -1); send(1, -1); wait for 40 * BITT;
         assert rts1 = '0' and rts2 = '0' report "FAIL: RTS off with empty buffers" severity failure;
         m := 0;
-        while rts2 = '0' and m < 40 loop send(m, m); m := m + 1; end loop;
-        assert m = 9 report "FAIL: RTS of port 2 off after " & integer'image(m) severity failure;
+        while rts2 = '0' and m < 200 loop send(1 + m mod 32, 1 + m mod 32); m := m + 1; end loop;
+        assert m = 1024 / 8 + 1 report "FAIL: RTS of port 2 off after " & integer'image(m) severity failure;
         assert rts1 = '0' report "FAIL: RTS of port 1 off too early" severity failure;
-        for i in 1 to 6 loop send(-1, m); m := m + 1; end loop;    -- 15 characters fit
+        for i in 1 to 6 loop send(-1, 1 + m mod 32); m := m + 1; end loop;    -- in flight
         n := n_got;
         cts1 <= '0'; cts2 <= '0';
-        wait for 400 * BITT;
-        assert n_got(2) = n(2) + 15 and last(2) = 14 + 2 report "FAIL: port 2 answered "
+        wait until n_got(2) = n(2) + m for 4000 * BITT;
+        wait for 40 * BITT;
+        assert n_got(2) = n(2) + m and last(2) = 1 + (m - 1) mod 32 + 2 report "FAIL: port 2 answered "
             & integer'image(n_got(2) - n(2)) & ", the last " & integer'image(last(2)) severity failure;
         assert rts2 = '0' report "FAIL: RTS of port 2 stays off" severity failure;
         sim_done <= true;
@@ -261,7 +262,7 @@ begin
 
     timeout: process
     begin
-        wait for 38 ms;
+        wait for 60 ms;
         assert sim_done report "FAIL: tb_serial_ports: timeout" severity failure;
         wait;
     end process;

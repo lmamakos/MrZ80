@@ -959,8 +959,8 @@ programming model for Z80 programs is a 6850 ACIA serial controller.
 1. The **HPS port** is connected to a serial device of the MiSTer's Linux
 host, `/dev/ttyS1`.
 You can SSH into the Linux host, and talk to the Z80 there with
-`screen /dev/ttyS1 115200,crtscts`.  The flow control is needed, because the receive
-buffer is small (see below).
+`screen /dev/ttyS1 115200,crtscts`.  Without the flow control, long text
+can overrun the receive buffer (see below).
 
 2. The **user port** has hardware serial in and out pins on
 the USER connector on the side of the MiSTer I/O board.  Inexplicably,
@@ -1007,21 +1007,21 @@ be truncated or lost — as on a real 6850.
 ##### Receive buffer and RTS flow control
 
 Received characters are buffered in a RAM `RX_BUFFER_SIZE` bytes deep: **4096** for the user port
-and **16** for the HPS port, whose far end has buffers of its own and stops when it is told to
+and **1024** for the HPS port, whose far end has buffers of its own and stops when it is told to
 (`RX_BUFFER_SIZE` and `RX_BUFFER_SIZE2` of `MicrocomputerZ80CPM`; `bufferedUART`'s own default is
 64). One slot is always kept empty to tell full from empty, so the
 usable capacity is `RX_BUFFER_SIZE`-1 bytes and a further character arriving
 when full is dropped (no overrun is reported, as elsewhere in this core).
 
 `n_rts` is driven from the buffer fill level, not from the 6850 control
-register, with hysteresis:
+register, with hysteresis scaled to the buffer depth:
 
-| Depth | RTS off above | RTS on again below |
+| Port | RTS off above (1/8) | RTS on again below (1/16) |
 |---|---|---|
-| 64 or more | 1/8 full (512 at depth 4096) | 1/16 full (256) |
-| 16 to 63 | half full (8 at depth 16) | a quarter full (4) |
+| User port, 4096 | 512 | 256 |
+| HPS port, 1024 | 128 | 64 |
 
-The room left above the stop point absorbs characters already in flight when RTS is
+The room left above the stop point (about 7/8 of the buffer) absorbs characters already in flight when RTS is
 raised.
 
 | Signal | User port | HPS port |
@@ -1032,12 +1032,12 @@ raised.
 While the SSP monitor reads the serial port at `82`, that port's RTS stays on whatever its buffer
 holds. CTS is ignored for the first millisecond after a reset.
 
-`RX_BUFFER_SIZE` must be at least 16, to leave room for those;
+`RX_BUFFER_SIZE` must be at least 16, so both thresholds stay meaningful;
 any depth above that is legal, as the pointers wrap by comparison rather than
 by masking. **The assertion that checks it is simulation-only:** Quartus
 17.0 ignores VHDL `assert ... severity failure` statements during synthesis
 (a build carrying it reported nothing), so an illegal depth would compile
-without a word. The GHDL lanes do
+without a word and leave an `n_rts` that never releases. The GHDL lanes do
 enforce it — `make -C sim terminal`.
 
 ### MMU I/O register window detail
