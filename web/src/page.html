@@ -17,7 +17,7 @@
 <header class="bar">
   <a class="brand" href="#top">Mr.Z80</a>
   <nav aria-label="Sections">
-    <a href="#lamps">Lamps</a><a href="#software">CP/M</a><a href="#romwbw">RomWBW</a><a href="#forth">Forth</a><a href="#monitor">Monitor</a><a href="#sound">Sound and color</a><a href="#inside">Inside</a><a href="#story">Story</a>
+    <a href="#lamps">Lamps</a><a href="#software">CP/M</a><a href="#romwbw">RomWBW</a><a href="#forth">Forth</a><a href="#monitor">Monitor</a><a href="#sound">Sound and color</a><a href="#toomuch">Too much</a><a href="#inside">Inside</a><a href="#story">Story</a>
   </nav>
 </header>
 
@@ -114,7 +114,7 @@
       <details>
         <summary>More for CP/M people</summary>
         <ul>
-          <li>There are two consoles, the screen and a serial port. Press a key on either one when it boots, and that is where you work.</li>
+          <li>There are three consoles, the screen and two serial ports. Press a key on any of them when it boots, and that is where you work.</li>
           <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 48 lines, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
@@ -166,7 +166,7 @@ Boot [H=Help]: </pre>
         <ul class="sys"><li>CP/M 2.2</li><li>CP/M 3</li><li>ZSDOS</li><li>Z-System</li></ul>
         <p class="hb"><b>RomWBW</b>One way to ask for a character, a disk block or the time of day</p>
         <ul class="drv">
-          <li>Memory manager</li><li>Two consoles</li><li>ROM and RAM disks</li><li>Clock</li><li>Sound</li><li>Status lamps</li>
+          <li>Memory manager</li><li>Three consoles</li><li>ROM and RAM disks</li><li>Clock</li><li>Sound</li><li>Status lamps</li>
           <li class="new">Disk images and SD card</li><li class="new">Timer, 50 ticks a second</li><li class="new">Processor speed</li>
         </ul>
         <p class="fine"><i class="k"></i>RomWBW’s own drivers <i class="k new"></i>Written for the MrZ80</p>
@@ -293,9 +293,66 @@ jp   (hl)     <i>4</i></pre>
       <p class="fine">Three steps, then a disassembly. A sample session, in the monitor’s own format.</p>
     </div>
   </div>
+  </div>
+</section>
+
+<section class="band blue" id="sound">
+  <div class="wrap two even">
+    <div class="dz live">
+      <canvas id="life" width="64" height="64" role="img" aria-label="Conway’s Game of Life in colored squares"></canvas>
+      <div class="btns"><button id="soup" class="pad">New soup</button><button id="rpent" class="pad red">Five cells</button></div>
+      <p class="fine">Conway’s Life, running in this page. On the MrZ80 it is written in Forth and drawn with the Dazzler.</p>
+    </div>
+    <div>
+      <h2>Sound and color, from the right decade</h2>
+      <h3>The Dazzler</h3>
+      <p>In 1976, Cromemco’s TV Dazzler put color graphics on an S-100 computer. The MrZ80 has one built in, with up to 128 × 128 colored squares. The original slowed the processor down by about 15 percent. This one watches the processor write to memory and costs it nothing.</p>
+      <h3>Two sound chips</h3>
+      <p>A pair of AY-3-8910 chips, as heard in arcades and in the ZX Spectrum 128, gives six voices in stereo. They play chip music, and 38 ringtones from the days when choosing one mattered.</p>
+      <div class="live"><button id="tune" class="pad red">Play Frère Jacques in three voices</button></div>
+      <p class="fine live">The same ringtone file the MrZ80 plays, performed by your browser.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band paint" id="toomuch">
+  <div class="wrap">
+    <h2>Too Much Is Never Enough</h2>
+    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a screen, two serial ports, a profiler and a set of counters on the memory.</p>
+    <div class="two even gap">
+      <div>
+        <h3>Three consoles, all at once</h3>
+        <p>To a program, the screen and keyboard are a serial port. So are the two real ones: one leads into the Linux that runs on the MiSTer, and the other comes out on a connector, for a terminal, a modem or a second computer.</p>
+        <p>CP/M can be on any of them. The other two are free for programs, to send a file or print a listing.</p>
+        <p>Old software knows one serial port, at address <code>$82</code>. It never finds out that there is a choice: one line in the menu trades the two places.</p>
+      </div>
+      <div class="ports">
+        <ul>
+          <li><code>$80</code><b>Screen and keyboard</b></li>
+          <li><code>$82</code><b id="p82">To the MiSTer’s Linux</b></li>
+          <li><code>$84</code><b id="p84">Connector on the side</b></li>
+        </ul>
+        <button type="button" id="swap" class="pad live" aria-pressed="false">Serial at $82: HPS Port</button>
+        <p class="fine live" id="swapsay" aria-live="polite">Press it, and the two trade places. Programs that are using them carry on.</p>
+      </div>
+    </div>
+    <div class="two wideright gap">
+      <div>
+        <h3>Where does the time go?</h3>
+        <p>The profiler takes samples of a program while it runs, at full speed and with nothing added to it. It lists the busiest instructions, by the time they take and by how often they run, and sorts all of them by kind.</p>
+        <p>It is a few pages of Forth, loaded into the monitor’s own processor. Close the view and it goes on counting. If you want to know something it does not show, change it.</p>
+        <p class="fine live">Live, but not from the MrZ80: this page is running “A bit of everything” from the lamps above, and counting every instruction. The MrZ80’s profiler shows the same columns for real programs, and a few more.</p>
+      </div>
+      <div class="crt green solo prof"><pre id="prof" tabindex="0" aria-label="A profile of a running program"> Z80 PROFILE  SAMPLING
+
+TIME% instr%  addr  instruction           |MIX              instr%  time%
+ 37.8   33.4  0600  LD A, (1234h)         |Conditional jump   32.7   26.8
+ 35.3   33.7  0603  LD (1235h), A         |* reads data       33.4   37.8
+ 26.8   32.7  0606  JP 0600h              |* writes data      33.7   35.3</pre></div>
+    </div>
   <div class="two even gap">
     <div>
-      <h3>It can tell you why a program is slow</h3>
+      <h3>Every trip to memory, counted</h3>
       <p>Twelve counters in the hardware follow the Z-80 all the time: instructions, clock cycles, waits, interrupts, input and output, and every hit and miss in the memory cache. Counting costs the program nothing.</p>
       <p>Read them from Forth or from your own code. Or let the monitor do it: put one breakpoint where a routine begins and another where it ends, and it collects the average, the least and the most of each count over many passes. The program needs no changes.</p>
       <div class="crt solo"><pre tabindex="0">ok <u>: T PERF-START 1000 0 DO I DROP LOOP PERF-STOP ;</u>
@@ -330,25 +387,6 @@ ok</pre></div>
   </div>
 </section>
 
-<section class="band blue" id="sound">
-  <div class="wrap two even">
-    <div class="dz live">
-      <canvas id="life" width="64" height="64" role="img" aria-label="Conway’s Game of Life in colored squares"></canvas>
-      <div class="btns"><button id="soup" class="pad">New soup</button><button id="rpent" class="pad red">Five cells</button></div>
-      <p class="fine">Conway’s Life, running in this page. On the MrZ80 it is written in Forth and drawn with the Dazzler.</p>
-    </div>
-    <div>
-      <h2>Sound and color, from the right decade</h2>
-      <h3>The Dazzler</h3>
-      <p>In 1976, Cromemco’s TV Dazzler put color graphics on an S-100 computer. The MrZ80 has one built in, with up to 128 × 128 colored squares. The original slowed the processor down by about 15 percent. This one watches the processor write to memory and costs it nothing.</p>
-      <h3>Two sound chips</h3>
-      <p>A pair of AY-3-8910 chips, as heard in arcades and in the ZX Spectrum 128, gives six voices in stereo. They play chip music, and 38 ringtones from the days when choosing one mattered.</p>
-      <div class="live"><button id="tune" class="pad red">Play Frère Jacques in three voices</button></div>
-      <p class="fine live">The same ringtone file the MrZ80 plays, performed by your browser.</p>
-    </div>
-  </div>
-</section>
-
 <section class="band ink" id="inside">
   <div class="wrap">
     <h2>A whole computer, in three-fifths of a chip</h2>
@@ -358,17 +396,21 @@ ok</pre></div>
         <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
         <li><b>Cache</b>8 KB, keeps the Z-80 fed at full speed</li>
         <li><b>Memory manager</b>Four 16 KB windows onto everything</li>
-        <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints and instruction history</li>
+        <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints, instruction history and profiler</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
         <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
         <li><b>Dazzler</b>Color graphics</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
         <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
-        <li><b>Serial port</b>A 6850, as CP/M expects</li>
+        <li><b>Two serial ports</b>Both 6850s, as CP/M expects</li>
         <li><b>Counters</b>Twelve, for cache, cycles, instructions and more</li>
       </ul>
       <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
+    </div>
+    <div class="gap">
+      <h3>Feature solutions searching for problems</h3>
+      <p>Did WordStar need 128 megabytes, a third console, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
     </div>
     <div class="two even gap">
       <div><h3>Working today</h3><p>Everything described on this page: the lamps, CP/M and RomWBW, Forth, the monitor, sound, graphics and disks. If you have a MiSTer, you can build it from the source and run it now, with or without the lamps.</p></div>

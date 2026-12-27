@@ -249,6 +249,7 @@ function frame(t) {
     }
   }
   if (seen.life && lifeOn && tock % 5 === 0) lifeStep();
+  if (seen.prof && !still) { profRun(4000 * dt); if (tock % 45 === 1) profShow(); }
   requestAnimationFrame(frame);
 }
 const target = new Float32Array(256);
@@ -386,6 +387,36 @@ $('tune').onclick = async () => {
 };
 
 // ---- Which section the bar marks ---------------------------------------
+// ---- Too much: the two serial ports, and a profile of a lamp program -----
+$('swap').onclick = () => {
+  const b = $('swap'), v = b.getAttribute('aria-pressed') !== 'true', a = $('p82'), c = $('p84'), t = a.textContent;
+  a.textContent = c.textContent; c.textContent = t; b.setAttribute('aria-pressed', v); b.textContent = 'Serial at $82: ' + (v ? 'User Port' : 'HPS Port');
+};
+// Clock cycles of the instructions in busy.asm, by opcode; DD and FD: by the next byte
+const CYC = { 0x31: 10, 0x3E: 7, 0xD9: 4, 0x21: 10, 0x11: 10, 0x01: 10, 0xD3: 11, 0x07: 4, 0xF5: 11, 0xCD: 17, 0xF1: 10, 0x18: 12, 0x19: 11, 0xEB: 4, 0x03: 6, 0xC9: 10, 0x06: 7, 0x7E: 7, 0x80: 4, 0x77: 7, 0x23: 6, 0x10: 13, 0x56: 7, 0x5F: 4 },
+  CYX = { 0x21: 14, 0x39: 15, 0x23: 10 };
+// kinds, as the profiler names them; the last two overlap the others
+const KIND = [['Call, RST', [0xCD]], ['Return', [0xC9]], ['Jump', [0x18]], ['Conditional jump', [0x10]], ['Push, pop', [0xF5, 0xF1]], ['Arithmetic', [0x19, 0x80, 0x07, 0x03, 0x23, 0x39]], ['Input, output', [0xD3]], ['* reads data', [0x7E, 0x56]], ['* writes data', [0x77]]];
+const pp = PROGRAMS[0], pz = new Z80(pp.code, 0x100), hits = {}, cyc = {}; let pn = 0, pc = 0, pd = 0;
+const LAB = {}, H4 = v => v.toString(16).toUpperCase().padStart(4, '0');
+for (const [a, t] of pp.lines) { const m = /^(\w+):/.exec(t); if (m) LAB[m[1]] = a; }
+const TXT = Object.fromEntries(pp.lines.filter(l => l[0] >= 0).map(([a, t]) => [a, t.replace(/^\w+:/, '').trim().replace(/\s+/, ' ').replace(/,/g, ', ').replace(/\b[a-z]\w*$/, w => w in LAB ? H4(LAB[w]) + 'h' : w).toUpperCase().replace(/([0-9A-F])H\b/g, '$1h')]));
+const opAt = a => { const o = pz.m[a]; return o === 0xDD || o === 0xFD ? pz.m[a + 1] : o; };
+function profRun(n) {
+  for (pd = Math.min(pd + n, 400); pd >= 1; pd--) {
+    const a = pz.pc, o = pz.m[a]; pz.step();
+    const c = o === 0xDD || o === 0xFD ? CYX[pz.m[a + 1]] : o === 0x10 && pz.pc === a + 2 ? 8 : CYC[o];
+    hits[a] = (hits[a] || 0) + 1; cyc[a] = (cyc[a] || 0) + c; pn++; pc += c;
+  }
+}
+function profShow() {
+  const p1 = v => v.toFixed(1).padStart(5), all = Object.keys(hits), top = [...all].sort((a, b) => cyc[b] - cyc[a] || a - b).slice(0, 12);
+  const mix = KIND.map(([n, ops]) => { const f = all.filter(a => ops.includes(opAt(+a))), q = o => f.reduce((s, a) => s + o[a], 0); return `|${n.padEnd(17)}${p1(100 * q(hits) / pn)}  ${p1(100 * q(cyc) / pc)}`; });
+  $('prof').textContent = ` Z80 PROFILE  SAMPLING  ${pn} instructions\n\nTIME% instr%  addr  instruction           |MIX              instr%  time%\n`
+    + top.map((a, i) => `${p1(100 * cyc[a] / pc)}  ${p1(100 * hits[a] / pn)}  ${H4(+a)}  ${TXT[a].padEnd(22)}${mix[i] || '|'}`).join('\n');
+}
+eye.observe($('prof')); if (still) { for (let i = 0; i < 10; i++) profRun(400); profShow(); }
+
 const links = [...document.querySelectorAll('nav a')], marks = new IntersectionObserver(es => es.forEach(e => { const a = links.find(l => l.hash === '#' + e.target.id); if (a) a.classList.toggle('on', e.isIntersecting); }), { rootMargin: '-45% 0px -50% 0px' });
 links.forEach(a => marks.observe(document.querySelector(a.hash)));
 requestAnimationFrame(frame);

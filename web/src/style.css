@@ -147,6 +147,10 @@ figcaption{font-size:14px;margin-top:8px}
 .links li{margin:0;border-top:3px solid;padding-top:12px;font-size:16px}
 .links a{display:block;font-weight:800;font-stretch:108%;font-size:23px;line-height:1.2;padding:4px 0 6px}
 footer.band{padding-block:44px}footer p{font-size:14.5px;max-width:95ch}
+.ports ul{list-style:none;padding:0;margin:0 0 18px;display:grid;gap:8px}
+.ports li{margin:0;display:flex;align-items:center;gap:18px;background:var(--blue);color:#fff;padding:14px 18px;border-radius:3px;font-size:19px}
+.ports li:first-child{background:var(--ink)}.ports li code{font-size:22px}
+.ports .pad{width:100%}.prof pre{min-height:24.5em}#toomuch .fine.live{margin-top:1.2em}
 @media(max-width:900px){
   .two,.wideright,.die,div.live:has(.rack){grid-template-columns:minmax(0,1fr)}
   .try,.links{grid-template-columns:minmax(0,1fr);gap:18px}
