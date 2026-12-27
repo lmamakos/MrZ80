@@ -130,9 +130,9 @@
 <g id="node9" class="node">
 <title>sio</title>
 <path fill="#fdecd8" stroke="#78909c" stroke-width="1.2" d="M513,-89.8C513,-89.8 357,-89.8 357,-89.8 351,-89.8 345,-83.8 345,-77.8 345,-77.8 345,-37 345,-37 345,-31 351,-25 357,-25 357,-25 513,-25 513,-25 519,-25 525,-31 525,-37 525,-37 525,-77.8 525,-77.8 525,-83.8 519,-89.8 513,-89.8"/>
-<text xml:space="preserve" text-anchor="middle" x="435" y="-69.98" font-family="Helvetica,sans-Serif" font-size="14.00">Serial port</text>
-<text xml:space="preserve" text-anchor="middle" x="435" y="-52.73" font-family="Helvetica,sans-Serif" font-size="14.00">baud set in the menu</text>
-<text xml:space="preserve" text-anchor="middle" x="435" y="-35.48" font-family="Helvetica,sans-Serif" font-size="14.00">$82&#45;$83</text>
+<text xml:space="preserve" text-anchor="middle" x="435" y="-69.98" font-family="Helvetica,sans-Serif" font-size="14.00">Two serial ports</text>
+<text xml:space="preserve" text-anchor="middle" x="435" y="-52.73" font-family="Helvetica,sans-Serif" font-size="14.00">Linux, USER connector</text>
+<text xml:space="preserve" text-anchor="middle" x="435" y="-35.48" font-family="Helvetica,sans-Serif" font-size="14.00">$82&#45;$83, $84&#45;$85</text>
 </g>
 <!-- bus&#45;&gt;sio -->
 <g id="edge7" class="edge">

@@ -285,7 +285,7 @@ trust it for logic bugs; it cannot show hardware timing.
 
 ### RomWBW ROMs: `tools/wbwsim.py`
 
-Boots `~/RomWBW/Binary/MRZ80_std.rom` (or `--rom`) with the MMU, both ACIAs and
+Boots `~/RomWBW/Binary/MRZ80_std.rom` (or `--rom`) with the MMU, the three ACIAs and
 their interrupts, the HBIOS timer interrupt, clock, disk devices and RAM disk
 modelled; each `-e LINE` is typed at the machine, first at the boot loader's prompt:
 `tools/wbwsim.py -e f -e '.UNITS'`. After changing `forth/plat-hbios.azm`,
@@ -375,6 +375,11 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
   `set_instance_assignment` IO standard, matching the pattern of existing
   entries in the `.qsf`.
 
+## Checks on the board
+
+What is built and simulated but not yet run on the hardware is listed in `doc/HARDWARE_CHECKS.md`. Add to it with
+each change that needs a check on the board, and remove what has passed.
+
 ## Documentation audiences
 
 `USER.md` (the user guide) and the reference documents it links to
@@ -404,7 +409,11 @@ after changing them, or the monitor). The development work is documented in two 
 
 Keep milestone plans in `SSP_STATUS.md`, not in separate plan files.
 
-Console surfaces (R44): the serial port (`$82`/`$83`) and the video terminal
+Serial ports: two UARTs that are always there, each fixed to its pins (user port, HPS port); the OSD's
+**Serial at $82** exchanges their chip selects (`$82`, `$84`). After changing them, `rtl/serial_route.v` or their
+wiring in `MrZ80.sv`, run `make -C sim serial-ports` and `make -C sim terminal`.
+
+Console surfaces (R44): the serial ports and the video terminal
 + keyboard (`$80`/`$81`) both follow the 6850 master-reset semantics RomWBW's
 ACIA driver detects; the SSP monitor can sit on its own video terminal
 (`ssp/rtl/ssp_vdu.vhd`), entered by OSD **Enter SSP Monitor** with **SSP

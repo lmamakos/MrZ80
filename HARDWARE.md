@@ -29,6 +29,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0x70`-`0x71`    | DS12887 real-time clock                                           |
 | `0x80`-`0x81`    | Video terminal and keyboard (6850 ACIA model; RomWBW ACIA unit 1) |
 | `0x82`-`0x83`    | Serial port, buffered UART (6850 ACIA model; RomWBW ACIA unit 0) |
+| `0x84`-`0x85`    | The other serial port (6850 ACIA model; RomWBW ACIA unit 2)       |
 | `0x88`-`0x8F`    | SPI SD card controller (physical SD socket)                        |
 | `0x90`-`0x97`    | HPS image block device (mounted image file)                        |
 | `0xA0`-`0xA7`    | Front-panel subsystem control                                      |
@@ -363,14 +364,15 @@ source file for each device.
 | `0x60`, `0x68` | 2    | PSG device 2 (`n_psg2DatCS`/`n_psg2SelCS`). `0x68` = register SELECT, `0x60` = DATA; both read the selected register (vibetune's "EB" second card). See PSG sound below. |
 | `0x70`-`0x71` | 2     | DS12887 real-time clock (`n_rtcCS`, `Components/RTC/ds12887.vhd`). AT-style index/data pair: `0x70` = register index, `0x71` = selected register. See below. |
 | `0x80`-`0x81` | 2     | Video terminal and keyboard (`n_interface1CS`, `Components/VT220/`), 6850 ACIA programming model. RomWBW video console (ACIA unit 1). See Serial-like devices below. |
-| `0x82`-`0x83` | 2     | bufferedUART (`n_interface2CS`). Serial console, 6850 ACIA programming model. RomWBW boot console (ACIA unit 0). See Serial-like devices below. |
+| `0x82`-`0x83` | 2     | bufferedUART (`n_ser82CS`). Serial console, 6850 ACIA programming model. RomWBW boot console (ACIA unit 0). See Serial-like devices below. |
+| `0x84`-`0x85` | 2     | The other bufferedUART (`n_ser84CS`). The OSD's **Serial at $82** exchanges the chip selects of the two serial ports. RomWBW ACIA unit 2. |
 | `0x88`-`0x8F` | 8     | SPI SD card controller (`n_sdCardCS`, `sd_controller.vhd`). Talks only to the physical SD socket. Register offset via `cpuAddress(2 downto 0)`. See SD storage below. |
 | `0x90`-`0x97` | 8     | HPS image block device (`n_blockDevCS`, `Components/SDCARD/hps_blockdev.vhd`). Same register layout as the SD controller plus image-size registers; storage is an image file on the MiSTer Linux side, mounted from the OSD. See SD storage below. |
 | `0xA0`-`0xA7` | 8     | Front-panel subsystem control window (`n_fpSubsysCS`). See Front-panel I/O register map below.            |
 | `0xA8`-`0xAF` | 8     | Which signals the title line's 16 indicators show (`n_fpIndCS`, in the same block). `0xAB`-`0xAF` reserved, read 0. See Title line below. |
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
-| `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of three sources driving the Z80 `INT` pin (interrupt mode 1; with the terminal and serial ACIAs). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
+| `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of four sources driving the Z80 `INT` pin (interrupt mode 1; with the ACIAs of the terminal and the two serial ports). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
@@ -663,7 +665,7 @@ item **ESP Link** borrows pins 2 and 3 for a loopback test.
 
 ### Serial-like devices
 
-There are two devices, occupying 4 total I/O ports between `0x80` and `0x83`.  Both of these
+There are three devices, occupying 6 total I/O ports between `0x80` and `0x85`.  All of these
 emulate the programming interface of an 6850 ACIA device, including its
 **master reset**: writing a control byte with bits 1:0 = `11` makes the status
 read `0x00` (no RDRF, no TDRE) and discards buffered input (video terminal),
@@ -689,7 +691,7 @@ screen, homes the cursor and removes the scroll region.
 | `80`       | Read: Status Register, Write: Control register          |
 | `81`       | Read: Keyboard input character, Write: Display terminal emulator |
 
-##### Status register 
+##### Status register
 |  7   |  6 |  5  |  4  |  3  |  2  |  1  |  0  |
 |-----------------------------------------------|
 | INT  |  0  |  0  |  0  |  0  |  0  | TXRDY | RXRDY |
@@ -951,24 +953,21 @@ The terminal keeps the last lines that left the top of its screen: 48 at 80 colu
 
 #### ACIA UART
 
-This is not an emulated terminal, but either an emulated serial port or
-an actual serial UART implemented in the FPGA.  In either case, the
-programming model for Z80 programs is a 6850 ACIA serial controller.  This
-peripheral can be connected in either of two ways.
+There are two serial ports, each with a UART of its own.  The
+programming model for Z80 programs is a 6850 ACIA serial controller.
 
-1. By default, when the MrZ80 MiSTer core starts up, this serial device
-is connected to a virtual serial device on the MiSTer's Linux
-host.  It is available as a /dev/ttyS0 device in the Linux environment.
-You can SSH into the Linux host, and use the `screen` program to talk
-to that serial device that's connected to the Z80.
+1. The **HPS port** is connected to a serial device of the MiSTer's Linux
+host, `/dev/ttyS1`.
+You can SSH into the Linux host, and talk to the Z80 there with
+`screen /dev/ttyS1 115200,crtscts`.  The flow control is needed, because the receive
+buffer is small (see below).
 
-2. Using the OSD (on screen display) of the MiSTer, you can alternatively
-select the `USER` device which are hardware serial in and out pins on
+2. The **user port** has hardware serial in and out pins on
 the USER connector on the side of the MiSTer I/O board.  Inexplicably,
 the designers chose to use a USB3 **A** connector.. because it had enough
 pins?  Here there are 3.3V TTL level signals that you can connect to
-a USB/serial adapter or other device.  **It is important to recognicze
-that these are 3.3V logic signals, and you should not connected 5V
+a USB/serial adapter or other device.  **It is important to recognize
+that these are 3.3V logic signals, and you should not connect 5V
 TTL level signals to these FPGA pins.**  The FPGA is _not_ 5V tolerant
 and it is easy to damage those I/O pins.
 
@@ -978,8 +977,14 @@ and it is easy to damage those I/O pins.
 |------------|---------------------------------------------------------|
 | `82`       | Read: Status Register, Write: Control register          |
 | `83`       | Read: received character, Write: character to transmit  |
+| `84`, `85` | The same for the other serial port                      |
 
-##### Status register 
+The OSD item **Serial at $82** (`status[12]`) says which of the two answers at `82`/`83`: the HPS port
+(0) or the user port (1).  It exchanges the chip selects and nothing else, so each UART keeps its pins,
+its settings and the characters it holds.  A change takes effect between two I/O accesses.  The SSP
+monitor's serial console is always the port at `82`.  The routing of the pins is in `rtl/serial_route.v`.
+
+##### Status register
 |  7   |  6 |  5  |  4  |  3  |  2  |  1  |  0  |
 |-----------------------------------------------|
 | nInt |  -  |  -  |  -  | nCTS | nDCD | TXDONE | RXRDY |
@@ -989,7 +994,7 @@ and it is easy to damage those I/O pins.
 | Signal | Description                              |
 |--------|------------------------------------------|
 | nInt   | active low Interrupt - interrupt pending if interrupts enabled. |
-| nCTS   | active low CTS signal: the CTS input when the OSD's **Flow Control** is RTS/CTS, otherwise 0 (clear to send). While it is 1 a character waits in the transmitter and TXDONE stays 0, so software need only test TXDONE |
+| nCTS   | active low CTS signal: the CTS input while it is obeyed (see below), otherwise 0 (clear to send). While it is 1 a character waits in the transmitter and TXDONE stays 0, so software need only test TXDONE |
 | nDCD   | active low DCD signal, tied low (carrier always present) |
 | TXDONE | Transmit holding register empty — ready for the next character |
 | RXRDY  | Received character ready                 |
@@ -1001,25 +1006,38 @@ be truncated or lost — as on a real 6850.
 
 ##### Receive buffer and RTS flow control
 
-Received characters are buffered in a RAM `RX_BUFFER_SIZE` bytes deep.
-`bufferedUART`'s own default is 64; `MicrocomputerZ80CPM` overrides it to
-**4096**. One slot is always kept empty to tell full from empty, so the
+Received characters are buffered in a RAM `RX_BUFFER_SIZE` bytes deep: **4096** for the user port
+and **16** for the HPS port, whose far end has buffers of its own and stops when it is told to
+(`RX_BUFFER_SIZE` and `RX_BUFFER_SIZE2` of `MicrocomputerZ80CPM`; `bufferedUART`'s own default is
+64). One slot is always kept empty to tell full from empty, so the
 usable capacity is `RX_BUFFER_SIZE`-1 bytes and a further character arriving
 when full is dropped (no overrun is reported, as elsewhere in this core).
 
 `n_rts` is driven from the buffer fill level, not from the 6850 control
-register, with hysteresis scaled to the buffer depth: flow is stopped above
-`RX_BUFFER_SIZE`/8 characters and re-enabled below `RX_BUFFER_SIZE`/16 —
-above 512 and below 256 at depth 4096. The headroom left above the stop point
-(about 7/8 of the buffer) absorbs characters already in flight when RTS is
+register, with hysteresis:
+
+| Depth | RTS off above | RTS on again below |
+|---|---|---|
+| 64 or more | 1/8 full (512 at depth 4096) | 1/16 full (256) |
+| 16 to 63 | half full (8 at depth 16) | a quarter full (4) |
+
+The room left above the stop point absorbs characters already in flight when RTS is
 raised.
 
-`RX_BUFFER_SIZE` must be at least 16, so both thresholds stay meaningful;
+| Signal | User port | HPS port |
+|---|---|---|
+| RTS | on its pin when **Flow Control** is RTS/CTS, otherwise released | always driven |
+| CTS | obeyed when **Flow Control** is RTS/CTS, except while **ESP Link** has the pin | the same, but only while a program in Linux has the device open (its DTR) |
+
+While the SSP monitor reads the serial port at `82`, that port's RTS stays on whatever its buffer
+holds. CTS is ignored for the first millisecond after a reset.
+
+`RX_BUFFER_SIZE` must be at least 16, to leave room for those;
 any depth above that is legal, as the pointers wrap by comparison rather than
 by masking. **The assertion that checks it is simulation-only:** Quartus
 17.0 ignores VHDL `assert ... severity failure` statements during synthesis
 (a build carrying it reported nothing), so an illegal depth would compile
-without a word and leave an `n_rts` that never releases. The GHDL lanes do
+without a word. The GHDL lanes do
 enforce it — `make -C sim terminal`.
 
 ### MMU I/O register window detail
@@ -1076,9 +1094,9 @@ Channels 1 and 3 are not used by the kernel.
 
 `Components/TIMER/IntervalTimer.vhd`. Counts milliseconds from the 50 MHz
 system clock (independent of the CPU clock and wait states) and raises a
-**level** interrupt request every INTERVAL ms. Together with the two ACIA
-interrupt outputs — the video terminal (`$80`/`$81`) and the serial port
-(`$82`/`$83`) — it is wired to the Z80 `INT` pin: the three active-low
+**level** interrupt request every INTERVAL ms. Together with the three ACIA
+interrupt outputs — the video terminal (`$80`/`$81`) and the serial ports
+(`$82`/`$83`, `$84`/`$85`) — it is wired to the Z80 `INT` pin: the four active-low
 requests are ANDed, so any asserted source drives `INT`. Use Z80
 **interrupt mode 1**: the CPU takes `RST 38h`, and the
 handler polls this device's STATUS (and any other device's) to find the

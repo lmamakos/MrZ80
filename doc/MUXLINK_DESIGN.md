@@ -193,7 +193,7 @@ FIFOs (TX 256 bytes, RX 512 bytes, block RAM).
 - **Link down (R10):** transmitted bytes are discarded and TDRE stays set, so
   software never hangs on a dead port. A sticky status bit records it.
 - Interrupt outputs join the existing `n_INT` AND chain, on the same footing
-  as `n_int1`/`n_int2` once those are wired.
+  as `n_int1` to `n_int3`.
 
 ### 4.2 Port map
 

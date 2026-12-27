@@ -80,7 +80,8 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
 | `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 48 lines of scrollback; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
-| `$82`–`$83` | ACIA UART | The serial console — either MiSTer's `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
+| `$82`–`$83` | Serial port | The serial console. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
+| `$84`–`$85` | Second serial port | The same again. One of the two goes to the MiSTer's Linux (`/dev/ttyS1`), the other to TTL pins on the USER connector, and the OSD says which one is at `$82`. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
@@ -167,8 +168,9 @@ The MrZ80 OSD menu, and what it means:
   the HPS block device (`$90`); you can swap images at any time — an in-flight
   transfer simply aborts.
 * **CPU Speed** (25 / 16.7 / 10 MHz) — the Z-80's clock, at once
-* **Serial Port / Baud Rate / Flow Control** — console port (`/dev/ttyS0` over
-  USB or SSH) versus the USER-connector hardware UART; 2400–115200; optional
+* **Serial at $82 / Baud Rate / Flow Control** — which serial port is the usual console: the one to
+  the MiSTer's Linux (`/dev/ttyS1`) or the hardware UART on the USER connector. The other one
+  stays available at `$84`. 2400–115200; optional
   RTS/CTS. *Remember the USER port is 3.3 V TTL — the FPGA is not 5 V
   tolerant.*
 * **Front Panel Profiles** (`.FPP`) and **Panel Profile** — load and
@@ -194,15 +196,14 @@ The MrZ80 OSD menu, and what it means:
   doesn't. Rule of thumb: *OSD Reset restarts the software; hard reset removes
   it.*
 
-The console you type into is a choice: the classic route is a USB cable to the
-MiSTer and `screen /dev/ttyS0 115200` (or SSH into the MiSTer and run
-`screen` there); the purist route is a USB-serial adapter on the USER
+The console you type into is a choice: the easy route is to SSH into the
+MiSTer and run `screen /dev/ttyS1 115200,crtscts` there; the purist route is a USB-serial adapter on the USER
 connector with real handshake lines. Meanwhile the **HDMI 80×25 color
 terminal** works independently — the MiSTer framework takes your USB keyboard
 and the core's terminal turns its key events into characters, so the machine has a "screen and keyboard" even though neither
-is physically attached to the core. Under RomWBW both are consoles at once: the
-serial port is unit 0, the screen and keyboard unit 1, and a key pressed on
-either at the boot loader prompt takes the console there. The arrow, Home/End,
+is physically attached to the core. Under RomWBW all are consoles at once: the
+serial port at `$82` is unit 0, the screen and keyboard unit 1, the other serial port unit 2, and a key pressed on
+any of them at the boot loader prompt takes the console there. The arrow, Home/End,
 Page and function keys send the usual VT100/xterm sequences.
 
 **When it scrolled past too fast.** The terminal keeps the last 48 lines that left the
@@ -686,7 +687,7 @@ The monitor is itself a Forth program, and you can add to it in two ways:
 ## 7. What works, and what to watch for
 
 Nearly everything in this tour has been run on real hardware: RomWBW and its
-family of operating systems, both consoles, every storage device, the clock and
+family of operating systems, all three consoles, every storage device, the clock and
 timers, the sound chips, the Dazzler, the LED panel, CamelFORTH, and the SSP monitor
 with its breakpoints, instruction history and virtual panel.
 
@@ -708,8 +709,8 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **24,678 of 41,910 ALMs, about 59 % of the FPGA's logic**, and 476 of
-its 553 block-RAM units. Another serial port, new peripherals, whatever gets dreamed up
+history — uses **24,846 of 41,910 ALMs, about 59 % of the FPGA's logic**, and 512 of
+its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 
 * **Memory at full speed.** A clock-enabled CPU, waits released the cycle the data

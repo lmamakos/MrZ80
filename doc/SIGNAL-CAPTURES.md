@@ -92,8 +92,8 @@ ms-granular interrupt sources. See
 | 274 | 275 | 2 | reserved (tied `0`) | `b"00"` | `fpChainEnd` | Unused filler. |
 | 276 | 276 | 1 | `INT_TMR` (stretched) | `not n_int_itimer` | `fpChainEnd` | IntervalTimer (`$D0`-`$D7`) interrupt request. Pulse-stretched. At RomWBW's 50 Hz tick it looks permanently lit (see below). |
 | 277 | 277 | 1 | `INT_IO1` (stretched) | `not n_int1` | `fpChainEnd` | ACIA interrupt output of the video terminal (`$80`/`$81`). ANDed into the CPU `INT` pin with the other sources (see 254/279). Dark unless software enables the terminal's receive interrupt. |
-| 278 | 278 | 1 | `INT_IO2` (stretched) | `not n_int2` | `fpChainEnd` | ACIA interrupt output of the serial `bufferedUART` (`$82`/`$83`). ANDed into the CPU `INT` pin with the other sources. Dark unless software enables its receive interrupt. |
-| 279 | 279 | 1 | `INT_CPU` (stretched) | `not n_INT_ssp` | `fpChainEnd` | `INT` as the T80 sees it: the combined request (timer + both ACIAs) after the SSP single-step mask (`ssp_int_hold`). Stays dark during a single-step trace even though 276 keeps lighting. |
+| 278 | 278 | 1 | `INT_IO2` (stretched) | `not n_int2` | `fpChainEnd` | ACIA interrupt output of the serial port at `$82`/`$83`, whichever the OSD puts there. The one at `$84`/`$85` has no lamp of its own. ANDed into the CPU `INT` pin with the other sources. Dark unless software enables its receive interrupt. |
+| 279 | 279 | 1 | `INT_CPU` (stretched) | `not n_INT_ssp` | `fpChainEnd` | `INT` as the T80 sees it: the combined request (timer + the three ACIAs) after the SSP single-step mask (`ssp_int_hold`). Stays dark during a single-step trace even though 276 keeps lighting. |
 | 280 | 280 | 1 | `/WR` (stretched) | `not n_WR` | `fpChainEnd` | Pulse-stretched (see below). |
 | 281 | 281 | 1 | `/RD` (stretched) | `not n_RD` | `fpChainEnd` | Pulse-stretched. |
 | 282 | 282 | 1 | `/MREQ` (stretched) | `not n_MREQ` | `fpChainEnd` | Pulse-stretched. |
@@ -147,11 +147,11 @@ Total: **368 bits** (0–367). Positions 276–283 are level-stretched (`Univers
   and 283 — raw first). `INT` likewise: the raw pre-mask request at 254, and
   the post-mask `INT_CPU` at 279 stretched. Mapping the raw and stretched copy
   side by side shows how busy a signal is next to whether it is active at all.
-- **Interrupt sources.** Three sources are ANDed onto the CPU `INT` pin:
-  the IntervalTimer (`INT_TMR`) and the two ACIAs — `INT_IO1` (video
-  terminal) and `INT_IO2` (serial). The ACIAs assert only if software turns
-  on a receive or transmit interrupt in the 6850 control register. RomWBW turns
-  on the receive interrupts, so under RomWBW these lamps flicker as you type.
+- **Interrupt sources.** Four sources are ANDed onto the CPU `INT` pin:
+  the IntervalTimer (`INT_TMR`) and the three ACIAs — `INT_IO1` (video
+  terminal), `INT_IO2` (serial port at `$82`) and the serial port at `$84`, which has no lamp. The ACIAs assert only if software turns
+  on a receive or transmit interrupt in the 6850 control register. RomWBW
+  polls the ACIAs, so under RomWBW these lamps stay dark.
 - **Cache signals (300–303).** Every event gives a pulse of the same length, 5 clocks of
   50 MHz, so the brightness of the four lamps compares how often each happens. They count
   the same events as the counters at port `$D9` (`HARDWARE.md`, "Performance counters") and

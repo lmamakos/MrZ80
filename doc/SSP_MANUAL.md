@@ -27,10 +27,11 @@ differ in what happens to the Z80:
 
 | Way in | Where the monitor appears | The Z80 |
 |---|---|---|
-| **Enter SSP Monitor** with **SSP Console: Video** | its own screen, with the keyboard | **runs on**, with its console on the serial port |
+| **Enter SSP Monitor** with **SSP Console: Video** | its own screen, with the keyboard | **runs on**, with its console on a serial port |
 | **Enter SSP Monitor** with **SSP Console: Serial** | the serial port | is stopped |
 | `^]` typed on the serial console (**Serial Escape: On**) | the serial port | is stopped |
 
+The monitor's serial port is the one at I/O port `$82` (OSD **Serial at $82**); the Z80 keeps the other one.
 On the serial port the Z80 has to stop, because the monitor needs the line the program is
 using. The video terminal is a screen of its own, so there is no reason to stop anything, and
 the monitor says so:

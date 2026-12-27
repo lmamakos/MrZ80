@@ -644,7 +644,7 @@ passes `forth/romwbw/wbw_check.py`. Until then: 19200 baud, or pauses in the inp
 
 ### 16. Block serial I/O in HBIOS (recorded 2026-12-26)
 
-**Status.** Receive is done (`HISTORY.md`, "Serial input: polled ACIAs"); to be tried on the board
+**Status.** Receive is done (`HISTORY.md`, "Serial input: polled ACIAs"); to be tried on the board (`doc/HARDWARE_CHECKS.md`)
 with `RZ` and `SZ` at 115200 baud, without flow control.
 
 RomWBW `v3.7.0-dev.28` has two new HBIOS calls, `BF_CIOBLKIN` and `BF_CIOBLKOUT`, which move

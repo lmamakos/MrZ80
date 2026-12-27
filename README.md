@@ -155,7 +155,7 @@ on-FPGA block RAM. Peripherals:
 | Block | I/O ports | Notes |
 |-------|-----------|-------|
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
-| ACIA UART (6850 model) | `$82`–`$83` | Console — MiSTer `/dev/ttyS0` or the USER-port hardware serial |
+| Two serial ports (6850 model) | `$82`–`$83`, `$84`–`$85` | MiSTer Linux (`/dev/ttyS1`) and USER-connector hardware serial; the OSD says which one is at `$82` |
 | Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
@@ -218,7 +218,7 @@ RAM:
   and the **Z-System/ZPM3** environment,
 * **CamelFORTH** (bundled with RomWBW; also runnable standalone — see below).
 
-RomWBW has drivers for the whole machine: both consoles, ROM and RAM disks, the
+RomWBW has drivers for the whole machine: all three consoles, ROM and RAM disks, the
 mounted image and the SD socket, the clock, the front-panel LEDs, sound and the
 timer tick. [`doc/OVERVIEW.md`](doc/OVERVIEW.md) §9 describes them.
 
@@ -235,7 +235,7 @@ Highlights:
 
 * A **384-bit capture chain** feeds the panel; brief pulses (the bus strobes
   `/RD`, `/WR`, `/MREQ`, `/IORQ` and the four interrupt lines — timer request,
-  the two ACIA interrupt outputs, and `INT` at the CPU) are **stretched** so
+  the ACIA interrupt outputs of the video terminal and the serial port at `$82`, and `INT` at the CPU) are **stretched** so
   they're visible to the eye. Each of those eight signals also has an
   **edge-strobe** copy (bits 292–299, `Strobe_Capture_Chain`) that latches
   the rising edge and holds it for at least 20 ms, so the two stretching

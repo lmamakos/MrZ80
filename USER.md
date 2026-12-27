@@ -30,7 +30,7 @@ yourself from source is described separately, in
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
-| Serial | 6850-ACIA console: MiSTer `/dev/ttyS0` (USB/SSH) or hardware TTL serial on the USER connector |
+| Serial | Two ports, each a 6850 ACIA: one to the MiSTer's Linux (`/dev/ttyS1`), one with TTL signals on the USER connector (§6.2) |
 | Clock/calendar | DS12887 RTC, seeded automatically from the MiSTer's Linux clock |
 | Timers | Free-running µs/ms benchmark counters (four snapshot channels) and a programmable interval timer that drives the Z80 `INT` line |
 | Front panel | 256 addressable RGB LEDs (WS2812/SK6812) on one FPGA pin, 8 programmable profiles, live CPU state |
@@ -162,9 +162,7 @@ COBOL, Fortran, BASIC and more), games, Infocom adventures and the MrZ80 utiliti
    instead, the machine boots RomWBW straight away: connect a console and
    carry on at *What to try first* below.)
 2. **Connect a console.** The easiest is SSH into the MiSTer and run
-   `screen /dev/ttyS0 115200`; or plug a USB cable from your PC to the
-   MiSTer's console port and open the serial device it creates (find it with
-   `dmesg | grep tty`) at 115200 baud, 8N1. The video terminal on your display
+   `screen /dev/ttyS1 115200,crtscts` (§6.2 has the other ways). The video terminal on your display
    also works as a console as soon as software runs — no setup needed.
 3. **Pick a boot image.** Open the OSD (F12 / the OSD button on a gamepad), choose
    **Boot Rom Image**, navigate to your file (e.g. `games/MrZ80/MRZ80_std.rom`,
@@ -207,7 +205,7 @@ OSD button). The menu has a main page and three further pages, **SSP Monitor**,
 | **SSP Monitor ROM** | file picker (`.MRZ`) | Replaces the monitor's 128 KB firmware ROM and restarts the monitor on it **without resetting the Z80**. Remembered and auto-loaded at core start; with no file chosen, the built-in monitor runs. |
 | **SSP Source File** | file picker (any file with an extension) | Loads a file of Forth source for the monitor's Forth (§12.5). **Resets nothing**: the Z80 only pauses while the bytes arrive. Remembered and auto-loaded at core start. |
 | **SSP Monitor** | (page) | Opens the page for the debug monitor, below. |
-| **Settings** | (page) | Opens the page for the serial port, sound and front panel, below. |
+| **Settings** | (page) | Opens the page for the serial ports, sound and front panel, below. |
 | **Terminal** | (page) | Opens the page for the video terminal, below. |
 | **Reset** | (action) | Restarts the loaded boot image (SDRAM contents survive); the peripherals and the SSP monitor are reset with it (§7). |
 
@@ -219,7 +217,7 @@ to start*: the Z80 is held in reset until you pick one.
 | Item | Options | What it does |
 |------|---------|--------------|
 | **Enter SSP Monitor** | (action) | Enters the monitor immediately, without needing the escape byte. With **SSP Console: Video** the Z80 runs on; with **Serial** it is parked. Closes the OSD. |
-| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched, and the Z80 keeps running). |
+| **SSP Console** | Serial, Video | Where **Enter SSP Monitor** puts the monitor: the serial port at `$82`, or the monitor's own screen + keyboard on the display (it replaces the Z80's screen until `G`; the Z80's terminal is left untouched, and the Z80 keeps running). |
 | **SSP Enable** | Off, On | Enables the debug subsystem. Off = it is electrically indistinguishable from absent and claims no resources (§12). |
 | **Serial Escape** | Off, On | With On, the escape character (`^]`) typed on the console parks the Z80 and enters the monitor. With Off, every byte passes through to the Z80 untouched — safe for WordStar-style `^K` sequences and binary uploads. |
 | **SSP Autoload** | Off, On | With On, the monitor compiles block 0 of each new source file by itself (§12.5). |
@@ -229,9 +227,9 @@ to start*: the Z80 is held in reset until you pick one.
 
 | Item | Options | What it does |
 |------|---------|--------------|
-| **Serial Port** | Console, User Port | Which physical port the ACIA console is wired to: the console port or the USER (SNAC) connector (§6.2). |
-| **Baud Rate** | 115200 … 2400 | Console baud rate. |
-| **Flow Control** | None, RTS/CTS | Hardware flow control on the USER-port serial. |
+| **Serial at $82** | HPS Port, User Port | Which of the two serial ports has the usual console address, `$82`: the one to the MiSTer's Linux or the one on the USER connector. The other one is at `$84` (§6.2). |
+| **Baud Rate** | 115200 … 2400 | Baud rate of both serial ports. |
+| **Flow Control** | None, RTS/CTS | Hardware flow control of the serial ports (§6.2). |
 | **ESP Link** | Off, Loopback Test | Reserved for a future ESP32 serial-expansion adapter. *Loopback Test* is an electrical test in which the FPGA echoes every byte on `USER_IO[2]`/`[3]`. Leave at **Off**. |
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
@@ -329,48 +327,77 @@ pressed on either at the boot-loader prompt takes that console).
 - While the SSP monitor has its own video screen up (§12), this terminal keeps
   no keys; they resume for the Z80 after `G`.
 
-### 6.2 Serial console
+### 6.2 Serial ports
 
-The serial port is a 6850-ACIA-model device (status/control at `$82`, data at
-`$83`) and can be wired to either of two places, chosen in the OSD
-(**Serial Port**):
+There are two serial ports, and both are always there:
 
-1. **Console Port** — the MiSTer's virtual serial device, `/dev/ttyS0` on the
-   board. Reach it by SSHing into the MiSTer, or with a USB cable from your PC
-   to the MiSTer's console port.
-2. **User IO Port** — hardware 3.3 V TTL serial on the USER connector (§6.3),
-   for a real serial cable or USB-serial adapter.
+| Port | Where it goes | Receive buffer |
+|---|---|---|
+| **HPS port** | to the MiSTer's own Linux, as the device `/dev/ttyS1`. No cable needed | 15 characters; Linux buffers the rest |
+| **User port** | to 3.3 V TTL pins on the USER connector (§6.3), for a serial cable or USB-serial adapter | 4,095 characters |
+
+To the Z80 each is a 6850 ACIA: status and control at an even I/O port, data at the next
+one. The OSD item **Serial at $82** decides which is which:
+
+| Serial at $82 | `$82`/`$83` | `$84`/`$85` |
+|---|---|---|
+| **HPS Port** | HPS port | User port |
+| **User Port** | User port | HPS port |
+
+Software that knows only one serial port uses `$82`, so this item puts its console where you
+want it, and the software needs no change. The one at `$82` is also the serial port of
+the SSP monitor (§12). You can change the item at any time, also while a program runs. With the video
+terminal at `$80`, the machine has three ACIAs.
 
 Connection settings: **115200 baud, 8 data bits, no parity, 1 stop bit** by
-default (the OSD selects 115200/38400/19200/9600/4800/2400, with optional
-RTS/CTS flow control).
+default. The OSD's **Baud Rate** (115200/38400/19200/9600/4800/2400) and **Flow Control** apply to
+both ports.
 
-From a PC (Linux example):
+**Connecting to the HPS port.** Log in to the MiSTer over SSH, or with a USB cable from your
+PC to its console port, and run:
+
+```bash
+screen /dev/ttyS1 115200,crtscts
+```
+
+`crtscts` matters: it makes Linux wait when the MrZ80 has no room for more. Without it,
+text that arrives faster than the program reads it is lost after some 15 characters. Setting it with
+`stty` beforehand does not help, because `screen` sets up the port anew. Other terminal programs call it
+hardware or RTS/CTS flow control (`tio -f hard`).
+
+**Connecting to the User port**, from a Linux PC:
 
 ```bash
 dmesg | grep tty          # find the new serial device, often /dev/ttyUSB0
-screen /dev/ttyUSB0 115200
-# with hardware flow control on the USER port:
-stty -F /dev/ttyUSB0 crtscts
 ```
-
-From the MiSTer itself (over SSH):
 
 ```bash
-screen /dev/ttyS0 115200
+screen /dev/ttyUSB0 115200
 ```
+
+With the RTS and CTS wires connected, and **Flow Control** set to RTS/CTS, write
+`115200,crtscts` here as well.
 
 Windows: PuTTY → Serial, 115200, 8N1. macOS: the device appears under
 `/dev/tty.*`.
 
 Details worth knowing:
 
-- The receiver has a buffer of 4,095 characters. Text pasted into a program that
-  is slower than the line waits there; without flow control, what does not fit is
+- **Flow Control: None** ignores CTS on both ports and leaves the User port's RTS and CTS pins
+  unused. The HPS port still tells Linux when to wait, whatever this item says. **RTS/CTS**
+  switches on the rest. If nothing drives the User port's CTS pin then, that
+  port does not send, and RomWBW does not find it. The HPS port sends even if no
+  program in Linux has it open; those characters are lost.
+- Text pasted into a program that is slower than the line waits in the receive buffer. On the
+  User port without flow control, what does not fit is
   lost, so paste long text in pieces of up to about 4,000 characters. With flow
   control enabled, RTS stops the sender when the buffer is 1/8 full.
-- **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem.
-  Without flow control, the sender must wait while `RZ` writes to the disk. On a
+- **`^]` and flow control.** If a program has stopped reading and a few characters are already
+  waiting, Linux holds back whatever you type next on the HPS port, `^]` included. **Enter SSP Monitor** in the OSD always
+  works.
+- **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem, through
+  the console or another port: `RZ -2` uses unit 2, the serial port at `$84`.
+  On the User port without flow control, the sender must wait while `RZ` writes to the disk. On a
   Linux PC, `sz -l 1024 FILE` does that: it waits for an answer after every 1,024
   bytes. `SZ` on the MrZ80 needs no such option.
 - A **master reset** of the ACIA (a 6850-style control write) discards
@@ -548,13 +575,18 @@ environment, and a bundled CamelFORTH (§9.3).
 
 - The MrZ80 image is `MRZ80_std.rom` (512 KB: HBIOS banks plus a 384 KB ROM
   disk). Pick it with **Boot Rom Image**, or start the `MrZ80` launcher (§3.2).
-- RomWBW on the MrZ80 drives the MMU, both consoles, the ROM and RAM disks,
+- RomWBW on the MrZ80 drives the MMU, all three consoles, the ROM and RAM disks,
   the mounted disk image and the SD socket, the clock, the front-panel LEDs,
   sound and the interval-timer tick. The port is well tested and reliable.
-- Under RomWBW both consoles are live at once: the serial port is unit 0, the
-  screen+keyboard unit 1, and a key pressed on either at the boot-loader prompt
-  takes that console. The boot banner reports what was found (`AY:
-  MODE=COLECO IO=0x50`, the two ACIAs, the interval timer, …).
+- Under RomWBW all consoles are live at once: the serial port at `$82` is unit 0, the
+  screen+keyboard unit 1 and the serial port at `$84` unit 2. A key pressed on one of them at the
+  boot-loader prompt takes that console.
+- The ports that are not the console are free for programs. RomWBW's `MODE` calls the units `COM0:`,
+  `COM1:` and `COM2:`. With the console on unit 0, CP/M 2.2 has unit 2 as `UR1:` and `UP1:`, so
+  `STAT PUN:=UP1:` and then `PIP PUN:=FILE.TXT` send a file there; CP/M 3
+  has `DEVICE AUX:=COM2`.
+- The boot banner reports what was found (`AY:
+  MODE=COLECO IO=0x50`, the three ACIAs, the interval timer, …).
 - CP/M applications are ordinary `.COM` files: populate a disk image on your
   PC (§8.1) and mount it, or transfer over serial at a modest baud (§6.2).
 
@@ -976,7 +1008,7 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14) |
-| `diags/termlink.bin` | connects the video terminal to the serial port, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
+| `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
 | `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |
@@ -1378,7 +1410,7 @@ The profiler stays loaded until a **Reset SSP**.
   general-purpose RAM are volatile (not battery-backed, and not preserved
   across FPGA reconfiguration). Deviations from the real part: no square-wave
   output, DST stored but inert, and **no RTC interrupt** — the Z80 `INT` line
-  belongs to the interval timer and the two ACIAs; software polls the RTC's
+  belongs to the interval timer and the three ACIAs; software polls the RTC's
   register C. RomWBW's stock DS12RTC driver handles all of this.
 - **Benchmark timers (ports `$C0`–`$CF`).** Four 32-bit snapshot channels over
   two free-running counters: channels 0/1 tick at 1 ms (wrap ~49.7 days),
@@ -1391,8 +1423,8 @@ The profiler stays loaded until a **Reset SSP**.
   monitor time things simultaneously. CamelFORTH exposes channels 0 and 2 as
   `MS@` / `US@`.
 - **Interval timer (ports `$D0`–`$D7`).** A programmable millisecond timer
-  (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80
-  `INT` pin (with the two ACIAs; use interrupt mode 1). `$D4` latches and
+  (1–65535 ms, periodic or one-shot) and one of the four sources of the Z80
+  `INT` pin (with the three ACIAs; use interrupt mode 1). `$D4` latches and
   reads a 32-bit count of elapsed ticks; `$D5`–`$D7` are reserved. RomWBW
   uses it as its 50 Hz system tick. While the SSP single-step sequencer is
   armed, `INT` is masked at the CPU (the timer keeps counting), so a tick
@@ -1493,8 +1525,8 @@ The shipped build has no analog video (§8.2); connect an HDMI display.
 
 **No response when typing on the serial console.**
 Check the OSD **Baud Rate** matches your terminal (default 115200 8N1), that
-**Serial Port** matches the cable you actually connected (Console Port vs User
-IO), and try toggling **Flow Control**. For the USER port, recheck the pinout
+**Serial at $82** names the port you actually connected (HPS Port or User Port), and
+try **Flow Control: None**. On the MiSTer's Linux the device is `/dev/ttyS1`. For the USER port, recheck the pinout
 (§6.3) — and remember the signals are 3.3 V.
 
 **The video terminal shows nothing but the OSD works.**
@@ -1510,6 +1542,10 @@ Mount = Yes**, or re-mount. For the physical socket: is a card inserted and
 seen? Run `diags/sdcardtest.bin` for the controller diagnostics, and check
 `HARDWARE.md`'s board-configuration table for your I/O board. A mounted image
 can be swapped at any time; an in-flight transfer aborts.
+
+**Pasted text loses characters.**
+On the HPS port, the terminal program must use hardware flow control: `screen /dev/ttyS1 115200,crtscts`. On the User port without
+flow control, paste at most about 4,000 characters at a time (§6.2).
 
 **Characters drop during a serial file transfer.**
 Known `DOWNLOAD.COM` limitation at high baud (§6.2): use 2400 or 9600, which

@@ -74,7 +74,7 @@ the check expects.
 
 ## Drivers and ports
 
-Everything is a stock RomWBW driver except the block device and the timer.
+Everything is a stock RomWBW driver except the block device, the timer and some changes to the ACIA driver.
 
 `mrz80sd.asm` uses RomWBW's standard device data block and its common disk routines. The
 block number in the data block has HBIOS's LBA flag in bit 31, which the driver masks before
@@ -85,8 +85,9 @@ reports (below 4: nothing).
 
 | Function | Ports | RomWBW driver and notes |
 |----------|-------|-------------------------|
-| Console 0, serial | `$82`/`$83` | Stock **ACIA** (6850) driver, unit 0, the boot console (`BOOTCON=0`). The `bufferedUART` follows the 6850 master-reset semantics the driver's detection relies on. The baud rate is set in the OSD, so `DEFSERCFG` is report-only. |
-| Console 1, screen and keyboard | `$80`/`$81` | Stock **ACIA** driver, unit 1 (the VGA terminal). `AUTOCON` lets a key pressed on either console at the loader prompt take the console. |
+| Console 0, serial | `$82`/`$83` | **ACIA** (6850) driver, unit 0, the boot console (`BOOTCON=0`). The `bufferedUART` follows the 6850 master-reset semantics the driver's detection relies on. The baud rate is set in the OSD, so `DEFSERCFG` is report-only. |
+| Console 1, screen and keyboard | `$80`/`$81` | ACIA driver, unit 1 (the video terminal). `AUTOCON` lets a key pressed on any console at the loader prompt take the console. |
+| Console 2, the other serial port | `$84`/`$85` | ACIA driver, unit 2. The OSD's **Serial at $82** exchanges the two serial ports; HBIOS does not notice. See "Three ACIAs" below. |
 | ROM and RAM disks | MMU | Stock **MD** driver. |
 | Disk, HPS image | `$90`–`$97` | **`mrz80sd.asm`** (`MRZ80SDENABLE`), unit 1 of that driver: the mounted image. 512-byte blocks moved with `INIR`/`OTIR`. |
 | Disk, SPI SD card | `$88`–`$8F` | `mrz80sd.asm`, unit 2 (`MRZ80SDCNT=2`). The driver asks both devices for their capacity with the same command (control `$02`) and uses at most 1 TB of a card. An FPGA build without that command leaves the card's size unknown; the driver then uses `MRZ80SD1BLKS` (default `$3B00000`, 62 million blocks, sized for a 32 GB card). **For such a build, set it no larger than the real card**: a read past the end of the card hangs the older controller until reset. Status bit 4 is "init busy" and stays set with no card; the driver times out and reports no media. |
@@ -101,7 +102,7 @@ HBIOS keeps time with a periodic interrupt that increments `HB_TICKS`, rolls
 into `HB_SECS`, and feeds SYSGET TIMER, the boot timeout and the drivers that
 check `SYSTIM`. On the MrZ80 that interrupt comes from the **IntervalTimer**
 (`Components/TIMER/IntervalTimer.vhd`; registers in `HARDWARE.md`). It shares the Z80
-`INT` pin with the two ACIAs' interrupt outputs (the three active-low requests
+`INT` pin with the three ACIAs' interrupt outputs (the four active-low requests
 are ANDed); each handler checks its own device, as described below.
 
 **Why a separate file.** Every RomWBW tick source (`sctim.asm`, `ctc.asm`,
@@ -162,14 +163,35 @@ CPU speed port `MRZ80SPIO` = `$D8` (`HARDWARE.md`, "CPU speed").
 
 `forth/romwbw/wbw_check.py` tests all this on the finished ROM.
 
+## Three ACIAs
+
+RomWBW's ACIA driver handles two chips. Ours handles up to four: `ACIACNT` is 1 to 4, with
+`ACIA2BASE`, `ACIA2CLK`, `ACIA2DIV`, `ACIA2CFG` and the same for `ACIA3`. `cfg_MASTER.asm` and
+`cfg_TEMPLATE.asm` have defaults for them; `cfg_MRZ80.asm` sets `ACIACNT` to 3. Each chip takes 20 bytes of
+data, plus 43 bytes for a handler and a ring buffer when receive is by interrupt.
+
+Nothing else in RomWBW had to change:
+
+- HBIOS has room for 32 character units and, in interrupt mode 1, for 8 interrupt handlers.
+- The boot loader, `MODE`, `RZ`, `SZ` and CamelForth's `API` take any unit number.
+- CP/M 2.2's CBIOS gives the console the name `TTY:` and the other units, in order, `UC1:`/`PTR:`/`PTP:`/`LPT:`,
+  `UR1:`/`UP1:`/`UL1:` and `UR2:`/`UP2:`. CP/M 3 calls the units `COM0` to `COM11`. `AUX:` is `COM1`
+  at first, the video terminal when the console is on the serial port.
+
+The new port is the last one, so that the units of the others stay what they were. On an FPGA core without
+it, port `$84` reads `$FF`: the driver does not find a chip there and goes on with two units.
+A port whose CTS is off is not found either (OSD **Flow Control** RTS/CTS, nothing connected to the user port).
+
+ROMs of other platforms are the same, byte for byte, as without this change.
+
 ## `ACIAINTS`: polled ACIA receive
 
 RomWBW's ACIA driver normally ties **interrupt-driven receive** to `INTMODE`: with
 `INTMODE=1` its interrupt handler moves each character into a ring buffer of 32
 characters. The **`ACIAINTS`** setting in `acia.asm` separates the two. It is TRUE by
-default and FALSE in `cfg_MRZ80.asm`: both ACIAs are polled, and a character stays in
-the hardware's receive buffer (4,095 characters for the serial port, 64 for the
-keyboard) until a program asks for it. The interrupt timer still interrupts, so the
+default and FALSE in `cfg_MRZ80.asm`: all ACIAs are polled, and a character stays in
+the hardware's receive buffer (4,095 characters for the user port, 15 for the HPS port, whose
+far end waits, and 64 for the keyboard) until a program asks for it. The interrupt timer still interrupts, so the
 HBIOS tick is not affected.
 
 Polling is the better choice here because an interrupt takes about 780 T-states and a

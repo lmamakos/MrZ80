@@ -20,7 +20,7 @@ needs.
 | Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. |
 | Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
-| Serial port | `$82-$83` | Console serial. The baud rate is set in the on-screen menu. |
+| Serial ports | `$82-$83`, `$84-$85` | Two: one to the MiSTer's Linux, one on the USER connector. The on-screen menu sets the baud rate and which one is at `$82`, the usual console address. |
 | Real-time clock | `$70-$71` | Clock and calendar; the time of day comes from the MiSTer board. |
 | Timers | `$C0-$CF`, `$D0-$D7` | Free-running counters at 1 ms and 1 µs, plus the programmable interrupt timer RomWBW uses as its system tick. |
 | Front panel | `$A0-$A7`, `$F8-$FF` | LED panel: color and layout RAM for a strip of addressable LEDs, with CPU state captured live; the switches of the panel board (toggles readable at `$FC-$FF`, encoder at `$FB`, levers run by the SSP's panel engine) -- not connected until the board exists. Writes to `$F8-$FF` set eight output latches that the LEDs can show. |
@@ -51,7 +51,8 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$60`, `$68` | PSG 2 data / select | the second chip, so dual-PSG players work |
 | `$70`, `$71` | real-time clock index / data | |
 | `$80`, `$81` | screen and keyboard: status-control / data | |
-| `$82`, `$83` | serial port: status-control / data | |
+| `$82`, `$83` | serial port: status-control / data | the usual console |
+| `$84`, `$85` | the other serial port: status-control / data | *Serial at $82* in the menu exchanges the two |
 | `$88`–`$8F` | SD card | raw card access |
 | `$90`–`$97` | disk image drive | mounted images |
 | `$A0`–`$A7` | front panel | |

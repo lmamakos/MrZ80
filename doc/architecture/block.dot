@@ -70,7 +70,7 @@ digraph MrZ80 {
              fontname = "Helvetica-Bold", fontsize = 14];
 
         // blocks on the near side of the bus
-        sio [label = "Serial port\nbaud set in the menu\n$82-$83", fillcolor = "#fdecd8",
+        sio [label = "Two serial ports\nLinux, USER connector\n$82-$83, $84-$85", fillcolor = "#fdecd8",
              width = 2.5, height = 0.9];
         rtc [label = "Real-time clock\ntime from the board\n$70-$71", fillcolor = "#eceff1",
              width = 2.5, height = 0.9];

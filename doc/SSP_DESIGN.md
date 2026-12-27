@@ -3593,3 +3593,14 @@ map. The kernel takes its five registers from a generated `ssp-regs.inc`. Kernel
 
 *Profiler.* It compiles to wherever definitions go, RAM by default (49 KB with its tables), or ROM after a typed `compiletoflash`. Left with it loaded: 42 KB of ROM and 42 KB of RAM.
 It still refuses a second copy, which would not fit; a Reset SSP now is enough to be rid of the first.
+
+### R60 (2026-12-27) — The serial console is the port at $82
+
+*Owner:* both serial ports always present, each with an ACIA; the OSD exchanges their chip selects (`HISTORY.md`, "Two serial ports, three ACIAs").
+
+*D-40 still holds,* with a new wording: the SSP's serial console and the `^]` escape are on the port that the OSD puts at `$82`. `ssp_top` still sits behind the routing, which is now
+`rtl/serial_route.v`, and sees one line. The port at `$84` never reaches the SSP.
+
+*New output `ssp_top.ser_own`* (`ssp_active & mon_rx_ser`): while the monitor reads the line, the port's RTS stays on. The Z80's ACIA goes on receiving
+beside the monitor or stands full, and with the HPS port's 16 characters its RTS would soon stop the operator's keys. Until the monitor is entered, RTS is the Z80's: a `^]` typed after more
+than eight unread characters waits in Linux. The OSD entry does not depend on the line.

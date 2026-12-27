@@ -5739,3 +5739,32 @@ now also fills and empties the UART's buffer at the size the machine has (`sim/t
 
 FPGA: all timing checks met with placement seed 5, worst setup slack 0.497 ns; 479 of 553 memory
 blocks, 3 more than before. Not yet run on the board.
+
+## Two serial ports, three ACIAs (2026-12-27)
+
+The HPS port (the MiSTer's Linux) and the user port used to share one ACIA at `$82`, and the OSD chose
+the pins. Now each has an ACIA of its own, always present. The OSD item (**Serial Port**, now **Serial at $82**, same status bit and
+meaning, so saved settings stay right) exchanges the chip selects `$82` and `$84`. RomWBW has the new one as unit 2.
+
+- **Buffers stay with the pins.** The user port keeps 4,096 characters, because RTS/CTS is not available in the
+  owner's setup. The HPS port has 16, owner's choice: Linux buffers and obeys RTS.
+- **RTS to Linux is always driven.** Until now it was held off with **Flow Control** at None, so `crtscts` would have stopped
+  the port for good. `screen` clears `crtscts` when it opens a port, whatever `stty` set before; `screen /dev/ttyS1 115200,crtscts` keeps it. In a buffer below 64, RTS goes off at half full, not 1/8: at two characters, a little typing ahead would have stopped the sender.
+- **RTS stays on while the monitor reads the line.** Otherwise three characters typed at a hung program would have kept the operator
+  from typing at the monitor.
+- **CTS from Linux** counts only while a program has the device open (DTR), so that a port without a listener does not
+  block the program, nor hide the ACIA from RomWBW's detection.
+- **`rtl/serial_route.v`** has the routing that was spread over `MrZ80.sv`, so that it can be tested.
+- **Both ports have the same baud rate.** A second OSD item and divider would change that.
+- RomWBW fork: `acia.asm` takes `ACIACNT` 1 to 4. Nothing else had a limit in the way (`doc/ROMWBW_PORT.md`, "Three ACIAs").
+- The documents named `/dev/ttyS0` as the device in Linux. MiSTer's documents say `/dev/ttyS1`; corrected, to be confirmed on the board.
+
+Tests: `make -C sim serial-ports` (a Z-80 program serves both ports by interrupt while the swap changes; CTS, RTS and
+the 15 characters of the small buffer; every combination of the routing's inputs; four deliberate errors in the core are all
+found), `make -C sim terminal` (both buffer sizes), `forth/romwbw/wbw_check.py` (three units, each as the console, output and input through HBIOS, a core with two). In
+the emulator, CP/M 2.2 sends a file to `UP1:` and CP/M 3 takes `DEVICE AUX:=COM2`. The ROMs of RCZ80, RC2014, MECB and EZZ80 are the same, byte for
+byte, with and without the change, and so is one of our own with two chips and interrupts; one with four chips and interrupts boots
+and takes input.
+
+FPGA: 24,846 ALMs (59 %) and 512 of 553 memory blocks; before, 24,781 and 511. Timing is met: worst setup slack 0.515 ns, hold 0.058 ns.
+Not yet run on the board: `doc/HARDWARE_CHECKS.md`.

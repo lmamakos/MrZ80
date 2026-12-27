@@ -1,6 +1,7 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-27** (**96 KB of RAM for the SSP** (R59), registers only by name, the profiler in RAM; new core build with the current
+Updated: **2026-12-27** (a second serial port at `$84`: the SSP's serial console is the port at `$82`, and its RTS stays on while
+the monitor reads it, `ssp_top.ser_own`; `HISTORY.md`, "Two serial ports") · **2026-12-27** (**96 KB of RAM for the SSP** (R59), registers only by name, the profiler in RAM; new core build with the current
 monitor built in; needs the new `.mrz` and core together — §4.11) · **2026-12-27** (**the monitor works beside a running Z80** (R58): entry on the video terminal without a park,
 `RUN`/`STOP`, breakpoint hooks served by a background task at every prompt, the profiler as a background task with
 a view opened on demand; user manual `doc/SSP_MANUAL.md`; simulation only, firmware only, no core change — §4.10) · **2026-12-27** (a Z80 profiler as a loadable Forth source, `ssp/fw/apps/profile.fs`: a
@@ -791,7 +792,7 @@ Firmware only: `monitor.fs`, `terminal.s` (`key-wait`), `loader-port.fs`, `perf-
 **Tests:** `make -C sim ssp-live` (entry, hooks at the prompts, break, escape, serial, an error in a hook, loading, and the examples of the
 manual), `make -C sim ssp-profile`, smoke Parts A-T, `vdu`.
 
-**Hardware checks to do**
+**Hardware checks to do** (as a list to work through: `doc/HARDWARE_CHECKS.md`)
 1. New `.mrz`; program on serial, **SSP Console** = Video, **Enter SSP Monitor**: the program must not stop. `E`, `U`, `R`, `T` beside it; `STOP`, `S`, `RUN`, `G`.
 2. Load `profile.fs` while a program prints on the serial port; `profile`, `Q`, `mon`, `G`, enter again, `prof-view`.
 3. A hook (`tally`) while at the `F` prompt; `BP-PROF-START`/`-STOP` around a routine.
