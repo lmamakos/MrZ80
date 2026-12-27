@@ -287,22 +287,42 @@ def t_readonly(tmp):
     return f.bad, f.log
 
 
-def t_video(tmp):
-    """The video terminal, chosen by typing at it in the boot loader."""
-    f = Forth.__new__(Forth)
-    f.w, f.bad, f.log = wbwsim.Wbw(ROM), [], []
-    f.w.boot()
-    f.w.con = f.w.video
-    # Two spaces on the other console make it the boot loader's console
-    f.w.con.typed.extend(b'  ')
-    f.w.settle()
-    f.start = f.send('f')
-    f.started()
-    n = len(f.w.serial.out)
-    f.expect('1 2 + .', '3')
-    if len(f.w.serial.out) != n:
-        f.bad.append('video: output on the serial port too')
-    return f.bad, f.log
+def t_consoles(tmp):
+    """The three consoles as HBIOS units; the video terminal and the second serial
+    port chosen by typing at them in the boot loader; a core without the latter."""
+    bad, log = [], []
+    unit = re.compile(r'ACIA(\d): IO=0x(\w\w) ACIA MODE=9600,8,N,1')
+    for ports in (3, 2):
+        w = wbwsim.Wbw(ROM, ports=ports)
+        w.boot()
+        found = unit.findall(w.text())
+        if found != [('0', '82'), ('1', '80'), ('2', '84')][:ports]:
+            bad.append('%d ports: HBIOS found %r' % (ports, found))
+    for name in ('video', 'serial2'):
+        f = Forth.__new__(Forth)
+        f.w, f.bad, f.log = wbwsim.Wbw(ROM), [], []
+        f.w.boot()
+        f.w.con = getattr(f.w, name)
+        # Two spaces on another console make it the boot loader's console
+        f.w.con.typed.extend(b'  ')
+        f.w.settle()
+        f.start = f.send('f')
+        f.started()
+        others = [a for a in f.w.acia if a is not f.w.con]
+        n = [len(a.out) for a in others]
+        f.expect('1 2 + .', '3')
+        if [len(a.out) for a in others] != n:
+            f.bad.append(name + ': output on another console too')
+        # The other serial port through HBIOS: unit 2, or 0 if that is the console
+        u, port = (2, f.w.serial2) if name == 'video' else (0, f.w.serial)
+        f.expect('0 65 %d 8 API 2DROP 2DROP' % (0x100 + u), '')    # BF_CIOOUT
+        if port.out[-1:] != b'A':
+            f.bad.append('unit %d: sent %r' % (u, bytes(port.out[-9:])))
+        port.typed.extend(b'Z')
+        f.expect('0 0 %d 8 API DROP DROP . DROP' % u, '90')        # BF_CIOIN
+        bad += f.bad
+        log += f.log
+    return bad, log
 
 
 def t_library(tmp):
@@ -377,7 +397,7 @@ def t_storage(tmp):
     return f.bad, f.log
 
 
-TESTS = [t_image, t_words, t_packages, t_speed, t_units, t_readonly, t_video, t_library, t_storage]
+TESTS = [t_image, t_words, t_packages, t_speed, t_units, t_readonly, t_consoles, t_library, t_storage]
 
 
 def run(test):

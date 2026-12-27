@@ -7,8 +7,8 @@ Modelled, besides what z80sim.py provides (disk devices, benchmark timers):
             ROM image at 0 and RAM above it (more than ROMSIZE + RAMSIZE is
             not there), and the RAM disk at physical 07800000h
   B8h..BCh  MMU direct access
-  80h..83h  both consoles as 6850 ACIAs, with master reset and receive
-            interrupts
+  80h..85h  the three consoles (video terminal, serial port, second serial port)
+            as 6850 ACIAs, with master reset and receive interrupts
   D0h..D3h  the interval timer, whose interrupt is the HBIOS tick
   70h/71h   the clock/calendar, standing still
   D8h       the CPU speed (speed_port=False: a core without it); `speed` is
@@ -19,7 +19,7 @@ bounds.
 
 Command line:
   tools/wbwsim.py [--rom FILE] [--ram forth.ram] [--img F] [--sd F]
-                  [--console serial|video] [--speed 0|1|2] [-e LINE]...
+                  [--console serial|video|serial2] [--speed 0|1|2] [-e LINE]...
     boots to the boot loader's prompt; each -e sends LINE and waits until the
     machine is waiting for input again (as seen from its HBIOS calls).  Prints everything on the console.
   e.g.  tools/wbwsim.py -e f -e '1 2 + .'
@@ -77,7 +77,7 @@ class Acia:
 
 class Wbw:
     def __init__(self, rom=ROM, ram=None, img=None, sd=None, console='serial',
-                 img_ro=False, speed=0, speed_port=True):
+                 img_ro=False, speed=0, speed_port=True, ports=3):
         import z80
         self.m = z80.Z80Machine()
         self.phys = bytearray(PHYS)
@@ -88,8 +88,10 @@ class Wbw:
         self.page = [0, 1, 2, 3]
         self.m.set_memory_block(0, bytes(self.phys[:4 * PAGE]))
         self.ptr = 0
-        self.serial, self.video = Acia(), Acia()
-        self.con = self.video if console == 'video' else self.serial
+        # by port number; ports=2: a core without the second serial port
+        self.video, self.serial, self.serial2 = Acia(), Acia(), Acia()
+        self.acia = [self.video, self.serial, self.serial2][:ports]
+        self.con = getattr(self, console)
         self.tracker = TickTracker(self.m)
         self.periph = Peripherals(self.m, self.tracker)
         self.periph.set_osd(speed)
@@ -150,8 +152,8 @@ class Wbw:
             at = self._where(self.ptr)
             self.ptr = (self.ptr + 1) & 0xFFFFFFFF
             return at[0][at[1]] if at else 0xFF
-        if 0x80 <= p <= 0x83:
-            a = self.serial if p & 2 else self.video
+        if 0x80 <= p < 0x80 + 2 * len(self.acia):
+            a = self.acia[(p - 0x80) >> 1]
             if not p & 1:
                 return a.status()
             return a.rx.pop(0) if a.rx else 0
@@ -182,8 +184,8 @@ class Wbw:
         self.periph.p_ios[1] += 1
         if p == 0xD9:
             self.periph.perf_cmd(v)
-        elif 0x80 <= p <= 0x83:
-            a = self.serial if p & 2 else self.video
+        elif 0x80 <= p < 0x80 + 2 * len(self.acia):
+            a = self.acia[(p - 0x80) >> 1]
             if p & 1:
                 a.out.append(v)
                 self.idle = 0
@@ -237,13 +239,13 @@ class Wbw:
             self.m.step_over_breakpoint()
             self.tracker.abs_ticks += (self.m.frame_tick - t) % TICKS_PER_FRAME
             self.m.ticks_to_stop = SLICE
-        self.serial.arrive()
-        self.video.arrive()
+        for a in self.acia:
+            a.arrive()
         now = self.periph._ns()
         if self.trun and now >= self.tnext:
             self.tnext += max(1, self.interval) * MS
             self.expired = True
-        if ((self.expired and self.tie) or self.serial.irq() or self.video.irq()) \
+        if ((self.expired and self.tie) or any(a.irq() for a in self.acia)) \
                 and self.m.iff1:
             self.ints += 1
             self.m.on_handle_active_int()
@@ -305,7 +307,7 @@ def main():
     ap.add_argument('--ram', help='file for the RAM disk (forth.ram)')
     ap.add_argument('--img')
     ap.add_argument('--sd')
-    ap.add_argument('--console', choices=('serial', 'video'), default='serial')
+    ap.add_argument('--console', choices=('serial', 'video', 'serial2'), default='serial')
     ap.add_argument('--speed', type=int, choices=(0, 1, 2), default=0,
                     help="the OSD's CPU Speed: 10, 16.7, 25 MHz")
     ap.add_argument('-e', action='append', default=[], metavar='LINE')

@@ -16,14 +16,18 @@ for f in sim/sim_compat_pkg.vhd sim/bufferedUART_sim.vhd "$VT/vt_font_pkg.vhd" "
          "$VT/vt_keys.vhd" ssp/rtl/ssp_vdu.vhd sim/tb_terminal.vhd sim/tb_uart_depth.vhd; do
     ghdl -a "${GHDL_FLAGS[@]}" "$f"
 done
-# the serial port's receive buffer at the size the machine has
-DEPTH=$(sed -n 's/.*RX_BUFFER_SIZE[[:space:]]*: positive := \([0-9]*\).*/\1/p' MicrocomputerZ80CPM.vhd)
-ghdl -r "${GHDL_FLAGS[@]}" tb_uart_depth -gDEPTH="$DEPTH" --assert-level=failure --ieee-asserts=disable \
-    > "$WORKDIR/depth.log" 2>&1 &
-DEPTH_PID=$!
+# the serial ports' receive buffers at the sizes the machine has
+DEPTHS=$(sed -n 's/.*RX_BUFFER_SIZE2\{0,1\}[[:space:]]*: positive := \([0-9]*\).*/\1/p' MicrocomputerZ80CPM.vhd)
+[ "$(wc -w <<< "$DEPTHS")" = 2 ]
+for d in $DEPTHS; do
+    ghdl -r "${GHDL_FLAGS[@]}" tb_uart_depth -gDEPTH="$d" --assert-level=failure --ieee-asserts=disable \
+        > "$WORKDIR/depth$d.log" 2>&1 &
+done
 ghdl -r "${GHDL_FLAGS[@]}" tb_terminal --assert-level=failure --ieee-asserts=disable --stop-time=60ms \
     | tee "$WORKDIR/run.log"
 grep -q 'checks passed' "$WORKDIR/run.log"
-wait "$DEPTH_PID" || { cat "$WORKDIR/depth.log"; exit 1; }
-cat "$WORKDIR/depth.log"
-grep -q 'checks passed' "$WORKDIR/depth.log"
+wait
+for d in $DEPTHS; do
+    cat "$WORKDIR/depth$d.log"
+    grep -q 'checks passed' "$WORKDIR/depth$d.log"
+done

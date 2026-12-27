@@ -1,4 +1,4 @@
--- tb_uart_depth.vhd -- the serial port's receive buffer at the machine's depth
+-- tb_uart_depth.vhd -- a serial port's receive buffer at the machine's depth
 -- (bufferedUART, RX_BUFFER_SIZE = DEPTH).  Run by sim/run_terminal.sh
 --
 -- First a few characters, so that the main pass does not start at the beginning
@@ -16,6 +16,13 @@ end entity tb_uart_depth;
 
 architecture tb of tb_uart_depth is
     constant BITT : natural := 128;                     -- clocks per serial bit
+    -- RTS goes off above ON_MAX characters and on below OFF_MIN
+    function level(large, small : positive) return natural is
+    begin
+        if DEPTH >= 64 then return DEPTH / large; else return DEPTH / small; end if;
+    end function;
+    constant OFF_MIN : natural := level(16, 4);
+    constant ON_MAX  : natural := level(8, 2);
     signal clk    : std_logic := '0';
     signal done   : boolean := false;
     signal n_wr, n_rd, n_int, rxd, txd, n_rts : std_logic := '1';
@@ -32,7 +39,7 @@ begin
                   rxd => rxd, txd => txd, n_rts => n_rts, n_cts => '0', n_dcd => '0');
 
     process
-        constant LEAD : natural := DEPTH / 16;          -- characters in the first pass
+        constant LEAD : natural := OFF_MIN;             -- characters in the first pass
         variable got, on_at, n, kept : natural;
         variable d    : std_logic_vector(7 downto 0);   -- what was read
         variable sent : natural := 0;                   -- characters sent before this pass
@@ -59,8 +66,8 @@ begin
             for i in 1 to n loop
                 -- a character sequence whose period, 251, does not divide the depth
                 feed((sent + i) mod 251);
-                if i = DEPTH / 8 then assert n_rts = '0' report "RTS off too early" severity failure; end if;
-                if i = DEPTH / 8 + 1 then assert n_rts = '1' report "RTS on too long" severity failure; end if;
+                if i = ON_MAX then assert n_rts = '0' report "RTS off too early" severity failure; end if;
+                if i = ON_MAX + 1 then assert n_rts = '1' report "RTS on too long" severity failure; end if;
             end loop;
             got := 0; on_at := 0;
             loop
@@ -75,7 +82,7 @@ begin
                 if on_at = 0 and n_rts = '0' then on_at := kept - got; end if;
             end loop;
             assert got = kept report integer'image(got) & " characters kept" severity failure;
-            assert pass = 1 or on_at = DEPTH / 16 - 1 report "RTS on with " & integer'image(on_at) & " left" severity failure;
+            assert pass = 1 or on_at = OFF_MIN - 1 report "RTS on with " & integer'image(on_at) & " left" severity failure;
             assert n_int = '1' report "interrupt when empty" severity failure;
             sent := sent + n;
         end loop;

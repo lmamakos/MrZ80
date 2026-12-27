@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 serial-ports psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -213,6 +213,10 @@ perf-words:
 
 itimer-z80:
 	$(ROOT)/sim/run_itimer_z80.sh
+
+# Both serial ports ($82/$83, $84/$85), their exchange, and the pins' routing (~10 s)
+serial-ports:
+	$(ROOT)/sim/run_serial_ports.sh
 
 # PSG sound ($50/$51, $68/$60): MrZ80_PSG wrapper + vendored YM2149_PSG_system --
 # ports, readback, stereo sequencer, silence from reset, tone pitch/panning (Verilator, ~25 s)

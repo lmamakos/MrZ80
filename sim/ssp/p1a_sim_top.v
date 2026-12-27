@@ -112,6 +112,7 @@ module ssp_p1a_top #(
 
     // ---- DUT + guest -------------------------------------------------------
     wire        snac_rxd, snac_txd, guest_rxd, guest_txd;
+    wire        ser_own;
     wire        cpu_cen;
     wire        z_busrq_n, z_reset_n, z_wait_n, z_cen_gate, freeze_any;
     wire        z_busack_n, would_boundary, z_m1_n, z_halt_n;
@@ -506,7 +507,7 @@ module ssp_p1a_top #(
         .ph_req (ph_req), .ph_we (ph_we), .ph_addr (ph_addr), .ph_wdata (ph_wdata),
         .ph_done (ph_done), .ph_err (ph_err), .ph_rdata (ph_rdata),
         .rv_rst_n (rv_rst_n),
-        .snac_rxd (snac_rxd), .snac_txd (snac_txd),
+        .snac_rxd (snac_rxd), .snac_txd (snac_txd), .ser_own (ser_own),
         .z80_rxd (guest_rxd), .z80_txd (guest_txd),
         .ssp_irq (ssp_irq), .rv_alive (rv_alive),
         .mnt_active (mnt_active), .mnt_wr (mnt_wr), .mnt_addr (mnt_addr),

@@ -185,6 +185,8 @@ module ssp_top #(
     // ---- serial ----------------------------------------------------------
     input  wire        snac_rxd,     // SNAC io0 (pin level, async)
     output wire        snac_txd,     // SNAC io1
+    output wire        ser_own,      // the monitor reads the serial line: keep the
+                                     //   sender going whatever the Z80's ACIA holds
     output wire        z80_rxd,    // to Z80 ACIA RX wire
     input  wire        z80_txd,    // from Z80 ACIA TX wire
 
@@ -463,6 +465,7 @@ module ssp_top #(
     // relay and raw paths are mutually exclusive -- no byte duplication.
     assign snac_txd  = (console_own & conn_out_snac) ? mon_txd : z80_txd;
     wire mon_rx_ser = console_own & conn_in_snac;
+    assign ser_own = ssp_active & mon_rx_ser;
     assign z80_rxd = !ssp_active ? snac_rxd :
                      mon_rx_ser  ? 1'b1     :
                      !osd_esc_en ? snac_rxd :

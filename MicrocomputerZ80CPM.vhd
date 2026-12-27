@@ -20,7 +20,8 @@ use  IEEE.STD_LOGIC_UNSIGNED.all;
 
 entity MicrocomputerZ80CPM is
 	generic(
-		RX_BUFFER_SIZE	: positive := 4096  -- serial (ACIA $82/$83) RX buffer depth, see bufferedUART
+		RX_BUFFER_SIZE	: positive := 4096;	-- receive buffer of serial port 1, see bufferedUART
+		RX_BUFFER_SIZE2	: positive := 16	-- the same for serial port 2, whose far end buffers and obeys RTS
 	);
 	port(
 		N_RESET	   		: in std_logic;
@@ -30,14 +31,20 @@ entity MicrocomputerZ80CPM is
 		-- any time.
 		cpu_speed		: in std_logic_vector(1 downto 0) := "00";
 
+		-- Two serial ports, each with a 6850 ACIA of its own: serial_swap = '0'
+		-- puts port 1 at $82/$83 and port 2 at $84/$85, '1' the other way round.
+		-- It may change at any time.
+		serial_swap		: in std_logic := '0';
+
 		rxd1			: in std_logic;
 		txd1			: out std_logic;
 		rts1			: out std_logic;
-		cts1			: in std_logic;  -- Added CTS input
+		cts1			: in std_logic;
 
 		rxd2			: in std_logic;
 		txd2			: out std_logic;
 		rts2			: out std_logic;
+		cts2			: in std_logic := '0';
 		
 		-- Video terminal $80/$81 (Components/VT220).  vt_key: the outputs of
 		-- vt_keys: 16 valid, 15:13 kind, 12:5 code, 4 shift, 3 alt, 2 ctrl,
@@ -337,6 +344,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal bram_wren				: std_logic;
 	signal interface1DataOut		: std_logic_vector(7 downto 0);
 	signal interface2DataOut		: std_logic_vector(7 downto 0);
+	signal interface3DataOut		: std_logic_vector(7 downto 0);
 	signal sdCardDataOut			: std_logic_vector(7 downto 0);
 	signal fpSubsysDataOut			: std_logic_vector(7 downto 0);
 	signal timerDataOut				: std_logic_vector(7 downto 0);
@@ -352,7 +360,11 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_IORQ					: std_logic :='1';	
 
 	signal n_int1					: std_logic;
-	signal n_int2					: std_logic;
+	signal n_int2					: std_logic;	-- the ACIA at $82, whichever port that is
+	signal n_int3					: std_logic;	-- the ACIA at $84
+	signal n_int_ser1, n_int_ser2	: std_logic;	-- serial ports 1 and 2
+	signal serial_swap_q			: std_logic := '0';
+	signal n_ser82CS, n_ser84CS		: std_logic :='1';
 	
 	signal n_internalRam1CS			: std_logic :='1';
 	signal n_interface1CS			: std_logic :='1';
@@ -361,7 +373,8 @@ architecture struct of MicrocomputerZ80CPM is
 	signal term_rx_valid, term_rx_take	: std_logic;
 	signal term_rx_flush			: std_logic;
 	signal term_tx_data, term_rx_data	: std_logic_vector(7 downto 0);
-	signal n_interface2CS			: std_logic :='1';
+	signal n_interface2CS			: std_logic :='1';	-- serial port 1
+	signal n_interface3CS			: std_logic :='1';	-- serial port 2
 	signal n_sdCardCS				: std_logic :='1';
 	signal n_blockDevCS				: std_logic :='1';   -- hps_blockdev at $90-$97
 	signal blockDevDataOut			: std_logic_vector(7 downto 0);
@@ -779,9 +792,9 @@ hist_regs_in       <= cpuDbgRegisters(7 downto 0)     & cpuDbgRegisters(15 downt
 
 -- The bus-request input is driven by the SSP. INT comes from the
 -- IntervalTimer ($D0-$D7), the Terminal and the ACIA devices
--- (io1/io2); the Z80 runs in interrupt mode 1 and software polls
+-- (io1/io2/io3); the Z80 runs in interrupt mode 1 and software polls
 -- the sources at $38.
-n_INT   <= n_int_itimer and n_int1 and n_int2;
+n_INT   <= n_int_itimer and n_int1 and n_int2 and n_int3;
 
 -- R39 single-step interrupt mask (owner ruling): while the SSP step
 -- sequencer is armed (ssp_int_hold), INT is forced inactive for the T80.
@@ -976,6 +989,21 @@ port map (
 	title => vt_title_on
 );
 
+-- Serial ports.  serial_swap exchanges their chip selects, never during an access.
+process (clk)
+begin
+	if rising_edge(clk) then
+		if n_ioWR = '1' and n_ioRD = '1' then
+			serial_swap_q <= serial_swap;
+		end if;
+	end if;
+end process;
+
+n_interface2CS <= n_ser82CS when serial_swap_q = '0' else n_ser84CS;
+n_interface3CS <= n_ser84CS when serial_swap_q = '0' else n_ser82CS;
+n_int2 <= n_int_ser1 when serial_swap_q = '0' else n_int_ser2;
+n_int3 <= n_int_ser2 when serial_swap_q = '0' else n_int_ser1;
+
 io2 : entity work.bufferedUART
 generic map(
 	RX_BUFFER_SIZE => RX_BUFFER_SIZE
@@ -984,7 +1012,7 @@ port map(
 	clk => clk,
 	n_wr => n_interface2CS or n_ioWR,
 	n_rd => n_interface2CS or n_ioRD,
-	n_int => n_int2,
+	n_int => n_int_ser1,
 	regSel => cpuAddress(0),
 	dataIn => cpuDataOut,
 	dataOut => interface2DataOut,
@@ -992,9 +1020,30 @@ port map(
 	txClock => serialClock,
 	rxd => rxd1,
 	txd => txd1,
-	n_cts => cts1,  -- Connect CTS signal
+	n_cts => cts1,
 	n_dcd => '0',
 	n_rts => rts1
+);
+
+io3 : entity work.bufferedUART
+generic map(
+	RX_BUFFER_SIZE => RX_BUFFER_SIZE2
+)
+port map(
+	clk => clk,
+	n_wr => n_interface3CS or n_ioWR,
+	n_rd => n_interface3CS or n_ioRD,
+	n_int => n_int_ser2,
+	regSel => cpuAddress(0),
+	dataIn => cpuDataOut,
+	dataOut => interface3DataOut,
+	rxClock => serialClock,
+	txClock => serialClock,
+	rxd => rxd2,
+	txd => txd2,
+	n_cts => cts2,
+	n_dcd => '0',
+	n_rts => rts2
 );
 
     sd1 : entity work.sd_controller
@@ -1575,7 +1624,8 @@ dz_mem_wr <= not n_memWR;
 -- loaded by the HPS (OSD "Boot Rom Image"). Port $38 (the old ROM-disable
 -- trigger) is now unmapped.
 n_interface1CS <= '0' when cpuAddress(7 downto 1) = "1000000" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $80-$81
-n_interface2CS <= '0' when cpuAddress(7 downto 1) = "1000001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $82-$83
+n_ser82CS <= '0' when cpuAddress(7 downto 1) = "1000001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $82-$83 (serial port 1 or 2, see serial_swap)
+n_ser84CS <= '0' when cpuAddress(7 downto 1) = "1000010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $84-$85 (the other one)
 n_sdCardCS <= '0' when cpuAddress(7 downto 3) = "10001" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $88-$8F
 n_blockDevCS <= '0' when cpuAddress(7 downto 3) = "10010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $90-$97 (HPS image block device)
 -- $F8-$FF: writes go to the output latches, reads return the front-panel sense
@@ -1632,6 +1682,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
     --   * Anything else (unclaimed I/O port): x"FF", the pulled-up bus.
     cpuDataIn <= interface1DataOut   when (n_interface1CS = '0') else
                  interface2DataOut   when (n_interface2CS = '0') else
+                 interface3DataOut   when (n_interface3CS = '0') else
                  sdCardDataOut       when (n_sdCardCS = '0') else
                  blockDevDataOut     when (n_blockDevCS = '0') else
                  fpSenseDataOut      when (n_fpSenseCS = '0') else

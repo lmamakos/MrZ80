@@ -433,12 +433,12 @@ parameter CONF_STR = {
 	"P1OO,SSP Console,Serial,Video;",                // status[24]: where "Enter SSP Monitor" puts the monitor console
 	"P1-;",
 	"P1OK,SSP Enable,Off,On;",                       // status[20]: SSP (System Support Processor) enable (osd_ok); Off = indistinguishable from absent
-	"P1OM,Serial Escape,Off,On;",                    // status[22]: escape byte on the selected serial port enters the SSP monitor
+	"P1OM,Serial Escape,Off,On;",                    // status[22]: escape byte on the serial port at $82 enters the SSP monitor
 	"P1OU,SSP Autoload,Off,On;",                     // status[30]: the SSP monitor loads block 0 of each new source file
 	"P1-;",
 	"P1TN,Reset SSP;",                               // status[23]: pulse -> ~1 ms RV core reset (host hatch)
 
-	"P2OC,Serial Port,Console,User Port;",           // status[12]
+	"P2OC,Serial at $82,HPS Port,User Port;",        // status[12]: which serial port answers at $82/$83; the other one is at $84/$85
 	"P2O9B,Baud Rate,115200,38400,19200,9600,4800,2400;", // status[11:9]
 	"P2OE,Flow Control,None,RTS/CTS;",               // status[14]
 	"P2OR,ESP Link,Off,Loopback Test;",              // status[27]: MuxLink on USER_IO[2]/[3] (doc/MUXLINK_DESIGN.md); byte echo for the electrical test
@@ -800,8 +800,10 @@ assign LED_USER  = sd_act | bd_activity | (link_err_led != 0);
 // sd_controller activity). LED_DISK[1]=1 -> LED follows bit 0 only.
 assign LED_DISK  = {1'b1, (~driveLED) | bd_activity};
 
-// Serial port selection
-wire serial_port_select = status[12];    // 0 = Console Port (UART), 1 = User IO Port
+// Two serial ports, both always present: the HPS port (UART_*, the MiSTer's Linux) and
+// the user port (USER_IO).  This says which of them the Z80 sees at $82/$83; the other
+// one is at $84/$85.  The SSP monitor uses the one at $82 as well.
+wire user_at_82 = status[12];            // 0 = HPS port, 1 = user port
 
 // Flow control enable
 wire flow_control_enable = status[14];    // 0 = No flow control, 1 = RTS/CTS enabled
@@ -814,11 +816,16 @@ wire link_rxd = USER_IN[3];
 wire link_txd;
 wire link_err;
 
-// Serial interface routing 
-wire serial_rx = serial_port_select ? user_rx : UART_RXD;
-wire serial_tx;      // selected-port TX pin: from ssp_top (monitor or Z80 passthrough)
-wire z80_rx;       // Z80 ACIA RX wire (from ssp_top)
-wire z80_tx;       // Z80 ACIA TX wire
+// Serial interface routing (rtl/serial_route.v, below): ssp_top sits between the
+// port at $82 and its ACIA
+wire serial_rx;      // RX of the port at $82, to ssp_top
+wire serial_tx;      // TX of the port at $82: from ssp_top (monitor or Z80 passthrough)
+wire z80_rx;         // RX of the ACIA at $82 (from ssp_top)
+wire z80_tx;         // TX of the ACIA at $82
+wire ser_own;        // the monitor reads the port at $82
+wire user_acia_rx, user_acia_tx, user_acia_rts, user_acia_cts;   // the two ACIAs, each
+wire hps_acia_rx, hps_acia_tx, hps_acia_rts, hps_acia_cts;       // fixed to its port
+wire user_txd, user_rts_n;
 wire fpLED_serial;   // Front-panel WS2812 line, routed to USER_OUT[6]
 
 localparam INIT_TIMEOUT = 24'd50000; // 1ms at 50MHz clock
@@ -840,17 +847,35 @@ always @(posedge clk_sys) begin
     end
 end
 
-// CTS handling - active low when flow control enabled
-wire serial_cts = flow_control_enable ? 
-                (init_complete ? (serial_port_select ? (esp_link ? 1'b0 : user_cts) : UART_CTS) : 1'b0) :
-                1'b0;
-
-// Serial interface output routing
-wire serial_rts;  // RTS signal from CPUs
-
-// Serial port output routing
-assign UART_TXD = serial_port_select ? 1'b1 : serial_tx;
-assign UART_RTS = (serial_port_select || !flow_control_enable) ? 1'b1 : serial_rts;
+serial_route serial_route
+(
+    .user_at_82      (user_at_82),
+    .flow            (flow_control_enable),
+    .cts_enable      (init_complete),
+    .esp_link        (esp_link),
+    .user_rxd        (user_rx),
+    .user_txd        (user_txd),
+    .user_rts_n      (user_rts_n),
+    .user_cts_n      (user_cts),
+    .hps_rxd         (UART_RXD),
+    .hps_txd         (UART_TXD),
+    .hps_rts_n       (UART_RTS),
+    .hps_cts_n       (UART_CTS),
+    .hps_dsr_n       (UART_DSR),       // Linux's DTR
+    .user_acia_rxd   (user_acia_rx),
+    .user_acia_txd   (user_acia_tx),
+    .user_acia_rts_n (user_acia_rts),
+    .user_acia_cts_n (user_acia_cts),
+    .hps_acia_rxd    (hps_acia_rx),
+    .hps_acia_txd    (hps_acia_tx),
+    .hps_acia_rts_n  (hps_acia_rts),
+    .hps_acia_cts_n  (hps_acia_cts),
+    .mon_rxd         (serial_rx),
+    .mon_txd         (serial_tx),
+    .z80_rxd         (z80_rx),
+    .z80_txd         (z80_tx),
+    .ser_own         (ser_own)
+);
 
 
 // USER_IO port control - single assignment for all outputs.
@@ -895,11 +920,10 @@ assign USER_OUT = {
     fpLED_serial,                                                      // [6] front-panel WS2812 data
     FP_LIVE ? fp_sclk : clk_500k_q,                                    // [5] panel shift clock / 500 kHz (open-drain: 0=low, 1=pull-up high)
     1'b1,                                                              // [4] unused (released)
-    esp_link ? 1'b1 : (serial_port_select && flow_control_enable),     // [3] CTS input enable / released for MuxLink receive
-    esp_link ? link_txd :
-    (serial_port_select && flow_control_enable) ? serial_rts : 1'b1,   // [2] RTS output / MuxLink transmit (open-drain, far end pulls up)
-    serial_port_select ? serial_tx : 1'b1,                             // [1] TX output
-    serial_port_select                                                 // [0] RX input enable
+    1'b1,                                                              // [3] CTS input / MuxLink receive (released)
+    esp_link ? link_txd : user_rts_n | ~flow_control_enable,           // [2] RTS output / MuxLink transmit (open-drain, far end pulls up)
+    user_txd,                                                          // [1] TX output
+    1'b1                                                               // [0] RX input (released)
 };
 
 // MuxLink phase 1: echo received bytes for the electrical loopback test
@@ -1352,10 +1376,16 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
 	.sdSCLK		(sdclk),
 	.sdCD		(SD_CD),
     .driveLED(driveLED),
-    .rxd1(z80_rx),
-    .txd1(z80_tx),
-    .rts1(serial_rts),
-    .cts1(serial_cts),
+    // serial port 1 is the user port, 2 the HPS port
+    .serial_swap(~user_at_82),
+    .rxd1(user_acia_rx),
+    .txd1(user_acia_tx),
+    .rts1(user_acia_rts),
+    .cts1(user_acia_cts),
+    .rxd2(hps_acia_rx),
+    .txd2(hps_acia_tx),
+    .rts2(hps_acia_rts),
+    .cts2(hps_acia_cts),
     .fpLED_serial(fpLED_serial),
     .fp_dl_active(fp_dl_active),
     .fp_dl_we(fp_dl_we),
@@ -1460,12 +1490,12 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
 
 //////////////  SSP (System Support Processor)  ////////////////
 //
-// D-40: the SSP console follows the OSD serial-port selection, so ssp_top sits
-// AFTER the port-select mux: snac_rxd is the selected port's RX pin, snac_txd
-// is the selected port's TX (monitor output, or the Z80's TX passed through),
-// and the Z80 ACIA hangs off z80_rxd/z80_txd. With "SSP Enable" Off
+// The SSP's serial console is the port at $82, so ssp_top sits
+// AFTER the port-select mux: snac_rxd is that port's RX pin, snac_txd
+// is its TX (monitor output, or the Z80's TX passed through),
+// and the ACIA at $82 hangs off z80_rxd/z80_txd. With "SSP Enable" Off
 // (status[20]=0) ssp_top is a bit-transparent wire in both directions (P-B,
-// R-43). RTS/CTS flow control stays Z80-only (the SSP UART has none, R4).
+// R-43). The SSP UART has no flow control of its own; ser_own keeps RTS on for it.
 // "Reset SSP" (status[23], a trigger item): stretch the pulse to ~1.3 ms so the
 // RV core sees a clean reset whatever the OSD pulse width.
 // rst_n = ~reset_sys: the SSP resets with the Z-80's reset sources but NOT
@@ -1619,6 +1649,7 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
 
     .snac_rxd       (serial_rx),
     .snac_txd       (serial_tx),
+    .ser_own        (ser_own),
     .z80_rxd      (z80_rx),
     .z80_txd      (z80_tx),
 

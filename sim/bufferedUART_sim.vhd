@@ -87,14 +87,21 @@ signal rxTick, txTick       : std_logic;
 
 signal rxd_s, n_cts_s : std_logic_vector(1 downto 0) := "11"; -- synchronisers
 
--- RTS hysteresis thresholds, scaled with the buffer depth; for the
--- default 64-byte buffer these are the original 4 and 8.  RX_BUFFER_SIZE
+-- RTS hysteresis thresholds, scaled with the buffer depth: 1/16 and 1/8 of it,
+-- for the default 64-byte buffer the original 4 and 8.  In a smaller buffer,
+-- meant for a sender that stops within a character or two, 1/4 and 1/2: a few
+-- characters typed ahead must not stop the sender.  RX_BUFFER_SIZE
 -- must be at least 16 so both stay nonzero and RTS_RELEASE < RTS_ASSERT
 -- (guarded by the assertion at the start of the architecture body, which
 -- is enforced in simulation only - see the note there).
 -- Any size >= 16 works; the pointers wrap by compare, not by masking.
-constant RTS_RELEASE : integer := RX_BUFFER_SIZE / 16;
-constant RTS_ASSERT  : integer := RX_BUFFER_SIZE / 8;
+function rts_level(large, small : positive) return integer is
+begin
+    if RX_BUFFER_SIZE >= 64 then return RX_BUFFER_SIZE / large; end if;
+    return RX_BUFFER_SIZE / small;
+end function;
+constant RTS_RELEASE : integer := rts_level(16, 4);
+constant RTS_ASSERT  : integer := rts_level(8, 2);
 
 type rxBuffArray is array (0 to RX_BUFFER_SIZE-1) of std_logic_vector(7 downto 0); -- RX_BUFFER_SIZE byte receive buffer
 signal rxBuffer : rxBuffArray;
@@ -124,8 +131,8 @@ begin
     -- SIMULATION-ONLY GUARD: Quartus 17.0 ignores VHDL assertion statements
     -- during synthesis.  Confirmed on this core - a compile carrying this
     -- assertion reported nothing about it in MrZ80.map.rpt or the message DB.
-    -- An RX_BUFFER_SIZE below 16 would therefore build silently, with
-    -- RTS_RELEASE = 0 so n_rts is never released.  The GHDL lanes enforce it:
+    -- An RX_BUFFER_SIZE below 16 would therefore build silently, with little
+    -- or no room after RTS is raised.  The GHDL lanes enforce it:
     -- e.g. `make -C sim terminal`.  See HARDWARE.md, "ACIA UART".
     assert RX_BUFFER_SIZE >= 16
         report "bufferedUART: RX_BUFFER_SIZE must be at least 16"
@@ -159,8 +166,8 @@ begin
     -- RTS with hysteresis
     -- enable flow (n_rts low) if fewer than RTS_RELEASE characters in buffer
     -- stop flow (n_rts high) if more than RTS_ASSERT characters in buffer
-    -- The remaining space (RX_BUFFER_SIZE-1-RTS_ASSERT, about 7/8 of the
-    -- buffer) absorbs characters still in flight after RTS is raised.
+    -- The remaining space (RX_BUFFER_SIZE-1-RTS_ASSERT) absorbs characters
+    -- still in flight after RTS is raised.
     process (clk)
     begin
         if rising_edge(clk) then

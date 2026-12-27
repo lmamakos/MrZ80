@@ -119,7 +119,7 @@ module tb_panel;
         .ph_req (ph_req), .ph_we (ph_we), .ph_addr (ph_addr), .ph_wdata (ph_wdata),
         .ph_done (ph_done), .ph_err (ph_err), .ph_rdata (ph_rdata),
         .rv_rst_n (rv_rst_n),
-        .snac_rxd (1'b1), .snac_txd (), .z80_rxd (), .z80_txd (1'b1),
+        .snac_rxd (1'b1), .snac_txd (), .ser_own (), .z80_rxd (), .z80_txd (1'b1),
         .ssp_irq (), .rv_alive (),
         .mnt_active (1'b0), .mnt_wr (1'b0), .mnt_addr (17'd0), .mnt_data (8'd0),
         .mnt_busy (),
