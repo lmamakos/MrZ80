@@ -71,7 +71,7 @@ offset = (row mod 51) * 320 + x
   have to treat them specially.
 - There are 204 rows in memory and 200 or 180 on the screen. The display starts at any
   row and goes from row 203 to row 0, so scrolling up one line means writing one new row
-  and changing one register.
+  and changing one register (§6.2, "Scrolling").
 
 ## 4. Ports
 
@@ -84,8 +84,12 @@ offset = (row mod 51) * 320 + x
 | `$DE` | R/W | First row, 0–203. Larger values are ignored |
 | `$DF` | | Reserved, reads 0 |
 
-- Control and first row take effect together, between two frames, at raster line 590.
-  Written just after status bit 7 goes high, they are in time for the next frame.
+- Control and first row take effect between two frames, at the start of raster line 590.
+  That is 3.003 ms after status bit 7 goes high in size 0, and 1.253 ms in size 1. A later
+  write counts for the frame after.
+- They are two registers. If line 590 begins between the two `OUT`s, one frame shows the new
+  value of one with the old value of the other.
+- `$DE` reads back what was written, which may not be on the screen yet.
 - A machine reset clears all three registers. It does not clear the memory.
 - **Detection:** `IN A,($DC)` with the picture off reads `$00` or `$01`. A core without
   this feature reads `$FF`. Test this before waiting on `$DD`.
@@ -191,6 +195,59 @@ like `ssp/rtl/ssp_sdp_ram.vhd`:
 | 9 | `r`, `g`, `b` |
 
 - It reads one byte every 2 or 3 clocks, which leaves port B idle at least half the time.
+
+#### Scrolling
+
+Scrolling changes only where the renderer starts to read. No pixel is moved, and it takes no
+extra memory cycles.
+
+**Two copies of the first row.** The Z-80 writes `first_r`, at any time. Values above 203 are
+dropped there, so that the rest of the logic never sees one. The renderer uses `first`, which
+it loads from `first_r` once a frame. A frame is therefore drawn with one value from its first
+line to its last. Everything is in `clk_sys`, so there is no clock crossing.
+
+**From first row to address.** Three raster lines, each at `hpos` = 0:
+
+| `vpos` | |
+|---|---|
+| 590 | `size` and `first` are loaded. `vt_display` chooses the page in the same clock |
+| 591 | `first` is split into `page` (0–3) and `in_page` (0–50), by comparing it with 51, 102 and 153 instead of dividing |
+| 592 | `row_addr` = `page` × 16384 + `in_page` × 320, by shifting and one addition |
+
+Line 590 is after the last line of either size (469 and 539) and before the first line that
+prepares the next picture (666 in size 1), so one moment serves both sizes.
+
+**From row to row.** `row_addr` is the address of the row's first pixel. At `hpos` = 1100,
+after the last of the 2 or 3 raster lines of a row:
+
+| Row just drawn | Step | Why |
+|---|---|---|
+| `in_page` 0–49 | + 320 | the next row |
+| `in_page` 50 | + 384, `in_page` = 0 | also passes over the page's 64 spare bytes |
+
+**From row 203 to row 0** needs no logic of its own. Row 203 is the 51st of its page and
+begins at `$FE80`; `$FE80` + 384 is `$10000`, which is 0 in 16 bits. This is why the picture
+uses all four pages and the 204 rows that fit, rather than stopping at row 200. The rows that
+are not shown, 4 or 24, are where a program draws what comes next.
+
+**Time for a program,** measured in simulation:
+
+| | Size 0 | Size 1 |
+|---|---|---|
+| Status bit 7 goes high, `hpos` 1101 of line | 469 | 539 |
+| from there to line 590: the time to write `$DE` | 3.003 ms | 1.253 ms |
+| from line 590 until bit 7 goes low again | 3.672 ms | 1.922 ms |
+
+Bit 7 is the inverse of `live`, and it follows the size on the screen whether the picture is
+shown or not. When it goes high the old frame has been drawn completely. A program that then
+writes `$DE` in time can reuse the row that has left the screen at once.
+
+**Not included:**
+
+- *Sideways scrolling.* All 320 bytes of a row are on the screen, so there is no hidden column
+  to draw in, and a new column means writes in all four pages.
+- *A part that stays in place,* such as a heading. It would take a second first-row register
+  and a raster line at which `row_addr` is loaded again.
 
 ### 6.3 Choosing the page
 
@@ -302,8 +359,8 @@ The whole-device figures include the differences from one placement to the next.
 ### 8.2 Tests
 
 - `make -C sim bitmap`: the registers; every pixel of eight frames, in both sizes and with
-  first rows on both sides of the page boundaries, with the registers changed while a frame
-  is drawn; and a Z-80 program that checks the ports and draws, through the MMU and the
+  first rows on both sides of the page boundaries (0, 50, 153 and 203), so that pictures
+  run from row 203 to row 0, with the registers changed while a frame is drawn; and a Z-80 program that checks the ports and draws, through the MMU and the
   direct-access port, on the whole machine.
 - `make -C sim vt220`: the order of the pages, the title `Graphics`, and a full picture
   without a title line.
@@ -319,6 +376,8 @@ The whole-device figures include the differences from one placement to the next.
 | Claim | How |
 |---|---|
 | Renderer, ports, page order | the tests of §8.2 |
+| Times around line 590, and a write on each side of it | `bitmap.vhd` and `vt_timing.vhd` in GHDL |
+| Scrolling routines in `GRAPHICS.md` | assembled with `um80` and run in a Z-80 emulator, up and down through all 204 rows, both sizes |
 | 21 T-states per byte for `LDIR` and `OTIR` | the project's T80 in GHDL, 256 bytes, no wait states |
 | `ROWADR` | assembled with `um80` and run in a Z-80 emulator for all 204 rows |
 | Use of frames by HBIOS, `$D000` for CP/M 2.2 | read in the RomWBW sources |

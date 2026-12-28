@@ -846,7 +846,8 @@ Four sample pictures are next to the program: `CHIP`, `DIE`, `PANEL` and `STRIPE
 are 320×200 or 320×180 pixels, with an 8-bit palette and not interlaced. A 320×180
 picture fills the whole screen. The display has 256 fixed colors, 8 levels each of
 red and green and 4 of blue, and `MZSHOW` uses the nearest one for each color in
-the file.
+the file. [`doc/GRAPHICS.md`](doc/GRAPHICS.md), section 8, has the commands that make such
+a file from a JPEG on Linux.
 
 #### `GFXDEMO`: test pictures
 
@@ -1561,7 +1562,8 @@ other memory.
   board has calmed down. How to place your own cells and choose the colors is in
   [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md), "Life in color".
 - **Your own programs** use ports `$DC`–`$DE`: see
-  [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example.
+  [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example and routines for
+  scrolling.
 
 While a bitmap is on the screen the Dazzler's picture is hidden.
 
