@@ -14,6 +14,7 @@ to a running machine.
 | [`FORTH-STORAGE.md`](FORTH-STORAGE.md) | Loading and keeping Forth code: blocks, text files, slices, volumes and partitions, for both Forths |
 | [`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | Every CamelFORTH word |
 | [`custom-forth-instructions.md`](custom-forth-instructions.md) | The extra Z-80 instructions, and what they do for Forth |
+| [`GRAPHICS.md`](GRAPHICS.md) | Programming the bitmap graphics: 320×200 with 256 colors |
 | [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler color graphics |
 | [`BASIC.md`](BASIC.md) | BASIC keywords and example programs |
 | [Front panel](../Components/FRONTPANEL/README.md) | The LED panel: registers, lamp models, profiles |
@@ -39,6 +40,7 @@ Reference material from elsewhere: *The Undocumented Z80 Documented*
 | [`SSP_REGS.md`](SSP_REGS.md) | The monitor's register map, generated from `ssp/regs/ssp_regs.csv`: do not edit |
 | [`SSP_PANEL_UX.md`](SSP_PANEL_UX.md) | How the switch panel is meant to behave |
 | [`DAZZLER_DESIGN.md`](DAZZLER_DESIGN.md) | How the Dazzler is built and verified |
+| [`GRAPHICS_DESIGN.md`](GRAPHICS_DESIGN.md) | How the bitmap graphics page is built and verified |
 | [`MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | A proposed serial expansion using an ESP32 |
 | [`SDRAM_REWORK_PLAN.md`](SDRAM_REWORK_PLAN.md), [`SDRAM-review-handoff.md`](SDRAM-review-handoff.md) | The memory system's design work |
 | [`SSP_RISCV_REVIEW.md`](SSP_RISCV_REVIEW.md), [`archive/`](archive/README.md) | Older documents, kept for reference |

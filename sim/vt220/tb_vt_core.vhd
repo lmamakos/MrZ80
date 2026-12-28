@@ -52,7 +52,7 @@ architecture sim of tb_vt_core is
     signal d_view : unsigned(5 downto 0);
     signal cfg_title : std_logic := '0';
     signal title, t_z80, t_ssp : std_logic_vector(17 downto 0);
-    signal t_page : natural range 0 to 2 := 0;
+    signal t_page : natural range 0 to 3 := 0;
     signal t_col : unsigned(6 downto 0) := (others => '0');
     signal t_glyph : std_logic_vector(8 downto 0);
     signal done : boolean := false;

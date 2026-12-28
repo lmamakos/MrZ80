@@ -481,7 +481,8 @@ turn it off. The SSP monitor's screen rings the same bell.
 - One renderer and one set of fonts serve both cores. `show` selects which core is
   drawn and which receives keys. Switching changes the picture at the next frame
   and leaves the hidden core running.
-- Display priority stays SSP monitor, then Dazzler, then Z-80 terminal.
+- Display priority: SSP monitor, then bitmap graphics (`GRAPHICS_DESIGN.md`), then Dazzler,
+  then Z-80 terminal.
 
 ## 11. OSD
 
@@ -742,6 +743,8 @@ Each page has its own title; the line shows that of the page on display.
   `SSP Monitor`. RIS and a machine reset do the same: on the Z-80 terminal for the first
   two, on the SSP monitor's screen for the third.
 - OSC 1 (icon name) and all other numbers are discarded as before.
+- The bitmap graphics page is always called `Graphics`. At 320×180 it covers the title
+  line.
 - 1976, the Dazzler's year, is not used by xterm or, as far as known, others.
 
 ### 16.3 Indicators

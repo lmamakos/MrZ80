@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 serial-ports psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 serial-ports psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler bitmap muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -240,6 +240,11 @@ fp-duty:
 # regs, window snoop, cell map, RGBI decode, status bits (GHDL, seconds)
 dazzler:
 	$(ROOT)/sim/run_dazzler.sh
+
+# The bitmap graphics page (Components/BITMAP/bitmap.vhd): registers, whole frames,
+# and a Z-80 program that draws, on the whole machine (GHDL, about a minute)
+bitmap:
+	$(ROOT)/sim/run_bitmap.sh
 
 # R-42: z80_bus_mux + real T80s + engine model (GHDL)
 integ-mux:

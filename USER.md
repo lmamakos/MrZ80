@@ -26,7 +26,7 @@ yourself from source is described separately, in
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
-| Video | 80×25 color ANSI text terminal on HDMI; optional Cromemco Dazzler color-graphics page. Analog VGA is not available in the shipped build (§8.2) |
+| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2). Analog VGA is not available in the shipped build (§8.2) |
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
@@ -301,8 +301,9 @@ pressed on either at the boot-loader prompt takes that console).
   letters, line drawing and common symbols then appear as they should; characters
   the terminal does not have show as `�`. A second screen lets editors and the like
   put the first one back when they end.
-- The **title line** at the top names what is on the screen: the terminal, the Dazzler
-  or the SSP monitor. A program can put its own text there with the usual xterm
+- The **title line** at the top names what is on the screen: the terminal, the bitmap
+  graphics, the Dazzler or the SSP monitor. It is hidden while a 320×180 picture fills the
+  screen. A program can put its own text there with the usual xterm
   sequence, `ESC ] 2 ; text` and a `07`, sent to the terminal; `ESC ] 1976 ; text` and
   `07` does it for the Dazzler page. On the right are **16 indicators**. The eight
   rightmost show the byte last written to port `$FF`; from BASIC, `OUT 255,170`
@@ -740,7 +741,7 @@ There is much more to it:
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
 | `MZINFO PSG` | Every register of both sound chips and the stereo mixers |
 | `MZINFO ALL` | Everything above in one go |
-| `MZINFO DZOFF` | Turns the Dazzler display off (§14) and returns to the normal screen, if a program left its picture up |
+| `MZINFO DZOFF` | Turns the Dazzler and the bitmap graphics off (§14) and returns to the normal screen, if a program left its picture up |
 | `MZINFO HELP` | The command summary |
 
 You can shorten the words: `S` is `SYS`, `SP` is `SPEED`, `P` is `PANEL`, `PS` is `PSG`. Addresses
@@ -1049,7 +1050,7 @@ the old MultiComp boot ROM:
 
 The distribution carries these programs for exploring and testing the
 machine. The `.BIN` boot images in `diags/` are selected with **Boot Rom
-Image**; the `.COM` programs in `cpm/` (and `diags/bnktest.com`) are copied
+Image**; the `.COM` programs in `cpm/` (and those in `diags/`) are copied
 onto a CP/M disk image (§8.1) and run from CP/M.
 
 | File | What it does |
@@ -1065,7 +1066,8 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `diags/timertest.bin` | benchmark-timer snapshot channels and the interval timer, including interrupt modes 0 and 1 |
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
-| `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14) |
+| `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14.2) |
+| `diags/gfxdemo.bin`, `diags/gfxdemo.com` | bitmap graphics demo (§14.1), as a boot image and as a CP/M program: all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
@@ -1496,7 +1498,28 @@ The profiler stays loaded until a **Reset SSP**.
 - Bit-level register maps and programming examples for all four:
   [`HARDWARE.md`](HARDWARE.md).
 
-## 14. Dazzler color graphics
+## 14. Color graphics
+
+Two kinds of picture can take the place of the terminal on the screen. The terminal goes
+on underneath and keeps the keyboard, and it comes back as it was. If a program leaves its
+picture up, `MZINFO DZOFF` or the OSD's **Reset** brings the terminal back, and **Enter
+SSP Monitor** shows the monitor whatever is on the screen.
+
+### 14.1 Bitmap graphics
+
+Full-color pictures with 256 colors: 320×200 pixels in the middle of the screen, or 320×180
+filling it. They are in the 64 KB of on-chip RAM, which programs read and write like
+other memory.
+
+- **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to
+  the next picture, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
+  **Boot Load Target** at SDRAM), or copy `diags/gfxdemo.com` to a CP/M disk.
+- **Your own programs** use ports `$DC`–`$DE`: see
+  [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example.
+
+While a bitmap is on the screen the Dazzler's picture is hidden.
+
+### 14.2 The Dazzler
 
 The core emulates the **Cromemco TV Dazzler** (1976, the first commercial
 S-100 color graphics card) at ports `$0E`/`$0F`: up to 128×128 color
@@ -1687,5 +1710,6 @@ must be made available free of charge.
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | the CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | the custom Z-80 instructions and what they do for Forth |
 | [`doc/BASIC.md`](doc/BASIC.md) | legacy BASIC keyword reference and example programs |
+| [`doc/GRAPHICS.md`](doc/GRAPHICS.md) | bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | the Cromemco Dazzler page: ports, element coding, page model |
 | [`doc/BUILDING.md`](doc/BUILDING.md) | building the distribution from source and copying it to a MiSTer |

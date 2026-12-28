@@ -1,11 +1,12 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- vt_display.vhd -- the picture: one raster and one text renderer for the Z-80's
--- terminal and the SSP monitor's screen, and the Dazzler's page
--- (doc/TERMINAL_DESIGN.md 2.2, 10).
+-- terminal and the SSP monitor's screen, the bitmap graphics page
+-- (doc/GRAPHICS_DESIGN.md) and the Dazzler's page (doc/TERMINAL_DESIGN.md 2.2, 10).
 --
--- Shown, in this order: the SSP monitor while ssp_show is high, the Dazzler while
--- dz_show is high, the Z-80's terminal.  The choice is made between frames.
+-- Shown, in this order: the SSP monitor while ssp_show is high, the bitmap while bm_show
+-- is high, the Dazzler while dz_show is high, the Z-80's terminal.  The choice is made
+-- between frames.
 --
 -- The two terminals connect through the r_* ports of their vt_core and "disp",
 -- its d_* outputs packed as:
@@ -13,9 +14,10 @@
 --   18:14 cursor row, 13:6 cursor column, 5:1 rows, 0 132 columns
 -- z80_base and ssp_base are 14:13 r_size, 12:0 r_base.
 -- With "title" high, the top 20 lines show the title of the page and the indicators,
--- whatever the page (16).  z80_title and ssp_title are the cores' "title" outputs.
--- The Dazzler draws from hpos and vpos and must deliver its colours 9 clocks
--- after the position they belong to, as vt_render does.
+-- whatever the page (16), except a bitmap with bm_full high, which needs that place.
+-- z80_title and ssp_title are the cores' "title" outputs.
+-- The Dazzler and the bitmap draw from hpos and vpos and must deliver their colours 9
+-- clocks after the position they belong to, as vt_render does.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -54,6 +56,12 @@ entity vt_display is
         dz_r     : in  std_logic_vector(7 downto 0);
         dz_g     : in  std_logic_vector(7 downto 0);
         dz_b     : in  std_logic_vector(7 downto 0);
+        -- bitmap graphics
+        bm_show  : in  std_logic;
+        bm_full  : in  std_logic;
+        bm_r     : in  std_logic_vector(7 downto 0);
+        bm_g     : in  std_logic_vector(7 downto 0);
+        bm_b     : in  std_logic_vector(7 downto 0);
         -- picture
         r        : out std_logic_vector(7 downto 0);
         g        : out std_logic_vector(7 downto 0);
@@ -72,7 +80,7 @@ architecture rtl of vt_display is
     signal h : unsigned(10 downto 0);
     signal v : unsigned(9 downto 0);
     signal hs, vs, hb, vb, frame : std_logic;
-    signal show_ssp, show_dz : std_logic := '0';
+    signal show_ssp, show_bm, show_dz : std_logic := '0';
     signal req     : std_logic;
     signal cell    : std_logic_vector(39 downto 0);
     signal base    : std_logic_vector(14 downto 0);
@@ -84,7 +92,7 @@ architecture rtl of vt_display is
     signal tr, tg, tb : std_logic_vector(7 downto 0);
     signal titled  : std_logic := '0';
     signal on_line : std_logic := '0';                      -- on the title line
-    signal page    : natural range 0 to 2;
+    signal page    : natural range 0 to 3;
     signal t_col   : unsigned(6 downto 0);
     signal t_glyph : std_logic_vector(8 downto 0);
     signal lamp    : std_logic;
@@ -103,8 +111,9 @@ begin
             -- just before the renderer samples the page
             if v = 590 and h = 0 then
                 show_ssp <= ssp_show;
-                show_dz  <= dz_show and not ssp_show;
-                titled   <= title;
+                show_bm  <= bm_show and not ssp_show;
+                show_dz  <= dz_show and not bm_show and not ssp_show;
+                titled   <= title and (ssp_show or not (bm_show and bm_full));
             end if;
             -- changes during horizontal blanking, after the last pixel has left
             if h = 1100 then
@@ -138,8 +147,8 @@ begin
             r => tr, g => tg, b => tb,
             hsync_o => hsync, vsync_o => vsync, hblank_o => hblank, vblank_o => vblank);
 
-    page <= 2 when show_ssp = '1' else 1 when show_dz = '1' else 0;
-    back <= (others => '0') when page = 1 else unsigned(disp(29 downto 24));
+    page <= 2 when show_ssp = '1' else 3 when show_bm = '1' else 1 when show_dz = '1' else 0;
+    back <= (others => '0') when page = 1 or page = 3 else unsigned(disp(29 downto 24));
     titles : entity work.vt_title
         port map (clk => clk, z80 => z80_title, ssp => ssp_title,
                   page => page, back => back, col => t_col, glyph => t_glyph);
@@ -148,7 +157,10 @@ begin
         port map (clk => clk, hpos => h, vpos => v, sel => ind_sel, level => ind_level,
                   used => ind_used, on_o => lamp, r => lr, g => lg, b => lb);
 
-    r <= lr when on_line = '1' and lamp = '1' else dz_r when show_dz = '1' and on_line = '0' else tr;
-    g <= lg when on_line = '1' and lamp = '1' else dz_g when show_dz = '1' and on_line = '0' else tg;
-    b <= lb when on_line = '1' and lamp = '1' else dz_b when show_dz = '1' and on_line = '0' else tb;
+    r <= lr   when on_line = '1' and lamp = '1' else tr when on_line = '1' else
+         bm_r when show_bm = '1' else dz_r when show_dz = '1' else tr;
+    g <= lg   when on_line = '1' and lamp = '1' else tg when on_line = '1' else
+         bm_g when show_bm = '1' else dz_g when show_dz = '1' else tg;
+    b <= lb   when on_line = '1' and lamp = '1' else tb when on_line = '1' else
+         bm_b when show_bm = '1' else dz_b when show_dz = '1' else tb;
 end architecture rtl;

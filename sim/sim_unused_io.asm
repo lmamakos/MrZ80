@@ -16,8 +16,8 @@
 ;   3. stores the error count at RESULT (expect 0) and 0AAh at DONE_FLAG.
 ;
 ; Decoded ports skipped: 0E-0F Dazzler (R48), 50-51 PSG 1, 60 and 68 PSG 2,
-; 70-71 RTC, 80-83 UARTs, 88-8F SD, 90-97 HPS block device, A0-A7 front panel,
-; A8-AF title line indicators, B0-BF MMU, C0-CF benchmark timers, D0-D7 interval timer, D8 CPU speed, D9 performance counters, F8-FF front-panel
+; 70-71 RTC, 80-85 terminal and serial ports, 88-8F SD, 90-97 HPS block device, A0-A7 front panel,
+; A8-AF title line indicators, B0-BF MMU, C0-CF benchmark timers, D0-D7 interval timer, D8 CPU speed, D9 performance counters, DC-DF bitmap graphics, F8-FF front-panel
 ; sense ports (R50: reads; FF is also the latch, write-only).
 ;
 ; Build: tools/z80asm.sh -o /tmp/sim_unused_io sim/sim_unused_io.asm
@@ -70,10 +70,10 @@ nextc:          ld      a,c
                 jr      c,skip          ; 70-71 RTC
                 cp      80h
                 jr      c,test          ; 72-7F
-                cp      84h
-                jr      c,skip          ; 80-83
+                cp      86h
+                jr      c,skip          ; 80-85
                 cp      88h
-                jr      c,test          ; 84-87
+                jr      c,test          ; 86-87
                 cp      90h
                 jr      c,skip          ; 88-8F
                 cp      98h
@@ -84,6 +84,10 @@ nextc:          ld      a,c
                 jr      c,skip          ; A0-CF
                 cp      0DAh
                 jr      c,skip          ; D0-D7 interval timer + tick latch, D8 CPU speed, D9 counters
+                cp      0DCh
+                jr      c,test          ; DA-DB
+                cp      0E0h
+                jr      c,skip          ; DC-DF bitmap graphics
                 cp      0F8h
                 jr      nc,skip         ; F8-FF panel sense ports (R50)
 test:           in      a,(c)

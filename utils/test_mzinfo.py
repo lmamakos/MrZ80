@@ -770,12 +770,12 @@ def main():
     s, t = run(com, 'ALL')
     check('all', t, 'MMU frames', 'RomWBW 3.5.1', 'Front panel sense', 'PSG 1', 'PSG 2',
           'Uptime counter', 'Real-time clock')
-    check('all leaves the Dazzler alone', str([w for w in s.writes if w[0] in (0x0E, 0x0F)]), '[]')
+    check('all leaves the graphics alone', str([w for w in s.writes if w[0] in (0x0E, 0x0F, 0xDC, 0xDE)]), '[]')
 
     for arg in ('DZOFF', 'dzoff'):
         s, t = run(com, arg)
-        check(arg, t, 'Dazzler display off.')
-        check(arg + ': one write, port 0E = 0', str(s.writes), '[(14, 0)]')
+        check(arg, t, 'Dazzler and bitmap graphics off.')
+        check(arg + ': ports 0E and DC = 0, no other', str(s.writes), '[(14, 0), (220, 0)]')
 
     s, t = run(com, 'HELP')
     check('help', t, 'Usage: MZINFO', 'BANK bb oooo', 'DZOFF')

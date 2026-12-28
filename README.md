@@ -158,6 +158,7 @@ on-FPGA block RAM. Peripherals:
 | Two serial ports (6850 model) | `$82`–`$83`, `$84`–`$85` | MiSTer Linux (`/dev/ttyS1`) and USER-connector hardware serial; the OSD says which one is at `$82` |
 | Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
+| Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |
@@ -402,6 +403,7 @@ For people using the machine:
 | [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md) | The machine in one block diagram, with the port map |
 | [`Components/FRONTPANEL/README.md`](Components/FRONTPANEL/README.md) | Front-panel subsystem user guide / datasheet |
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | Which front-panel LED shows which signal |
+| [`doc/GRAPHICS.md`](doc/GRAPHICS.md) | Bitmap graphics: 320×200 with 256 colors |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | The Cromemco Dazzler color-graphics page |
 | [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth blocks, text files, slices, volumes and partitions, for both Forths |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | CamelFORTH word glossary |

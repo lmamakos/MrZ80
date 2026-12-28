@@ -18,6 +18,7 @@ needs.
 | Service monitor | — | A second, independent processor inside the same FPGA image, with its own Forth monitor. It can stop the Z-80 at an instruction boundary, single-step it, and read and write its memory while it is stopped. |
 | Memory | `$B0-$BF` | 64 KB of on-chip RAM plus 128 MB of board SDRAM. The CPU sees 64 KB at a time as four 16 KB frames, each mapped to any page of the big space; `$B0-$BF` sets the mapping and also gives a direct window onto any physical byte. |
 | Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. |
+| Bitmap graphics | `$DC-$DF` | 320 × 200 or 320 × 180 pixels with 256 colors, in place of the text screen. The picture is in the on-chip RAM, where the Z-80 draws it. See `doc/GRAPHICS.md`. |
 | Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
 | Serial ports | `$82-$83`, `$84-$85` | Two: one to the MiSTer's Linux, one on the USER connector. The on-screen menu sets the baud rate and which one is at `$82`, the usual console address. |
@@ -62,6 +63,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$D0`–`$D7` | interval timer | can interrupt the CPU; tick count at `$D4` |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz |
 | `$D9` | performance counters | cache hits and misses, T-states, instructions, I/O |
+| `$DC`–`$DF` | bitmap graphics control, status, first row | the picture is in the on-chip RAM |
 | `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
 | `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |
 | `$F8`–`$FF` | output latches (write) | eight bytes for programs to show on the LED panel |

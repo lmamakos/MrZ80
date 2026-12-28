@@ -1323,7 +1323,8 @@ wire [27:0] ssp_ph_addr;
 wire [7:0]  ssp_ph_wdata, ssp_ph_rdata;
 
 // Video (Components/VT220): vt_display draws the Z80's terminal, the SSP
-// monitor's screen or the Dazzler page (doc/DAZZLER.md) on one raster.  vt_key
+// monitor's screen, the bitmap graphics page (doc/GRAPHICS_DESIGN.md) or the
+// Dazzler page (doc/DAZZLER.md) on one raster.  vt_key
 // is packed as described in MicrocomputerZ80CPM.vhd.
 wire [16:0] vt_key;
 wire [10:0] vt_hpos;
@@ -1335,6 +1336,8 @@ wire [39:0] z80_vt_cell, ssp_vt_cell;
 wire [14:0] z80_vt_base, ssp_vt_base;
 wire [29:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
+wire        bm_show, bm_full;
+wire  [7:0] bm_r, bm_g, bm_b;
 wire        vt_title_on = ~status[7];
 wire [17:0] z80_vt_title, ssp_vt_title;
 wire  [3:0] fp_ind_sel;
@@ -1485,7 +1488,12 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .dz_show            (dz_show),              // R48: Dazzler page
     .dz_r               (dz_r),
     .dz_g               (dz_g),
-    .dz_b               (dz_b)
+    .dz_b               (dz_b),
+    .bm_show            (bm_show),              // bitmap graphics page
+    .bm_full            (bm_full),
+    .bm_r               (bm_r),
+    .bm_g               (bm_g),
+    .bm_b               (bm_b)
 );
 
 //////////////  SSP (System Support Processor)  ////////////////
@@ -1699,6 +1707,11 @@ vt_display vt_display
     .dz_r     (dz_r),
     .dz_g     (dz_g),
     .dz_b     (dz_b),
+    .bm_show  (bm_show),
+    .bm_full  (bm_full),
+    .bm_r     (bm_r),
+    .bm_g     (bm_g),
+    .bm_b     (bm_b),
     .r        (vt_r),
     .g        (vt_g),
     .b        (vt_b),

@@ -96,9 +96,9 @@
 <title>daz</title>
 <path fill="#fdecd8" stroke="#78909c" stroke-width="1.2" d="M1436.8,-291.28C1436.8,-291.28 1223.2,-291.28 1223.2,-291.28 1217.2,-291.28 1211.2,-285.28 1211.2,-279.28 1211.2,-279.28 1211.2,-219.76 1211.2,-219.76 1211.2,-213.76 1217.2,-207.76 1223.2,-207.76 1223.2,-207.76 1436.8,-207.76 1436.8,-207.76 1442.8,-207.76 1448.8,-213.76 1448.8,-219.76 1448.8,-219.76 1448.8,-279.28 1448.8,-279.28 1448.8,-285.28 1442.8,-291.28 1436.8,-291.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1330" y="-270.72" font-family="Helvetica,sans-Serif" font-size="14.00">Color graphics</text>
-<text xml:space="preserve" text-anchor="middle" x="1330" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">TV Dazzler</text>
-<text xml:space="preserve" text-anchor="middle" x="1330" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">up to 128 × 128 cells</text>
-<text xml:space="preserve" text-anchor="middle" x="1330" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">ports $0E&#45;$0F</text>
+<text xml:space="preserve" text-anchor="middle" x="1330" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">bitmap 320 × 200, $DC&#45;$DF</text>
+<text xml:space="preserve" text-anchor="middle" x="1330" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">TV Dazzler 128 × 128,</text>
+<text xml:space="preserve" text-anchor="middle" x="1330" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">$0E&#45;$0F</text>
 </g>
 <!-- vdu&#45;&gt;daz -->
 <!-- vdu&#45;&gt;bus -->

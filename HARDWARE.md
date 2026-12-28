@@ -39,6 +39,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
 | `0xD8`           | CPU speed                                                          |
 | `0xD9`           | Performance counters                                               |
+| `0xDC`-`0xDF`    | Bitmap graphics                                                    |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and output latches (write)          |
 
 Note: `0x38`, the ROM-disable port on some other machines, is unmapped here. Writes
@@ -47,7 +48,8 @@ to it do nothing.
 ## Memory Map
 
 Pages are 16K each (14 bits). The physical address is 28 bits, or 256 MB: the
-lower 128 MB is SDRAM, and the first 64 KB of the upper half is on-FPGA block RAM.
+lower 128 MB is SDRAM, and the first 64 KB of the upper half is on-FPGA block RAM,
+which also holds the picture of the bitmap graphics page (`0xDC`-`0xDF`).
 
 ```
 1MB    =  0x10 0000
@@ -375,6 +377,7 @@ source file for each device.
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of four sources driving the Z80 `INT` pin (interrupt mode 1; with the ACIAs of the terminal and the two serial ports). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
+| `0xDC`-`0xDF` | 4     | Bitmap graphics page, 320×200 or 320×180 in the block RAM (`n_bitmapCS`, `Components/BITMAP/bitmap.vhd`). See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xF8`-`0xFF` | 8     | Eight output latches, **write** (`n_fpLatchCS`): each byte appears on the front panel's capture chain, `0xF8` at positions 304-311 up to `0xFF` at 360-367, bit 7 first.  `0xFF` is also at positions 0-7, and lights the title line's indicators 0 to 7 after a reset.  A machine reset clears them all.  They cannot be read back: a read gives the sense port above. |
 
@@ -887,13 +890,16 @@ first page.
 ##### Title line
 
 The top 20 lines of the picture show a title on the left and 16 indicators on the right,
-for the terminal, the Dazzler and the SSP monitor alike.  Text cannot reach it.  The OSD
-item **Title Line** turns it off.
+for the terminal, the bitmap graphics, the Dazzler and the SSP monitor alike.  Text cannot
+reach it.  The OSD item **Title Line** turns it off, and it is hidden while a 320×180
+bitmap is on the screen.
 
 | Sequence | Sets the title of |
 |---|---|
 | `ESC ] 2 ; text BEL`, `ESC ] 0 ; text BEL` | the screen it is sent to: the terminal's, or the SSP monitor's from the monitor |
 | `ESC ] 1976 ; text BEL` | the Dazzler page; send it to the terminal |
+
+The title of the bitmap page is always `Graphics`.
 
 `ESC \` may stand in place of BEL (`07`).  Up to 60 characters are shown.  An empty text
 brings back the page's name, as do `ESC c` and a machine reset.  The characters from `80`
@@ -1255,6 +1261,25 @@ returns `0xFF`, also for the 97th byte.
 
 CamelFORTH and the SSP monitor have words for this: see
 [`forth/perf/README.md`](forth/perf/README.md).
+
+### Bitmap graphics (`0xDC`-`0xDF`)
+
+`Components/BITMAP/bitmap.vhd` shows the block RAM as a picture with 8 bits per pixel,
+`RRRGGGBB`, in place of the terminal. Programming guide with examples:
+[`doc/GRAPHICS.md`](doc/GRAPHICS.md).
+
+| Port | R/W | Function |
+|------|-----|----------|
+| `DC` | R/W | Control. Bit 7: show the picture. Bit 0: size, 0 = 320×200 at twice the size, 1 = 320×180 at three times. Bits 6:1 read 0 |
+| `DD` | R   | Status. Bit 7: 1 while no line of the picture is being drawn (6.675 ms a frame with 320×200, 3.175 ms with 320×180). Bits 6:0 read 0 |
+| `DE` | R/W | First row, 0-203; larger values are ignored |
+| `DF` |     | Reserved, reads 0 |
+
+- Pages 8192 to 8195 hold 51 rows of 320 bytes each: row `r` begins at physical
+  `0x8000000 + (r / 51) * 0x4000 + (r mod 51) * 320`. Row 203 is followed by row 0.
+- What `DC` and `DE` hold at the start of raster line 590 is shown in the next frame.
+- A machine reset clears the registers, not the memory.
+- Order on the screen: SSP monitor, bitmap, Dazzler, terminal.
 
 ### Real-time clock window detail (`0x70`-`0x71`)
 

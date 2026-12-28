@@ -323,6 +323,7 @@ set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FrontPanel_Subsystem
 set_global_assignment -name VHDL_FILE Components/MMU/MMU.vhd
 set_global_assignment -name VHDL_FILE Components/CACHE/sdram_cache.vhd
 set_global_assignment -name VHDL_FILE Components/DAZZLER/dazzler.vhd
+set_global_assignment -name VHDL_FILE Components/BITMAP/bitmap.vhd
 set_global_assignment -name VHDL_FILE Components/TIMER/BenchTimer.vhd
 set_global_assignment -name VHDL_FILE Components/TIMER/PerfCounters.vhd
 set_global_assignment -name VHDL_FILE Components/TIMER/IntervalTimer.vhd

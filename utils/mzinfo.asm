@@ -24,7 +24,7 @@
 ;   MZINFO TIMER        uptime counter, interval timer state
 ;   MZINFO RTC          DS12887 real-time clock
 ;   MZINFO ALL          all of the above
-;   MZINFO DZOFF        Dazzler display off: back to the normal screen
+;   MZINFO DZOFF        Dazzler and bitmap graphics off: back to the normal screen
 ;   MZINFO HELP
 ; Keywords may be shortened to any prefix (P = PANEL, PS = PSG, S = SYS).
 ;
@@ -57,6 +57,7 @@ TIMTK	equ	0D4h		; interval timer tick latch
 RTCIX	equ	70h
 DZCTL	equ	0Eh		; Dazzler: bit 7 = on, bits 6:0 = picture address
 RTCDT	equ	71h
+BMCTL	equ	0DCh		; bitmap graphics: bit 7 = on
 CPUSPD	equ	0D8h		; CPU speed: bit 7 = by software, 6 = held, 1:0 = 0-2
 FPA0	equ	0A0h		; front-panel control window A0h-A7h
 FPSNS	equ	0F8h		; sense ports F8h-FFh
@@ -215,7 +216,7 @@ cmd_help:
 	db	'  TIMER          uptime counter and interval timer',13,10
 	db	'  RTC            real-time clock',13,10
 	db	'  ALL            everything',13,10
-	db	'  DZOFF          Dazzler display off, back to the normal screen',13,10
+	db	'  DZOFF          Dazzler and bitmap graphics off: the normal screen',13,10
 	db	'Commands may be shortened (P=PANEL, PS=PSG, S=SYS, SP=SPEED).',13,10
 	db	'Addresses are hex.  Physical addresses are the 7-digit form the',13,10
 	db	'SSP monitor uses after PHY:  B 0 0270100 X',13,10,0
@@ -226,8 +227,9 @@ cmd_help:
 cmd_dzoff:
 	xor	a
 	out	(DZCTL),a
+	out	(BMCTL),a
 	call	print
-	db	'Dazzler display off.',13,10,0
+	db	'Dazzler and bitmap graphics off.',13,10,0
 	ret
 
 ; ----------------------------------------------------------------------------

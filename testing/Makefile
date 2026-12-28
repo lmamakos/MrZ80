@@ -1,4 +1,4 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  termlink.bin  bnktest.com
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  gfxdemo.com  termlink.bin  bnktest.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
 
 all:	${PROGS}
@@ -13,7 +13,7 @@ install:
 %.rel:	%.azm
 	um80 $< -g -o $*.rel -l $*.prn
 
-# CP/M programs (origin 100h), e.g. bnktest
+# CP/M programs (origin 100h), e.g. bnktest; gfxdemo.rel makes both a .com and a .bin
 %.com:	%.rel
 	ul80 -p 100 --sym -o $@ $<
 

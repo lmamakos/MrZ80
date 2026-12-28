@@ -13,9 +13,11 @@
 -- resolves to it when this file is compiled into the simulation's `work`
 -- library instead of the real file.
 --
--- InternalRam64K: matches the real altsyncram config (single port,
--- UNREGISTERED/combinational read, write-first on same address) closely
--- enough for functional (not gate-timing) simulation.
+-- InternalRam64K: port A matches the real altsyncram config (UNREGISTERED/
+-- combinational read, write-first on same address) closely enough for
+-- functional (not gate-timing) simulation. Port B (read only) has its address
+-- registered, as in the real one; a byte written by port A in the same clock
+-- reads as its old value here and is undefined in the real RAM.
 -- ============================================================================
 
 library ieee;
@@ -28,7 +30,9 @@ entity InternalRam64K is
         clock   : in  std_logic := '1';
         data    : in  std_logic_vector(7 downto 0);
         wren    : in  std_logic;
-        q       : out std_logic_vector(7 downto 0)
+        q       : out std_logic_vector(7 downto 0);
+        address_b : in  std_logic_vector(15 downto 0);
+        q_b       : out std_logic_vector(7 downto 0)
     );
 end entity InternalRam64K;
 
@@ -42,6 +46,7 @@ begin
             if wren = '1' then
                 mem(to_integer(unsigned(address))) <= data;
             end if;
+            q_b <= mem(to_integer(unsigned(address_b)));
         end if;
     end process;
 

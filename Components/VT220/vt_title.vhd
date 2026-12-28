@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- vt_title.vhd -- the titles of the three pages (doc/TERMINAL_DESIGN.md 16.2).
+-- vt_title.vhd -- the titles of the four pages (doc/TERMINAL_DESIGN.md 16.2).
 --
 -- z80 and ssp are the "title" outputs of the two vt_core:
 --   17:16  0 nothing, 1 a character, 2 the title is complete, 3 back to the names
@@ -8,7 +8,8 @@
 --   14:9   position of the character, or the length of the title
 --   8:0    glyph
 -- Characters go to a second copy, which takes the place of the first when the title
--- is complete, so a title never shows half written.
+-- is complete, so a title never shows half written.  The bitmap graphics page always
+-- has its name for a title.
 --
 -- glyph follows col, the column of the picture (0 to 79), by one clock.  The title
 -- starts in column 1; the other columns are blank.  While the shown terminal is
@@ -23,7 +24,7 @@ entity vt_title is
         clk   : in  std_logic;
         z80   : in  std_logic_vector(17 downto 0);
         ssp   : in  std_logic_vector(17 downto 0);
-        page  : in  natural range 0 to 2;           -- shown: Z-80, Dazzler, SSP
+        page  : in  natural range 0 to 3;           -- shown: Z-80, Dazzler, SSP, bitmap
         back  : in  unsigned(5 downto 0) := "000000";
         col   : in  unsigned(6 downto 0);
         glyph : out std_logic_vector(8 downto 0)
@@ -33,8 +34,9 @@ end entity vt_title;
 architecture rtl of vt_title is
     attribute ramstyle : string;
 
-    type names_t is array (0 to 2) of string(1 to 16);
-    constant NAMES : names_t := ("Z-80 Terminal   ", "Dazzler         ", "SSP Monitor     ");
+    type names_t is array (0 to 3) of string(1 to 16);
+    constant NAMES : names_t := ("Z-80 Terminal   ", "Dazzler         ", "SSP Monitor     ",
+                                 "Graphics        ");
 
     type z80_t is array (0 to 255) of std_logic_vector(8 downto 0);     -- page, copy, position
     type ssp_t is array (0 to 127) of std_logic_vector(8 downto 0);     -- copy, position
@@ -43,7 +45,7 @@ architecture rtl of vt_title is
     attribute ramstyle of z80_mem : signal is "MLAB, no_rw_check";
     attribute ramstyle of ssp_mem : signal is "MLAB, no_rw_check";
 
-    type lens_t is array (0 to 2) of unsigned(5 downto 0);
+    type lens_t is array (0 to 3) of unsigned(5 downto 0);
     signal len  : lens_t := (others => (others => '0'));                -- 0 = the page's name
     signal copy : std_logic_vector(2 downto 0) := "000";                -- the one shown
 

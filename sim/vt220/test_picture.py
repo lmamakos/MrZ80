@@ -134,7 +134,8 @@ def scene(args):
 
 FONTS = vt_font.build()[1]
 
-# ---- vt_display: page shown (0 Z-80, 1 Dazzler, 2 SSP monitor), title line on, OSD rows,
+# ---- vt_display: page shown (0 Z-80, 1 Dazzler, 2 SSP monitor, 3 bitmap,
+# 4 a bitmap that covers the title line), title line on, OSD rows,
 # streams to the two terminals
 TITLES = b'\x1b]2;Own title \xc4\xc4 Wjg\x07\x1b]1976;' + b'Life, generation 123 ' * 4 + b'\x07'
 DISPLAY = [
@@ -150,8 +151,11 @@ DISPLAY = [
     ('backoff', 0, 0, 0, SAMPLER + b'\r\n1' * 20, b'', 2),
     ('notitle', 0, 0, 2, TITLES + SAMPLER, b''),
     ('notitledz', 1, 0, 0, TITLES, b''),
+    ('titlebm', 3, 1, 0, TITLES + b'\r\n1' * 40, b'', 1),     # scrolled back, unseen
+    ('notitlebm', 3, 0, 0, TITLES, b''),
+    ('fullbm', 4, 1, 0, TITLES, b''),
 ]
-BACK, INK, DAZZLER = (0x30,) * 3, (0xD0,) * 3, (0x12, 0x34, 0x56)
+BACK, INK, DAZZLER, BITMAP = (0x30,) * 3, (0xD0,) * 3, (0x12, 0x34, 0x56), (0x9A, 0xBC, 0xDE)
 UNUSED = (5, 14)                        # indicators the bench leaves unassigned
 
 
@@ -199,19 +203,19 @@ def display_scene(args):
     m = models[page == 2]
     for _ in range(sum(back)):
         m.key(5, 5, 's')
-    if page == 1:
-        want = [[DAZZLER] * 960 for _ in range(540)]
+    if page in (1, 3, 4):
+        want = [[DAZZLER if page == 1 else BITMAP] * 960 for _ in range(540)]
     else:
         want = expected(m, 2 if page == 2 else 7, True)
         if on and m.rows != 24:         # 25 and 26 rows begin right below the title line
             blank = [[(0, 0, 0)] * 960] * 540
             top = (540 - 20 * m.rows) // 2
             want = (blank[:20] + want[top:top + 20 * m.rows] + blank)[:540]
-    if on:
-        text = (models[0].titles + models[1].titles[:1])[page]
-        if page != 1 and m.view:
+    if on and page != 4:
+        text = (models[0].titles + models[1].titles[:1] + [[]])[page]
+        if page in (0, 2) and m.view:
             text = list(b'Scrolled back %2d line%s' % (m.view, b's' * (m.view > 1)))
-        text = text or list((b'Z-80 Terminal', b'Dazzler', b'SSP Monitor')[page])
+        text = text or list((b'Z-80 Terminal', b'Dazzler', b'SSP Monitor', b'Graphics')[page])
         cells = ([32] + text + [32] * 80)[:80]
         for y in range(20):
             want[y] = [INK if FONTS[12][c][y] >> (11 - x) & 1 else BACK for c in cells for x in range(12)]

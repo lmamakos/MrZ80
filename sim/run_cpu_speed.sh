@@ -27,7 +27,7 @@ for f in sim/sim_compat_pkg.vhd \
          Components/FRONTPANEL/FrontPanel_Subsystem.vhd \
          Components/TIMER/BenchTimer.vhd Components/TIMER/PerfCounters.vhd Components/TIMER/IntervalTimer.vhd \
          ssp/rtl/z80_bus_mux.vhd ssp/rtl/ssp_tramp.vhd ssp/rtl/ssp_bp.vhd \
-         ssp/rtl/ssp_mem_client.vhd Components/DAZZLER/dazzler.vhd sim/MrZ80_PSG_stub.vhd \
+         ssp/rtl/ssp_mem_client.vhd Components/DAZZLER/dazzler.vhd Components/BITMAP/bitmap.vhd sim/MrZ80_PSG_stub.vhd \
          "$CORE" sim/sdram_cdc_fake.vhd sim/tb_cpu_speed.vhd; do
     ghdl -a "${GHDL_FLAGS[@]}" "$f"
 done

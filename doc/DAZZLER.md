@@ -33,6 +33,7 @@ three deliberate architecture changes from the original board:
 
 ```
   priority (top wins):   SSP monitor (video console, when shown)
+                         bitmap     (while enabled, port $DC bit 7 = 1)
                          Dazzler    (while enabled, port $0E bit 7 = 1)
                          video terminal   (default)
 ```

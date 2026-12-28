@@ -1,0 +1,465 @@
+; ============================================================================
+; gfxdemo.azm - demo and test pictures for the bitmap graphics page (doc/GRAPHICS.md)
+; ----------------------------------------------------------------------------
+; Build:  make -C testing      -> gfxdemo.com and gfxdemo.bin, from the same .rel
+; Run:    gfxdemo.com under RomWBW CP/M, or gfxdemo.bin with the OSD's "Boot Rom
+;         Image" (Boot Load Target = SDRAM: in the block RAM it would be in the
+;         picture).  It finds out which of the two it is from its own address.
+;
+; Any key goes on to the next picture, Esc or Ctrl-C ends the program.  Between two
+; pictures the terminal comes back while the next one is drawn.
+;   1. all 256 colors, 16 to a row: 0 top left, 1 to its right        320x200
+;   2. a white frame one pixel wide on the edge, and a gray grid with
+;      lines every 16 pixels                                          320x200
+;   3. the same, filling the screen: no edge may be cut off           320x180
+;   4. x XOR y in all 204 rows of the memory, scrolled up through
+;      all of them and back down, a row a frame                       320x180
+;   5. an endless picture (cellular automaton, rule 30) that scrolls
+;      up: each frame one new row, drawn in a row not yet shown        320x200
+; ============================================================================
+
+        .z80
+        cseg
+
+BDOS    equ     0005h
+CTRL    equ     0DCh            ; 7: show, 0: size (1 = 320x180)
+STATUS  equ     0DDh            ; 7: no line of the picture is being drawn
+FIRST   equ     0DEh            ; first row
+F0HIGH  equ     0B4h            ; MMU: page of frame 0, high byte
+F2LOW   equ     0B2h            ; page of frame 2 (8000h-BFFFh)
+F2HIGH  equ     0B6h
+PICPAGE equ     20h             ; the picture is in pages 2000h to 2003h
+TSTAT   equ     80h             ; video terminal: 0 = key waiting, 1 = can take a byte
+TDATA   equ     81h
+ROWS    equ     204             ; in the memory
+
+start:  ld      (oldsp),sp
+        ld      sp,stack
+        ld      hl,start        ; linked at 100h: a CP/M program; at 0: a boot image
+        ld      a,h
+        ld      (iscpm),a
+        or      a
+        jr      nz,cpm
+        di
+        in      a,(F0HIGH)
+        cp      PICPAGE
+        ld      hl,m_bram
+        jp      z,fail
+        jr      common
+cpm:    ld      a,(BDOS+2)      ; the system must be above frame 2
+        cp      0C0h
+        ld      hl,m_bdos
+        jp      c,fail
+common: xor     a               ; a core without the page reads FFh
+        out     (CTRL),a
+        in      a,(CTRL)
+        or      a
+        ld      hl,m_none
+        jp      nz,fail
+        in      a,(F2LOW)
+        ld      (ownpg),a
+        in      a,(F2HIGH)
+        ld      (ownpg+1),a
+        ld      hl,m_hello
+        call    print
+
+again:  ld      hl,pics
+next:   ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        ld      a,d
+        or      e
+        jr      z,again
+        push    hl
+        ex      de,hl
+        call    jphl            ; -> A = the key that ended it, or 0
+        push    af
+        xor     a
+        out     (CTRL),a
+        pop     af
+        pop     hl
+        cp      1Bh
+        jr      z,quit
+        cp      3
+        jr      nz,next
+quit:   ld      hl,m_end
+fail:   call    print
+        ld      a,(iscpm)
+        or      a
+        jr      z,stop
+        ld      sp,(oldsp)
+        ret
+stop:   halt                    ; interrupts are off
+        jr      stop
+jphl:   jp      (hl)
+
+pics:   dw      p_chart,p_grid,p_full,p_xor,p_rule,0
+
+; ---- the pictures ------------------------------------------------------------
+p_chart:
+        ld      hl,r_chart
+        ld      b,200
+        call    draw
+        ld      a,80h
+        jr      still
+p_grid: ld      a,200
+        ld      (height),a
+        ld      b,a
+        ld      hl,r_grid
+        call    draw
+        ld      a,80h
+        jr      still
+p_full: ld      a,180
+        ld      (height),a
+        ld      b,a
+        ld      hl,r_grid
+        call    draw
+        ld      a,81h
+; show the picture for 5 seconds, from row 0
+still:  ld      c,a
+        xor     a
+        out     (FIRST),a
+        ld      a,c
+        out     (CTRL),a
+        ld      bc,300
+st1:    push    bc
+        call    frame
+        call    key
+        pop     bc
+        or      a
+        ret     nz
+        dec     bc
+        ld      a,b
+        or      c
+        jr      nz,st1
+        ret
+
+p_xor:  ld      hl,r_xor
+        ld      b,ROWS
+        call    draw
+        xor     a
+        ld      (top),a
+        out     (FIRST),a
+        ld      a,81h
+        out     (CTRL),a
+        ld      b,ROWS          ; up: 1, 2, ... 203, 0
+px1:    push    bc
+        ld      a,(top)
+        call    rowinc
+        call    scroll
+        pop     bc
+        or      a
+        ret     nz
+        djnz    px1
+        ld      b,ROWS          ; down: 203, 202, ... 0
+px2:    push    bc
+        ld      a,(top)
+        or      a
+        jr      nz,px3
+        ld      a,ROWS
+px3:    dec     a
+        call    scroll
+        pop     bc
+        or      a
+        ret     nz
+        djnz    px2
+        ret
+
+p_rule: ld      hl,cells        ; one live cell, in the middle
+        ld      de,cells+1
+        ld      bc,321
+        ld      (hl),0
+        ldir
+        ld      a,1
+        ld      (cells+161),a
+        ld      hl,0
+        ld      (gen),hl
+        ld      hl,r_rule       ; rows 0 to 199
+        ld      b,200
+        call    draw
+        ld      a,200
+        ld      (new),a
+        xor     a
+        ld      (top),a
+        out     (FIRST),a
+        ld      a,80h
+        out     (CTRL),a
+        ld      bc,1200         ; 20 seconds
+pr1:    push    bc
+        call    r_rule
+        ld      a,(new)
+        call    putrow
+        ld      a,(new)
+        call    rowinc
+        ld      (new),a
+        ld      a,(top)
+        call    rowinc
+        call    scroll
+        pop     bc
+        or      a
+        ret     nz
+        dec     bc
+        ld      a,b
+        or      c
+        jr      nz,pr1
+        ret
+
+; A = the next row of the memory
+rowinc: inc     a
+        cp      ROWS
+        ret     c
+        xor     a
+        ret
+
+; wait for the end of the picture, then show it from row A on; -> A = key or 0
+scroll: ld      (top),a
+        call    frame
+        ld      a,(top)
+        out     (FIRST),a
+        jp      key
+
+; ---- rows --------------------------------------------------------------------
+; draw rows 0 to B-1: the routine at HL makes row A in "row"
+draw:   ld      (maker),hl
+        ld      c,0
+dr1:    push    bc
+        ld      a,c
+        ld      hl,(maker)
+        call    jphl
+        pop     bc
+        push    bc
+        ld      a,c
+        call    putrow
+        pop     bc
+        inc     c
+        djnz    dr1
+        ret
+
+; copy "row" to row A of the memory
+putrow: call    ROWADR
+        ex      de,hl
+        ld      hl,row
+        ld      bc,320
+        ldir
+        ret
+
+; A = row in memory, 0-203.  Maps its page at 8000h; HL = address of its first pixel.
+; Uses AF, C, DE.
+ROWADR: ld      c,0
+RA1:    sub     51
+        jr      c,RA2
+        inc     c               ; C = page, 0-3
+        jr      RA1
+RA2:    add     a,51            ; A = row within the page, 0-50
+        ld      h,a
+        ld      l,0             ; HL = row * 256
+        ld      d,h
+        ld      e,l
+        srl     d
+        rr      e
+        srl     d
+        rr      e               ; DE = row * 64
+        add     hl,de
+        set     7,h             ; the page is at 8000h
+        ld      a,c
+        out     (F2LOW),a       ; low byte first: it clears the high one
+        ld      a,PICPAGE
+        out     (F2HIGH),a
+        ret
+
+; fill "row" with A
+rowfill:
+        ld      hl,row
+        ld      de,row+1
+        ld      bc,319
+        ld      (hl),a
+        ldir
+        ret
+
+; 16 fields of 20 pixels; a new line of fields every 12 rows
+r_chart:
+        cp      192
+        jr      c,rc1
+        xor     a
+        jr      rowfill
+rc1:    ld      c,-16
+rc2:    ld      b,a
+        ld      a,c
+        add     a,16
+        ld      c,a
+        ld      a,b
+        sub     12
+        jr      nc,rc2
+        ld      hl,row          ; C = the first color of the line
+        ld      d,16
+rc3:    ld      b,20
+rc4:    ld      (hl),c
+        inc     hl
+        djnz    rc4
+        inc     c
+        dec     d
+        jr      nz,rc3
+        ret
+
+r_grid: or      a
+        jr      z,rg1
+        ld      b,a
+        ld      a,(height)
+        dec     a
+        cp      b
+        jr      nz,rg2
+rg1:    ld      a,0FFh          ; the first and the last row
+        jr      rowfill
+rg2:    ld      a,b
+        and     15
+        ld      a,49h
+        jr      z,rg3
+        xor     a
+rg3:    call    rowfill
+        ld      hl,row
+        ld      de,16
+        ld      b,20
+rg4:    ld      (hl),49h
+        add     hl,de
+        djnz    rg4
+        ld      a,0FFh
+        ld      (row),a
+        ld      (row+319),a
+        ret
+
+r_xor:  ld      c,a
+        ld      hl,row
+        ld      de,0
+rx1:    ld      a,e
+        xor     c
+        ld      (hl),a
+        inc     hl
+        inc     de
+        ld      a,d
+        dec     a
+        jr      nz,rx1
+        ld      a,e
+        cp      64
+        jr      nz,rx1
+        ret
+
+; the cells in one color, which changes every other row; then the next generation:
+; left XOR (cell OR right), the two edges being neighbors
+r_rule: ld      hl,(gen)
+        inc     hl
+        ld      (gen),hl
+        srl     h
+        rr      l
+        ld      a,l
+        or      92h
+        ld      c,a             ; C = color
+        ld      a,(cells+320)
+        ld      (cells),a
+        ld      a,(cells+1)
+        ld      (cells+321),a
+        ld      hl,cells+1
+        ld      de,row
+        ld      b,160
+        call    ru1
+        ld      b,160
+        call    ru1
+        ld      hl,cells
+        ld      d,(hl)          ; D = the cell to the left, as it was
+        inc     hl
+        ld      b,160
+        call    ru3
+        ld      b,160
+ru3:    ld      e,(hl)
+        inc     hl
+        ld      a,(hl)
+        or      e
+        xor     d
+        dec     hl
+        ld      (hl),a
+        inc     hl
+        ld      d,e
+        djnz    ru3
+        ret
+ru1:    ld      a,(hl)
+        inc     hl
+        or      a
+        jr      z,ru2
+        ld      a,c
+ru2:    ld      (de),a
+        inc     de
+        djnz    ru1
+        ret
+
+; ---- frames, keys, text --------------------------------------------------------
+; wait until the last line of a picture has been drawn
+frame:  in      a,(STATUS)
+        rla
+        jr      c,frame
+fr1:    in      a,(STATUS)
+        rla
+        jr      nc,fr1
+        ret
+
+; -> A = a key that has been pressed, or 0
+key:    ld      a,(iscpm)
+        or      a
+        jr      z,ke1
+        call    unmap
+        ld      e,0FFh
+        ld      c,6
+        jp      BDOS
+ke1:    in      a,(TSTAT)
+        and     1
+        ret     z
+        in      a,(TDATA)
+        ret
+
+; the system may use frame 2 as it finds it
+unmap:  ld      a,(ownpg)
+        out     (F2LOW),a
+        ld      a,(ownpg+1)
+        out     (F2HIGH),a
+        ret
+
+print:  ld      a,(hl)
+        or      a
+        ret     z
+        inc     hl
+        push    hl
+        ld      e,a
+        ld      a,(iscpm)
+        or      a
+        jr      z,pt1
+        ld      c,2
+        call    BDOS
+        jr      pt2
+pt1:    in      a,(TSTAT)
+        and     2
+        jr      z,pt1
+        ld      a,e
+        out     (TDATA),a
+pt2:    pop     hl
+        jr      print
+
+m_hello:
+        db      13,10,'Bitmap graphics demo',13,10
+        db      'Any key: the next picture.  Esc: end.',13,10,0
+m_end:  db      'End of the demo',13,10,0
+m_none: db      'This core has no bitmap graphics page',13,10,0
+m_bram: db      'Set Boot Load Target to SDRAM and load this again',13,10,0
+m_bdos: db      'BDOS is below C000h, where the picture has to be',13,10,0
+
+iscpm:  ds      1               ; 0 = boot image
+ownpg:  ds      2
+oldsp:  ds      2
+maker:  ds      2
+height: ds      1
+top:    ds      1               ; the row shown first
+new:    ds      1               ; the row drawn next
+gen:    ds      2
+row:    ds      320
+cells:  ds      322             ; 320, with a copy of the opposite edge on each side
+        ds      64
+stack:
+        end

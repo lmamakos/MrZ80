@@ -35,9 +35,9 @@ SDRAM, an 80×25 color VT220-class terminal, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
 millisecond-resolution counters, hardware performance counters that show where a
 program's time goes, a programmable interval timer and interrupt
-source, two AY-3-8910/YM2149 sound chips, a Cromemco Dazzler color graphics
-page, a bootable ANS Forth, and an embedded RISC-V "system support processor"
-running Forth that gives the machine a PDP-11-ODT-style debug console with
+source, two AY-3-8910/YM2149 sound chips, full-color bitmap graphics, a Cromemco
+Dazzler color graphics page, a bootable ANS Forth, and an embedded RISC-V "system
+support processor" running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
 none of this comes close to filling the chip: it occupies about 60 % of the
 FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
@@ -52,7 +52,8 @@ three or five from its 50 MHz system clock, so the CPU sees true Z80 T-states). 
 * **128 MB of SDRAM** — main RAM, physical addresses `0x0000000`–`0x7FFFFFF`,
   at essentially block-RAM speed (§8); above 10 MHz with the help of an 8 KB cache.
 * **64 KB of on-FPGA block RAM** — the fastest memory in the machine, at
-  physical `0x8000000`; the OSD can load a boot image straight into it.
+  physical `0x8000000`; the OSD can load a boot image straight into it, and it holds
+  the picture of the bitmap graphics page.
 * An **MMU** (compatible with the RomWBW **Z2** platform) maps four 16 KB
   frames anywhere in the resulting 28-bit / 256 MB physical address space.
   The Z80's 64 KB logical address space is thus four live pages over a
@@ -91,6 +92,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
+| `$DC`–`$DF` | Bitmap graphics | A 320×200 or 320×180 picture with 256 colors in the on-chip RAM: `$DC` shows it, `$DD` tells when a frame ends, `$DE` scrolls it (`doc/GRAPHICS.md`). |
 | `$F8`–`$FF` | Front-panel sense ports and output latches | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. **Write `$F8`–`$FE`:** seven more latches of the same kind, which a panel profile or the indicators can show. |
 
 Four details programmers will care about:
@@ -825,6 +827,7 @@ If you want to know how the port is put together, or change it, see
 | [`forth/README.md`](../forth/README.md) + [`doc/FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md) | CamelFORTH port notes and tooling, and the kernel word glossary |
 | [`forth/disasm/README.md`](../forth/disasm/README.md) | The Z-80 disassembler shared by CamelFORTH and the SSP monitor |
 | [`doc/SSP_REGS.md`](SSP_REGS.md) | SSP bridge register map (generated from `ssp/regs/ssp_regs.csv`) |
+| [`doc/GRAPHICS.md`](GRAPHICS.md) | Bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler color graphics |
 | [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
 | [`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md) | For developers: how RomWBW is fitted to this machine |
