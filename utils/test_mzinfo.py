@@ -234,7 +234,7 @@ def main():
 
     s, t = run(com)
     check('where', t,
-          'MZINFO 1.0', 'HBIOS bank 80h, user bank BEh',
+          'MZINFO 1.1', 'HBIOS bank 80h, user bank BEh',
           '0000-3FFF  009C  0270000   RAM bank BEh +0000h  (user bank)',
           '4000-7FFF  009D  0274000   RAM bank BEh +4000h  (user bank)',
           '8000-BFFF  009E  0278000   RAM bank BFh +0000h  (common)',
@@ -774,7 +774,7 @@ def main():
 
     for arg in ('DZOFF', 'dzoff'):
         s, t = run(com, arg)
-        check(arg, t, 'Dazzler and bitmap graphics off.')
+        check(arg, t, 'MZINFO 1.1', 'Dazzler and bitmap graphics off.')
         check(arg + ': ports 0E and DC = 0, no other', str(s.writes), '[(14, 0), (220, 0)]')
 
     s, t = run(com, 'HELP')

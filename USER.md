@@ -730,6 +730,8 @@ That is worth more than it looks. The SSP monitor's breakpoints (§12) compare
 *physical* addresses, and `MZINFO` works out the right one and even writes the
 commands for you.
 
+The first line that `MZINFO` prints, whatever the command, has its version number.
+
 There is much more to it:
 
 | Command | What it does |

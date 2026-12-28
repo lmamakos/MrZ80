@@ -219,6 +219,11 @@ for how `camel80.bin`/`forth.blk` are actually built and installed.
 Despite `pasmo` being available, DO NOT use `pasmo` to assemble any Z80
 assembly code programs.  Use the `um80`, `ul80` tools instead.
 
+**Version numbers of the CP/M utilities (owner's rule):** when a change adds, removes or
+alters what `MZINFO`, `MZSHOW` or `RTTTL` does, raise the version in the text it prints
+(`MZINFO 1.1`) in the same change, and in its test. Copies of these programs stay on disk
+images that `make deploy` does not replace; the version tells which one is running.
+
 um80 accepts `.PHASE`/`.DEPHASE` but silently IGNORES them (no address
 shift). For code copied to and run at another address, write its absolute
 self-references as `label+OFFSET` (see `IM` in `testing/sdramstress.asm`).

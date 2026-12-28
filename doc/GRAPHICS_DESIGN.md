@@ -2,7 +2,7 @@
 
 A 320×200 picture with 8 bits per pixel, kept in the 64 KB on-chip RAM and shown as one
 more page beside the video terminal, the Dazzler and the SSP monitor. **It
-is built and simulated, but has not run on a board** (§8). How to program it is in
+is built, simulated and confirmed on the board** (§8.2). How to program it is in
 [`GRAPHICS.md`](GRAPHICS.md). Figures marked *(est.)* are estimates; §9 says what
 was checked and how.
 
@@ -310,8 +310,9 @@ The whole-device figures include the differences from one placement to the next.
 - `testing/test_gfxdemo.py` (after `make -C testing`): both builds of the demo in a Z-80
   emulator, every frame of a whole round.
 - `sim/run_perf.sh`: `$DA`, `$DB` and the other unclaimed ports still read `$FF`.
-- **On the board:** both builds of `gfxdemo` (its CP/M build draws with the timer interrupt
-  on), `MZSHOW`, `MZINFO DZOFF`, and **Enter SSP Monitor** over a picture.
+- **On the board** (owner, 2026-12-28): both builds of `gfxdemo`, as a boot image and from
+  CP/M, where it draws with the timer interrupt on, and `MZSHOW` work correctly. **Enter SSP
+  Monitor** replaces a picture, and `MZINFO DZOFF` brings the terminal back.
 
 ## 9. What was checked
 
@@ -323,7 +324,7 @@ The whole-device figures include the differences from one placement to the next.
 | Use of frames by HBIOS, `$D000` for CP/M 2.2 | read in the RomWBW sources |
 | Block RAM, ALM and slack figures | the fitter and timing reports of the three builds (§8.1) |
 
-**Not checked:** anything on hardware, and anything in §7.1. The simulations use a model of
+**Not checked:** anything in §7.1. The simulations use a model of
 the on-chip RAM, not the vendor's.
 
 ## 10. Open questions

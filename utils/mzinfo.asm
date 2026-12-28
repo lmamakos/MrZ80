@@ -90,8 +90,9 @@ start:	ld	(oldsp),sp
 exit:	ld	sp,(oldsp)
 	ret
 
+; a new number with every change in what the program does, also in utils/test_mzinfo.py
 banner:	call	print
-	db	'MZINFO 1.0 - MrZ80 hardware information',13,10,0
+	db	'MZINFO 1.1 - MrZ80 hardware information',13,10,0
 	ret
 
 ; ----------------------------------------------------------------------------

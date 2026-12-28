@@ -5785,3 +5785,21 @@ Confirmed on the board (owner, 2026-12-27 and 28), with the RomWBW ROM, all at 1
   **Serial Escape** = On during a file transfer: the first `^]` in the file stops the Z80 in the monitor.
 
 The MrZ80 utilities disk has `RZ` and `SZ` too, in user area 15 (RomWBW fork, `hd_mrz80.txt`); its file list was older than they are.
+
+## Bitmap graphics page, MZSHOW and GFXDEMO (2026-12-28)
+
+A picture of 320x200 or 320x180 pixels with 256 colors in place of the terminal, at ports `$DC`-`$DE`. It is in the
+64 KB on-chip RAM, which got a second port to read it from; the Dazzler keeps its own 2 KB. Design, alternatives and
+measurements: `doc/GRAPHICS_DESIGN.md`. Programming: `doc/GRAPHICS.md`.
+
+- `testing/gfxdemo.azm`: test pictures and scrolling, one source for a boot image and a CP/M program.
+- `utils/mzshow.asm`: shows PNG files, with four MrZ80 pictures drawn by the scripts in `utils/splash/`.
+- `MZINFO DZOFF` turns the bitmap off as well as the Dazzler. MZINFO is now version 1.1; it had said 1.0 since the first
+  one, so that an old copy on a disk image could not be told from a new one. The rule for it is in `AGENTS.md`.
+- All three programs and the pictures are on the MrZ80 utilities disk (RomWBW fork, `hd_mrz80.txt`).
+
+Tests: `make -C sim bitmap`, `make -C sim vt220`, `testing/test_gfxdemo.py`, `utils/test_mzshow.py`.
+
+FPGA: 24,933 ALMs and 512 of 553 memory blocks, none more than before. Timing is met: worst HDMI setup slack 0.240 ns, smallest
+slack of any kind 0.070 ns. Confirmed on the board (owner, 2026-12-28): `gfxdemo` as a boot image and from CP/M, `MZSHOW`
+from CP/M, **Enter SSP Monitor** over a picture, and `MZINFO DZOFF` with a picture left on (`O DC 80` in the monitor).
