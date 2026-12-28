@@ -241,6 +241,32 @@ MIN1:   dw DROP,EXIT
 
 ; DOUBLE OPERATORS ==============================
 
+;X D-     d1 d2 -- d3       subtract double numbers
+;   DNEGATE D+ ;
+    head DMINUS,2,'D-',docolon
+        DW DNEGATE,DPLUS,EXIT
+
+;X M*/    d1 n u -- d2      d1*n/u, rounded towards zero
+;   The product has three cells.  UT* and UT/, its unsigned halves,
+;   have no names in the dictionary.
+;   >R  2DUP XOR >R  ABS >R DABS R> UT*  R> R> SWAP >R UT/
+;   R> 0< IF DNEGATE THEN ;
+    head MSTARSLASH,3,'M*/',docolon
+        DW TOR,TWODUP,XXOR,TOR,ABS,TOR,DABS,RFROM,UTSTAR
+        DW RFROM,RFROM,SWOP,TOR,UTSLASH
+        DW RFROM,ZEROLESS,qbranch,MSS1,DNEGATE
+MSS1:   DW EXIT
+;   UT* ( ud u -- lo mid hi )
+;   DUP >R SWAP >R UM*  R> R> UM*  >R 0 SWAP 0 D+  R> + ;
+UTSTAR: codefld docolon
+        DW DUP,TOR,SWOP,TOR,UMSTAR,RFROM,RFROM,UMSTAR
+        DW TOR,LIT,0,SWOP,LIT,0,DPLUS,RFROM,PLUS,EXIT
+;   UT/ ( lo mid hi u -- ud )
+;   DUP >R UM/MOD SWAP  ROT SWAP R> UM/MOD NIP SWAP ;
+UTSLASH: codefld docolon
+        DW DUP,TOR,UMSLASHMOD,SWOP
+        DW ROT,SWOP,RFROM,UMSLASHMOD,NIP,SWOP,EXIT
+
 ;C 2@    a-addr -- x1 x2    fetch 2 cells
 ;   DUP CELL+ @ SWAP @ ;
 ;   the lower address will appear on top of stack
@@ -449,6 +475,17 @@ SIGN1:  DW EXIT
     head DOT,1,'.',docolon
         DW LESSNUM,DUP,ABS,LIT,0,NUMS
         DW ROT,SIGN,NUMGREATER,TYPE,SPACE,EXIT
+
+;X UD.     ud --     display ud unsigned
+;   <# #S #> TYPE SPACE ;
+    head UDDOT,3,'UD.',docolon
+        DW LESSNUM,NUMS,NUMGREATER,TYPE,SPACE,EXIT
+
+;X D.      d --      display d signed
+;   DUP >R DABS <# #S R> SIGN #> TYPE SPACE ;
+    head DDOT,2,'D.',docolon
+        DW DUP,TOR,DABS,LESSNUM,NUMS,RFROM,SIGN,NUMGREATER
+        DW TYPE,SPACE,EXIT
 
 ;C DECIMAL  --      set number base to decimal
 ;   10 BASE ! ;

@@ -20,3 +20,4 @@ blocks/*-perf.fth
 blocks/*-lifecode.fth
 # made by romwbw/mklib.py
 romwbw/FORTH.LIB
+romwbw/FORTHGEN.LIB

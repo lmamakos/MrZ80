@@ -2,14 +2,18 @@
 
 Runs a .COM in the `z80` Python emulator with the console served from Python
 (BDOS calls and the BIOS CONST/CONIN/CONOUT entries) and the MrZ80 I/O
-ports (BenchTimer, front panel, Dazzler registers) modelled by tools/z80sim.
+ports (BenchTimer, performance counters, front panel, Dazzler registers, the RAM
+disk through the MMU's direct access) modelled by tools/z80sim.
 Files: with drive=DIR, the BDOS file calls a .COM needs for random
 access (open, close, make, delete, set DMA, read/write random, file size)
 work on the files in host directory DIR, whatever drive the FCB names.
 tail= sets the command tail at 80h and its first name in the FCB at 5Ch,
 as the CCP does.  With block=True the BIOS CONIN waits for input (run()
 returns once the program is idle there) instead of returning CR.  custom=True carries
-out the core's custom Forth instructions, for camelf.com.
+out the core's custom Forth instructions, for camelf.com.  mrz80=False is another
+machine, where every port reads FFh; `ports` has the ports a program used.
+hbios=True puts RomWBW's signature and an HBIOS there that answers every call with
+A = B, BC + 3, DE + 2, HL + 1; `calls` has the registers it was called with.
 """
 import os
 import sys
@@ -17,12 +21,13 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(_HERE))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from z80sim import CustomOps, Peripherals, TickTracker   # noqa: E402
+from z80sim import CustomOps, Peripherals, RD_BASE, RD_SIZE, TickTracker   # noqa: E402
 import z80                                    # noqa: E402
 
 BDOS = 0xE400          # also the top of the TPA
 BIOS = 0xF200          # jump table; entry i jumps to STUB+i
 STUB = 0xF300
+IDENT = 0xF400          # HBIOS signature
 ENTRIES = 17
 
 
@@ -36,7 +41,8 @@ def fcb_name(text):
 
 
 class CPM:
-    def __init__(self, comfile, drive=None, tail='', block=False, custom=False):
+    def __init__(self, comfile, drive=None, tail='', block=False, custom=False,
+                 mrz80=True, hbios=False):
         self.m = m = z80.Z80Machine()
         with open(comfile, 'rb') as f:
             image = f.read()
@@ -53,6 +59,14 @@ class CPM:
         if custom:
             self.tracker.custom = CustomOps(m, image, 0x100)
         self.periph = Peripherals(m, self.tracker)
+        self.mrz80, self.ports = mrz80, set()
+        self.ptr, self.rd = 0, bytearray(RD_SIZE)  # MMU direct access, RAM disk
+        self.hbios, self.calls = hbios, []
+        if hbios:
+            m.set_memory_block(IDENT, bytes([ord('W'), ord('W') ^ 0xFF]))
+            m.set_memory_block(0xFFFC, bytes([IDENT & 255, IDENT >> 8]))
+            m.set_memory_block(8, bytes([0xC9]))
+            m.set_breakpoint(8)
         m.set_input_callback(self._in)
         m.set_output_callback(self._out)
         self.drive = drive
@@ -72,6 +86,14 @@ class CPM:
 
     def _in(self, port):
         p = port & 0xFF
+        self.ports.add(p)
+        if not self.mrz80:
+            return 0xFF
+        if p == 0xBC:
+            a, self.ptr = self.ptr - RD_BASE, self.ptr + 1 & 0xFFFFFFFF
+            return self.rd[a] if 0 <= a < RD_SIZE else 0xFF
+        if p == 0xD9:
+            return self.periph.perf_read()
         if 0xC0 <= p <= 0xCF:
             return self.periph.timer_read((p - 0xC0) >> 2, (p - 0xC0) & 3)
         if 0xA0 <= p <= 0xA7:
@@ -80,7 +102,19 @@ class CPM:
 
     def _out(self, port, v):
         p = port & 0xFF
-        if 0xC0 <= p <= 0xCF:
+        self.ports.add(p)
+        if not self.mrz80:
+            return
+        if p == 0xBC:
+            a, self.ptr = self.ptr - RD_BASE, self.ptr + 1 & 0xFFFFFFFF
+            if 0 <= a < RD_SIZE:
+                self.rd[a] = v
+        elif 0xB8 <= p <= 0xBB:
+            n = 8 * (p - 0xB8)
+            self.ptr = self.ptr & ~(0xFF << n) | v << n
+        elif p == 0xD9:
+            self.periph.perf_cmd(v)
+        elif 0xC0 <= p <= 0xCF:
             ch = (p - 0xC0) >> 2
             self.periph.tlatch[ch] = self.periph._now(ch)
         elif 0xA0 <= p <= 0xA7:
@@ -202,6 +236,13 @@ class CPM:
         else:
             self._ret(0)
 
+    def _hbios(self):
+        m = self.m
+        self.calls.append((m.hl, m.de, m.bc))
+        m.a = m.b
+        m.hl, m.de, m.bc = m.hl + 1 & 0xFFFF, m.de + 2 & 0xFFFF, m.bc + 3 & 0xFFFF
+        self._ret()
+
     def type(self, text):
         """Queue console input; newlines become CR."""
         self.inq += text.replace('\n', '\r').encode('latin1')
@@ -223,6 +264,8 @@ class CPM:
                 self._bios(pc - STUB)
             elif pc == 0:
                 self.exited = True
+            elif pc == 8 and self.hbios:
+                self._hbios()
             if want and self.out.find(want, first) >= 0:
                 break
             if not want and not self.inq and self.idle > 200:

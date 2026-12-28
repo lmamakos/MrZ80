@@ -8,6 +8,6 @@
   CR 2DUP <# #S #> TYPE ."  generations"
   IF DROP 2DROP ELSE >R GSINCE R> UM/MOD SWAP DROP
   ." , " U. ." ms each" THEN CR ;
-: GLIFE ( -- ) GON GMS 0 0 BEGIN GGEN 1 M+ KEY? UNTIL
+: GLIFE ( -- ) GON MS@ 0 0 BEGIN GGEN 1 M+ KEY? UNTIL
   KEY DROP GOFF .GLIFE ;
 : GLIFE! ( n u -- ) GCLEAR GSEED GSPARK GLIFE ;

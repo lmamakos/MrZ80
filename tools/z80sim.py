@@ -6,7 +6,7 @@ Needs the emulator package:   pip install --user z80
 The emulator is a stock Z-80.  With --custom (library: custom=True) the
 MrZ80 core's FORTH instructions (HARDWARE.md, "Custom CPU instructions") are
 carried out in Python with the core's T-state counts, so kernels built with
-CUSTNEXT/CUSTRSP/CUSTCF run with the core's timing.  sim/run_forth.sh (GHDL, real
+CUSTOM=1 run with the core's timing.  sim/run_forth.sh (GHDL, real
 T80) is the reference for them.
 
 Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
@@ -642,7 +642,7 @@ def build_kernel(custom=False):
     t = os.path.join(ROOT, 'tools')
     defs = []
     if custom:
-        defs += ['-D', 'CUSTNEXT=1', '-D', 'CUSTRSP=1', '-D', 'CUSTCF=1']
+        defs += ['-D', 'CUSTOM=1']
     subprocess.run([f'{t}/um80.sh', 'camel80.azm', *defs, '-g', '-o', 'k.rel',
                     '-l', 'k.prn'], cwd=d, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([f'{t}/ul80.sh', '-p', '0', '-x', '-o', 'k.hex', 'k.rel'], cwd=d,

@@ -1326,6 +1326,7 @@ TAG=S
 {
   printf '\x1d'
   printf 'F\r'
+  printf 'platform . cr\r'                           # 132
   printf 'perf? . cr\r'                              # -1
   printf 'perf-start perf-stop\r'
   printf '\x01'
@@ -1352,6 +1353,7 @@ TAG=S
   printf 'E D9 1\r'
 } | runmodel S +OM=1 +LINEWAIT=2 +QUIET=150000
 echo "--- Part S console ---"; cat "$WORK/S.norm.log"
+check "PLATFORM"                           '^platform \. cr +132 *$'
 check "PERF?"                              '^perf\? \. cr +-1 *$'
 check "PERF-STOP: a counter below 2^32"    '^Cache read hits +1000 +33\.3%$'
 check "PERF-STOP: the last counter"        '^Interrupts +12000$'

@@ -58,7 +58,7 @@ def choose(kernel, custom, label):
         other = OTHER[dev]
         for key, kname in ((b' ', 'SPACE'), (b'\r', 'ENTER')):
             m = Machine(kernel, custom)
-            asked = all(ASK in m.text(d) and 'Hello world' in m.text(d) and
+            asked = all(m.text(d).startswith('\r\n' + ASK) and
                         BANNER not in m.text(d) for d in OTHER)
             m.type(other, b'x\n\x1b')           # none of these chooses
             m.type(dev, b'abc')

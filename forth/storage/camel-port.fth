@@ -11,8 +11,6 @@
 DECIMAL
 : VAR ( "name" -- )  CREATE 0 , ;
 : BUFFER: ( u "name" -- )  CREATE ALLOT ;
-: D+ ( d1 d2 -- d )  ROT + >R  OVER + DUP ROT U< R> SWAP - ;
-: D- ( d1 d2 -- d )  DNEGATE D+ ;
 : DU< ( d1 d2 -- f )
   ROT 2DUP = IF 2DROP U< ELSE U> NIP NIP THEN ;
 : D= ( d1 d2 -- f )  ROT = >R = R> AND ;

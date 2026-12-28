@@ -3,14 +3,19 @@
 ; The kernel is loaded at 0000h and runs with no operating system.
 ; The console is the serial port (82h/83h) or the video terminal
 ; (80h/81h), chosen at start-up; storage is on the RAM disk in SDRAM,
-; the image block device (90h) and the SD card (88h).  Included twice
-; by camel80.azm; see the platform contract there.
+; the image block device (90h) and the SD card (88h).  It needs the words
+; and routines of mrz80.azm, so it cannot be built with -D MRZ80=0.
+; Included twice by camel80.azm; see the platform contract there.
 
  IF PLATSECT EQ 1
 ; ==================================================================
 ; Origin, restart vectors, end of RAM
 ; ==================================================================
         TITLE  CAMEL80 FORTH (BOOTABLE)
+PLATID  EQU 1               ; for PLATFORM
+platnam MACRO               ; its name in the sign-on text
+        DB 'bare metal'
+        ENDM
         ASEG
         ORG 0000H
 RST0:	DI
@@ -161,13 +166,11 @@ cons0:  CALL conset
         jp 0
 
 ; ------------------------------------------------------------------
-; Start-up and debugging output (routines, not Forth words)
+; Start-up output (routines, not Forth words)
 ; ------------------------------------------------------------------
 
-; platinit: sign on and show the registers COLD starts with, on both
-; devices, then have the user choose the console.
+; platinit: have the user choose the console, asking on both devices.
 platinit:
-        push bc
         ld a,SERBIT+VIDBIT
         ld (conmask),a
         ld a,16h            ; 6850: no interrupts, not in reset
@@ -177,12 +180,6 @@ platinit:
         call condrn
         ld c,VIDC
         call condrn
-        pop bc
-        push hl
-        ld hl,hello
-        call puts
-        pop hl
-        call introdump
         ; fall through
 
 ; consel: the first device to send a space or a carriage return becomes
@@ -255,8 +252,6 @@ askmsg: db 13,10,"Press SPACE or ENTER on the terminal to use as the console."
 sermsg: db 13,10,"The console is the serial port.",13,10,0
 vidmsg: db 13,10,"The console is the video terminal.",13,10,0
 
-platputs EQU puts
-
 ; platexit: stop for good (an NMI returns to the HALT)
 platexit:
         di
@@ -322,6 +317,7 @@ putd3:  inc c
         or a
         ret
 
+platputs:                       ; a label, not an EQU: the kernel calls it earlier
 puts:
                 ld      a,(hl)
                 or      a
@@ -330,6 +326,7 @@ puts:
                 inc     hl
                 jr      puts
 
+; puthex: A in hex, for the message about a spurious interrupt
 puthex:
                 push    af
                 rrca
@@ -350,223 +347,17 @@ puthexnib:
                 call    putc
                 ret
 
-puthex16:
-                ld      a,h
-                call    puthex
-                ld      a,l
-                call    puthex
-                ret
-
-afmsg: db "CF Regs  AF: ",0
-hlmsg: db ", HL(W): ",0
-demsg: db ", DE(IP): ",0
-bcmsg: db ", BC(TOS): ",0
-ixmsg: db ", IX(RSP): ",0
-iymsg: db ", IY(UP): ",0
-spmsg: db ", SP: ",0
-newline: db 13,10,0
-introdump:
-	push af
-	push hl
-	push hl
-	push af
-	ld hl,afmsg ! call puts !           pop hl ! call puthex16
-	ld hl,hlmsg ! call puts !           pop hl ! call puthex16
-	ld hl,demsg ! call puts ! push de ! pop hl ! call puthex16
-	ld hl,bcmsg ! call puts ! push bc ! pop hl ! call puthex16
-	ld hl,ixmsg ! call puts ! push ix ! pop hl ! call puthex16
-	ld hl,iymsg ! call puts ! push iy ! pop hl ! call puthex16
-	ld hl,spmsg ! call puts ! ld hl,0 ! add hl,sp ! call puthex16
-	ld hl,newline ! call puts
-	pop hl
-	pop af
-	ret
-
 ;Z platcold  --        platform start-up run by COLD (nothing here)
     head PLATCOLD,8,'platcold',docolon
         DW EXIT
 
-;Z banner    -- c-addr u    sign-on text
-    head BANNER,6,'banner',docolon
-        DW XSQUOTE
-        DB 42,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 bare metal',0Dh,0Ah
-        DW EXIT
-
 ; ==================================================================
-; RAM disk
+; Bootstrap: blocks of the RAM disk
 ; ==================================================================
-B$BLK    EQU 1024	; FORTH block size in bytes (16 lines x 64 cols)
-
-        INCLUDE ramdisk.azm
-
-addressbase:
-     dw RDBASELO,RDBASEHI	; 32-bit RAM-disk base, little-endian
-
-; RD-BASE ( -- a )  address of the 32-bit RAM-disk base, low cell first
-  head rd$base,7,'RD-BASE',docon
-     dw addressbase
-
-; B/BLK ( -- n )  FORTH block size in bytes
-  head slashblk,5,'B/BLK',docon
-     dw B$BLK
-
-; MMU-PTR ( -- port )  MMU direct-access pointer base port (0xB8)
-  head mmuptrport,7,'MMU-PTR',docon
-     dw MMUP0
-
-; MMU-DAT ( -- port )  MMU direct-access data port (0xBC)
-  head mmudatport,7,'MMU-DAT',docon
-     dw MMUDAT
-
-; -------------------------------------------------------------------
-; Benchmark timers (BenchTimer, ports 0C0h-0CFh; see HARDWARE.md).
-; Four 32-bit snapshot channels, four ports each, little-endian:
-;   ch0 0C0h-0C3h  1 ms/tick     ch2 0C8h-0CBh  1 us/tick
-;   ch1 0C4h-0C7h  1 ms/tick     ch3 0CCh-0CFh  1 us/tick
-; An OUT (any value) to a port of a channel latches it; IN returns the
-; latched bytes.  The counters are free-running and never reset, so
-; elapsed time is the difference of two readings as 32-bit unsigned
-; values (correct across a wrap).
-;
-; MS@ and US@ use ch0 and ch2 (so do the disk time-outs, below); ch1
-; and ch3 are left free for programs that want an independent timer.
-; -------------------------------------------------------------------
-TMRMS    EQU 0C0h	; ch0, milliseconds (wraps after ~49.7 days)
-TMRUS    EQU 0C8h	; ch2, microseconds (wraps after ~71.6 minutes)
-
-; MS@ ( -- ud )  milliseconds since the FPGA core was loaded, as an
-;   unsigned double (low cell, then high cell on top).
-  head msfetch,3,'MS@',docode
-	push bc			; old TOS -> param stack
-	out (TMRMS),a		; any write latches ch0
-	in a,(TMRMS)		; bits  7:0
-	ld l,a
-	in a,(TMRMS+1)		; bits 15:8
-	ld h,a
-	push hl			; low cell
-	in a,(TMRMS+2)		; bits 23:16
-	ld c,a
-	in a,(TMRMS+3)		; bits 31:24
-	ld b,a			; high cell = new TOS
-	next
-
-; US@ ( -- ud )  microseconds since the FPGA core was loaded, as an
-;   unsigned double.  Wraps every ~71.6 minutes (2^32 us).
-  head usfetch,3,'US@',docode
-	push bc			; old TOS -> param stack
-	out (TMRUS),a		; any write latches ch2
-	in a,(TMRUS)		; bits  7:0
-	ld l,a
-	in a,(TMRUS+1)		; bits 15:8
-	ld h,a
-	push hl			; low cell
-	in a,(TMRUS+2)		; bits 23:16
-	ld c,a
-	in a,(TMRUS+3)		; bits 31:24
-	ld b,a			; high cell = new TOS
-	next
-
-; RD>MEM ( phys-lo phys-hi c-addr count -- )
-;   Copy 'count' bytes from physical address (phys-hi:phys-lo) to Z-80
-;   memory at c-addr, through the MMU direct-access window.
-  head rdtomem,6,'RD>MEM',docode
-	; DE (IP), IX (RSP) and IY (UP) must be preserved: the work is done
-	; in the alternate register set.  SP is not banked, so the POPs
-	; still take cells off the parameter stack.
-	push bc			; TOS(count) -> param stack
-	exx
-	pop bc			; bc' = count
-	pop hl			; hl' = c-addr
-	pop de			; de' = phys-hi
-	ex (sp),hl		; (sp) <- c-addr ; hl' <- phys-lo
-	push bc			; save count
-	call mmuset		; pointer := de':hl'
-	pop bc			; bc' = count
-	pop hl			; hl' = destination
-	ld d,b			; d' = whole 256-byte chunks
-	ld e,c			; e' = final partial count
-	ld c,MMUDAT
-rdmem1:	ld a,d
-	or a
-	jr z,rdmem2
-	ld b,0			; b'=0 => INIR transfers 256 bytes
-	inir
-	dec d
-	jr rdmem1
-rdmem2:	ld a,e
-	or a
-	jr z,rdmem3
-	ld b,e
-	inir
-rdmem3:	exx
-	pop bc			; new TOS
-	next
-
-; MEM>RD ( phys-lo phys-hi c-addr count -- )
-;   The write counterpart of RD>MEM.
-  head memtord,6,'MEM>RD',docode
-	push bc
-	exx
-	pop bc			; bc' = count
-	pop hl			; hl' = c-addr (source)
-	pop de			; de' = phys-hi
-	ex (sp),hl		; (sp) <- source ; hl' <- phys-lo
-	push bc
-	call mmuset
-	pop bc
-	pop hl
-	ld d,b
-	ld e,c
-	ld c,MMUDAT
-wrmem1:	ld a,d
-	or a
-	jr z,wrmem2
-	ld b,0
-	otir
-	dec d
-	jr wrmem1
-wrmem2:	ld a,e
-	or a
-	jr z,wrmem3
-	ld b,e
-	otir
-wrmem3:	exx
-	pop bc
-	next
-
-; >PHYS ( blk# -- phys-lo phys-hi )
-;   Physical address of FORTH block blk# of the RAM disk:
-;   base + blk# * 1024.
-  head tophys,5,'>PHYS',docode
-	push bc			; blk# -> param stack
-	exx
-	pop bc
-	ld h,b
-	ld l,c			; hl' = blk#
-	ld de,0			; de' = high word
-	ld a,10			; * 1024
-phys1:	add hl,hl
-	ex de,hl
-	adc hl,hl
-	ex de,hl
-	dec a
-	jr nz,phys1
-	ld bc,RDBASELO
-	add hl,bc
-	ex de,hl
-	ld bc,RDBASEHI
-	adc hl,bc
-	ex de,hl
-	push hl			; phys-lo
-	push de			; phys-hi
-	exx
-	pop bc			; new TOS = phys-hi
-	next
-
 ;Z BOOTLINE  addr row blk --    64 bytes of row 0-15 of a RAM-disk block
-;   >PHYS ROT 64 * ROT + SWAP ROT 64 RD>MEM ;
+;   >PHYS ROT 64 * ROT + SWAP ROT 64 PHYS>MEM ;
     head BOOTLINE,8,'BOOTLINE',docolon
-        DW tophys,ROT,LIT,64,STAR,ROT,PLUS,SWOP,ROT,LIT,64,rdtomem
+        DW tophys,ROT,LIT,64,STAR,ROT,PLUS,SWOP,ROT,LIT,64,phystomem
         DW EXIT
 
 ; ==================================================================

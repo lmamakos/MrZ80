@@ -1,7 +1,7 @@
 <mistergamedescription>
 	<rbf>_Computer/MrZ80</rbf>
 	<!-- CamelFORTH bare-metal machine: boot the custom-instruction kernel
-	     (CUSTNEXT/CUSTRSP) instead of RomWBW, with the Forth disk image
+	     (CUSTOM=1) instead of RomWBW, with the Forth disk image
 	     forth.img mounted (storage unit 1).
 	     Paths are relative to the core's games folder (games/MrZ80). -->
 	<file delay="0" type="s" index="0" path="forth.img"/>         <!-- S0:  Forth disk image (mounted, $90-$97) -->

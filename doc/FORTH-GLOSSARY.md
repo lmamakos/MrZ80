@@ -251,6 +251,10 @@ Optional words specified by the ANS Forth document.
 | `TIB` | `-- a-addr` | Terminal Input Buffer |
 | `WITHIN` | `n1\|u1 n2\|u2 n3\|u3 -- f` | Test n2<=n1<n3? |
 | `WORDS` | `--` | List all words in dict. |
+| `D+` `D-` | `d1 d2 -- d3` | Add or subtract double numbers |
+| `D.` `UD.` | `d --`, `ud --` | Print a double number, signed or unsigned |
+| `M*/` | `d1 n u -- d2` | d1 times n divided by u, with a triple-cell product; rounds towards zero |
+| `2>R` `2R>` | `x1 x2 --`, `-- x1 x2` | Move two cells to the return stack, and back |
 | `CATCH` | `i*x xt -- j*x 0 \| i*x n` | Run xt; return the `THROW` code, 0 if none |
 | `THROW` | `k*x n -- k*x \| i*x n` | Unwind to the latest `CATCH` with code n; 0 does nothing. Uncaught: print `ERROR n` (silent for `ABORT`, `ABORT"` and an unknown word) and return to the prompt |
 | `LOAD` | `i*x n -- j*x` | Interpret block n (bootstrap: blocks 0 and 1 of the boot unit; after `blocks`: any block of the current volume, nesting up to 4 deep). An error names the block and row |
@@ -334,30 +338,82 @@ These are the storage drivers each platform provides. A sector driver moves one
 
 | Word | Stack Effect | Platform | Description |
 |------|--------------|----------|-------------|
-| `RDSEC@` `RDSEC!` | `ud addr -- ior` | standalone, RomWBW | RAM-disk sector |
 | `IMGSEC@` `IMGSEC!` | `ud addr -- ior` | standalone, RomWBW | sector of the mounted disk image (ports 90h-97h); `ior` is 0 if it worked |
 | `SDSEC@` `SDSEC!` | `ud addr -- ior` | standalone, RomWBW | sector of the SD card (ports 88h-8Fh); `SDSEC!` waits until the card has stored it |
 | `IMGSIZE` | `-- ud` | standalone, RomWBW | sectors in the mounted image, 0 if none |
 | `SDSIZE` | `-- ud` | standalone, RomWBW | sectors on the SD card, 0 if there is no card or its size is unknown |
-| `RDSIZE` | `-- ud` | standalone, RomWBW | sectors in the RAM disk |
 | `CPMSEC@` `CPMSEC!` | `ud addr -- ior` | CP/M | sector of the block file |
 | `CPMSIZE` | `-- ud` | CP/M | sectors in the block file |
 | `LIBSEC@` `LIBSEC!` | `ud addr -- ior` | RomWBW | sector of `FORTH.LIB`; `LIBSEC!` always fails |
 | `LIBSIZE` | `-- ud` | RomWBW | sectors in `FORTH.LIB`, 0 if it was not found |
 
-The RomWBW kernel and its library also have these. The library is compiled when the
-kernel starts, so the words of "Basics", "`CASE` and stack words" and "The block system"
-below are there at once.
+`P@` and `P!` ( `port -- c`, `c port --` ) read and write an I/O port. They are other names for
+`PC@` and `PC!`, in every version.
+
+### Where Forth is running
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
-| `API` | `hl de bc n -- hl de bc af` | Call HBIOS with these registers; n is not used (8 by custom) |
-| `P@` `P!` | `port -- c`, `c port --` | Read or write an I/O port, like `PC@` and `PC!` |
-| `D.` `UD.` | `d --`, `ud --` | Print a double number, signed or unsigned |
-| `M*/` | `d1 n u -- d2` | d1 times n divided by u, with a triple-cell product; rounds towards zero |
-| `2>R` `2R>` | `x1 x2 --`, `-- x1 x2` | Move two cells to the return stack, and back |
+| `PLATFORM` | `-- n` | A constant that tells which version of Forth this is and what it can use |
+
+| Part of `PLATFORM` | Meaning |
+|---|---|
+| `PLATFORM 63 AND` | 1 standalone, 2 CP/M, 3 RomWBW ROM, 4 the SSP monitor's Forth |
+| `PLATFORM 64 AND` | not zero: it uses the CPU's custom instructions |
+| `PLATFORM 128 AND` | not zero: it was built for the MrZ80. CamelFORTH then has the words for its hardware, in the next table |
+
+So it is 129 in `camel80.bin`, 193 in `camelf.bin`, 194 in `CAMELF` under CP/M and 195 in the
+RomWBW ROM. A version built for another machine has neither 64 nor 128. In the SSP monitor it is
+132; of the words in the next table, that Forth has only `PERF-READ`. `PLATFORM` says how the
+kernel was built. It does not test the hardware.
+
+```forth
+: WHERE  PLATFORM 63 AND  DUP 1 = IF ." standalone" THEN
+  DUP 2 = IF ." CP/M" THEN  3 = IF ." RomWBW" THEN ;
+```
+
+### The MrZ80's hardware
+
+Every version for the MrZ80 has these.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `MS@` | `-- ud` | Milliseconds since the machine was started |
+| `US@` | `-- ud` | Microseconds since then; starts again from 0 every 71.6 minutes |
+| `PHYS>MEM` | `ud addr u --` | Copy u bytes from physical address ud to addr |
+| `MEM>PHYS` | `ud addr u --` | Copy u bytes from addr to physical address ud; the parameters have the same order |
+| `>PHYS` | `n -- ud` | The physical address of block n of the RAM disk |
+| `RDSEC@` `RDSEC!` | `ud addr -- ior` | Read or write a 512-byte sector of the RAM disk (ior 0 = done, -1 = failed) |
+| `RDSIZE` | `-- ud` | Sectors in the RAM disk |
+| `PERF-READ` | `addr --` | Read all performance counters: 96 bytes, as the port gives them ([below](#performance-counters-perf)) |
+
+`MEM>PHYS` writes anywhere in the 128 MB, the memory of the operating system included.
+
+### RomWBW's HBIOS
+
+The CP/M and RomWBW versions have these. They work on any machine with RomWBW.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `SVC` | `hl de bc n -- hl de bc af` | Call HBIOS with these registers: the function in B, usually a unit in C. The status returns in A, the high byte of af: 0 = done. n is not used (8 by custom) |
+| `API` | `hl de bc n -- hl de bc af` | Another name for `SVC` |
+| `HBIOS?` | `-- f` | True if HBIOS is there. Under a CP/M without RomWBW it is not, and `SVC` stops with `No RomWBW HBIOS here` |
+
+For example, `HEX 0 0 F100 8 SVC 2DROP . DROP DECIMAL` prints RomWBW's version number, `37xx`
+for 3.7. RomWBW's *System Guide* lists the functions.
+
+Under CP/M, HBIOS calls go behind CP/M's back. Writing to a disk that CP/M is using can damage
+its files.
+
+### More words in the RomWBW version
+
+Its library is compiled when the kernel starts, so the words of "Basics", "`CASE` and stack words"
+and "The block system" below are there at once.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
 | `LIB` | `n --` | Compile the text at block n of `FORTH.LIB`, whatever the current volume |
-| `see` `disasm` `editor` `screen` `timing` `mmu` | `--` | Load that package from `FORTH.LIB` |
+| `see` `disasm` `editor` `screen` `timing` `perf` `mmu` | `--` | Load that package from `FORTH.LIB` |
 | `help` | `--` | List the packages and the storage words |
 
 # Words Loaded from Blocks
@@ -432,17 +488,15 @@ The line editor (`blocks`) works on the block last shown:
 
 The full-screen editor (`screen`) has one word, `EDIT` (`n --`).
 
-## Timing (`27 LOAD`)
+## Timing (`27 LOAD`, or `timing` on RomWBW)
 
-`MS@` and `US@` ( `-- ud` ) are in the kernel, and read the hardware's millisecond
-and microsecond counters. The benchmark block adds:
+[`MS@` and `US@`](#the-mrz80s-hardware) are in the kernel. The benchmark block adds:
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
 | `timed` `utimed` | `xt -- ud` | Run a word; return the milliseconds or microseconds it took |
 | `times` | `xt n --` | Run a word n times, printing each time and the total |
-| `UD.` | `ud --` | Print an unsigned double |
-| `bench` | `--` | Run a standard benchmark 50 times |
+| `bench` | `--` | Run a standard benchmark 50 times (not on RomWBW) |
 
 For example, `' WORDS utimed UD.`
 
@@ -508,7 +562,6 @@ monitor has the same words, always loaded, at its `F` prompt.
 | `PERF-CLEAR` | `--` | Begin a series of measurements |
 | `PERF-LAP` | `--` | End a measurement as `PERF-DELTA` does and add it to the series; prints nothing |
 | `.PERF-LAPS` | `--` | Print the number of runs and each counter's average, least and most |
-| `PERF-READ` | `a-addr --` | Read all counters: 96 bytes, as the port gives them |
 | `PERF-RESET` | `--` | Set the counters to zero. Measuring does not need it |
 | `PERF?` | `-- f` | True if the core has the counters |
 

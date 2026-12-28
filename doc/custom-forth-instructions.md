@@ -198,10 +198,10 @@ of extra rows in the decode logic.
 
 The software change is a build-time switch, so the *same kernel
 source* still assembles for a stock Z80.  The `next` macro is wrapped
-in `IFDEF CUSTNEXT`:
+in `IF CUSTOM`:
 
 ```asm
-    IFDEF CUSTNEXT
+    IF CUSTOM
 next    MACRO
         DB  0EDh,092h   ; one custom instruction
     ENDM
@@ -224,16 +224,17 @@ Two more adjustments:
 - **`ENTER` (the `DOCOLON` entry point)** had to be re-plumbed.  Stock
   FORTH does `pop hl` + a `nexthl` variant, because the stock `NEXT`
   gets its target from HL.  Since the custom instruction reads its
-  target from DE, the CUSTNEXT build does `pop de` + `next` - the
+  target from DE, the CUSTOM build does `pop de` + `next` - the
   parameter-field address is popped straight into the IP register and
   `HL` stays free for the word that follows.
 
 - **The build system** keeps two variants of the kernel side by side:
   the Makefile assembles `camel80.bin` without the define (stock
   macro, for a plain Z80) and `camelf.bin` with the custom
-  instructions enabled (for the FPGA core).  The boot banner picks up
-  a `", with custom NEXT instruction"` suffix in the custom build so
-  you can tell at a glance which kernel is running.
+  instructions enabled, `-D CUSTOM=1` (for the FPGA core).  The sign-on
+  text of the custom build ends in `, custom instructions`, so you can
+  tell at a glance which kernel is running; a program can look at bit 6
+  of `PLATFORM`.
 
 
 ## The next bottleneck: the return stack
@@ -343,12 +344,12 @@ cycles (3 + 3).
 
 ### The Camel Forth side, part two
 
-As with `NEXT`, a build-time define (`CUSTRSP`) selects between the
+As with `NEXT`, the build-time define `CUSTOM` selects between the
 custom instructions and the original code through a small set of
 macros:
 
 ```asm
-    IFDEF CUSTRSP
+    IF CUSTOM
 rpushde MACRO
         DB  0EDh,0D5h  ; custom PUSHIX DE
         ENDM
@@ -556,10 +557,10 @@ under 1 %.
 
 ### The Camel Forth side, part three
 
-A third build define, `CUSTCF`, selects the new code fields through one
+The define `CUSTOM` also selects the new code fields, through one
 macro, `codefld`, used by the header macros, and through `!CF`, which
 lays down a code field at run time (for `:`, `CREATE` and `VARIABLE`).
-`camelf.bin` is built with all three defines.  The startup check gains a
+The startup check gains a
 test of `F_DOVAR`, which can be made safe on an old core: there, `ED 91`
 runs as a NOP straight into the word's body, which holds a jump to the error
 message.  `SEE` and the disassembler know the new code fields.

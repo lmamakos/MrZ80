@@ -35,6 +35,7 @@ ARGS = [a for a in sys.argv[1:] if a != '-v']
 VERBOSE = '-v' in sys.argv
 ROM = ARGS[0] if ARGS else wbwsim.ROM
 BLK = os.path.join(ROOT, 'forth/blocks/forth.blk')
+LIBSECS = -(-os.path.getsize(os.path.join(HERE, 'FORTH.LIB')) // 512)
 DISK = 128 * 1024                                 # the ROM disk in the image
 
 
@@ -145,6 +146,9 @@ def t_packages(tmp):
     f.expect('mmu.', re.compile('.*FRAME 3 X[0-9A-F]+'))
     # Words of RomWBW's own Forth
     f.expect('0 0 63520 8 API DROP DROP 2DROP', '')
+    f.expect('PLATFORM . HBIOS? .', '195 -1')
+    f.expect('0 0 61696 8 SVC DROP DROP . DROP 0 0 61696 8 API DROP DROP . DROP',
+             re.compile(r'(\d+) \1'))                 # the HBIOS version
     f.expect('1 2 2>R 3 2R> . . .', '2 1 3')
     f.expect('70000 0 D. -5 -1 D. 1 1 D.', '4464 -5 65537')
     f.expect('16960 15 3 7 M*/ D.', '428571')
@@ -155,7 +159,9 @@ def t_packages(tmp):
     # 100 ms by both clocks
     f.expect(': W US@ BEGIN US@ 2OVER D- 34464 1 D- NIP 0< 0= UNTIL 2DROP ;', '')
     f.expect("' W utimed 1 1000 M*/ D.", re.compile(r'10\d'))
-    f.expect("' W timed D.", re.compile('80|100|120'))
+    f.expect("' W timed D.", re.compile(r'10\d'))
+    f.expect('CREATE B 300 ALLOT B 300 65 FILL 3000 >PHYS B 300 MEM>PHYS '
+             'B 300 ERASE 3000 >PHYS B 300 PHYS>MEM B C@ . B 299 + C@ .', '65 65')
     # Errors come back to the prompt, on the volume that was current
     f.expect('0 3 VOLUME', '')
     f.expect('NOSUCH', 'NOSUCH?')
@@ -244,13 +250,14 @@ def t_units(tmp):
     f.expect('1 MOUNT', re.compile('.*'))
     f.expect('2 MOUNT', re.compile('.*'))
     f.expect('3 MOUNT', '')
-    f.expect('.UNITS', '0 ROM LIBRARY 37 BLOCKS 1 CARD IMAGE 0 SLICES '
+    f.expect('.UNITS', '0 ROM LIBRARY %d BLOCKS 1 CARD IMAGE 0 SLICES ' % (LIBSECS // 2) +
              '2 SD CARD 0 SLICES 3 RAM DISK 8192 BLOCKS')
     f.expect('CREATE B1 512 ALLOT CREATE B2 512 ALLOT', '')
     f.expect('0 0 B1 IMGSEC@ .', '-1')
     f.expect('0 0 B1 SDSEC@ .', '-1')
     f.expect('0 0 B1 LIBSEC! .', '-1')
-    f.expect('0 0 B1 LIBSEC@ . 73 0 B1 LIBSEC@ . 74 0 B1 LIBSEC@ . 0 1 B1 LIBSEC@ .',
+    f.expect('0 0 B1 LIBSEC@ . %d 0 B1 LIBSEC@ . %d 0 B1 LIBSEC@ . 0 1 B1 LIBSEC@ .'
+             % (LIBSECS - 1, LIBSECS),
              '0 0 -1 -1')
     f.expect('B1 512 165 FILL 16383 0 B1 RDSEC! . 16383 0 B2 RDSEC@ . B2 511 + C@ .',
              '0 0 165')
@@ -357,7 +364,7 @@ def t_library(tmp):
     bad, log = bad + f.bad, log + f.log
     f = Forth(patched(tmp, 'moved.rom', moved))
     f.started()
-    f.expect('LIBSIZE D.', '74')
+    f.expect('LIBSIZE D.', str(LIBSECS))
     return bad + f.bad, log + f.log
 
 

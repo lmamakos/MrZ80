@@ -40,11 +40,10 @@ instruction, in hundredths:
 - Uppercase; one block of 16 lines by 64 columns per `\ ====` section; no line ends in a
   word that parses the next one. `../disasm/mkblocks.py` checks the sizes.
 - Numbers are handled byte by byte, so that the size of a cell does not matter.
-- Only words that both Forths have. The port defines, before it: `PERF-READ ( a -- )`,
+- Only words that both Forths have. The port defines, before it: `PERF-READ ( a -- )` (in
+  CamelFORTH it is in the kernel, `mrz80.azm`),
   `PERF-START`, the buffers `PF-A PF-B PF-C PF-SUM PF-LEAST PF-MOST` (96 bytes),
   `PF-W PF-X PF-Y` (8) and `PF-T` (24), and the variables `PF-CY PF-U PF-RUNS`.
-- In the Camel port, hexadecimal bytes that begin with a letter are written with a leading
-  0: `EB` and others are words of the line editor.
 - `PF-A2` and `PF-B1` nest as deep as they do so that as many words begin and end between
   the first two readings as between `PERF-START` and `PERF-DELTA`.
 

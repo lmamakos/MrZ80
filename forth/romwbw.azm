@@ -1,0 +1,53 @@
+; romwbw.azm -- words for RomWBW's HBIOS, in the versions that run on a
+; RomWBW system: the ROM application and the CP/M program.
+;
+; camel80.azm includes this file for those two unless it is assembled with
+; -D ROMWBW=0.  It works on any machine with RomWBW.  CP/M can also run
+; without RomWBW, so HBIOS is looked for before it is called.
+
+; hbident: Z set if HBIOS is there: FFFCh points to its signature, 'W' and
+; the complement of 'W'.  Changes A and HL.
+hbident:
+        ld hl,(0FFFCh)
+        ld a,(hl)
+        cp 'W'
+        ret nz
+        inc hl
+        ld a,(hl)
+        cp 0A8h
+        ret
+
+;Z HBIOS?   -- f    true if RomWBW's HBIOS is there
+    head HBIOSQ,6,'HBIOS?',docode
+        push bc
+        ld bc,0
+        call hbident
+        jr nz,hbq1
+        dec bc
+hbq1:   next
+
+;Z SVC  hl de bc n -- hl de bc af    call HBIOS with these registers
+;   n is not used: it is the RST number, 8, by custom.  Function in B,
+;   unit in C; the status returns in A.  HBIOS keeps IX, IY and the
+;   alternate registers, where Forth's BC and DE are meanwhile.
+;   HBIOS? 0= S" No RomWBW HBIOS here" ?ABORT  (svc) ;
+    head SVC,3,'SVC',docolon
+        DW HBIOSQ,ZEROEQUAL,XSQUOTE
+        DB 20,'No RomWBW HBIOS here'
+        DW QABORT,xsvc,EXIT
+xsvc:   exx
+        pop bc
+        pop de
+        pop hl
+        rst 8
+        push hl
+        push de
+        push bc
+        exx
+        push af
+        pop bc
+        next
+
+;Z API  hl de bc n -- hl de bc af    SVC, by its other name
+    head API,3,'API',docolon
+        DW SVC,EXIT

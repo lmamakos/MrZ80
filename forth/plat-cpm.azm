@@ -6,7 +6,9 @@
 ; file, named on the command line or FORTH.BLK:
 ;     A>CAMEL80 B:MYWORK.BLK
 ; Its 512-byte sectors are unit 0 of the block system, and blocks 0
-; and 1 hold the bootstrap words.  Runs on CP/M 2.2 and CP/M 3.
+; and 1 hold the bootstrap words.  The MrZ80's RAM disk is unit 1; with
+; -D MRZ80=0 there is no unit 1, and nothing here depends on the MrZ80.
+; Runs on CP/M 2.2 and CP/M 3.
 ; Included twice by camel80.azm; see the platform contract there.
 
  IF PLATSECT EQ 1
@@ -14,6 +16,10 @@
 ; Origin and end of RAM
 ; ==================================================================
         TITLE  CAMEL80 FORTH (CP/M)
+PLATID  EQU 2               ; for PLATFORM
+platnam MACRO               ; its name in the sign-on text
+        DB 'CP/M'
+        ENDM
         ASEG
         ORG 0100H
         JP RESET
@@ -179,15 +185,29 @@ nofile: DB 'No block file',0Dh,0Ah,0
 
 ;Z DEVICES  -- addr n   storage units: n entries of read xt,
 ;                       write xt, size xt, kind (forth/storage)
+;   0 the block file (the boot unit), 1 the RAM disk of the MrZ80
     head DEVICES,7,'DEVICES',docode
         push bc
         ld hl,devtab
         push hl
+      IF MRZ80
+        ld bc,2
+      ELSE
         ld bc,1
+      ENDIF
         next
 devtab: DW cpmsecfetch,cpmsecstore,cpmsize,1
-DEVNAMS: DW dvnam0          ; its name, for DEVNAME
+      IF MRZ80
+        DW rdsecfetch,rdsecstore,rdsize,1
+      ENDIF
+DEVNAMS: DW dvnam0          ; their names, for DEVNAME
+      IF MRZ80
+        DW dvnam1
+      ENDIF
 dvnam0: DB 10,'BLOCK FILE'
+      IF MRZ80
+dvnam1: DB 8,'RAM DISK'
+      ENDIF
 
 ; What INIT says if the block file does not hold the block library.
 NOLIB:  DB 61,'No library: start with a copy of forth.ram as the block file.'
@@ -324,15 +344,5 @@ bline3: ld de,(bldst)
         pop de
         pop bc
         next
-
-;Z banner    -- c-addr u    sign-on text
-    head BANNER,6,'banner',docolon
-        DW XSQUOTE
-      IFDEF CUSTNEXT
-        DB 57,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 CP/M, custom instructions',0Dh,0Ah
-      ELSE
-        DB 36,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 CP/M',0Dh,0Ah
-      ENDIF
-        DW EXIT
 
  ENDIF ; PLATSECT 2

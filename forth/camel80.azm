@@ -113,7 +113,6 @@
 ;   platexit  (routine) leave the kernel, never returns
 ;   EMIT KEY KEY? BYE   console words
 ;   PLATCOLD  -- )      run by COLD before the banner
-;   BANNER    -- c-addr u    sign-on text
 ;   BOOTLINE  addr row blk -- )  read 64 bytes, row 0-15 of
 ;             block blk of the boot unit, for the bootstrap LOAD
 ;   DEVICES   -- addr n )  the storage units, n entries of four
@@ -126,7 +125,41 @@
 ; plat-hbios.azm has no BOOTLINE or NOLIB: it leaves out the bootstrap LOAD
 ; of blocks and has its own LOADT and INIT for a library of text,
 ; which COLD runs after the banner.
+; and in PLATSECT 1 also PLATID, the platform's number in PLATFORM
+; (1 bare metal, 2 CP/M, 3 RomWBW ROM application), and the macro
+; 'platnam', its name for the sign-on text.
+;
+; Three switches are for the machine, not the platform.  Test them
+; with IF, not IFDEF: they are always defined.
+;   CUSTOM  the custom instructions of the MrZ80's CPU, all of
+;           them; off unless -D CUSTOM=1.  Such a kernel checks at
+;           the start that the CPU has them.
+; The other two include a file of words.  They are on by default;
+; -D NAME=0 leaves one out:
+;   MRZ80   mrz80.azm   the MrZ80's hardware: physical memory, RAM
+;                       disk, timers, performance counters.  The
+;                       bare-metal version needs it.
+;   ROMWBW  romwbw.azm  calls to RomWBW's HBIOS; in the CP/M and
+;                       RomWBW versions only
 TIBSIZE$  EQU	     512
+
+        IFNDEF CUSTOM
+CUSTOM  EQU 0
+        ENDIF
+        IFNDEF MRZ80
+MRZ80   EQU 1
+        ENDIF
+        IFNDEF ROMWBW
+        IFDEF CPM
+ROMWBW  EQU 1
+        ELSE
+        IFDEF HBIOS
+ROMWBW  EQU 1
+        ELSE
+ROMWBW  EQU 0
+        ENDIF
+        ENDIF
+        ENDIF
 
 PLATSECT DEFL 1
       IFDEF CPM
@@ -167,7 +200,7 @@ label:
         ENDM
 
 ; The code field of a word that is not a CODE word: 3 bytes,
-; CALL action.  With CUSTCF the two commonest actions become
+; CALL action.  With CUSTOM the two commonest actions become
 ; the MrZ80 core's custom instructions, padded to 3 bytes so
 ; every code field keeps the same size (>BODY is still 3 +):
 ;   docolon            -> ED 90 00  F_ENTER
@@ -175,7 +208,7 @@ label:
 ; Both arrive at the parameter field with the same registers
 ; as the CALLed routines leave, so docolon and dovar stay for
 ; the stock build and for code that CALLs them.
-    IFDEF CUSTCF
+    IF CUSTOM
 codefld MACRO   action
 	IF (action EQ docolon)
 	  DB 0EDh,090h,0   ; custom F_ENTER
@@ -187,11 +220,11 @@ codefld MACRO   action
 	  ENDIF
 	ENDIF
         ENDM
-    ELSE    ; CUSTCF
+    ELSE    ; CUSTOM
 codefld MACRO   action
         call action
         ENDM
-    ENDIF   ; CUSTCF
+    ENDIF   ; CUSTOM
 
 ; ===============================================
 
@@ -199,7 +232,7 @@ codefld MACRO   action
 ; code in-line in every Z80 CamelForth CODE word.
 ; (MultiComp Z-80 CPU has this as a custom instruction: ED 92)
 
-    IFDEF CUSTNEXT
+    IF CUSTOM
 next    MACRO
 	DB  0EDh,092h  ; custom next
         ENDM
@@ -210,7 +243,7 @@ nexthl	MACRO
 	next       ; custom next nexthl
 	ENDM
 
-    ELSE    ; CUSTNEXT
+    ELSE    ; CUSTOM
 
 next    MACRO
         ex de,hl   ;next
@@ -231,7 +264,7 @@ nexthl  MACRO
         ex de,hl  ;nexthl
         jp (hl)   ;nexthl
         ENDM
-    ENDIF    ; CUSTNEXT
+    ENDIF    ; CUSTOM
 
 ; Return stack push/pop of a register pair.  The
 ; return stack grows down and IX points at the
@@ -241,23 +274,7 @@ nexthl  MACRO
 ; POPIX rr = ED C1/D1/E1 for BC/DE/HL, 14 T each
 ; versus 58 T for the stock 4-instruction form.)
 
-; CUSTCPU is defined when the build uses any custom
-; instruction; it enables the startup CPU check.
-    IFDEF CUSTNEXT
-CUSTCPU EQU 1
-    ENDIF
-    IFDEF CUSTRSP
-      IFNDEF CUSTCPU
-CUSTCPU EQU 1
-      ENDIF
-    ENDIF
-    IFDEF CUSTCF
-      IFNDEF CUSTCPU
-CUSTCPU EQU 1
-      ENDIF
-    ENDIF
-
-    IFDEF CUSTRSP
+    IF CUSTOM
 rpushbc MACRO
 	DB  0EDh,0C5h  ; custom PUSHIX BC
 	ENDM
@@ -277,7 +294,7 @@ rpophl  MACRO
 	DB  0EDh,0E1h  ; custom POPIX HL
 	ENDM
 
-    ELSE    ; CUSTRSP
+    ELSE    ; CUSTOM
 
 rpushbc MACRO
         dec ix         ;rpushbc
@@ -315,7 +332,7 @@ rpophl  MACRO
         ld h,(ix+0)    ;rpophl
         inc ix         ;rpophl
         ENDM
-    ENDIF    ; CUSTRSP
+    ENDIF    ; CUSTOM
 
 ; ===============================================
 ; ===============================================
@@ -344,40 +361,32 @@ reset::
         add hl,de
         ld sp,hl     ; U0+180h = top of param stack
 
-  IFDEF CUSTCPU
+  IF CUSTOM
 ; Verify that this CPU really implements the custom
 ; instructions this kernel was assembled to use.  On
 ; a stock Z-80 (or an older MultiComp core) these ED
 ; opcodes are undefined and execute as 2-byte NOPs,
-; which both tests below detect.  Clobbers A,BC,DE,HL.
-    IFDEF CUSTNEXT
+; which the tests below detect.  Clobbers A,BC,DE,HL.
         ld de,cpuck1 ; custom NEXT: PC <- (DE), DE += 2
         next
-        ld hl,cpumsg1 ; fell through: ED 92 was a NOP
-        jp cpubad
+        jp cpubad    ; fell through: ED 92 was a NOP
 cpuck1: dw cpuck2
 cpuck2:
-    ENDIF
-    IFDEF CUSTRSP
         ld bc,0
         ld de,1234h
         rpushde      ; custom PUSHIX DE  (IX-relative push)
         rpopbc       ; custom POPIX BC   -> BC = 1234h
-        ld hl,cpumsg2
         ld a,b
         cp 12h
         jp nz,cpubad ; BC unchanged: ED D5/ED C1 were NOPs
         ld a,c
         cp 34h
         jp nz,cpubad
-    ENDIF
-    IFDEF CUSTCF
 ; F_DOVAR first: on a core without it, ED 91 00 runs as two
 ; NOPs into the parameter field, which jumps to the error.
 ; F_ENTER cannot be tested that way (its parameter field is
 ; a thread cell, not code); it arrived in the same core
 ; revision as F_DOVAR, so it is checked only for its effect.
-        ld hl,cpumsg3
         ld bc,1111h  ; TOS to be pushed
         ld de,cpuck4 ; IP: the next cell -> cpuck5
         jp cpuck3
@@ -406,37 +415,20 @@ cpuck7: ld a,e       ; DE = cpuck6+5, the next cell
         jp nz,cpubad
         inc ix       ; drop the saved IP
         inc ix
-    ENDIF
-  ENDIF ; CUSTCPU
+  ENDIF ; CUSTOM
 
         call platinit
         ld de,1      ; do reset if COLD returns
         jp COLD      ; enter top-level Forth word
 
-  IFDEF CUSTCPU
-; Custom instruction check failed: print the message
-; at HL (0-terminated), then leave.
-cpubad: call platputs
+  IF CUSTOM
+; Custom instruction check failed: say so, then leave.
+cpubad: ld hl,cpumsg
+        call platputs
         jp platexit
-cpumsg1: db 13,10,"This CPU does not implement the custom NEXT"
-        db " instruction (ED 92) this FORTH was built for.",13,10,0
-cpumsg2: db 13,10,"This CPU does not implement the custom PUSHIX/POPIX"
-        db " instructions (ED C5../ED C1..) this FORTH was built for.",13,10,0
-cpumsg3: db 13,10,"This CPU does not implement the custom ENTER/DOVAR"
-        db " instructions (ED 90/ED 91) this FORTH was built for.",13,10,0
-  ENDIF ; CUSTCPU
-
-hello:  db "Hello world from CamelFORTH"
-  IFDEF CUSTNEXT
-  	db ", with custom NEXT instruction"
-  ENDIF
-  IFDEF CUSTRSP
-  	db ", with custom PUSHIX/POPIX instructions"
-  ENDIF
-  IFDEF CUSTCF
-  	db ", with custom ENTER/DOVAR instructions"
-  ENDIF
-	db 13,10,0
+cpumsg: db 13,10,"This CPU does not have the custom instructions"
+        db " that this Forth was built for.",13,10,0
+  ENDIF ; CUSTOM
 
 ; See also the definitions of U0, S0, and R0
 ; in the "system variables & constants" area.
@@ -480,7 +472,7 @@ hello:  db "Hello world from CamelFORTH"
 ; appearance of 'docolon' in a 'word' macro!
 docolon::              ; (alternate name)
 enter:  rpushde        ; push old IP on ret stack
-  IFDEF CUSTNEXT
+  IF CUSTOM
   	pop de		; param field addrs -> IP
 	next		; stock NEXT is plenty fast
   ELSE
@@ -649,6 +641,22 @@ poptos: pop bc
         ld b,(ix+1)     ;       to TOS
         next
 
+;X 2>R    x1 x2 --   R: -- x1 x2     two cells to the return stack
+    head TWOTOR,3,'2>R',docode
+        pop hl          ; x1
+        rpushhl
+        rpushbc         ; x2, on top
+        pop bc          ; new TOS
+        next
+
+;X 2R>    -- x1 x2   R: x1 x2 --     and back
+    head TWORFROM,3,'2R>',docode
+        push bc         ; push old TOS
+        rpopbc          ; x2
+        rpophl          ; x1
+        push hl
+        next
+
 ;Z SP@  -- a-addr       get data stack pointer
     head SPFETCH,3,'SP@',docode
         push bc
@@ -731,6 +739,14 @@ poptos: pop bc
         ld b,0
         next
 
+;Z P!      char port --     PC!, as RomWBW's own Forth has it
+    head PSTORE,2,'P!!',docode
+        jp PCSTORE
+
+;Z P@      port -- char     PC@, as RomWBW's own Forth has it
+    head PFETCH,2,'P@',docode
+        jp PCFETCH
+
 ; ARITHMETIC AND LOGICAL OPERATIONS =============
 
 ;C +       n1/u1 n2/u2 -- n3/u3     add n1+n2
@@ -753,6 +769,22 @@ poptos: pop bc
         inc bc
 mplus1: pop de          ; restore saved IP
         push hl         ; push lo result
+        next
+
+;X D+      d1 d2 -- d3       add double numbers
+    head DPLUS,2,'D+',docode
+        exx
+        pop bc          ; BC'=d2lo
+        exx
+        pop hl          ; HL=d1hi, BC=d2hi
+        exx
+        pop hl          ; HL'=d1lo
+        add hl,bc
+        push hl         ; low cell; carry to the high cells
+        exx
+        adc hl,bc
+        ld b,h
+        ld c,l
         next
 
 ;C -      n1/u1 n2/u2 -- n3/u3    subtract n1-n2
@@ -1299,6 +1331,44 @@ snext:  next
 
 ; include High Level words
         INCLUDE camel80h.azm   ; High Level words
+
+; words for the hardware and for RomWBW
+      IF MRZ80
+        INCLUDE mrz80.azm
+      ENDIF
+      IF ROMWBW
+        INCLUDE romwbw.azm
+      ENDIF
+
+;Z PLATFORM  -- n   where this Forth runs, and what it can use.
+;   Bits 0-5: 1 bare metal, 2 CP/M, 3 RomWBW ROM application
+;             (4: the SSP monitor, ssp/fw/apps/monitor.fs)
+;   Bit 6:    it uses the CPU's custom instructions
+;   Bit 7:    it has the words for the MrZ80's hardware
+PLATN   DEFL PLATID
+      IF CUSTOM
+PLATN   DEFL PLATN+64
+      ENDIF
+      IF MRZ80
+PLATN   DEFL PLATN+128
+      ENDIF
+    head PLATFORM,8,'PLATFORM',docon
+        DW PLATN
+
+;Z banner    -- c-addr u    sign-on text
+    head BANNER,6,'banner',docolon
+        DW XSQUOTE
+        DB signon2-signon1
+signon1: DB 0Dh,0Ah,'Z80 CamelForth v1.02, '
+      IF MRZ80
+        DB 'MrZ80 '
+      ENDIF
+        platnam
+      IF CUSTOM
+        DB ', custom instructions'
+      ENDIF
+        DB 0Dh,0Ah
+signon2: DW EXIT
 
 ; platform words: console, storage, startup
 PLATSECT DEFL 2

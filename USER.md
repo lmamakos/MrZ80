@@ -935,7 +935,11 @@ block numbers need the block library to be the current volume (`0 0 VOLUME`, bel
 
 A few words worth knowing from the start: `DUMP` and `DUMPW` show memory in hex;
 `PC@` and `PC!` read and write I/O ports (try writing to `$FF` and watch the LEDs);
-`MS@` and `US@` read the hardware's millisecond and microsecond counters.
+`MS@` and `US@` read the hardware's millisecond and microsecond counters. All three versions
+have them, along with words for physical memory and, on RomWBW and under CP/M, `SVC` to call
+RomWBW's HBIOS. `PLATFORM` tells a program which version it runs on and whether that uses the custom
+instructions:
+[`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md#platform-words).
 
 #### Keeping your work: blocks on disk
 
@@ -954,7 +958,7 @@ the storage units are:
 | 1 | the disk image mounted as the image block device | a disk; the CamelFORTH launcher mounts `forth.img` |
 | 2 | the SD card | a disk |
 
-Under CP/M there is one unit, 0: the block file. RomWBW's Forth numbers its units
+Under CP/M, unit 0 is the block file and unit 1 is the RAM disk. RomWBW's Forth numbers its units
 differently; see [below](#camelforth-in-the-romwbw-rom).
 
 A disk keeps Forth data in a partition of its own, so the same card or image
@@ -1035,7 +1039,7 @@ Loading FORTH.LIB .. done (help lists what is in it)
 The utility words, `CASE` and the block system are then ready; there is no `INIT` to
 type. `bye` returns to the boot loader. The other tools
 load by name, as above, from the ROM: `see`, `disasm`, `screen`, and also `editor`
-(the line editor), `timing` (`MS@`, `US@`, `timed`, `utimed`, `times`),
+(the line editor), `timing` (`timed`, `utimed`, `times`),
 `perf` (performance counters) and `mmu`.
 `help` shows this list. Benchmarks and `LIFE` are not in the ROM.
 
@@ -1051,9 +1055,8 @@ The storage units are:
 So `0 3 VOLUME` selects the block library in the RAM disk, if you have loaded one, and
 `0 0 VOLUME` goes back to the ROM.
 
-`MS@` counts RomWBW's timer ticks here, so it moves in steps of 20 ms; `US@` is as
-precise as on the standalone kernel. The words `API`, `P@`, `P!`, `D.` and `M*/` of
-the Forth that RomWBW normally comes with are there as well.
+The words that RomWBW's own Forth adds are there as well: `SVC` to call HBIOS (`API` is
+the same word), `P@`, `P!`, `D+`, `D.`, `M*/`, `2>R` and `2R>`.
 
 To make room for the library, the ROM disk of the MrZ80 ROM leaves out `FDU.COM` and
 `FLASH.COM`, which test floppy drives and program flash chips: hardware the MrZ80
@@ -1621,7 +1624,7 @@ return-stack layout); the register pair comes from the currently selected
 body begins three bytes after the start of the instruction (the CPU does not
 read the byte `xx`) — so every colon definition and VARIABLE starts with one
 instruction instead of a `CALL` to a routine.
-CamelFORTH wraps them in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so one source builds
+CamelFORTH wraps them in macros, switched on together by the build define `CUSTOM`, so one source builds
 for a stock Z-80 or for this core, and the custom kernels verify at startup
 that the CPU really implements them. The gain depends on the program: `F_NEXT` and
 the `IX` stack instructions made a simple Forth loop about 30 % faster on the

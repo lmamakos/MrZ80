@@ -42,7 +42,7 @@ A port defines, before the shared files:
 | `VAR` | `( "name" -- )` | a variable that starts at zero |
 | `BUFFER:` | `( u "name" -- )` | u bytes of RAM |
 | `L@` `L!` | `( a -- ud )` `( ud a -- )` | 32-bit little-endian fetch and store |
-| `D+` `D-` `DU<` `D=` `D0=` | standard | double-cell arithmetic |
+| `D+` `D-` `DU<` `D=` `D0=` | standard | double-cell arithmetic (`D+` and `D-` are in the Camel kernel) |
 | `DEVNAME` | `( unit -- addr u )` | the unit's name, for `.UNITS`; empty if it has none |
 | `LD-ERROR` | `( -- )` | give up after a message (Camel: `ABORT`; Mecrisp: `quit`) |
 | `LD-RUN` | `( i*x body stop outer -- j*x )` | run `body`; if it fails, run `stop` (it says where), then let the error go on |

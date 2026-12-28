@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Test how CamelFORTH starts and finds its library: INIT, the tool loaders,
-.UNITS and text files that end as CP/M's do.
+.UNITS and text files that end as CP/M's do; and the words that all versions
+share: double numbers, ports, the MrZ80's hardware, PLATFORM.
 
   - both standalone kernels under tools/z80sim.py, a disk image mounted;
-  - camel80cpm.com and camelf.com under bench/life/cpmsim.py;
+  - camel80cpm.com and camelf.com under bench/life/cpmsim.py, on CP/M with and
+    without RomWBW's HBIOS;
   - each without a library, and with the older way of loading it.
 forth/romwbw/wbw_check.py tests the same for the version in the RomWBW ROM.
 Needs: pip install --user z80; make -C forth.  Exit status 1 on failure.
@@ -48,7 +50,7 @@ class Boot:
     def __init__(self, kernel, blk, img=None):
         self.f = Z80Forth(os.path.join(ROOT, 'forth', kernel), blk=blk, img=img,
                           custom=kernel == 'camelf.bin')
-        self.start = getattr(self.f, 'banner', '')
+        self.start = bytes(self.f.out).decode('latin1')
 
     def send(self, line):
         return self.f.send(line, limit=20000)[0]
@@ -57,9 +59,9 @@ class Boot:
 class Cpm:
     """The CP/M program, with DIR as its drive."""
 
-    def __init__(self, drive, name, kernel):
+    def __init__(self, drive, name, kernel, **kw):
         self.c = CPM(os.path.join(ROOT, 'forth', kernel), drive=drive, tail=name, block=True,
-                     custom=kernel == 'camelf.com')
+                     custom=kernel == 'camelf.com', **kw)
         self.start = self.c.run()
 
     def send(self, line):
@@ -69,12 +71,17 @@ class Cpm:
 
 def run(job):
     what, kernel = job
-    cpm = kernel.endswith('.com')
+    cpm, hbios = kernel.endswith('.com'), what == 'hbios'
     bad = []
     if what == 'stock':                         # on a CPU without the custom instructions
-        c = CPM(os.path.join(ROOT, 'forth', kernel), block=True)
-        text = c.run()
-        return [] if c.exited and 'does not implement the custom' in text else [repr(text)]
+        if cpm:
+            c = CPM(os.path.join(ROOT, 'forth', kernel), block=True)
+            text, stopped = c.run(), c.exited
+        else:
+            f = Z80Forth(os.path.join(ROOT, 'forth', kernel))
+            text = bytes(f.out).decode('latin1')
+            stopped = 'Press SPACE' not in text
+        return [] if stopped and 'does not have the custom instructions' in text else [repr(text)]
     with tempfile.TemporaryDirectory(prefix='init_check.') as tmp:
         blk, img = os.path.join(tmp, 'WORK.BLK'), os.path.join(tmp, 'd.img')
         library(blk)
@@ -82,7 +89,8 @@ def run(job):
         with open(os.path.join(tmp, 'EMPTY.BLK'), 'wb') as f:
             f.truncate(256 * 1024)
         if cpm:
-            f = Cpm(tmp, {'empty': 'EMPTY.BLK', 'nofile': 'NONE.BLK'}.get(what, 'WORK.BLK'), kernel)
+            f = Cpm(tmp, {'empty': 'EMPTY.BLK', 'nofile': 'NONE.BLK'}.get(what, 'WORK.BLK'), kernel,
+                    hbios=hbios)
         else:
             f = Boot(kernel, os.path.join(tmp, 'EMPTY.BLK') if what == 'empty' else blk, img)
 
@@ -114,15 +122,46 @@ def run(job):
             got = f.send(line).replace('\r', '')
             if want not in got.replace(line, '', 1) or len(got) > 200:
                 bad.append('%s: %r' % (line, got[:200]))
-        if cpm != ('CP/M' in f.start) or cpm and ('custom' in f.start) != (kernel == 'camelf.com'):
+        # Double numbers, ports and the MrZ80's hardware: the same words everywhere
+        expect('PLATFORM .', str(128 + (64 if kernel.startswith('camelf') else 0) + (2 if cpm else 1)))
+        expect('1 2 2>R 3 2R> . . .', '2 1 3')
+        expect('70000 0 D. -5 -1 D. 1 1 D. -1 -1 UD.', '4464 -5 65537 4294967295')
+        expect('65535 1 1 0 D+ D. 0 1 1 0 D- D. 5 0 7 0 D- D.', '131072 65535 -2')
+        expect('16960 15 3 7 M*/ D. 16960 15 -3 7 M*/ D. -7 -1 5 2 M*/ D. '
+               '-1 32767 30000 30000 M*/ D.', '428571 -428571 -17 2147483647')
+        expect('7 0 192 P! 193 P@ DROP 200 PC@ DROP .', '7')
+        expect(': W US@ BEGIN US@ 2OVER D- 34464 1 D- NIP 0< 0= UNTIL 2DROP ;', '')
+        expect('MS@ W MS@ 2SWAP D- D.', re.compile(r'10\d'))       # 100 ms
+        expect('CREATE B 512 ALLOT B 512 65 FILL 3000 >PHYS B 300 MEM>PHYS '
+               'B 512 ERASE 3000 >PHYS B 300 PHYS>MEM B C@ . B 299 + C@ .', '65 65')
+        expect('6000 0 B RDSEC@ . B 299 + C@ . B 300 + C@ . RDSIZE D.', '0 65 0 16384')
+        expect('B PERF-READ B 95 + C@ .', '0')
+        if not cpm:
+            expect('SVC', 'SVC?')
+        elif hbios:
+            expect('HBIOS? .', '-1')
+            for word in ('SVC', 'API'):
+                expect('4660 22136 %d 8 %s 8 RSHIFT . U. U. U.' % (0xF805, word),
+                       '%d %d %d %d' % (0xF8, 0xF808, 22138, 4661))
+            if f.c.calls != [(4660, 22136, 0xF805)] * 2:
+                bad.append('HBIOS was called with %r' % f.c.calls)
+        else:
+            expect('HBIOS? .', '0')
+            expect('1 2 3 8 SVC', 'NO ROMWBW HBIOS HERE')
+        expect('DEPTH .', '0')
+        if cpm != ('CP/M' in f.start) or ('custom instructions' in f.start) != kernel.startswith('camelf'):
             bad.append('sign-on: %r' % f.start)
         for n in range(len(ENDS)):
             expect('%d LOADT' % (256 + n), '20 20' if n == 3 else '20')
         expect('256 LISTT', '1 | : T-Z 4 5 * . ; 2 | T-Z')
         expect('DEPTH .', '0')
         if cpm:
-            expect('.UNITS', '0 BLOCK FILE 260 BLOCKS')
-            expect('0 DEVNAME TYPE 1 DEVNAME . .', 'BLOCK FILE0 0')
+            expect('.UNITS', '0 BLOCK FILE 260 BLOCKS 1 RAM DISK 8192 BLOCKS')
+            expect('1 DEVNAME TYPE 2 DEVNAME . .', 'RAM DISK0 0')
+            expect('0 1 VOLUME 5 BUFFER 1024 66 FILL UPDATE FLUSH EMPTY-BUFFERS 5 BLOCK C@ .', '66')
+            if f.c.rd[5 * 1024:6 * 1024] != b'B' * 1024:
+                bad.append('RAM disk: block 5 was not written')
+            expect('0 0 VOLUME VOL.', 'SLICE 0 UNIT 0')
         else:
             expect('.UNITS', '0 RAM DISK 8192 BLOCKS 1 CARD IMAGE NOT MOUNTED 2 SD CARD NOT MOUNTED')
             expect('2 1 VOLUME .UNITS',
@@ -144,9 +183,9 @@ def run(job):
 
 
 JOBS = [('new', 'camel80.bin'), ('new', 'camelf.bin'), ('new', 'camel80cpm.com'),
-        ('new', 'camelf.com'),
+        ('new', 'camelf.com'), ('hbios', 'camelf.com'), ('hbios', 'camel80cpm.com'),
         ('old', 'camel80.bin'), ('old', 'camel80cpm.com'),
-        ('empty', 'camel80.bin'), ('empty', 'camel80cpm.com'), ('nofile', 'camelf.com'), ('stock', 'camelf.com')]
+        ('empty', 'camel80.bin'), ('empty', 'camel80cpm.com'), ('nofile', 'camelf.com'), ('stock', 'camelf.com'), ('stock', 'camelf.bin')]
 
 
 def main():

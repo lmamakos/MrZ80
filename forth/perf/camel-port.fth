@@ -11,13 +11,7 @@ BASE @ DECIMAL   217 CONSTANT PFP
 VARIABLE PF-CY  VARIABLE PF-U  VARIABLE PF-RUNS
 : PERF-RESET ( -- )  2 PFP PC! ;   \ all counters to zero
 \ ==== perf: Camel port, reading
-\ Latch, then INIR of 96 bytes: LD H,B  LD L,C  LD A,1
-\ OUT (0D9h),A  LD BC,60D9h  INIR  POP BC, and NEXT.  0EB, not
-\ EB: that is a word of the line editor, and it blanks a block.
-HEX  HERE  60 C, 69 C, 3E C, 01 C, 0D3 C, 0D9 C, 01 C, 0D9 C,
-60 C, 0ED C, 0B2 C, 0C1 C, 0EB C, 5E C, 23 C, 56 C, 23 C,
-0EB C, 0E9 C,  DECIMAL  CONSTANT PF-CODE
-: PERF-READ ( set -- )  PF-CODE EXECUTE ;
+\ The kernel has PERF-READ ( set -- ): latch all, then read them
 : PERF? ( -- f )                   \ does this core have them?
   PF-C PERF-READ  PFP PC@ 0= ;     \ 0 after the last, not 255
 \ From the latch for A to the one for B, as many words begin and

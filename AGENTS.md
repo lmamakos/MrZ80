@@ -278,7 +278,7 @@ must send a space, or wait ten seconds. After changing the console code in
 
 `--img FILE` and `--sd FILE` back the image block device (90h) and the SD
 card (88h) with host files (written through). Kernels built with
-`CUSTNEXT`/`CUSTRSP`/`CUSTCF` (`camelf.bin`) need `--custom`
+`-D CUSTOM=1` (`camelf.bin`) need `--custom`
 (library: `custom=True`), which carries out the core's custom `ED` opcodes
 with the core's T-state counts; `sim/run_forth.sh` (real T80 under GHDL, slow)
 remains the reference for them, and `sim/run_fcode.sh` tests the code-field
@@ -299,9 +299,11 @@ Boots `~/RomWBW/Binary/MRZ80_std.rom` (or `--rom`) with the MMU, the three ACIAs
 their interrupts, the HBIOS timer interrupt, clock, disk devices and RAM disk
 modelled; each `-e LINE` is typed at the machine, first at the boot loader's prompt:
 `tools/wbwsim.py -e f -e '.UNITS'`. After changing `forth/plat-hbios.azm`,
-`forth/ramdisk.azm`, the block sources or `forth/romwbw/`, run `make romwbw` and
+`forth/mrz80.azm`, `forth/romwbw.azm`, the block sources or `forth/romwbw/`, run `make romwbw` and
 `python3 forth/romwbw/wbw_check.py` (seconds). It tests the ROM, not the
-files here, and fails if the two differ.
+files here, and fails if the two differ. Then `make -C forth portable` and
+`python3 forth/romwbw/portable_check.py` (seconds) test the versions for other machines, built
+with `-D MRZ80=0`.
 
 ### Mecrisp-Quintus (RISC-V SSP): `tools/qforth.py`
 
@@ -348,6 +350,9 @@ qforth with RAM disks) and requires identical transcripts. After changing
 `python3 forth/storage/test/init_check.py` (seconds). CamelFORTH's
 platform code is one file per platform (`forth/plat-boot.azm`,
 `forth/plat-cpm.azm`, `forth/plat-hbios.azm`); the contract is in `forth/camel80.azm`.
+Words for the MrZ80's hardware go in `forth/mrz80.azm`, HBIOS calls in `forth/romwbw.azm`; every
+version for the MrZ80 has them, and the switches `MRZ80` and `ROMWBW` leave them out
+(`forth/README.md`).
 `bench/life/cpmsim.py` runs `camel80cpm.com`, or `camelf.com` with `custom=True`, with a host directory as its
 drive (`drive=`, `block=True`).
 

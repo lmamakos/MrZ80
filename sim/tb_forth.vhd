@@ -63,6 +63,9 @@ architecture sim of tb_forth is
 		": B2 1000 0 DO I DROP LOOP ; B2" & CR &
 		": B3 500 0 DO I >R R> DROP LOOP ; B3" & CR &
 		": B4 30 0 DO 1000 0 DO LOOP LOOP ; B4" & CR &
+		": T3 1 2 2>R 3 4 2>R 2R> 2R> . . . . ; T3" & CR &
+		"65535 1 1 0 D+ D. 0 1 1 0 D- D. 5 0 7 0 D- D. -1 -1 UD." & CR &
+		"16960 15 -3 7 M*/ D. -1 32767 30000 30000 M*/ D." & CR &
 		"DEPTH ." & CR;
 
 	signal rx_pos : natural := 1;		-- next SCRIPT char to deliver

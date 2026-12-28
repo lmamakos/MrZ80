@@ -2,13 +2,18 @@
 """mklib.py -- make FORTH.LIB, the text library CamelFORTH loads from the
 RomWBW ROM disk, out of the sources of the block library (forth/blocks).
 
-    mklib.py [-o FORTH.LIB] [--comments]
+    mklib.py [-o FORTH.LIB] [--comments] [--portable]
 
 Block 0 of the library is an index (0 LISTT shows it), block 1 the core,
 which the kernel compiles when it starts: utility words, CASE, the block
 system, and a word for each of the packages that follow it.  Comments,
 indentation and blank lines are left out to save ROM; --comments keeps them,
 for comparison.  See mkforthlib.py for the format.
+
+--portable makes the library for a kernel without the words of mrz80.azm: it has
+no packages for the MrZ80's hardware.  In the sources of this directory, lines between
+\\ @mrz80 or \\ @portable and the next such line are for that library only, up to
+\\ @end.
 """
 import argparse
 import glob
@@ -91,20 +96,28 @@ def without(text, start, end=None):
     return text[:i] + text[j:]
 
 
-def local(name):
-    return open(os.path.join(HERE, name)).read()
+def local(name, portable):
+    """A source of this directory, with the lines meant for this library."""
+    text, only = '', None
+    for line in open(os.path.join(HERE, name)):
+        m = re.fullmatch(r'\\ @(mrz80|portable|end)\n', line)
+        if m:
+            only = None if m[1] == 'end' else m[1]
+        elif only in (None, 'portable' if portable else 'mrz80'):
+            text += line
+    return text
 
 
-def core(at):
+def core(at, packages):
     """The core.  at: package name -> its block number."""
     # Block 1 without the words that load the other blocks
     utils = without(blocks(1) + '\x01', '\\ the block system', '\x01').rstrip('\x01')
-    text = blocks(0) + utils + blocks(8) + blocks(64, 98) + local('wbw.fth') + (
+    text = blocks(0) + utils + blocks(8) + blocks(64, 98) + (
         '\\ LIB compiles block n of FORTH.LIB, whatever the current volume\n'
         ': LIB ( n -- )  HERE >R  VOL-S @ >R  VOL-U @ >R\n'
         "  0 0 VOLUME  ['] LOADT CATCH  R> R> SWAP VOLUME  THROW\n"
         '  HERE R> - . ." bytes" CR ;\n')
-    for name in PACKAGES:
+    for name in packages:
         if name != 'help':
             text += ': %s ( -- ) ." %s.. " %d LIB ;\n' % (name, name, at.get(name, 999))
     return text + (
@@ -112,26 +125,30 @@ def core(at):
         '  0 0 VOLUME %d LISTT  R> R> SWAP VOLUME ;\n' % at.get('help', 999))
 
 
-PACKAGES = {
-    'see': lambda: blocks(21, 24),
-    'disasm': lambda: blocks(30, 49),
-    'editor': lambda: blocks(5, 7),
-    'screen': lambda: blocks(9, 20),
-    'timing': lambda: local('timing.fth'),
-    'perf': lambda: blocks(132, 142),
-    # Mapping the RAM disk into frame 3 would take away HBIOS and the stacks
-    'mmu': lambda: without(blocks(25), ': mmu.rdmap'),
-    'help': lambda: local('help.fth'),
-}
+def packages(portable):
+    """Name -> source, in the order of the library."""
+    p = {
+        'see': blocks(21, 24),
+        'disasm': blocks(30, 49),
+        'editor': blocks(5, 7),
+        'screen': blocks(9, 20),
+        'timing': local('timing.fth', portable),
+    }
+    if not portable:
+        p['perf'] = blocks(132, 142)
+        # Mapping the RAM disk into frame 3 would take away HBIOS and the stacks
+        p['mmu'] = without(blocks(25), ': mmu.rdmap')
+    p['help'] = local('help.fth', portable)
+    return p
 
 
-def library(clean=strip):
+def library(clean=strip, portable=False):
     """FORTH.LIB as bytes."""
-    at = {}
+    at, pack = {}, packages(portable)
     for _ in range(2):              # once to learn the block numbers
-        sources = [('core.fth', clean(core(at)))]
-        sources += [(name + '.fth', tidy(text()) if name == 'help' else clean(text()))
-                    for name, text in PACKAGES.items()]
+        sources = [('core.fth', clean(core(at, pack)))]
+        sources += [(name + '.fth', tidy(text) if name == 'help' else clean(text))
+                    for name, text in pack.items()]
         lib = mkforthlib.build([(n, t.encode('ascii')) for n, t in sources])
         index = lib[:lib.index(b'\0')].decode('ascii')
         at = {m[1]: int(m[0]) for m in re.findall(r'^\\ +(\d+) +(\w+)\.fth', index, re.M)}
@@ -148,8 +165,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('-o', default=os.path.join(HERE, 'FORTH.LIB'), metavar='OUT')
     ap.add_argument('--comments', action='store_true')
+    ap.add_argument('--portable', action='store_true', help='for a kernel built with MRZ80=0')
     a = ap.parse_args()
-    lib = library(tidy if a.comments else strip)
+    lib = library(tidy if a.comments else strip, a.portable)
     with open(a.o, 'wb') as f:
         f.write(lib)
     print(lib[:lib.index(b'\0')].decode('ascii'), end='')

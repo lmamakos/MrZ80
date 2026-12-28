@@ -50,7 +50,7 @@ not change.
   there. RomWBW's own CamelForth is still in bank 2, where the layout is shared by all
   platforms, but nothing starts it.
 - The ROM disk is `rom384_mrz80.dat` instead of `rom384_wbw.dat`: without `FDU.COM` and
-  `FLASH.COM`, and with `FORTH.LIB`, 37 KB, copied last so that it is in one piece.
+  `FLASH.COM`, and with `FORTH.LIB`, 36 KB, copied last so that it is in one piece.
   `chkdisk.py` stops the build if it is not. About 8 KB is free.
 - Both files, committed in `Source/Forth/MrZ80/`, come from this repository. After
   changing them here, `make romwbw` (or `make -C forth wbw-install`) copies them.

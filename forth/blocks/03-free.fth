@@ -1,5 +1,5 @@
 \ 03 STORAGE REFERENCE 1: units and volumes     (after: INIT)
-\ Units: 0 RAM disk  1 SD card image  2 SD card  (CP/M: 0 only)
+\ Units: 0 RAM disk 1 image 2 SD card (CP/M: 0 file 1 RAM disk)
 \ .UNITS            each unit: name, blocks or slices
 \ u MOUNT           (re)read unit u's MBR and Forth partition
 \ s u VOLUME        use slice s of unit u (mounts it if needed)

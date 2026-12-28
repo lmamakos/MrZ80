@@ -6,7 +6,9 @@
 ;
 ; All I/O is by HBIOS calls, with one exception: the MrZ80's 8 MB RAM
 ; disk is outside the memory HBIOS can address, so unit 3 reads it
-; through the MMU's direct-access port (ramdisk.azm).
+; through the MMU's direct-access port (mrz80.azm).  With -D MRZ80=0 there
+; is no unit 3, and nothing here depends on the MrZ80; units 1 and 2 are
+; then never mounted, as only the MrZ80's disk driver is looked for.
 ;
 ; The words that other platforms load from blocks are in FORTH.LIB, a
 ; file of text on the RomWBW ROM disk (forth/romwbw/mklib.py makes it).
@@ -18,6 +20,10 @@
 ; Origin and end of RAM
 ; ==================================================================
         TITLE  CAMEL80 FORTH (ROMWBW)
+PLATID  EQU 3               ; for PLATFORM
+platnam MACRO               ; its name in the sign-on text
+        DB 'RomWBW'
+        ENDM
         ASEG
         ORG 0200H
         JP RESET
@@ -54,22 +60,6 @@ CONUNIT EQU 80h             ; the console, whichever unit that is
 HBMD    EQU 00h             ; device types: memory disk,
 HBMRZ   EQU 13h             ; MrZ80 image (0) and SD card (1)
 HBROM   EQU 4               ; media type of a ROM disk
-
-;Z API  hl de bc n -- hl de bc af    HBIOS call RST n (8)
-;   As in the Forth that RomWBW is supplied with; n is not used.
-    head API,3,'API',docode
-        exx
-        pop bc
-        pop de
-        pop hl
-        rst 8
-        push hl
-        push de
-        push bc
-        exx
-        push af
-        pop bc
-        next
 
 ; ==================================================================
 ; Console: the one the boot loader was using
@@ -578,42 +568,42 @@ INIT1:  DW XSQUOTE
         DW TYPE,CR,EXIT
 
 ; ==================================================================
-; The RAM disk, the storage units, sign-on
+; The storage units, sign-on
 ; ==================================================================
-        INCLUDE ramdisk.azm
 
 ;Z DEVICES  -- addr n   storage units: n entries of read xt,
 ;                       write xt, size xt, kind (forth/storage)
 ;   0 FORTH.LIB (the boot unit), 1 the image device, 2 the SD card,
-;   3 the RAM disk
+;   3 the RAM disk of the MrZ80
     head DEVICES,7,'DEVICES',docode
         push bc
         ld hl,devtab
         push hl
+      IF MRZ80
         ld bc,4
+      ELSE
+        ld bc,3
+      ENDIF
         next
 devtab: DW libsecfetch,libsecstore,libsize,1
         DW imgsecfetch,imgsecstore,imgsize,2
         DW sdsecfetch,sdsecstore,sdsize,2
+      IF MRZ80
         DW rdsecfetch,rdsecstore,rdsize,1
-DEVNAMS: DW dvnam0,dvnam1,dvnam2,dvnam3 ; their names, for DEVNAME
+      ENDIF
+DEVNAMS: DW dvnam0,dvnam1,dvnam2 ; their names, for DEVNAME
+      IF MRZ80
+        DW dvnam3
+      ENDIF
 dvnam0: DB 11,'ROM LIBRARY'
 dvnam1: DB 10,'CARD IMAGE'
 dvnam2: DB 7,'SD CARD'
+      IF MRZ80
 dvnam3: DB 8,'RAM DISK'
+      ENDIF
 
 ;Z platcold  --        platform start-up run by COLD (nothing here)
     head PLATCOLD,8,'platcold',docolon
-        DW EXIT
-
-;Z banner    -- c-addr u    sign-on text
-    head BANNER,6,'banner',docolon
-        DW XSQUOTE
-      IFDEF CUSTNEXT
-        DB 59,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 RomWBW, custom instructions',0Dh,0Ah
-      ELSE
-        DB 38,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 RomWBW',0Dh,0Ah
-      ENDIF
         DW EXIT
 
  ENDIF ; PLATSECT 2

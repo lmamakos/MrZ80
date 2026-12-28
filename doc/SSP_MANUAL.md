@@ -540,6 +540,7 @@ files: the addresses may change from one version of the core to the next.
 | `z-op @` | not 0 while the Z80 is stopped for the operator |
 | `task: activate idle wake stop pause` | tasks |
 | `catch throw` | errors, handled within a task |
+| `platform ( -- n )` | 132: the SSP (4) of a MrZ80 (128). CamelFORTH has the same word with other numbers ([`FORTH-GLOSSARY.md`](FORTH-GLOSSARY.md#where-forth-is-running)), so a source file for both can ask where it is |
 | `bp-stop` | in a hook word: stop here |
 
 The Z80's registers, taken at the moment it stopped. Read them in a hook word, or between `Z-TAKE` and `Z-GIVE`:

@@ -207,7 +207,7 @@ The unit numbers are fixed, but depend on how you started Forth:
 | Unit | Standalone | From RomWBW | Under CP/M |
 |:---:|---|---|---|
 | **0** | `RAM DISK`, holding the block library | `ROM LIBRARY` (text, read only) | `BLOCK FILE` |
-| **1** | `CARD IMAGE` | `CARD IMAGE` | – |
+| **1** | `CARD IMAGE` | `CARD IMAGE` | `RAM DISK` |
 | **2** | `SD CARD` | `SD CARD` | – |
 | **3** | – | `RAM DISK` | – |
 
@@ -225,8 +225,8 @@ This guide calls `CARD IMAGE` and `SD CARD` **disks**. Only they have a partitio
 labels and more than one slice.
 
 > **The OSD names are easy to mix up.** "SD card image" is a *file* that plays the part of
-> a card: unit 1. "8MB Disk Image" is what fills the RAM disk: unit 0 standalone, or 3
-> from RomWBW.
+> a card: unit 1. "8MB Disk Image" is what fills the RAM disk: unit 0 standalone, 3
+> from RomWBW, or 1 under CP/M.
 
 ### The words at a glance
 
@@ -1009,6 +1009,7 @@ bye                \ back to CP/M
 
 ### Good to know
 
+- The RAM disk is unit 1: `0 1 VOLUME` uses it, and `0 0 VOLUME` goes back to the block file.
 - A block number past the end of the file gives `BLOCK OUTSIDE VOLUME`. CP/M 2.2 allows
   files of up to 8 MB.
 - Forth can't open a `.FTH` file from the CP/M disk directly. Pack it into the block file

@@ -173,6 +173,12 @@ SSP_CTRL_ESC_BREAK_EN SSP_CTRL_TRAMP_EN or
 SSP_CTRL_ESC_BREAK_EN
   constant m-c-cont                       \ $020: plain continue (never injects)
 
+\ ---- where this Forth runs ----------------------------------------------------
+\ As in CamelFORTH (forth/camel80.azm), for source that both load.  Bits 0-5:
+\ 1 bare metal, 2 CP/M, 3 RomWBW, 4 this monitor.  Bit 6: the Z80's custom
+\ instructions (not here).  Bit 7: made for the MrZ80.
+4 128 or constant platform
+
 \ ---- state -------------------------------------------------------------------
 128 buffer: m-line
 16  buffer: m-row

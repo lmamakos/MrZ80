@@ -22,7 +22,8 @@ From the top of the tree:
 |---------|--------------|
 | `make` | Brings everything up to date: the software below, then the FPGA core if any of its inputs changed |
 | `make software` | The software only: `forth`, `testing`, `utils`, `ssp` and `profile` |
-| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camelf.com`, `forth/camel80cpm.com` (the same for a Z-80 without the custom instructions), `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
+| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camelf.com`, `forth/camel80cpm.com` (the same without the custom instructions), `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
+| `make -C forth portable` | CamelFORTH for other machines, without the words for the MrZ80's hardware and without its custom instructions: `forth/camelgen.com` for CP/M; `forth/camelgenwbw.bin` and `forth/romwbw/FORTHGEN.LIB` for a RomWBW ROM ([`forth/README.md`](../forth/README.md), "Other machines"). Not part of `make` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |

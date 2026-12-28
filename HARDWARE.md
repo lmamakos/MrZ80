@@ -1091,7 +1091,7 @@ Each of four channels has its own 32-bit snapshot latch:
 
 Test program: `testing/timertest.asm`.
 
-CamelFORTH (embedded kernels `camel80.bin` / `camelf.bin`): `MS@ ( -- ud )`
+CamelFORTH (every version for the MrZ80): `MS@ ( -- ud )`
 returns channel 0 (ms) and `US@ ( -- ud )` channel 2 (µs), each latched at
 the start of the word, as an unsigned double (low cell, high cell on top).
 Channels 1 and 3 are not used by the kernel.
@@ -1707,16 +1707,15 @@ Notes:
   CamelFORTH uses for its return stack.  The register pair is taken from the
   currently selected (`EXX`) register bank; `IX` itself is not banked.
 - No assembler supports these mnemonics; emit them with `DB`.  CamelFORTH
-  (`forth/camel80.azm`) wraps them in macros selected by build defines:
-  `CUSTNEXT` (`next`) and `CUSTRSP` (`rpushbc`/`rpushde`/`rpushhl`,
-  `rpopbc`/`rpopde`/`rpophl`).  Without the defines the macros expand to the
-  equivalent stock Z-80 sequences.  A third define, `CUSTCF`, makes the
-  code field of every colon definition `F_ENTER` and of every VARIABLE or
-  CREATEd word `F_DOVAR` (the `codefld` macro and `!CF`); without it they
-  are `call docolon` / `call dovar`.  `camelf.bin`, `camelf.com` (CP/M) and
-  the CamelFORTH in the RomWBW ROM are built with all three.
-- Kernels built with any of the defines check at startup that the CPU implements
-  the instructions, and print an error and halt (standalone) or exit
-  (CP/M) if it does not.
+  (`forth/camel80.azm`) wraps them in macros: `next`, and `rpushbc`/`rpushde`/`rpushhl`
+  and `rpopbc`/`rpopde`/`rpophl` for the return stack.  One build define, `CUSTOM=1`,
+  makes them the custom instructions; without it they are the equivalent stock Z-80
+  sequences.  It also makes the code field of every colon definition `F_ENTER` and of
+  every VARIABLE or CREATEd word `F_DOVAR` (the `codefld` macro and `!CF`) instead of
+  `call docolon` / `call dovar`.  `camelf.bin`, `camelf.com` (CP/M) and the CamelFORTH
+  in the RomWBW ROM are built with it; their sign-on text ends in "custom
+  instructions", and bit 6 of the word `PLATFORM` is set.
+- Kernels built with it check at startup that the CPU has the instructions, and print
+  an error and halt (standalone) or exit (CP/M, RomWBW) if it does not.
 - Design notes, cycle-level comparison and verification:
   `HISTORY.md` and `doc/custom-forth-instructions.md`.

@@ -5830,3 +5830,27 @@ RomWBW interrupts Forth, which bare metal does not, and no test had covered that
 with interrupts at every point, IM 1 and IM 2, with and without wait states: over 10,000 interrupts, each custom instruction the
 last one before more than 100 of them in every run, all results right. `tools/wbwsim.py` and `bench/life/cpmsim.py` carry out the
 instructions. Confirmed on the board (owner, 2026-12-28).
+
+## CamelFORTH: MrZ80 words in every version, HBIOS calls, PLATFORM (2026-12-28)
+
+All versions were built for the MrZ80, but its hardware words were in the bare-metal platform file only: `27 LOAD` and `50 63 THRU`
+failed under CP/M for want of `MS@` and `US@`. They are now in `forth/mrz80.azm`, in every version, and `-D MRZ80=0` leaves them
+out for a port to another machine.
+
+- **Renamed:** `RD>MEM` and `MEM>RD` are `PHYS>MEM` and `MEM>PHYS`; they reach all physical memory, not only the RAM disk.
+- **Removed:** `RD-BASE`, `B/BLK`, `MMU-PTR` and `MMU-DAT`, which nothing used.
+- **`PERF-READ`** is a kernel word instead of machine code typed in as hex. RomWBW's `MS@` reads the hardware timer, not HBIOS ticks.
+- **CP/M** has the RAM disk as unit 1.
+- **`forth/romwbw.azm`**, for CP/M and RomWBW: `SVC`, the name RomWBW's manual gives for HBIOS calls, although its Forth has only
+  `API`; both names work here. `HBIOS?` looks for RomWBW's signature first, as CP/M can run without it.
+- **Words RomWBW's own Forth adds** are in the shared kernel: `P@` `P!` `D+` `D.` `M*/` `2>R` `2R>`, and with them `D-` and `UD.`.
+- **`PLATFORM`**: 1 bare metal, 2 CP/M, 3 RomWBW, and 4 in the SSP monitor, which shares Forth source; plus 64 with the custom instructions and 128 with the MrZ80's words.
+- **One switch for the custom instructions**, `-D CUSTOM=1`, instead of `CUSTNEXT`, `CUSTRSP` and `CUSTCF`, which nothing shipped
+  used apart. One error message on a CPU without them. All versions share one sign-on text, made from the switches.
+- **Bare metal starts with the console question**: the "Hello world" line and the register dump before it are gone.
+- **Fixed:** `camelf.bin` on a CPU without the custom instructions restarted for ever and said nothing. `call platputs` had been
+  assembled as `call 0`, because um80 does not see the value of an `EQU` to a label further on when the use comes before it.
+- **`make -C forth portable`** builds a CP/M and a RomWBW version without the MrZ80's words and custom instructions. Tried in the
+  emulators only.
+
+The new block library needs a new kernel: with an older one, `INIT` stops at `D+?` or `D-?`.

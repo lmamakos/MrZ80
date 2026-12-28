@@ -24,7 +24,7 @@ contract a platform file meets is in the comment above the include.
 | `camel80wbw.bin` (`-D HBIOS`) | `plat-hbios.azm` | a RomWBW ROM application at 0200h: HBIOS console and disks; its library is text on the ROM disk |
 
 `make` builds them all.  `camelf.bin`, `camelf.com` and `camel80wbw.bin` use the core's custom
-instructions; `camel80.bin` and `camel80cpm.com` run on any Z-80.  Each platform's `DEVICES` table lists its
+instructions; `camel80.bin` and `camel80cpm.com` use stock Z-80 instructions only.  Each platform's `DEVICES` table lists its
 storage units, unit 0 being the one blocks 0 and 1 are loaded from.
 
 Start-up is the same on bare metal and CP/M: `INIT` loads the bootstrap words in blocks
@@ -40,6 +40,44 @@ after ten seconds.  A script that boots it must answer, or wait.
 `console_check.py` tests this in the emulator.
 
 
+## Switches: the CPU, the hardware and RomWBW
+
+`-D CUSTOM=1` builds a kernel for the CPU's custom instructions, all of them; without it, or with
+`CUSTOM=0`, it uses stock Z-80 instructions only.  The macros `next`, `rpush..`, `rpop..` and
+`codefld` hide the difference.
+
+Two files hold words that several platforms share, but not every machine can use:
+
+| File | Switch | Words |
+|---|---|---|
+| `mrz80.azm` | `MRZ80`, on unless `-D MRZ80=0` | the MrZ80's hardware: `MS@` `US@` `PHYS>MEM` `MEM>PHYS` `>PHYS` `RDSEC@` `RDSEC!` `RDSIZE` `PERF-READ` |
+| `romwbw.azm` | `ROMWBW`, on for CP/M and RomWBW unless `-D ROMWBW=0` | HBIOS calls: `SVC` `API` `HBIOS?` |
+
+A word that needs the MrZ80's ports or memory map belongs in `mrz80.azm`, and must not depend on
+the platform.  Test the switches with `IF MRZ80`, not `IFDEF`: they are always defined.  The
+constant `PLATFORM` tells a Forth program what it has: 1 bare metal, 2 CP/M, 3 RomWBW or 4 the SSP monitor (`ssp/fw/apps/monitor.fs`), plus 64
+with the custom instructions and 128 with `mrz80.azm`.  The sign-on text is made from the same
+switches.
+
+
+## Other machines
+
+`make portable` builds two versions without `mrz80.azm` and without the custom instructions:
+
+- `camelgen.com`, a program for any Z-80 with CP/M 2.2 or 3.  `SVC` works if RomWBW is there.
+  Its block library is the same `forth.blk`; the blocks for the MrZ80's hardware do not work.
+- `camelgenwbw.bin` and `romwbw/FORTHGEN.LIB`, a RomWBW ROM application and its library.
+  `timing` has an `MS@` that counts RomWBW's timer ticks, there is no `US@`, and the packages
+  `perf` and `mmu` are left out.  In `romwbw/*.fth`, lines between `\ @mrz80` or `\ @portable`
+  and `\ @end` are for one of the two libraries.
+
+`romwbw/portable_check.py` runs both in the emulators and checks that they use no I/O port of
+their own.  They have not run on another machine.  What a port of the ROM application still needs:
+the library on that machine's ROM disk, as `FORTH.LIB` in one piece; room for the kernel
+(8 KB; RomWBW reserves 5.75 KB for its own Forth outside the MrZ80's ROMs); and, for disks as
+units 1 and 2, a search for that machine's disk type in `platinit`, which knows only the MrZ80's.
+
+
 ## The RomWBW version
 
 The kernel and its library `FORTH.LIB` are part of the MrZ80's RomWBW ROM.
@@ -49,10 +87,10 @@ The kernel and its library `FORTH.LIB` are part of the MrZ80's RomWBW ROM.
   `INIT` compiles the text at its block 1.  The file must be in one piece.
 - `romwbw/mklib.py` makes `FORTH.LIB` from the same block sources as
   `forth.blk`, without comments, plus the files in `romwbw/`.  To add a
-  package, add it to `PACKAGES` there; the loader word of that name is made
+  package, add it to `packages` there; the loader word of that name is made
   for you.  About 12 KB is free on the ROM disk.
-- Everything goes through HBIOS except the RAM disk (`ramdisk.azm`), which is
-  outside the memory HBIOS can address, and the microsecond timer.
+- Everything goes through HBIOS except the words of `mrz80.azm`: the RAM disk is
+  outside the memory HBIOS can address, and HBIOS does not know the timers.
 - Interrupts stay on, and page 0 and everything from FE00h up belong to HBIOS.
 - `make wbw-install` copies both files to the RomWBW tree, and `make romwbw` in
   the project's top directory does that and builds the ROMs.

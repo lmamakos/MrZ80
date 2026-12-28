@@ -1,0 +1,267 @@
+; mrz80.azm -- words for the hardware of the MrZ80, the same in every version
+; of the kernel: physical memory, the RAM disk in it, the timers and the
+; performance counters.
+;
+; camel80.azm includes this file unless it is assembled with -D MRZ80=0, for
+; a machine that does not have this hardware.  It uses ports and memory only,
+; never an operating system.  The ports are described in HARDWARE.md.
+
+; ==================================================================
+; Physical memory and the RAM disk
+; ==================================================================
+;  The RAM disk is the top 8 MB of the first 128 MB of SDRAM, preloaded
+;  from the OSD (FC2) with a FORTH block file (forth/blocks/forth.blk).
+;  It starts at physical byte address 0x07800000 (page 7680 x 16 KB):
+;  MrZ80.sv puts a disk download at SDRAM_TOP - (slot+1)*8MB.
+;
+;  The physical base is two 16-bit halves because the assembler
+;  evaluates expressions in 16 bits.
+
+RDBASELO EQU 0000h	; RAM-disk physical base, low  16 bits (0x07800000)
+RDBASEHI EQU 0780h	; RAM-disk physical base, high 16 bits
+RDSECS   EQU 16384	; RAM-disk size in 512-byte sectors (8 MB)
+
+; MMU direct-access I/O ports (16-port window based at 0xB0):
+;   0xB8..0xBB  direct-access pointer, bits 7:0 .. 31:24
+;   0xBC        direct-access data port.  Each IN/OUT accesses physical
+;               memory at the pointer, which then increments, so INIR and
+;               OTIR walk forward through memory.
+MMUP0    EQU 0B8h	; direct-access pointer, byte 0
+MMUDAT   EQU 0BCh	; direct-access data port (post-increment)
+
+; mmuset: set the direct-access pointer to DE:HL (alternate set active).
+mmuset: ld c,MMUP0
+	out (c),l		; bits  7:0
+	inc c
+	out (c),h		; bits 15:8
+	inc c
+	out (c),e		; bits 23:16
+	inc c
+	out (c),d		; bits 31:24
+	ret
+
+; Sector driver, for the block system's unit table (forth/storage).
+; One 512-byte sector; ior is 0, or -1 for a sector outside the disk.
+
+;Z RDSEC@  ud addr -- ior    read RAM-disk sector ud
+;Z RDSEC!  ud addr -- ior    write RAM-disk sector ud
+  head rdsecfetch,6,'RDSEC@',docode
+	xor a
+	jr rdsec
+  head rdsecstore,6,'RDSEC!!',docode
+	ld a,1
+rdsec:	push bc			; addr -> param stack: addr, hi, lo
+	exx
+	ex af,af'		; a' = direction
+	pop hl			; hl' = addr
+	pop bc			; bc' = lba high
+	pop de			; de' = lba low
+	push hl
+	ld a,b
+	or c
+	jr nz,rdsbad		; beyond 32 MB
+	ld a,d
+	cp RDSECS/256
+	jr nc,rdsbad		; beyond the RAM disk
+	ld h,e			; de':hl' := lba * 512 + base
+	ld l,0
+	add hl,hl		; low word; carry = bit 7 of the lba
+	ld a,d
+	rla
+	ld e,a
+	ld d,0
+	ld bc,RDBASELO
+	add hl,bc
+	ex de,hl
+	ld bc,RDBASEHI
+	adc hl,bc
+	ex de,hl
+	call mmuset
+	pop hl			; hl' = addr
+	ld bc,MMUDAT		; b' = 0: 256 bytes per INIR/OTIR
+	ex af,af'
+	or a
+	jr nz,rdsw
+	inir
+	inir
+	jr rdsok
+rdsw:	otir
+	otir
+rdsok:	exx
+	ld bc,0			; ior
+	next
+rdsbad:	pop hl
+	exx
+	ld bc,-1
+	next
+
+;Z RDSIZE  -- ud    size of the RAM disk in sectors
+  head rdsize,6,'RDSIZE',docode
+	push bc
+	ld hl,RDSECS
+	push hl
+	ld bc,0
+	next
+
+; PHYS>MEM ( phys-lo phys-hi c-addr count -- )
+;   Copy 'count' bytes from physical address (phys-hi:phys-lo) to Z-80
+;   memory at c-addr, through the MMU direct-access window.
+  head phystomem,8,'PHYS>MEM',docode
+	; DE (IP), IX (RSP) and IY (UP) must be preserved: the work is done
+	; in the alternate register set.  SP is not banked, so the POPs
+	; still take cells off the parameter stack.
+	push bc			; TOS(count) -> param stack
+	exx
+	pop bc			; bc' = count
+	pop hl			; hl' = c-addr
+	pop de			; de' = phys-hi
+	ex (sp),hl		; (sp) <- c-addr ; hl' <- phys-lo
+	push bc			; save count
+	call mmuset		; pointer := de':hl'
+	pop bc			; bc' = count
+	pop hl			; hl' = destination
+	ld d,b			; d' = whole 256-byte chunks
+	ld e,c			; e' = final partial count
+	ld c,MMUDAT
+rdmem1:	ld a,d
+	or a
+	jr z,rdmem2
+	ld b,0			; b'=0 => INIR transfers 256 bytes
+	inir
+	dec d
+	jr rdmem1
+rdmem2:	ld a,e
+	or a
+	jr z,rdmem3
+	ld b,e
+	inir
+rdmem3:	exx
+	pop bc			; new TOS
+	next
+
+; MEM>PHYS ( phys-lo phys-hi c-addr count -- )
+;   The write counterpart of PHYS>MEM: the same parameters in the same order.
+  head memtophys,8,'MEM>PHYS',docode
+	push bc
+	exx
+	pop bc			; bc' = count
+	pop hl			; hl' = c-addr (source)
+	pop de			; de' = phys-hi
+	ex (sp),hl		; (sp) <- source ; hl' <- phys-lo
+	push bc
+	call mmuset
+	pop bc
+	pop hl
+	ld d,b
+	ld e,c
+	ld c,MMUDAT
+wrmem1:	ld a,d
+	or a
+	jr z,wrmem2
+	ld b,0
+	otir
+	dec d
+	jr wrmem1
+wrmem2:	ld a,e
+	or a
+	jr z,wrmem3
+	ld b,e
+	otir
+wrmem3:	exx
+	pop bc
+	next
+
+; >PHYS ( blk# -- phys-lo phys-hi )
+;   Physical address of FORTH block blk# of the RAM disk:
+;   base + blk# * 1024.
+  head tophys,5,'>PHYS',docode
+	push bc			; blk# -> param stack
+	exx
+	pop bc
+	ld h,b
+	ld l,c			; hl' = blk#
+	ld de,0			; de' = high word
+	ld a,10			; * 1024
+phys1:	add hl,hl
+	ex de,hl
+	adc hl,hl
+	ex de,hl
+	dec a
+	jr nz,phys1
+	ld bc,RDBASELO
+	add hl,bc
+	ex de,hl
+	ld bc,RDBASEHI
+	adc hl,bc
+	ex de,hl
+	push hl			; phys-lo
+	push de			; phys-hi
+	exx
+	pop bc			; new TOS = phys-hi
+	next
+
+; ==================================================================
+; Timers
+; ==================================================================
+; Benchmark timers (BenchTimer, ports 0C0h-0CFh; see HARDWARE.md).
+; Four 32-bit snapshot channels, four ports each, little-endian:
+;   ch0 0C0h-0C3h  1 ms/tick     ch2 0C8h-0CBh  1 us/tick
+;   ch1 0C4h-0C7h  1 ms/tick     ch3 0CCh-0CFh  1 us/tick
+; An OUT (any value) to a port of a channel latches it; IN returns the
+; latched bytes.  The counters are free-running and never reset, so
+; elapsed time is the difference of two readings as 32-bit unsigned
+; values (correct across a wrap).
+;
+; MS@ and US@ use ch0 and ch2 (so do the time-outs in plat-boot.azm); ch1
+; and ch3 are left free for programs that want an independent timer.
+TMRMS    EQU 0C0h	; ch0, milliseconds (wraps after ~49.7 days)
+TMRUS    EQU 0C8h	; ch2, microseconds (wraps after ~71.6 minutes)
+
+; MS@ ( -- ud )  milliseconds since the FPGA core was loaded, as an
+;   unsigned double (low cell, then high cell on top).
+  head msfetch,3,'MS@',docode
+	push bc			; old TOS -> param stack
+	out (TMRMS),a		; any write latches ch0
+	in a,(TMRMS)		; bits  7:0
+	ld l,a
+	in a,(TMRMS+1)		; bits 15:8
+	ld h,a
+	push hl			; low cell
+	in a,(TMRMS+2)		; bits 23:16
+	ld c,a
+	in a,(TMRMS+3)		; bits 31:24
+	ld b,a			; high cell = new TOS
+	next
+
+; US@ ( -- ud )  microseconds since the FPGA core was loaded, as an
+;   unsigned double.  Wraps every ~71.6 minutes (2^32 us).
+  head usfetch,3,'US@',docode
+	push bc			; old TOS -> param stack
+	out (TMRUS),a		; any write latches ch2
+	in a,(TMRUS)		; bits  7:0
+	ld l,a
+	in a,(TMRUS+1)		; bits 15:8
+	ld h,a
+	push hl			; low cell
+	in a,(TMRUS+2)		; bits 23:16
+	ld c,a
+	in a,(TMRUS+3)		; bits 31:24
+	ld b,a			; high cell = new TOS
+	next
+
+; ==================================================================
+; Performance counters
+; ==================================================================
+PERFC    EQU 0D9h	; write 1: latch all counters; then read 96 bytes
+
+; PERF-READ ( a-addr -- )  read the 12 counters, 8 bytes each, least
+;   significant byte first
+  head perfread,9,'PERF-READ',docode
+	ld h,b
+	ld l,c
+	ld a,1
+	out (PERFC),a
+	ld bc,96*256+PERFC
+	inir
+	pop bc			; new TOS
+	next

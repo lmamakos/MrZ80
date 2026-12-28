@@ -90,8 +90,8 @@ noop:   next
 ;   1+ ! ;              Z80 VERSION
 ; Depending on the implementation this could
 ; append CALL adrs or JUMP adrs.
-  IFDEF CUSTCF
-; With CUSTCF, docolon and dovar (=docreate) code fields are
+  IF CUSTOM
+; With CUSTOM, docolon and dovar (=docreate) code fields are
 ; the custom instructions ED 90 00 / ED 91 00, as laid down by
 ; the codefld macro; any other action is CALL adrs.
     head STORECF,3,'!!CF',docode

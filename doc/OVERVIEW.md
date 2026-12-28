@@ -461,7 +461,7 @@ flags.
 What does it buy? On the board, `F_NEXT` and the `IX` stack instructions made a
 simple CamelFORTH loop about **30 % faster**, and `F_ENTER` and `F_DOVAR` then took a
 further 12–13 % off the time of a Game of Life benchmark. All three versions, standalone, CP/M and RomWBW, use these
-instructions. CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so
+instructions. CamelFORTH wraps the encodings in macros, switched on together by the build define `CUSTOM`, so
 one source builds for a stock Z-80 or for this core, and a kernel built with
 them verifies at startup that the CPU really implements them. No *assembler*
 knows these mnemonics — you emit `DB 0EDh,092h` like a pioneer, exactly as you

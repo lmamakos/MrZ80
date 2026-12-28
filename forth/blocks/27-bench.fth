@@ -1,9 +1,6 @@
 ( 27 benchmark; MS@ US@ return unsigned doubles ) BASE @ DECIMAL
 : inner 1000 0 DO 1 2 3 + + 1 + DUP DUP DROP DROP DROP LOOP ;
 : outer inner inner inner inner inner inner inner inner inner ;
-: D+ ( d1 d2 -- d3 ) >R M+ R> + ;
-: D- ( d1 d2 -- d3 ) DNEGATE D+ ;
-: UD. ( ud -- ) <# #S #> TYPE SPACE ;
 ( timed: run xt, leave the elapsed milliseconds as a double )
 : timed ( xt -- ud ) MS@ ROT EXECUTE MS@ 2SWAP D- ;
 ( utimed: as timed but microseconds, up to 71 minutes )
