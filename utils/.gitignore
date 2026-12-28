@@ -4,3 +4,6 @@
 *.prn
 *.sym
 *.lst
+mzpic.inc
+# enlarged previews that the scripts in splash/ write
+splash/*.png

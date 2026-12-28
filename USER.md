@@ -674,13 +674,14 @@ Good to know:
 **Forth without a disk.** `F` at the loader prompt starts CamelFORTH from the ROM,
 with its library: see [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
 
-### 9.2 The MrZ80 utilities disk: MZINFO, ringtones and music
+### 9.2 The MrZ80 utilities disk: MZINFO, pictures, ringtones and music
 
 RomWBW brings plenty of software of its own. On top of that, there is a disk of
 programs written for (or tuned to) this machine. The highlights:
 
 - **`MZINFO`** shows you what the hardware is doing, and lets you play with the
   front panel and the sound chips from the CP/M prompt;
+- **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** shows what the graphics can do;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
@@ -703,10 +704,13 @@ D>USER 5
 D>DIR
 ```
 
+If you booted the slice itself, you are in Z-System, which has no `USER` command:
+type `A5:` instead.
+
 The slice's `README.TXT` has the same information as this section, handy when the
-manual is on another screen. `MZINFO.COM` and `RTTTL.COM` are also in the
-distribution's `cpm/` directory, if you would like to copy them to a disk of your
-own. The tunes are on the disk images only.
+manual is on another screen. `MZINFO.COM`, `RTTTL.COM` and `MZSHOW.COM` are also in the
+distribution's `cpm/` directory and `GFXDEMO.COM` in `diags/`, if you would like to copy
+them to a disk of your own. The tunes are on the disk images only.
 
 #### `MZINFO`: what is this machine doing?
 
@@ -820,6 +824,31 @@ D>RTTTL Nokia:d=4,o=5,b=225:8e6,8d6,f#,g#,8c#6,8b,d,e,8b,8a,c#,e,2a
 The three parts, separated by colons, are the name, the defaults (note length
 `d`, octave `o`, beats per minute `b`) and the notes. A file of two or three lines
 plays them together as separate voices; when typing tunes in, put `|` between them.
+
+#### `MZSHOW`: pictures
+
+`MZSHOW` shows a full-color picture in place of the terminal until you press a key.
+By itself it shows the MrZ80 front panel, which is built into the program; give it
+the name of a file to see that instead:
+
+```
+D>MZSHOW
+D>MZSHOW DIE
+```
+
+The core must have the bitmap graphics page; on one without it, `MZSHOW` says so.
+Four sample pictures are next to the program: `CHIP`, `DIE`, `PANEL` and `STRIPES`.
+
+**Your own pictures** are ordinary PNG files (`.PNG` unless you say otherwise) that
+are 320×200 or 320×180 pixels, with an 8-bit palette and not interlaced. A 320×180
+picture fills the whole screen. The display has 256 fixed colors, 8 levels each of
+red and green and 4 of blue, and `MZSHOW` uses the nearest one for each color in
+the file.
+
+#### `GFXDEMO`: test pictures
+
+`GFXDEMO` shows all 256 colors, a frame and a grid in both picture sizes, and two
+scrolling pictures. Any key goes on to the next picture, Esc ends it (§14.1).
 
 #### VibeTune and `TUNE.COM`: chip music
 
@@ -1062,12 +1091,13 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `cpm/camel80cpm.com` | CamelFORTH for CP/M |
 | `cpm/mzinfo.com` | `MZINFO`: hardware information, front-panel and sound control (§9.2); already on `hd_mrz80.img` and `hd1k_all.img` |
 | `cpm/rtttl.com` | `RTTTL`: the ringtone player (§9.2); already on the same two images, along with 38 sample tunes |
+| `cpm/mzshow.com`, `cpm/*.png` | `MZSHOW`: shows a PNG picture (§9.2), and four pictures for it; already on the same two images |
 | `diags/psgtest.bin` | probes both PSGs, prints the mixer settings and OSD mode, plays the *Close Encounters* motif on each chip (under ABC panning: left, then right) |
 | `diags/timertest.bin` | benchmark-timer snapshot channels and the interval timer, including interrupt modes 0 and 1 |
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14.2) |
-| `diags/gfxdemo.bin`, `diags/gfxdemo.com` | bitmap graphics demo (§14.1), as a boot image and as a CP/M program: all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it |
+| `diags/gfxdemo.bin`, `diags/gfxdemo.com` | bitmap graphics demo (§14.1), as a boot image and as a CP/M program: all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it. The CP/M program is already on `hd_mrz80.img` and `hd1k_all.img` |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
@@ -1511,9 +1541,10 @@ Full-color pictures with 256 colors: 320×200 pixels in the middle of the screen
 filling it. They are in the 64 KB of on-chip RAM, which programs read and write like
 other memory.
 
+- **`MZSHOW`** (§9.2) shows a PNG picture from CP/M.
 - **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to
   the next picture, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
-  **Boot Load Target** at SDRAM), or copy `diags/gfxdemo.com` to a CP/M disk.
+  **Boot Load Target** at SDRAM), or run `GFXDEMO` from the MrZ80 utilities disk (§9.2).
 - **Your own programs** use ports `$DC`–`$DE`: see
   [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example.
 

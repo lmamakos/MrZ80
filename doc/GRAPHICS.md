@@ -4,6 +4,7 @@ A full-color picture of 320×200 or 320×180 pixels, in memory that the Z-80 rea
 writes directly. This guide is for writing programs that draw. To see what it can do
 first:
 
+- `MZSHOW` shows a PNG picture ([user guide](../USER.md), §9.2).
 - `GFXDEMO` shows test pictures and scrolling. It comes as a CP/M program,
   `diags/gfxdemo.com`, and as a boot image, `diags/gfxdemo.bin`.
 
@@ -196,4 +197,4 @@ no room for a second picture of the same size.
 
 - [`GRAPHICS_DESIGN.md`](GRAPHICS_DESIGN.md): how the page is built, for people working on
   the core
-- `testing/gfxdemo.azm`: a complete program
+- `testing/gfxdemo.azm`, `utils/mzshow.asm`: complete programs

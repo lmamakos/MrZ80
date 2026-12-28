@@ -311,7 +311,7 @@ The whole-device figures include the differences from one placement to the next.
   emulator, every frame of a whole round.
 - `sim/run_perf.sh`: `$DA`, `$DB` and the other unclaimed ports still read `$FF`.
 - **On the board:** both builds of `gfxdemo` (its CP/M build draws with the timer interrupt
-  on), `MZINFO DZOFF`, and **Enter SSP Monitor** over a picture.
+  on), `MZSHOW`, `MZINFO DZOFF`, and **Enter SSP Monitor** over a picture.
 
 ## 9. What was checked
 

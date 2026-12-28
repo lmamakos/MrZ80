@@ -1,10 +1,18 @@
 # MrZ80 CP/M utilities.  Assembled with um80/ul80 (never pasmo), origin 100h.
-PROGS = mzinfo.com rtttl.com
+PROGS = mzinfo.com rtttl.com mzshow.com
 
 all: $(PROGS)
 
-# mzlib.inc is shared by both programs, rtttl.inc by both as well
+# mzlib.inc is shared by all programs, rtttl.inc by the first two
 mzinfo.rel rtttl.rel: mzlib.inc rtttl.inc
+mzshow.rel: mzlib.inc mzpic.inc
+
+# The picture built into MZSHOW.  Another one (320x200 or 320x180, 8-bit palette):
+#   make -B mzshow.com PICTURE=splash/cpm/die.png
+PICTURE ?= splash/cpm/panel.png
+
+mzpic.inc: $(PICTURE)
+	od -An -v -tu1 -w16 $< | sed 's/^ */\tdb\t/; s/  */,/g' > $@
 
 %.rel: %.asm
 	um80 $< -g -o $*.rel -l $*.prn
@@ -13,7 +21,7 @@ mzinfo.rel rtttl.rel: mzlib.inc rtttl.inc
 	ul80 -p 100 --sym -o $@ $<
 
 clean:
-	rm -f *.com *.rel *.prn *.sym *.lst
+	rm -f *.com *.rel *.prn *.sym *.lst mzpic.inc
 
 # Copy the programs where the RomWBW slice build (Source/Images/hd_mrz80.txt)
 # picks them up, then build the slice and the combined all-slices image
@@ -22,8 +30,15 @@ clean:
 # so it is re-concatenated whenever the slice is newer.
 ROMWBW ?= $(HOME)/RomWBW
 
-install: $(PROGS)
-	cp $(PROGS) $(ROMWBW)/Binary/Apps/
+# The graphics demo is on the disk too; its source is with the test programs
+GFXDEMO = ../testing/gfxdemo.com
+
+$(GFXDEMO): ../testing/gfxdemo.azm
+	$(MAKE) -C ../testing gfxdemo.com
+
+install: $(PROGS) $(GFXDEMO)
+	cp $(PROGS) $(GFXDEMO) $(ROMWBW)/Binary/Apps/
+	cp splash/cpm/*.png $(ROMWBW)/Source/Images/d_mrz80/u5/
 
 slice: install
 	rm -f $(ROMWBW)/Source/Images/hd1k_mrz80.img   # the %.img rule does not see hd_mrz80.txt or the files

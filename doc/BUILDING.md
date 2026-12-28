@@ -8,7 +8,7 @@ the machine once the files are installed is covered in [`USER.md`](../USER.md).
 | Artifact | Tools |
 |----------|-------|
 | FPGA core `MrZ80.rbf` | Quartus Prime Lite 17.0. `tools/build.sh` runs it in the `ghcr.io/raetro/quartus:17.0` Docker image on a build host reached over SSH (`tycho` in `tools/quartus_build.sh`; edit it for yours) |
-| CamelFORTH, test programs, MZINFO/RTTTL | the `um80`/`ul80` MACRO-80-compatible assembler and linker (`pip install --user um80`); binutils `objcopy`; Python 3 |
+| CamelFORTH, test programs, MZINFO/RTTTL/MZSHOW | the `um80`/`ul80` MACRO-80-compatible assembler and linker (`pip install --user um80`); binutils `objcopy`; Python 3 |
 | SSP monitor | a `riscv64-unknown-elf-` binutils, a Mecrisp-Quintus source tree (`MECRISP=`, default `~/mecrisp-quintus/mecrisp-quintus-source`), a C compiler, Python 3 |
 | Front-panel profiles | Python ≥ 3.9 with PyYAML |
 | RomWBW ROM and disk images | a RomWBW tree with the MrZ80 platform (`ROMWBW=`, default `~/RomWBW`) and its own build tools |
@@ -24,7 +24,7 @@ From the top of the tree:
 | `make software` | The software only: `forth`, `testing`, `utils`, `ssp` and `profile` |
 | `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
 | `make testing` | the test and diagnostic programs in `testing/` |
-| `make utils` | `utils/mzinfo.com`, `utils/rtttl.com` |
+| `make utils` | `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
@@ -77,7 +77,8 @@ dist/
     ├── profile.fpp           front-panel profiles
     ├── example_profiles.fpp
     ├── cpm/                  CP/M programs, to copy onto a disk image:
-    │                         camel80cpm.com, mzinfo.com, rtttl.com
+    │                         camel80cpm.com, mzinfo.com, rtttl.com,
+    │                         mzshow.com and its sample pictures (*.png)
     ├── ssp/                  Forth source for the SSP monitor: lifebench.fs,
     │                         profile.fs
     └── diags/                test and diagnostic programs (testing/)
