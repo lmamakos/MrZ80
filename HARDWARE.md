@@ -1278,6 +1278,16 @@ CamelFORTH and the SSP monitor have words for this: see
 - Pages 8192 to 8195 hold 51 rows of 320 bytes each: row `r` begins at physical
   `0x8000000 + (r / 51) * 0x4000 + (r mod 51) * 320`. Row 203 is followed by row 0.
 - What `DC` and `DE` hold at the start of raster line 590 is shown in the next frame.
+- `DC` and `DE` can be written at any time. The status bit goes from 0 to 1 once a frame,
+  60 times a second, when the last line of the picture has been drawn.
+- The picture is read through the RAM's second port, so it never delays the Z-80: the
+  memory has no wait states at any CPU speed, whether the picture is shown or not.
+- The 24-bit color sent to the screen repeats the bits of the pixel: red is bits
+  `765 765 76`, green `432 432 43` and blue `10 10 10 10`, so that `FF` is full white.
+- A boot image loaded with **Boot Load Target = Block RAM** is in the same memory, from
+  `0x8000000`. A program running there must not draw over itself.
+- A core without the bitmap page returns `FF` for all four ports. To test for it, write 0
+  to `DC` and read it back.
 - A machine reset clears the registers, not the memory.
 - Order on the screen: SSP monitor, bitmap, Dazzler, terminal.
 

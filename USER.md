@@ -1549,7 +1549,8 @@ other memory.
 - **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to
   the next picture, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
   **Boot Load Target** at SDRAM), or run `GFXDEMO` from the MrZ80 utilities disk (§9.2).
-- **`GLIFE!`** in CamelFORTH is Conway's Game of Life in color. Type `INIT`, then
+- **`GLIFE!`** is Conway's Game of Life in color. In CamelFORTH (§9.3), standalone or under
+  CP/M, type `INIT`, then
   `144 151 THRU` to load it, then `4000 1234 GLIFE!`: 4,000 cells at random places, and
   1234 stands for one particular start. A cell is green when it has just been born and gray
   while it lives on; red shows where one has just died. Any key ends the game and brings
@@ -1663,6 +1664,15 @@ is unit 0 by default); connect there, or press the space bar twice on the keyboa
 boot-loader prompt to take the video console (RomWBW's `AUTOCON`).
 Standalone CamelFORTH asks at start-up and settles on the serial port after ten
 seconds; restart it and press the space bar on the keyboard (§9.3).
+
+**A picture stays on the screen, and typing shows nothing.**
+A program ended without turning its graphics off. The terminal is still working underneath:
+type `MZINFO DZOFF` at the CP/M prompt, even though you can't see it, or choose **Reset** in
+the OSD (§14).
+
+**`MZSHOW` or `GLIFE!` says there are no bitmap graphics.**
+The core is older than the program. Install the core from the same distribution, then load
+the core again.
 
 **CP/M cannot access storage.**
 For the mounted image: is one mounted (**SD card image**)? Try **Reset after

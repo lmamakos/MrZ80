@@ -120,6 +120,41 @@ Four details programmers will care about:
   emulator is a state machine in the FPGA fabric rather than fixed silicon,
   extending its repertoire is a weekend of HDL, not a hardware mod.
 
+### Graphics, twice over
+
+A program that wants pictures has two displays to choose from. Either one takes the place
+of the terminal while it is on. The terminal goes on working underneath and comes back as
+it was.
+
+**The Dazzler** is the period piece: Cromemco's 1976 color board, with up to 128×128
+squares in up to 16 colors, for software that already knows it.
+
+**The bitmap page** is what you might have wished for instead: 320×200 or 320×180 square
+pixels, each with its own choice of 256 colors, and one byte for each pixel. What makes it
+pleasant to program:
+
+* **The picture is memory.** It is in the 64 KB of on-chip RAM, so the MMU maps it into the
+  Z-80's address space 16 KB at a time, and `LD (HL),A` sets a pixel. Each 16 KB page holds
+  51 complete rows, so no row is ever split between two pages.
+* **Drawing never waits.** The RAM has two ports. The video hardware reads through one of
+  them and the Z-80 has the other to itself, so there are no wait states, no snow on the
+  screen and no reserved moments for drawing.
+* **Scrolling is one `OUT`.** Port `$DE` says which row of the memory is at the top, and
+  after the last row comes the first again. To scroll, draw the new line where it cannot be
+  seen yet, then change one number.
+* **Changes are clean.** A new setting takes effect between two frames, never in the middle
+  of one, and port `$DD` tells a program when that moment comes, 60 times a second.
+
+The limit is the Z-80 itself. A picture of 320×200 is 64,000 bytes, about as much as the
+whole memory of an S-100 machine, and at 25 MHz even `LDIR` needs 54 ms to fill it: about three
+frames. Full-screen video is out of reach, but redrawing only what changed works well.
+
+`GLIFE!`, Conway's Life in CamelFORTH, does that. It has 160×100 cells and draws a birth in
+green, a death in red and a cell that lives on in gray. With its inner loops in machine code
+it makes 5 to 10 generations a second. The same program entirely in Forth, `FLIFE!`, is there
+to compare. `GFXDEMO` shows the colors and the scrolling, and `MZSHOW` shows a PNG picture
+from CP/M. [`doc/GRAPHICS.md`](GRAPHICS.md) is the programming guide, with a complete example.
+
 ### Writing and loading your own code
 
 As a CP/M user you transfer `.COM` files the traditional way (serial, or by
@@ -325,10 +360,12 @@ from the console and watch the engine and your Z80 programs react.
 
 MrZ80 ships a port of the classic **CamelFORTH** for the Z-80, and treats it
 as a first-class citizen of the system rather than just another program. It
-runs two ways, from the same dictionary:
+runs three ways, from the same dictionary:
 
-* **Under CP/M** — a normal `.COM` application, with its blocks in an ordinary
+* **Under CP/M** — `CAMELF`, a normal `.COM` application, with its blocks in an ordinary
   CP/M file.
+* **From RomWBW's boot menu** — press `F`. It is in the ROM with its library, and needs no
+  disk.
 * **Standalone, on bare metal** — a bootable `.BIN` with no OS at all: direct
   ACIA I/O, direct memory, and *you* own the machine. This is where it stops
   being merely a programming environment and becomes the **diagnostic and
@@ -351,7 +388,7 @@ diagnostics are one line long:
 * The library that ships in those blocks has line and full-screen **editors**,
   `DUMP`/`DUMPW` hex dumps, a benchmark suite (`timed`, `utimed`, `times`,
   `bench`) that measures the machine with its own hardware timers, Conway's
-  **Life**, and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
+  **Life** on either graphics display (§2), and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
   even decodes the custom instructions below. It is the same source the SSP
   monitor's `U` command uses (see §6).
 * The **performance counters** have words too. Load them with `perf`, then put
@@ -422,14 +459,13 @@ flags.
 
 What does it buy? On the board, `F_NEXT` and the `IX` stack instructions made a
 simple CamelFORTH loop about **30 % faster**, and `F_ENTER` and `F_DOVAR` then took a
-further 12–13 % off the time of a Game of Life benchmark. The CP/M application and the standalone kernel are the same
-dictionary: CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so
+further 12–13 % off the time of a Game of Life benchmark. All three versions, standalone, CP/M and RomWBW, use these
+instructions. CamelFORTH wraps the encodings in macros (`CUSTNEXT`, `CUSTRSP`, `CUSTCF`) so
 one source builds for a stock Z-80 or for this core, and a kernel built with
 them verifies at startup that the CPU really implements them. No *assembler*
 knows these mnemonics — you emit `DB 0EDh,092h` like a pioneer, exactly as you
 would have coded undocumented opcodes in 1979. The disassembler does know them,
-and prints them by name (§6). (When RomWBW's bundled CamelFORTH runs on this
-core, it gets the same wind.)
+and prints them by name (§6).
 
 ---
 
@@ -690,7 +726,7 @@ The monitor is itself a Forth program, and you can add to it in two ways:
 
 Nearly everything in this tour has been run on real hardware: RomWBW and its
 family of operating systems, all three consoles, every storage device, the clock and
-timers, the sound chips, the Dazzler, the LED panel, CamelFORTH, and the SSP monitor
+timers, the sound chips, the bitmap graphics, the Dazzler, the LED panel, CamelFORTH, and the SSP monitor
 with its breakpoints, instruction history and virtual panel.
 
 A few things to know:
@@ -711,7 +747,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **24,937 of 41,910 ALMs, about 60 % of the FPGA's logic**, and 512 of
+history — uses **24,933 of 41,910 ALMs, about 60 % of the FPGA's logic**, and 512 of
 its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 
@@ -808,6 +844,12 @@ tune straight onto the command line. A file can hold up to three voices, which p
 in step on three channels. Timing comes from the hardware's millisecond counter, so
 the tempo is right whatever else the machine is doing. **38 sample tunes** are
 included, from the Nokia tune by way of *Star Wars* to Pachelbel's Canon.
+
+**`MZSHOW`** shows a PNG picture on the bitmap page. Four come with it, and your own need
+only be 320×200 or 320×180 pixels with a palette. **`GFXDEMO`** shows all 256 colors and
+smooth scrolling.
+
+**`CAMELF`** is CamelFORTH (§5) as a CP/M program, with its block library in `FORTH.BLK`.
 
 **VibeTune** plays PT2 and PT3 chip music on both sound chips, and is already set up
 for this machine.
