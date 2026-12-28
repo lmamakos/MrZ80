@@ -114,7 +114,7 @@
       <details>
         <summary>More for CP/M people</summary>
         <ul>
-          <li>There are three consoles, the screen and two serial ports. Press a key on any of them when it boots, and that is where you work.</li>
+          <li>There are three consoles, the screen and two serial ports. Press the space bar twice on any of them when it boots, and that is where you work.</li>
           <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 48 lines, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
@@ -331,7 +331,7 @@ BREAK 0 X @0270100 PC=0100
 <section class="band paint" id="toomuch">
   <div class="wrap">
     <h2>Too Much Is Never Enough</h2>
-    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a screen, two serial ports, a profiler and a set of counters on the memory.</p>
+    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a screen, two serial ports, a clock, five timers, a profiler and a set of counters on the memory.</p>
     <div class="two even gap">
       <div>
         <h3>Three consoles, all at once</h3>
@@ -397,6 +397,25 @@ ok</pre></div>
       <p>Every event lights its lamp for the same ten-millionth of a second, so the brighter lamp is the one that happens more often. The four are in the line at the top of the screen, and a layout file can put them on the big panel too.</p>
     </div>
   </div>
+    <div class="two even gap">
+      <div>
+        <h3>What time is it, to the microsecond?</h3>
+        <p>There is a clock and calendar chip for the time of day, which is reasonable. The MiSTer sets it for you.</p>
+        <p>There is a programmable timer that interrupts the Z-80 at any interval from one millisecond to just over a minute, once or over and over. That is reasonable too. RomWBW uses it for its 50 ticks a second.</p>
+        <p>And then, because timekeeping is serious business, there is a pair of millisecond timers and a pair of <em>microsecond</em> timers, for your benchmarking pleasure. In one microsecond the Z-80 has time for about six of its shortest instructions. There are two of each so that you can time something while you are timing something else.</p>
+        <p class="fine">In Forth, <code>MS@</code> and <code>US@</code> read them. They start when the machine does, and no reset disturbs them.</p>
+      </div>
+      <div class="ports">
+        <ul>
+          <li><code>$70</code><b>Clock and calendar</b></li>
+          <li><code>$D0</code><b>Timer with interrupts</b></li>
+          <li><code>$C0</code><b>Milliseconds</b></li>
+          <li><code>$C4</code><b>Milliseconds, again</b></li>
+          <li><code>$C8</code><b>Microseconds</b></li>
+          <li><code>$CC</code><b>Microseconds, again</b></li>
+        </ul>
+      </div>
+    </div>
   </div>
 </section>
 
