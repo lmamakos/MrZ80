@@ -5738,7 +5738,7 @@ Tests: `forth/romwbw/wbw_check.py`; upstream's `CIOBLK` with a loopback; `make -
 now also fills and empties the UART's buffer at the size the machine has (`sim/tb_uart_depth.vhd`).
 
 FPGA: all timing checks met with placement seed 5, worst setup slack 0.497 ns; 479 of 553 memory
-blocks, 3 more than before. Not yet run on the board.
+blocks, 3 more than before. Confirmed on the board, 2026-12-28: "Two serial ports", below.
 
 ## Two serial ports, three ACIAs (2026-12-27)
 
@@ -5758,7 +5758,7 @@ meaning, so saved settings stay right) exchanges the chip selects `$82` and `$84
 - **`rtl/serial_route.v`** has the routing that was spread over `MrZ80.sv`, so that it can be tested.
 - **Both ports have the same baud rate.** A second OSD item and divider would change that.
 - RomWBW fork: `acia.asm` takes `ACIACNT` 1 to 4. Nothing else had a limit in the way (`doc/ROMWBW_PORT.md`, "Three ACIAs").
-- The documents named `/dev/ttyS0` as the device in Linux. MiSTer's documents say `/dev/ttyS1`; corrected, to be confirmed on the board.
+- The documents named `/dev/ttyS0` as the device in Linux. MiSTer's documents say `/dev/ttyS1`; corrected, and confirmed on the board.
 
 Tests: `make -C sim serial-ports` (a Z-80 program serves both ports by interrupt while the swap changes; CTS, RTS and
 each buffer's own depth; every combination of the routing's inputs; four deliberate errors in the core are all
@@ -5768,4 +5768,20 @@ byte, with and without the change, and so is one of our own with two chips and i
 and takes input.
 
 FPGA: 24,937 ALMs (60 %) and 512 of 553 memory blocks; before, 24,781 and 511. Timing is met: worst setup slack 0.224 ns, hold 0.041 ns.
-Not yet run on the board: `doc/HARDWARE_CHECKS.md`.
+Confirmed on the board (owner, 2026-12-27 and 28), with the RomWBW ROM, all at 115200 baud:
+
+- RomWBW finds three ACIAs, and each port takes the console: the loader wants the space bar twice in a row. **Serial at $82** can
+  change while a CP/M prompt waits. `PIP PUN:=` with `UP1:` sends a file to the second port.
+- HPS port, to the prompt of CamelFORTH: 6,000 characters (`testing/pastecheck.fth`, which adds up numbers so that a lost character shows) are
+  complete with `crtscts` and damaged without it. `RZ` and `SZ` return 120 KB of random bytes unchanged.
+- HPS port, **Flow Control** = RTS/CTS: a boot with no listener does not hang, and 24,000 characters are complete when Linux begins to
+  read them after 20 seconds.
+- User port without flow control: 3,900 characters pasted at once (`testing/pastecheck4k.fth`) are complete. `RZ` and `SZ` return
+  120 KB of random bytes unchanged, with `sz -l 1024` on the PC. With the USB end of
+  the adapter unplugged, the port is found and the boot is as fast as before. The lamps on the same connector are not disturbed by its output.
+- Monitor: `^]` works on the port at `$82` for both settings, and is an ordinary character on the other. **Enter SSP Monitor** works on
+  the HPS port when a program has stopped reading and Linux holds back what is typed.
+- Two settings that look like faults. **Flow Control** = RTS/CTS with a cable that has no CTS wire: RomWBW does not list the User port.
+  **Serial Escape** = On during a file transfer: the first `^]` in the file stops the Z80 in the monitor.
+
+The MrZ80 utilities disk has `RZ` and `SZ` too, in user area 15 (RomWBW fork, `hd_mrz80.txt`); its file list was older than they are.

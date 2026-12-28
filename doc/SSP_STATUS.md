@@ -1,6 +1,7 @@
 # SSP_STATUS — state, plans and hand-off for the System Support Processor
 
-Updated: **2026-12-27** (a second serial port at `$84`: the SSP's serial console is the port at `$82`, and its RTS stays on while
+Updated: **2026-12-28** (R58 and R59 confirmed on hardware, owner: 96 KB of RAM, the monitor beside a running Z80, hooks, the profiler, `^]` on both
+serial ports; the new monitor's message on an older core is tested in simulation only, by the owner's choice) · **2026-12-27** (a second serial port at `$84`: the SSP's serial console is the port at `$82`, and its RTS stays on while
 the monitor reads it, `ssp_top.ser_own`; `HISTORY.md`, "Two serial ports") · **2026-12-27** (**96 KB of RAM for the SSP** (R59), registers only by name, the profiler in RAM; new core build with the current
 monitor built in; needs the new `.mrz` and core together — §4.11) · **2026-12-27** (**the monitor works beside a running Z80** (R58): entry on the video terminal without a park,
 `RUN`/`STOP`, breakpoint hooks served by a background task at every prompt, the profiler as a background task with
@@ -11,8 +12,8 @@ that measure any program between two breakpoints; its own screen scrolls back 48
 now drives its `MC`/`TS` exports, which `STATUS` had always read as 0) · **2026-12-23** (the monitor's screen has a title line, `OSC 0`/`OSC 2` set its text, and the 16
 indicators; `doc/TERMINAL_DESIGN.md` §16, confirmed on hardware) · **2026-12-23** (the serial relay used with Serial Escape On lost most of a
 burst sent without pauses; fixed in `ssp_uart.v`; `vttest` runs without visible losses on hardware with Serial
-Escape On, owner; a ZMODEM transfer is still to be tried, with Serial Escape Off so that
-a `^]` in the data is not taken as the escape — `SSP_DESIGN.md` §17 R56) · **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
+Escape On, owner; ZMODEM transfers work with Serial Escape Off, 2026-12-27; with it On, a `^]` in the data
+is taken as the escape — `SSP_DESIGN.md` §17 R56) · **2026-12-23** (branch `vt220-terminal`: `ssp_vdu` is now a second
 `Components/VT220/vt_core.vhd`, same byte ports; `doc/TERMINAL_DESIGN.md`,
 confirmed on hardware with V1 and V2) · **2026-12-22** (the monitor image is compiled in an emulator, in
 seconds, and no longer part of the FPGA build — §7.1, `SSP_DESIGN.md` §17 R55) ·
@@ -774,7 +775,7 @@ If this works out and data collection needs more room, the next step is more blo
 
 **Later:** totals by routine or by page, and labels from the `.sym` files on the PC, for which `prof-dump` prints the data.
 
-### 4.10 The monitor beside a running Z80 (R58): simulation-green, not on hardware
+### 4.10 The monitor beside a running Z80 (R58): works on hardware
 
 Firmware only: `monitor.fs`, `terminal.s` (`key-wait`), `loader-port.fs`, `perf-port.fs`, `profile.fs`. **Needs the new
 `mrz80-ssp.mrz`**; the new `profile.fs` does not run on an older monitor, nor the old one on this. The monitor in the bitstream
@@ -792,7 +793,8 @@ Firmware only: `monitor.fs`, `terminal.s` (`key-wait`), `loader-port.fs`, `perf-
 **Tests:** `make -C sim ssp-live` (entry, hooks at the prompts, break, escape, serial, an error in a hook, loading, and the examples of the
 manual), `make -C sim ssp-profile`, smoke Parts A-T, `vdu`.
 
-**Hardware checks to do** (as a list to work through: `doc/HARDWARE_CHECKS.md`)
+**Hardware checks:** all passed, 2026-12-27 and 28, owner. For 3, a loop of 1,000 passes in CamelFORTH between `BP-PROF-START` and `-STOP`: 181 addresses, the
+busiest at 1.8 % of the instructions each; in the emulator 54 instructions share 99.7 %, and the rest, with the timer interrupt, makes 214 addresses.
 1. New `.mrz`; program on serial, **SSP Console** = Video, **Enter SSP Monitor**: the program must not stop. `E`, `U`, `R`, `T` beside it; `STOP`, `S`, `RUN`, `G`.
 2. Load `profile.fs` while a program prints on the serial port; `profile`, `Q`, `mon`, `G`, enter again, `prof-view`.
 3. A hook (`tally`) while at the `F` prompt; `BP-PROF-START`/`-STOP` around a routine.
@@ -801,7 +803,7 @@ manual), `make -C sim ssp-profile`, smoke Parts A-T, `vdu`.
 **Next core build:** done, §4.11. Still open: an RTL entry that never sets `Z_BUSRQ_N` on the video route would remove the last
 10 us; the front-panel switch as a way in.
 
-### 4.11 96 KB of RAM for the SSP (R59, D-50): simulation-green, core built, not on hardware
+### 4.11 96 KB of RAM for the SSP (R59, D-50): works on hardware
 
 RAM `0x1000_0000`..`0x1001_7FFF`, registers still at `0x2000_0000`, everything between kept for the RAM. `ssp_top.RAM_BYTES`; the places that
 must agree are checked by `make -C sim ssp-map`. All 104 register addresses are words of the monitor; no Forth source, and no test that has the monitor, uses a number.
@@ -817,7 +819,8 @@ but the new `profile.fs` needs the new `.mrz`.
 **More RAM later:** 128 KB is `RAM_BYTES` = `28'h0020000` and the places `ssp-map` names; it takes 32 M10K more and leaves 10. Nine more could come from
 `vt_keys`, whose nine small tables (`Mux14`..`Mux52`) take a block each for 256 to 512 bits.
 
-**Hardware checks to do:** those of §4.10, with the new core. `compiletoram unused .` in a fresh monitor must show 92376.
+**Hardware:** a fresh monitor shows the figures above on the board (2026-12-27, owner). Fresh means **SSP Autoload** Off and **SSP Monitor ROM** picked again:
+words compiled into the ROM survive a **Reset SSP**. With the profiler there, some 26,000 and 59,700 are left.
 
 ## 5. Owner questions outstanding
 

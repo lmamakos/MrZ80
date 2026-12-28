@@ -375,11 +375,6 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
   `set_instance_assignment` IO standard, matching the pattern of existing
   entries in the `.qsf`.
 
-## Checks on the board
-
-What is built and simulated but not yet run on the hardware is listed in `doc/HARDWARE_CHECKS.md`. Add to it with
-each change that needs a check on the board, and remove what has passed.
-
 ## Documentation audiences
 
 `USER.md` (the user guide) and the reference documents it links to
