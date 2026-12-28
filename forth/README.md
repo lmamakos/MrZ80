@@ -20,10 +20,11 @@ contract a platform file meets is in the comment above the include.
 | Build | Platform file | Runs as |
 |-------|---------------|---------|
 | `camel80.bin`, `camelf.bin` | `plat-boot.azm` | bare metal at 0000h: serial or video console, chosen at start-up; RAM disk, image device (90h) and SD card (88h) |
-| `camel80cpm.com` (`-D CPM`) | `plat-cpm.azm` | a CP/M 2.2 or 3 program: BIOS console; one block file, named on the command line or `FORTH.BLK` |
+| `camelf.com`, `camel80cpm.com` (`-D CPM`) | `plat-cpm.azm` | a CP/M 2.2 or 3 program: BIOS console; one block file, named on the command line or `FORTH.BLK` |
 | `camel80wbw.bin` (`-D HBIOS`) | `plat-hbios.azm` | a RomWBW ROM application at 0200h: HBIOS console and disks; its library is text on the ROM disk |
 
-`make` builds all four.  Each platform's `DEVICES` table lists its
+`make` builds them all.  `camelf.bin`, `camelf.com` and `camel80wbw.bin` use the core's custom
+instructions; `camel80.bin` and `camel80cpm.com` run on any Z-80.  Each platform's `DEVICES` table lists its
 storage units, unit 0 being the one blocks 0 and 1 are loaded from.
 
 Start-up is the same on bare metal and CP/M: `INIT` loads the bootstrap words in blocks

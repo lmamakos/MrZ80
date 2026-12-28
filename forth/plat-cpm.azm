@@ -328,7 +328,11 @@ bline3: ld de,(bldst)
 ;Z banner    -- c-addr u    sign-on text
     head BANNER,6,'banner',docolon
         DW XSQUOTE
+      IFDEF CUSTNEXT
+        DB 57,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 CP/M, custom instructions',0Dh,0Ah
+      ELSE
         DB 36,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 CP/M',0Dh,0Ah
+      ENDIF
         DW EXIT
 
  ENDIF ; PLATSECT 2

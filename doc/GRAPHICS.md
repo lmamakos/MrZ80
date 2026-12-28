@@ -7,6 +7,7 @@ first:
 - `MZSHOW` shows a PNG picture ([user guide](../USER.md), §9.2).
 - `GFXDEMO` shows test pictures and scrolling. It comes as a CP/M program,
   `diags/gfxdemo.com`, and as a boot image, `diags/gfxdemo.bin`.
+- `GLIFE!` in CamelFORTH is the Game of Life in color ([user guide](../USER.md), §14.1).
 
 ## 1. The page
 
@@ -198,3 +199,5 @@ no room for a second picture of the same size.
 - [`GRAPHICS_DESIGN.md`](GRAPHICS_DESIGN.md): how the page is built, for people working on
   the core
 - `testing/gfxdemo.azm`, `utils/mzshow.asm`: complete programs
+- `forth/life/glife.azm` and `forth/blocks/144-glife.fth` to `151-glife.fth`: Forth with
+  short machine-code words, which draw through the direct-access port

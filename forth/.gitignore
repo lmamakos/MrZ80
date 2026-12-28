@@ -16,5 +16,7 @@ blocks/[34][0-9]-disasm.fth
 blocks/*-storage.fth
 # generated from the shared performance counter source (forth/perf)
 blocks/*-perf.fth
+# generated from the machine code of GLIFE (forth/life/glife.azm)
+blocks/*-lifecode.fth
 # made by romwbw/mklib.py
 romwbw/FORTH.LIB

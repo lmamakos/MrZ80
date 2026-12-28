@@ -36,8 +36,12 @@ GFXDEMO = ../testing/gfxdemo.com
 $(GFXDEMO): ../testing/gfxdemo.azm
 	$(MAKE) -C ../testing gfxdemo.com
 
-install: $(PROGS) $(GFXDEMO)
-	cp $(PROGS) $(GFXDEMO) $(ROMWBW)/Binary/Apps/
+# CamelFORTH for CP/M, with the core's custom instructions, and its block library
+forth:
+	$(MAKE) -C ../forth camelf.com blocks
+
+install: $(PROGS) $(GFXDEMO) forth
+	cp $(PROGS) $(GFXDEMO) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
 	cp splash/cpm/*.png $(ROMWBW)/Source/Images/d_mrz80/u5/
 
 slice: install
@@ -45,4 +49,4 @@ slice: install
 	$(MAKE) -C $(ROMWBW)/Source/Images hd1k_mrz80.img hd1k_all.img hd1k_combo.img
 	cd $(ROMWBW)/Source/Images && cp hd1k_prefix.dat hd1k_mrz80.img hd1k_all.img hd1k_combo.img ../../Binary/
 
-.PHONY: all clean install slice
+.PHONY: all clean install slice forth

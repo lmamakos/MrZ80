@@ -1,4 +1,4 @@
-all:	camel80.bin camelf.bin camel80cpm.com camel80wbw.bin blocks lib
+all:	camel80.bin camelf.bin camel80cpm.com camelf.com camel80wbw.bin blocks lib
 
 # The block file blocks/forth.blk: its own Makefile tracks the sources.
 blocks:
@@ -23,18 +23,28 @@ camel80.rel:	$(KERNEL) plat-boot.azm ramdisk.azm
 #   CUSTNEXT = NEXT (ED 92), CUSTRSP = PUSHIX/POPIX return stack ops
 #   (ED C5/D5/E5, ED C1/D1/E1), CUSTCF = ENTER/DOVAR code fields
 #   (ED 90, ED 91).  Requires a core with all of them.
+CUSTOM = -D CUSTNEXT=1 -D CUSTRSP=1 -D CUSTCF=1
+
 camelf.rel:	$(KERNEL) plat-boot.azm ramdisk.azm
-	um80 camel80.azm -D CUSTNEXT=1 -D CUSTRSP=1 -D CUSTCF=1 -g -o camelf.rel -l camelf.prn
+	um80 camel80.azm $(CUSTOM) -g -o camelf.rel -l camelf.prn
 
 # CP/M variant: a flat binary with ORG 100h baked in by plat-cpm.azm, to
-# be copied onto a CP/M disk as CAMEL80.COM.
+# be copied onto a CP/M disk.  camel80cpm.com runs on any Z-80; camelf.com needs
+# the custom instructions, and is the one for the MrZ80.
 camel80cpm.rel:	$(KERNEL) plat-cpm.azm
 	um80 camel80.azm -D CPM=1 -g -o camel80cpm.rel -l camel80cpm.prn
 
-# RomWBW variant: a ROM application.  objcopy starts the binary at 200h,
-# where the boot loader puts it.
+camelfcpm.rel:	$(KERNEL) plat-cpm.azm
+	um80 camel80.azm -D CPM=1 $(CUSTOM) -g -o camelfcpm.rel -l camelfcpm.prn
+
+camelf.com:	camelfcpm.rel	# not from camelf.rel, the bare metal version
+	ul80 -p 0 --sym -x -o camelfcpm.hex $<
+	objcopy -I ihex -O binary camelfcpm.hex $@ && rm camelfcpm.hex
+
+# RomWBW variant: a ROM application, in the MrZ80's ROM only, so with the custom
+# instructions.  objcopy starts the binary at 200h, where the boot loader puts it.
 camel80wbw.rel:	$(KERNEL) plat-hbios.azm ramdisk.azm
-	um80 camel80.azm -D HBIOS=1 -g -o camel80wbw.rel -l camel80wbw.prn
+	um80 camel80.azm -D HBIOS=1 $(CUSTOM) -g -o camel80wbw.rel -l camel80wbw.prn
 
 # Link + flatten to flat binary, shared by all variants.
 %.bin: %.rel
@@ -48,7 +58,7 @@ camel80wbw.rel:	$(KERNEL) plat-hbios.azm ramdisk.azm
 
 
 clean:
-	rm -f  *.prn *.lst *.rel *.sym camel80.bin camelf.bin camel80cpm.com camel80wbw.bin romwbw/FORTH.LIB
+	rm -f  *.prn *.lst *.rel *.sym camel80.bin camelf.bin camel80cpm.com camelf.com camel80wbw.bin romwbw/FORTH.LIB
 	rm -f  *~
 
 # The RomWBW version goes into the ROM that is built in the RomWBW tree.

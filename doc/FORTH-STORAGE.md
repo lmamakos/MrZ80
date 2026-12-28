@@ -42,7 +42,7 @@ column.
 |---|---|---|---|
 | **Standalone** | the `MrZ80-CamelFORTH` launcher in the MiSTer menu; press the space bar when it asks | `MrZ80 bare metal` | type `INIT` |
 | **From RomWBW** | press `F` at RomWBW's `Boot [H=Help]:` prompt | `MrZ80 RomWBW` | nothing, it is ready |
-| **Under CP/M** | type `CAMEL80` at the CP/M prompt, once you have [put it on a CP/M disk](#common-jobs-camelforth-under-cpm) | `MrZ80 CP/M` | type `INIT` |
+| **Under CP/M** | type `CAMELF` at the CP/M prompt; it is on the MrZ80 utilities disk ([`USER.md`](../USER.md) §9.2), or [on a disk of your own](#common-jobs-camelforth-under-cpm) | `MrZ80 CP/M` | type `INIT` |
 | **SSP monitor** | open the monitor (OSD → **Enter SSP Monitor**), then type `F` | `ok.` after each line | nothing, it is ready |
 
 The first three are the same Forth, **CamelFORTH**, running on the Z80. The fourth is
@@ -933,7 +933,7 @@ block library. You make the block file on your PC and copy both into the disk im
 `cpmcp` does the copying; it is part of `cpmtools`, and it needs the `diskdefs` file from
 RomWBW in the current folder ([`USER.md`](../USER.md) §8.1).
 
-**1. On your PC**, in a folder with `forth.ram`, `mkforthlib.py`, `camel80cpm.com` and
+**1. On your PC**, in a folder with `forth.ram`, `mkforthlib.py`, `camelf.com` and
 your source file, make the block file:
 
 ```sh
@@ -961,11 +961,10 @@ yourself. Forth can't do that later. This makes it 1 MB, which is blocks 0 to 10
 truncate -s 1M work.blk
 ```
 
-**3. On your PC**, copy the program and the block file into the disk image. The program
-needs a shorter name, because CP/M allows only eight letters before the dot:
+**3. On your PC**, copy the program and the block file into the disk image:
 
 ```sh
-cpmcp -f wbw_hd1k_0 hd_mrz80.img camel80cpm.com 0:camel80.com
+cpmcp -f wbw_hd1k_0 hd_mrz80.img camelf.com 0:camelf.com
 cpmcp -f wbw_hd1k_0 hd_mrz80.img work.blk 0:work.blk
 ```
 
@@ -989,7 +988,7 @@ disk a drive letter if it has none ([`USER.md`](../USER.md) §9.2 shows how, wit
 Without a name it opens `FORTH.BLK`:
 
 ```
-D>CAMEL80 WORK.BLK
+D>CAMELF WORK.BLK
 ```
 
 **In Forth:**

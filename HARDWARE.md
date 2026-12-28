@@ -1703,7 +1703,8 @@ Notes:
   equivalent stock Z-80 sequences.  A third define, `CUSTCF`, makes the
   code field of every colon definition `F_ENTER` and of every VARIABLE or
   CREATEd word `F_DOVAR` (the `codefld` macro and `!CF`); without it they
-  are `call docolon` / `call dovar`.  `camelf.bin` is built with all three.
+  are `call docolon` / `call dovar`.  `camelf.bin`, `camelf.com` (CP/M) and
+  the CamelFORTH in the RomWBW ROM are built with all three.
 - Kernels built with any of the defines check at startup that the CPU implements
   the instructions, and print an error and halt (standalone) or exit
   (CP/M) if it does not.

@@ -33,7 +33,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from z80sim import BlockDev, Peripherals, TickTracker, RD_BASE, RD_SIZE, \
+from z80sim import BlockDev, CustomOps, Peripherals, TickTracker, RD_BASE, RD_SIZE, \
     TICKS_PER_FRAME  # noqa: E402
 
 PAGE = 16384
@@ -42,6 +42,7 @@ SLICE = 1000
 MS = 1_000_000                          # ns
 CIOIN, CIOIST, CIODEVICE = 0, 2, 6
 ROM = os.path.expanduser('~/RomWBW/Binary/MRZ80_std.rom')
+KERNEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../forth/camel80wbw.bin')
 
 
 class Acia:
@@ -93,6 +94,11 @@ class Wbw:
         self.acia = [self.video, self.serial, self.serial2][:ports]
         self.con = getattr(self, console)
         self.tracker = TickTracker(self.m)
+        # CamelFORTH in this ROM uses the core's custom instructions, if it is the one
+        # built here.  It runs at 0200h.
+        self.custom = os.path.exists(KERNEL) and open(KERNEL, 'rb').read() in image
+        if self.custom:
+            self.tracker.custom = CustomOps(self.m, open(KERNEL, 'rb').read(), 0x200)
         self.periph = Peripherals(self.m, self.tracker)
         self.periph.set_osd(speed)
         self.speed_port = speed_port
@@ -234,7 +240,8 @@ class Wbw:
         """One slice, then an interrupt if one is due and enabled."""
         self.m.ticks_to_stop = SLICE
         while self.m.run() & self.m._BREAKPOINT_HIT:
-            self.call = self.m.b        # RST 08
+            if self.m.pc == 8:
+                self.call = self.m.b    # RST 08; else one of CustomOps, in another program
             t = self.m.frame_tick
             self.m.step_over_breakpoint()
             self.tracker.abs_ticks += (self.m.frame_tick - t) % TICKS_PER_FRAME

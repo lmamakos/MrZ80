@@ -609,7 +609,11 @@ dvnam3: DB 8,'RAM DISK'
 ;Z banner    -- c-addr u    sign-on text
     head BANNER,6,'banner',docolon
         DW XSQUOTE
+      IFDEF CUSTNEXT
+        DB 59,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 RomWBW, custom instructions',0Dh,0Ah
+      ELSE
         DB 38,0Dh,0Ah,'Z80 CamelForth v1.02, MrZ80 RomWBW',0Dh,0Ah
+      ENDIF
         DW EXIT
 
  ENDIF ; PLATSECT 2

@@ -103,6 +103,8 @@ def t_image(tmp):
 def t_words(tmp):
     f = Forth(ram=BLK)
     f.started()
+    if not f.w.custom or 'MrZ80 RomWBW, custom instructions' not in f.start:
+        f.bad.append('not built with the custom instructions: %r' % f.start)
     # Every word the bare-metal version has after `blocks`, but for the ones
     # that load its blocks
     names = set()

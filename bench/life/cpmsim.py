@@ -8,7 +8,8 @@ access (open, close, make, delete, set DMA, read/write random, file size)
 work on the files in host directory DIR, whatever drive the FCB names.
 tail= sets the command tail at 80h and its first name in the FCB at 5Ch,
 as the CCP does.  With block=True the BIOS CONIN waits for input (run()
-returns once the program is idle there) instead of returning CR.
+returns once the program is idle there) instead of returning CR.  custom=True carries
+out the core's custom Forth instructions, for camelf.com.
 """
 import os
 import sys
@@ -16,7 +17,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(_HERE))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from z80sim import Peripherals, TickTracker   # noqa: E402
+from z80sim import CustomOps, Peripherals, TickTracker   # noqa: E402
 import z80                                    # noqa: E402
 
 BDOS = 0xE400          # also the top of the TPA
@@ -35,10 +36,11 @@ def fcb_name(text):
 
 
 class CPM:
-    def __init__(self, comfile, drive=None, tail='', block=False):
+    def __init__(self, comfile, drive=None, tail='', block=False, custom=False):
         self.m = m = z80.Z80Machine()
         with open(comfile, 'rb') as f:
-            m.set_memory_block(0x100, f.read())
+            image = f.read()
+        m.set_memory_block(0x100, image)
         m.set_memory_block(0, bytes([0xC3, (BIOS + 3) & 255, BIOS >> 8]))
         m.set_memory_block(5, bytes([0xC3, BDOS & 255, BDOS >> 8]))
         for i in range(ENTRIES):
@@ -48,6 +50,8 @@ class CPM:
         m.set_breakpoint(BDOS)
         m.set_breakpoint(0)                        # warm boot = program exit
         self.tracker = TickTracker(m)
+        if custom:
+            self.tracker.custom = CustomOps(m, image, 0x100)
         self.periph = Peripherals(m, self.tracker)
         m.set_input_callback(self._in)
         m.set_output_callback(self._out)

@@ -20,6 +20,8 @@ Modelled hardware (see forth/plat-boot.azm, HARDWARE.md):
             counted from frame_tick at 10 MHz), IN reads the latched bytes
   D8h       CPU speed: sets the time per T-state (no wait states, OSD = 10 MHz)
   A0h..A7h  front-panel subsystem registers (see Peripherals)
+  DCh..DFh  bitmap graphics: registers; the picture memory is f.pic, 64 KB at
+            physical 08000000h, reached through the direct-access port
   0Eh/0Fh   Dazzler control/format registers (port model only, no snoop)
   90h..97h  image block device, backed by the --img file (BlockDev)
   88h..8Fh  SPI SD card, backed by the --sd file (BlockDev)
@@ -178,10 +180,11 @@ class CustomOps:
                 de = m.de                       # then F_NEXT
                 m.pc = mem[de] | mem[(de + 1) & 0xFFFF] << 8
                 m.de = (de + 2) & 0xFFFF
-            elif pc in self.jphl:               # JP (HL), 4 T
+            elif pc in self.jphl and mem[pc] == 0xE9:           # JP (HL), 4 T
                 m.pc = m.hl
                 t += 4
-            elif pc in self.at:
+            elif (pc in self.at and mem[pc] == 0xED
+                  and (op == 0x92 or op in self.PUSH or op in self.POP)):
                 if op == 0x92:
                     de = m.de
                     m.pc = mem[de] | mem[(de + 1) & 0xFFFF] << 8
@@ -236,6 +239,8 @@ class Peripherals:
         self.dz_en = 0
         self.dz_base = 0                    # value[6:0] * $0200
         self.dz_mode = 0
+        # Bitmap graphics ($DC-$DF): control, first row; None = a core without
+        self.bm_ctl, self.bm_first = 0, 0
         # Benchmark timers: four 32-bit snapshot latches.  OUT latches the
         # free-running counter; IN reads the latched bytes, LSB first.
         self.tlatch = [0, 0, 0, 0]
@@ -301,6 +306,19 @@ class Peripherals:
     def perf_read(self):
         self.p_pos += 1
         return self.p_latch[self.p_pos - 1] if self.p_pos <= 96 else 0
+
+    # -- bitmap graphics -----------------------------------------------
+    def bm_read(self, off):
+        if self.bm_ctl is None:
+            return 0xFF
+        return (self.bm_ctl, 0x80, self.bm_first, 0)[off]     # always in the blank
+
+    def bm_write(self, off, v):
+        if self.bm_ctl is not None:
+            if off == 0:
+                self.bm_ctl = v & 0x81
+            elif off == 2 and v < 204:
+                self.bm_first = v
 
     # -- front panel ---------------------------------------------------
     def fp_write(self, off, v):
@@ -466,6 +484,7 @@ class Z80Forth:
         # The RAM disk is 8 MB (16384 sectors); the --blk file fills its start.
         self.blk = bytearray(open(blk, 'rb').read()) if blk else bytearray()
         self.blk.extend(bytes(max(0, RD_SIZE - len(self.blk))))
+        self.pic = bytearray(65536)         # on-chip RAM: the bitmap picture
         self.ptr = [0, 0, 0, 0]
         self.inq = bytearray()              # serial port
         self.out = bytearray()
@@ -523,6 +542,10 @@ class Z80Forth:
             return self.vinq.pop(0) if self.vinq else 0
         if p == 0xBC:
             a = self._p() - self.rd_base
+            if self._p() >> 16 == 0x800:
+                a = self._p() & 0xFFFF
+                self._setp(self._p() + 1)
+                return self.pic[a]
             self._setp(self._p() + 1)
             return self.blk[a] if 0 <= a < len(self.blk) else 0xFF
         if 0xC0 <= p <= 0xCF:               # benchmark timer latches
@@ -531,6 +554,8 @@ class Z80Forth:
             return self.periph.speed
         if 0xA0 <= p <= 0xA7:               # front panel
             return self.periph.fp_read(p - 0xA0)
+        if 0xDC <= p <= 0xDF:               # bitmap graphics
+            return self.periph.bm_read(p - 0xDC)
         if p == 0x0E:                       # Dazzler status: static model
             return 0xFF
         if 0x90 <= p <= 0x97:
@@ -554,6 +579,8 @@ class Z80Forth:
             self.ptr[p - 0xB8] = v
         elif p == 0xBC:
             a = self._p() - self.rd_base
+            if self._p() >> 16 == 0x800:
+                self.pic[self._p() & 0xFFFF] = v
             self._setp(self._p() + 1)
             if 0 <= a < len(self.blk):
                 self.blk[a] = v
@@ -564,6 +591,8 @@ class Z80Forth:
             self.periph.set_speed(v)
         elif 0xA0 <= p <= 0xA7:             # front panel
             self.periph.fp_write(p - 0xA0, v)
+        elif 0xDC <= p <= 0xDF:             # bitmap graphics
+            self.periph.bm_write(p - 0xDC, v)
         elif p == 0x0E:                     # Dazzler: enable + base
             self.periph.dz_en = (v >> 7) & 1
             self.periph.dz_base = (v & 0x7F) << 9

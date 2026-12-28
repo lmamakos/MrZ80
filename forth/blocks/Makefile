@@ -38,6 +38,13 @@ PERFGEN := $(shell python3 ../disasm/mkblocks.py ../perf/camel-port.fth \
 $(if $(PERFGEN),$(error ../disasm/mkblocks.py: $(PERFGEN)))
 PERF     = $(patsubst %.fth,%.blk,$(sort $(wildcard 1??-perf.fth)))
 
+# The machine code of GLIFE, from ../life/glife.azm, into blocks 145-146.
+LIFEGEN := $(shell python3 ../life/mkcode.py ../life/glife.azm . 145 146 2>&1 >/dev/null || echo FAIL)
+$(if $(LIFEGEN),$(error ../life/mkcode.py: $(LIFEGEN)))
+GLIFE    = 144-glife.blk 145-lifecode.blk 146-lifecode.blk 147-glife.blk 148-glife.blk \
+           149-glife.blk 150-glife.blk 151-glife.blk \
+           152-flife.blk 153-flife.blk 154-flife.blk 155-flife.blk 156-flife.blk
+
 blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            ${LINEEDIT} 08-case.blk  ${EDITOR} ${SEE} 25-mmu.blk 26-fpledtest.blk 27-bench.blk \
            28-defertest.blk 29-triangle.blk ${DISASM} \
@@ -45,7 +52,7 @@ blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            56-life.blk 57-life.blk 58-life.blk 59-life.blk 60-life.blk 61-life.blk \
            62-life.blk 63-life.blk ${STORAGE}
 # from block 128 on; the blocks between are empty, for STORAGE to grow
-HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk ${PERF}
+HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk ${PERF} @144 ${GLIFE}
 
-forth.blk: blank.blk $(blks) $(HIBLKS) Makefile fill.py
+forth.blk: blank.blk $(blks) $(filter-out @%,$(HIBLKS)) Makefile fill.py
 	python3 fill.py $@ $(blks) @128 $(HIBLKS) @256

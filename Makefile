@@ -5,7 +5,7 @@
 #                   below, then the FPGA core if any of its inputs changed
 #   make software   the software only, no FPGA build:
 #     make forth      CamelFORTH kernels (camel80.bin, camelf.bin,
-#                     camel80cpm.com) and forth/blocks/forth.blk  [um80/ul80]
+#                     camelf.com, ...) and forth/blocks/forth.blk  [um80/ul80]
 #     make testing    the test and diagnostic programs            [um80/ul80]
 #     make utils      MZINFO.COM, RTTTL.COM and MZSHOW.COM         [um80/ul80]
 #     make ssp        the SSP monitor, ssp/fw/build/mrz80-ssp.mrz
@@ -135,7 +135,7 @@ dist: software
 	python3 tools/forthdisk.py create $(GAMES)/forth.img --slices 1 >/dev/null
 	cp -p tools/forthdisk.py tools/mkforthlib.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
-	cp -p forth/camel80cpm.com utils/mzinfo.com utils/rtttl.com utils/mzshow.com \
+	cp -p forth/camelf.com utils/mzinfo.com utils/rtttl.com utils/mzshow.com \
 	      utils/splash/cpm/*.png $(GAMES)/cpm/
 	cp -p bench/life/ssp/lifebench.fs ssp/fw/build/profile.fs $(GAMES)/ssp/
 	@for f in MRZ80_std.rom MRZ80_debug.rom hd1k_combo.img hd1k_all.img; do \
@@ -149,7 +149,8 @@ dist: software
 	  cat $$b/hd1k_prefix.dat $$b/hd1k_mrz80.img > $(GAMES)/hd_mrz80.img; \
 	  touch -r $$b/hd1k_mrz80.img $(GAMES)/hd_mrz80.img; \
 	else echo "warning: $$b/hd1k_mrz80.img not found; hd_mrz80.img is not in $(DIST)/" >&2; fi
-	@for c in utils/mzinfo.com utils/rtttl.com utils/mzshow.com testing/gfxdemo.com; do \
+	@for c in utils/mzinfo.com utils/rtttl.com utils/mzshow.com testing/gfxdemo.com \
+	         forth/camelf.com forth/blocks/forth.blk; do \
 	  if [ -f $(ROMWBW)/Binary/hd1k_mrz80.img ] && [ $$c -nt $(ROMWBW)/Binary/hd1k_mrz80.img ]; then \
 	    echo "warning: $$c is newer than the RomWBW disk images; run make romwbw" >&2; fi; \
 	done

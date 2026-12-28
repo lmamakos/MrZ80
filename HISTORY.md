@@ -5803,3 +5803,30 @@ Tests: `make -C sim bitmap`, `make -C sim vt220`, `testing/test_gfxdemo.py`, `ut
 FPGA: 24,933 ALMs and 512 of 553 memory blocks, none more than before. Timing is met: worst HDMI setup slack 0.240 ns, smallest
 slack of any kind 0.070 ns. Confirmed on the board (owner, 2026-12-28): `gfxdemo` as a boot image and from CP/M, `MZSHOW`
 from CP/M, **Enter SSP Monitor** over a picture, and `MZINFO DZOFF` with a picture left on (`O DC 80` in the monitor).
+
+## GLIFE: Life in color on the bitmap graphics page (2026-12-28)
+
+Blocks 144-151 of the CamelFORTH library, beside the Dazzler's `LIFE!`, which is unchanged: `4000 1234 GLIFE!`. 160x100 cells of
+2x2 pixels; green for a birth, gray for a cell that lives on, red for one generation after a death.
+
+- **Machine code for the inner loops**, about 290 bytes in three words (`forth/life/glife.azm`), the rest in Forth.
+- **The same three words in Forth**, 16 cells at a time, in blocks 152-156, to compare: `FLIFE!`, and `GCOMPARE`, which times both.
+  In the emulator, first generations of 4,000 cells: 8.6 times as long as the machine code with `camelf`, 12.8 with `camel80`.
+- **One board, with the previous generation beside each byte**, gives the colors and tells which bytes to draw again.
+- **The picture is written through the MMU's direct-access port**, so the program may be anywhere in memory and no frame is
+  remapped.
+
+In the emulator, without memory wait states: about 200 ms a generation at 25 MHz at the start of `4000 1234`, 100 ms after 100
+to 300 generations. Tests: `forth/life/glife_check.py`, board and picture after every generation, on both bootable kernels; tried in
+the emulator with the CP/M version and in the RomWBW ROM with its timer interrupt. Confirmed on the board (owner, 2026-12-28).
+
+## CamelFORTH for RomWBW and CP/M with the custom instructions (2026-12-28)
+
+Until now only the bare-metal `camelf.bin` used them. The one in the RomWBW ROM (`camel80wbw.bin`) does now, and so does the new
+`camelf.com` for CP/M, which is on the MrZ80 utilities disk with `FORTH.BLK` and replaces `camel80cpm.com` in `dist/`. The sign-on
+says "custom instructions". `camel80cpm.com` is still built, for other machines.
+
+RomWBW interrupts Forth, which bare metal does not, and no test had covered that. New: `sim/run_custint.sh`, threaded code on the T80
+with interrupts at every point, IM 1 and IM 2, with and without wait states: over 10,000 interrupts, each custom instruction the
+last one before more than 100 of them in every run, all results right. `tools/wbwsim.py` and `bench/life/cpmsim.py` carry out the
+instructions. Confirmed on the board (owner, 2026-12-28).

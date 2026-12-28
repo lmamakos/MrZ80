@@ -682,6 +682,7 @@ programs written for (or tuned to) this machine. The highlights:
 - **`MZINFO`** shows you what the hardware is doing, and lets you play with the
   front panel and the sound chips from the CP/M prompt;
 - **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** shows what the graphics can do;
+- **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
@@ -878,9 +879,9 @@ ways from the same dictionary:
   > **Upgrading?** Take `camelf.bin` and the core from the same distribution. The
   > kernel and the CPU have to agree about the custom instructions; if they don't,
   > the kernel says so and stops.
-- **Under CP/M** — `camel80cpm.com` (in the distribution's `cpm/`), a normal
-  CP/M 2.2 or CP/M 3 program. Copy it to a CP/M disk under a name of at most eight
-  letters, such as `CAMEL80.COM`. Its blocks are a file: `CAMEL80 B:WORK.BLK` uses
+- **Under CP/M** — `CAMELF`, a CP/M 2.2 or CP/M 3 program that uses the custom
+  instructions too. It is on the MrZ80 utilities disk with `FORTH.BLK`, the block library
+  (§9.2), and in the distribution's `cpm/`. Its blocks are a file: `CAMELF B:WORK.BLK` uses
   `WORK.BLK` on drive B, and with no name it opens `FORTH.BLK` on the current drive.
   [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md#common-jobs-camelforth-under-cpm) shows
   how to make that file. `bye` returns to CP/M.
@@ -923,6 +924,7 @@ want for yourself:
 | `screen` | the full-screen **block editor**: `n EDIT` |
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
 | `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
+| `144 151 THRU` | **Life in color** on the bitmap graphics page, with 160×100 cells: `4000 1234 GLIFE!` starts it, any key stops it (§14.1). After `152 156 THRU` as well, `4000 1234 FLIFE!` is the same without machine code, and `5 GCOMPARE` times both |
 | `128 LOAD` | the CPU speed: `.CPU` shows it, `0 CPU!`, `1 CPU!` and `2 CPU!` select 10, 16.7 and 25 MHz, `CPU-OSD` goes back to the menu's |
 | `perf` | words for the **performance counters**: `PERF-START` and `PERF-STOP` around a piece of code print its cache hits and misses, T-states, instructions and I/O operations; `PERF-LAP` and `.PERF-LAPS` average many runs |
 | `50 63 THRU 128 131 THRU` | the **Life benchmark** at all three speeds: `100 LIFE3` takes about two minutes and prints a table |
@@ -1026,7 +1028,7 @@ boot loader is on, and takes ten to fifteen seconds to compile the library:
 
 ```
 Loading Forth...
-Z80 CamelForth v1.02, MrZ80 RomWBW
+Z80 CamelForth v1.02, MrZ80 RomWBW, custom instructions
 Loading FORTH.LIB .. done (help lists what is in it)
 ```
 
@@ -1090,7 +1092,7 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `camel80.bin` | standalone CamelFORTH kernel, stock Z-80 (§9.3) |
 | `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
 | `forth.ram` | the Forth block library — load with **8MB Disk Image** (§9.3) |
-| `cpm/camel80cpm.com` | CamelFORTH for CP/M |
+| `cpm/camelf.com` | CamelFORTH for CP/M (§9.3); already on `hd_mrz80.img` and `hd1k_all.img`, with `FORTH.BLK` |
 | `cpm/mzinfo.com` | `MZINFO`: hardware information, front-panel and sound control (§9.2); already on `hd_mrz80.img` and `hd1k_all.img` |
 | `cpm/rtttl.com` | `RTTTL`: the ringtone player (§9.2); already on the same two images, along with 38 sample tunes |
 | `cpm/mzshow.com`, `cpm/*.png` | `MZSHOW`: shows a PNG picture (§9.2), and four pictures for it; already on the same two images |
@@ -1547,6 +1549,13 @@ other memory.
 - **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to
   the next picture, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
   **Boot Load Target** at SDRAM), or run `GFXDEMO` from the MrZ80 utilities disk (§9.2).
+- **`GLIFE!`** in CamelFORTH is Conway's Game of Life in color. Type `INIT`, then
+  `144 151 THRU` to load it, then `4000 1234 GLIFE!`: 4,000 cells at random places, and
+  1234 stands for one particular start. A cell is green when it has just been born and gray
+  while it lives on; red shows where one has just died. Any key ends the game and brings
+  the terminal back. At 25 MHz it does about 5 generations a second at first, and 10 when the
+  board has calmed down. How to place your own cells and choose the colors is in
+  [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md), "Life in color".
 - **Your own programs** use ports `$DC`–`$DE`: see
   [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example.
 

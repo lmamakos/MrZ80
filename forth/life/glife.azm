@@ -1,0 +1,255 @@
+; glife.azm - the inner loops of GLIFE, Conway's Life on the bitmap graphics page
+; (forth/blocks/144-glife.fth ff.; the board and the rule are described there).
+;
+; mkcode.py assembles this and writes the bytes as Forth blocks, in lines of hex for
+; MCODE.  The words are loaded at any address: only relative jumps, and all data
+; through the parameters.  Each routine is preceded here by its length, and runs into
+; the JP to DROP that ;MC adds: DROP takes the next parameter from the stack into BC,
+; as every CODE word must, and goes on with the next Forth word.
+;
+; Registers of CamelFORTH: BC = top of stack, SP = the others, DE = instruction
+; pointer, IX = return stack, IY = user area.  All but BC must come back unchanged.
+;
+; A board row has 42 bytes, 8 cells each, bit 0 to the left: 20 for the cells as they are
+; now, a copy of the first of them, one not used, and 20 for one generation before.
+;
+; The neighbor sums have 6 bytes for each of the 20 columns.  Three rows are kept, in
+; any order; for each of the 8 cells in a byte, 2*k + s = the cell and those to its
+; left and right:   s(row a) s(row b) s(row c) k(row a) k(row b) k(row c)
+
+        .z80
+
+; Fields of the parameters of LSTEP
+DEAD    equ     0               ; colors: dead, and dead before
+BORN    equ     1               ; alive, was dead
+DIED    equ     2               ; dead, was alive
+LIVE    equ     3               ; alive, and alive before
+PIC1    equ     4               ; place in the picture memory of the row of cells:
+PIC2    equ     6               ;   its upper and its lower line of pixels
+COUNT   equ     8
+BUF     equ     10              ; 16 pixels
+SUMTAB  equ     26              ; the neighbor sums, 120 bytes
+
+COLS    equ     20
+BEFORE  equ     22              ; from a byte to the same cells one generation before
+PTR     equ     0B8h            ; MMU: direct-access pointer, 4 bytes; then the data
+PDATA   equ     0BCh
+
+; ---- LSUMS ( row sums -- )  sums of one row; "sums" is SUMTAB + 0, 1 or 2 ---------
+        dw      SUMSE-SUMS
+SUMS:   pop     hl              ; the row
+        push    de
+        ld      d,b
+        ld      e,c
+        ld      a,(hl)          ; copy the first byte behind the row
+        push    hl
+        ld      bc,COLS-1
+        add     hl,bc
+        ld      c,(hl)          ; C = the byte to the left
+        inc     hl
+        ld      (hl),a
+        pop     hl
+        ld      b,COLS
+SU1:    ld      a,c
+        ld      c,(hl)          ; C = this byte
+        inc     hl              ; (HL) = the byte to the right
+        push    bc
+        rlca                    ; the last cell on the left
+        ld      a,c
+        rla
+        ld      b,a             ; B = left neighbors
+        ld      a,(hl)
+        rrca
+        ld      a,c
+        rra                     ; A = right neighbors
+        push    hl
+        ld      h,a
+        ld      a,b
+        xor     c
+        ld      l,a
+        xor     h
+        ld      (de),a          ; s
+        inc     de
+        inc     de
+        inc     de
+        ld      a,b
+        and     c
+        ld      b,a
+        ld      a,l
+        and     h
+        or      b
+        ld      (de),a          ; k
+        inc     de
+        inc     de
+        inc     de
+        pop     hl
+        pop     bc
+        djnz    SU1
+        pop     de
+SUMSE:
+
+; ---- LSTEP ( row params -- )  next generation of a row, and draw what changed ------
+; A byte is drawn if a cell in it changes now, or changed one generation ago: then its
+; color is that of a birth or a death, and has to go.
+        dw      STEPE-STEP
+STEP:   pop     hl
+        push    de
+        push    ix
+        push    iy
+        push    bc
+        pop     ix              ; IX = parameters
+        push    hl
+        pop     iy              ; IY = row
+        ld      hl,SUMTAB
+        add     hl,bc
+        ld      (ix+COUNT),COLS
+ST1:    ld      b,(hl)
+        inc     hl
+        ld      c,(hl)
+        inc     hl
+        ld      a,b
+        xor     c
+        ld      d,a
+        xor     (hl)
+        ld      e,a             ; E = weight 1 of the 3x3 sum
+        ld      a,b
+        and     c
+        ld      b,a
+        ld      a,d
+        and     (hl)
+        or      b
+        ld      d,a             ; D = its carry, weight 2
+        inc     hl
+        ld      b,(hl)          ; the three k: weight 2
+        inc     hl
+        ld      a,b
+        xor     (hl)
+        ld      c,a
+        inc     hl
+        ld      a,b
+        xor     (hl)
+        and     c
+        xor     b
+        ld      b,a             ; B = carry of the k, weight 4
+        ld      a,c
+        xor     (hl)
+        xor     d
+        ld      c,a             ; C = weight 2 of the 3x3 sum
+        inc     hl
+        ld      a,d             ; alive if the sum is 4 and the cell is alive now
+        xor     b
+        ld      d,a
+        ld      a,e
+        or      c
+        cpl
+        and     d
+        and     (iy+0)
+        ld      d,a
+        ld      a,b             ; or if the sum is 3
+        cpl
+        and     c
+        and     e
+        or      d
+        ld      d,a             ; D = the new generation
+        ld      e,(iy+0)        ; E = the one now
+        ld      b,(iy+BEFORE)   ; B = the one before
+        ld      (iy+0),d
+        ld      (iy+BEFORE),e
+        inc     iy
+        xor     e
+        ld      c,a
+        ld      a,e
+        xor     b
+        or      c
+        jr      nz,ST5
+ST9:    dec     (ix+COUNT)
+        jr      nz,ST1
+        jr      ST10
+
+ST5:    push    hl              ; the pixels: two for each cell
+        push    ix
+        pop     hl
+        ld      bc,BUF
+        add     hl,bc
+        push    hl
+        ld      b,8
+ST2:    srl     e
+        jr      c,ST3
+        srl     d
+        ld      a,(ix+DEAD)
+        jr      nc,ST4
+        ld      a,(ix+BORN)
+        jr      ST4
+ST3:    srl     d
+        ld      a,(ix+DIED)
+        jr      nc,ST4
+        ld      a,(ix+LIVE)
+ST4:    ld      (hl),a
+        inc     hl
+        ld      (hl),a
+        inc     hl
+        djnz    ST2
+        ld      a,COLS          ; 16 pixels for each column to the left
+        sub     (ix+COUNT)
+        ld      l,a
+        ld      h,0
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        ex      de,hl           ; DE = place in the line
+        ld      l,(ix+PIC1)
+        ld      h,(ix+PIC1+1)
+        add     hl,de
+        ld      c,PTR           ; physical address 8000000h + HL
+        out     (c),l
+        inc     c
+        out     (c),h
+        inc     c
+        xor     a
+        out     (c),a
+        inc     c
+        ld      a,8
+        out     (c),a
+        inc     c               ; C = PDATA
+        pop     hl
+        push    hl
+        ld      b,16
+        otir
+        ld      l,(ix+PIC2)     ; the same again, one line lower
+        ld      h,(ix+PIC2+1)
+        add     hl,de
+        ld      c,PTR
+        out     (c),l
+        inc     c
+        out     (c),h
+        pop     hl
+        ld      bc,16*256+PDATA
+        otir
+        pop     hl
+        jr      ST9
+ST10:   pop     iy
+        pop     ix
+        pop     de
+STEPE:
+
+; ---- PFILL ( color -- )  fill the picture memory --------------------------------
+        dw      FILLE-FILL
+FILL:   ld      a,c
+        ld      bc,PTR          ; B = 0
+        out     (c),b
+        inc     c
+        out     (c),b
+        inc     c
+        out     (c),b
+        inc     c
+        ld      l,8
+        out     (c),l
+        ld      l,b             ; 256 times 256
+FI1:    out     (PDATA),a
+        djnz    FI1
+        dec     l
+        jr      nz,FI1
+FILLE:
+        dw      0
+        end

@@ -22,7 +22,7 @@ From the top of the tree:
 |---------|--------------|
 | `make` | Brings everything up to date: the software below, then the FPGA core if any of its inputs changed |
 | `make software` | The software only: `forth`, `testing`, `utils`, `ssp` and `profile` |
-| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camel80cpm.com`, `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
+| `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camelf.com`, `forth/camel80cpm.com` (the same for a Z-80 without the custom instructions), `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
@@ -77,7 +77,7 @@ dist/
     ├── profile.fpp           front-panel profiles
     ├── example_profiles.fpp
     ├── cpm/                  CP/M programs, to copy onto a disk image:
-    │                         camel80cpm.com, mzinfo.com, rtttl.com,
+    │                         camelf.com, mzinfo.com, rtttl.com,
     │                         mzshow.com and its sample pictures (*.png)
     ├── ssp/                  Forth source for the SSP monitor: lifebench.fs,
     │                         profile.fs

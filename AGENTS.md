@@ -288,6 +288,11 @@ fields of words compiled at run time are caught only where a `F_NEXT` or a
 reproduced real crashes (e.g. the RST 38 on a block that spans a `THRU`), so
 trust it for logic bugs; it cannot show hardware timing.
 
+The bitmap graphics page is modelled (`f.pic`, ports DCh-DFh). `GLIFE` (blocks 144-151; all in Forth: 152-156) has its
+inner loops in `forth/life/glife.azm`; `forth/life/mkcode.py` makes blocks 145-146 from it at every
+`make -C forth/blocks`, so never edit `*-lifecode.fth`. After changing any of them, run
+`forth/life/glife_check.py` (seconds; it compares every generation with a reference).
+
 ### RomWBW ROMs: `tools/wbwsim.py`
 
 Boots `~/RomWBW/Binary/MRZ80_std.rom` (or `--rom`) with the MMU, the three ACIAs and
@@ -343,7 +348,7 @@ qforth with RAM disks) and requires identical transcripts. After changing
 `python3 forth/storage/test/init_check.py` (seconds). CamelFORTH's
 platform code is one file per platform (`forth/plat-boot.azm`,
 `forth/plat-cpm.azm`, `forth/plat-hbios.azm`); the contract is in `forth/camel80.azm`.
-`bench/life/cpmsim.py` runs `camel80cpm.com` with a host directory as its
+`bench/life/cpmsim.py` runs `camel80cpm.com`, or `camelf.com` with `custom=True`, with a host directory as its
 drive (`drive=`, `block=True`).
 
 ### Porting facts that bit us
@@ -373,7 +378,8 @@ Cyclone V `5CSEBA6U23I7` (DE10-Nano / MiSTer).
   what changed, then verify on hardware. After any change to `Components/Z80/`,
   run at least `sim/run_z80sweep.sh` and `sim/run_z80ref.sh` (T80 against a
   reference emulator, under a minute each), `sim/run_fcode.sh`,
-  `sim/run_ixstack.sh` and `sim/run_cycle_golden.sh`.
+  `sim/run_ixstack.sh`, `sim/run_custint.sh` (the custom instructions with interrupts, about a minute)
+  and `sim/run_cycle_golden.sh`.
 - **The `*.qsf~` file** and other files with a `~` suffix are a stale editor
   backup files; ignore them.
 - When adding pins, add both the `set_location_assignment` and
