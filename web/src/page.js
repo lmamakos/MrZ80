@@ -249,6 +249,7 @@ function frame(t) {
     }
   }
   if (seen.life && lifeOn && tock % 5 === 0) lifeStep();
+  if (seen.gfx && gfxLife && !still && t - gfxAt > 130) { gfxAt = t; gfxStep(); }
   if (seen.prof && !still) { profRun(4000 * dt); if (tock % 45 === 1) profShow(); }
   requestAnimationFrame(frame);
 }
@@ -366,6 +367,57 @@ function soup() { for (let i = 0; i < 4096; i++) cells[i] = Math.random() < .3 ?
 $('soup').onclick = () => { soup(); lifeOn = true; };
 $('rpent').onclick = () => { cells.fill(0); for (const [x, y] of [[32, 31], [33, 31], [31, 32], [32, 32], [32, 33]]) cells[y * 64 + x] = 1; lifeDraw(); lifeOn = true; };
 soup(); eye.observe(lc);
+
+// ---- The bitmap graphics page: 320 x 200, one byte RRRGGGBB a pixel ------
+const gc = $('gfx'), gg = gc.getContext('2d'), gim = gg.createImageData(320, 200), g32 = new Uint32Array(gim.data.buffer), GW = 160, GH = 100;
+// The hardware makes 8 bits of 3 or 2 by repeating them.  Little-endian ABGR
+const RGB8 = Uint32Array.from({ length: 256 }, (_, v) => { const r = v >> 5, g = v >> 2 & 7, b = v & 3; return (255 << 24 | b * 85 << 16 | (g << 5 | g << 2 | g >> 1) << 8 | r << 5 | r << 2 | r >> 1) >>> 0; });
+let gfxLife = true, gfxAt = 0, gen = 0, gnow = new Uint8Array(GW * GH), gwas = new Uint8Array(GW * GH);
+function gfxStart(n, seed) {                      // GSEED and GSPARK: the same cells as on the MrZ80
+  const pick = m => { seed ^= seed << 7 & 65535; seed ^= seed >> 9; seed ^= seed << 8 & 65535; return seed * m >>> 16; };
+  gnow = new Uint8Array(GW * GH); gwas = new Uint8Array(GW * GH); gen = 0;
+  while (n) { const x = pick(GW), i = pick(GH) * GW + x; if (!gnow[i]) { gnow[i] = 1; n--; } }
+  gfxDraw();
+}
+function gfxDraw() {                              // dead, born, died, alive: 0, 28, 192, 146
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x, p = (y * 640 + x * 2), c = RGB8[[0, 28, 192, 146][gnow[i] | gwas[i] << 1]];
+    g32[p] = g32[p + 1] = g32[p + 320] = g32[p + 321] = c;
+  }
+  gg.putImageData(gim, 0, 0);
+}
+function gfxStep() {
+  const n = gwas; gwas = gnow; const o = gwas;
+  for (let y = 0; y < GH; y++) {
+    const a = (y + GH - 1) % GH * GW, b = y * GW, c = (y + 1) % GH * GW;
+    for (let x = 0; x < GW; x++) {
+      const l = (x + GW - 1) % GW, r = (x + 1) % GW, s = o[a + l] + o[a + x] + o[a + r] + o[b + l] + o[b + r] + o[c + l] + o[c + x] + o[c + r];
+      n[b + x] = +(s === 3 || (s === 2 && o[b + x] === 1));
+    }
+  }
+  gnow = n; gen++; gfxDraw();
+}
+const SAY = ['Life, running in this page. It begins with the same 4,000 cells as <code>4000 1234 GLIFE!</code> on the MrZ80, and goes at about the same speed.',
+  'Eight levels of red, eight of green and four of blue: that is one byte for each dot.',
+  'What <code>MZSHOW</code> shows if you just type its name: the front panel, as it was always meant to be seen.',
+  'Another picture from the utilities disk: the inside of a chip, more or less.'];
+[...$('gfxpick').children].forEach((b, i, all) => {
+  b.onclick = () => {
+    all.forEach(o => o.setAttribute('aria-pressed', o === b)); $('gfxsay').innerHTML = SAY[i]; gfxLife = !i;
+    gc.setAttribute('aria-label', ['Conway’s Game of Life with 16,000 cells: green where a cell is born, gray where it lives on, red where it has died', 'All 256 colors in 16 columns and 16 rows', 'The name MrZ80 in rainbow letters above rows of colored lamps and switches', 'The name MrZ80 in gold on a colorful drawing of a chip with golden pins'][i]);
+    if (!i) gfxStart(4000, 1234);
+    else if (i === 1) { for (let p = 0; p < 64000; p++) { const x = p % 320, y = p / 320 | 0; g32[p] = RGB8[y < 192 ? (y / 12 | 0) * 16 + (x / 20 | 0) : 0]; } gg.putImageData(gim, 0, 0); }
+    else {                                        // to the nearest of the 256 colors, as MZSHOW does
+      const s = $(b.dataset.shot), put = () => {
+        gg.drawImage(s, 0, 0); const d = gg.getImageData(0, 0, 320, 200).data;
+        for (let p = 0; p < 64000; p++) g32[p] = RGB8[Math.round(d[p * 4] * 7 / 255) << 5 | Math.round(d[p * 4 + 1] * 7 / 255) << 2 | Math.round(d[p * 4 + 2] / 85)];
+        gg.putImageData(gim, 0, 0);
+      };
+      if (s.complete) put(); else s.onload = () => { if (b.getAttribute('aria-pressed') === 'true') put(); };
+    }
+  };
+});
+$('gfxsay').innerHTML = SAY[0]; gfxStart(4000, 1234); if (still) for (let i = 0; i < 20; i++) gfxStep(); eye.observe(gc);
 
 // ---- Frère Jacques, from the ringtone disk -----------------------------
 const PART = 'c,d,e,c,c,d,e,c,e,f,2g,e,f,2g,8g,8a,8g,8f,e,c,8g,8a,8g,8f,e,c,c,g-,2c,c,g-,2c';

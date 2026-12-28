@@ -118,7 +118,7 @@
           <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 48 lines, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
-          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a ringtone player and a chip-music player.</li>
+          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a picture viewer, CamelForth, a ringtone player and a chip-music player.</li>
         </ul>
       </details>
     </div>
@@ -198,7 +198,7 @@ Boot [H=Help]: </pre>
         <li><button type="button" aria-pressed="false" data-name="Z80ASM" data-about="A Z-80 assembler and its tools."><small>19</small>Z80ASM</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Room for your own files."><small>20</small>Empty</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Eight more megabytes for your own files."><small>21</small>Empty</button></li>
-        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, CamelForth, full-color pictures, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
       </ol>
       <div class="diskout live" id="disk" aria-live="polite"></div>
     </div>
@@ -310,7 +310,8 @@ BREAK 0 X @0270100 PC=0100
 </section>
 
 <section class="band blue" id="sound">
-  <div class="wrap two even">
+  <div class="wrap">
+  <div class="two even">
     <div class="dz live">
       <canvas id="life" width="64" height="64" role="img" aria-label="Conway’s Game of Life in colored squares"></canvas>
       <div class="btns"><button id="soup" class="pad">New soup</button><button id="rpent" class="pad red">Five cells</button></div>
@@ -326,12 +327,30 @@ BREAK 0 X @0270100 PC=0100
       <p class="fine live">The same ringtone file the MrZ80 plays, performed by your browser.</p>
     </div>
   </div>
+  <div class="two wideright even gap">
+    <div>
+      <h3>More color, from the wrong decade</h3>
+      <p>One color graphics display would be plenty for a Z-80. So there is a second one, with 320 × 200 dots, each in any of 256 colors.</p>
+      <p>One picture fills 64,000 bytes, nearly all the memory an IMSAI could have. Here it goes in a spare corner of the FPGA. The Z-80 draws by writing to memory and never has to wait for the screen, and one number scrolls the whole picture.</p>
+      <p>From CP/M, <code>MZSHOW</code> puts a PNG file on the screen. And Life moves up from 4,096 cells to 16,000, in colors that show what is going on: <b>green</b> for a cell just born, <b>gray</b> for one that lives on, <b>red</b> where one has just died.</p>
+      <p>Did CP/M ever need any of this? No. It looks marvelous.</p>
+    </div>
+    <div class="dz live">
+      <canvas id="gfx" width="320" height="200" role="img" aria-label="Conway’s Game of Life with 16,000 cells: green where a cell is born, gray where it lives on, red where it has died"></canvas>
+      <div class="btns" id="gfxpick" role="group" aria-label="What the graphics display shows">
+        <button type="button" class="pad red" aria-pressed="true">Life in color</button><button type="button" class="pad" aria-pressed="false">All 256 colors</button><button type="button" class="pad" aria-pressed="false" data-shot="shot0">Panel</button><button type="button" class="pad" aria-pressed="false" data-shot="shot1">Chip</button>
+      </div>
+      <img id="shot0" hidden src="{{../utils/splash/cpm/panel.png}}" alt=""><img id="shot1" hidden src="{{../utils/splash/cpm/die.png}}" alt="">
+      <p class="fine" id="gfxsay" aria-live="polite"></p>
+    </div>
+  </div>
+  </div>
 </section>
 
 <section class="band paint" id="toomuch">
   <div class="wrap">
     <h2>Too Much Is Never Enough</h2>
-    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a screen, two serial ports, a clock, five timers, a profiler and a set of counters on the memory.</p>
+    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a screen, two kinds of color graphics, two serial ports, a clock, five timers, a profiler and a set of counters on the memory.</p>
     <div class="two even gap">
       <div>
         <h3>Three consoles, all at once</h3>
@@ -431,7 +450,7 @@ ok</pre></div>
         <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints, instruction history and profiler</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
         <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
-        <li><b>Dazzler</b>Color graphics</li>
+        <li><b>Graphics</b>A Dazzler, and 320 × 200 dots in 256 colors</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
         <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
@@ -442,7 +461,7 @@ ok</pre></div>
     </div>
     <div class="gap">
       <h3>Feature solutions searching for problems</h3>
-      <p>Did WordStar need 128 megabytes, a third console, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
+      <p>Did WordStar need 128 megabytes, 256 colors, a third console, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
     </div>
     <div class="two even gap">
       <div><h3>Working today</h3><p>Everything described on this page: the lamps, CP/M and RomWBW, Forth, the monitor, sound, graphics and disks. If you have a MiSTer, you can build it from the source and run it now, with or without the lamps.</p></div>

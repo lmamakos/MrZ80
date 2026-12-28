@@ -60,7 +60,7 @@ def main():
     for k, v in parts.items():
         page = page.replace('{{%s}}' % k, v)
     kinds = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'png': 'image/png', 'woff2': 'font/woff2'}
-    page = re.sub(r'\{\{(media/[\w.-]+\.(\w+))\}\}', lambda m: data(m[1], kinds[m[2]]), page)
+    page = re.sub(r'\{\{((?:media|\.\./utils/splash/cpm)/[\w.-]+\.(\w+))\}\}', lambda m: data(m[1], kinds[m[2]]), page)
     left = re.findall(r'\{\{.*?\}\}', page)
     assert not left, left
     with open(os.path.join(HERE, 'index.html'), 'w') as f:
