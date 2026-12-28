@@ -189,10 +189,13 @@ What to try first, depending on the image you picked:
 ## 5. On-Screen Display (OSD) reference
 
 The OSD is drawn by the MiSTer (the board's Linux side), not the core: it is
-where boot, storage, serial and debug options live, it remembers your choices
-between sessions, and it re-applies them at power-up. Open it with F12 (or the
+where boot, storage, serial and debug options live, and it can save your choices
+and apply them again whenever the core starts. Open it with F12 (or the
 OSD button). The menu has a main page and three further pages, **SSP Monitor**,
 **Settings** and **Terminal**; select one to open it, and **Back** at the bottom to return.
+
+A changed setting takes effect at once, but lasts only until the core is loaded again, from the menu or with a
+launcher. To keep it, choose **Save settings** in the MiSTer's own part of the OSD. The choice of files is kept without that.
 
 **Main page**
 
@@ -395,11 +398,8 @@ Details worth knowing:
 - **`^]` and flow control.** If a program has stopped reading and more than 128 characters are already
   waiting, Linux holds back whatever you type next on the HPS port, `^]` included. **Enter SSP Monitor** in the OSD always
   works.
-- **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem, through
-  the console or another port: `RZ -2` uses unit 2, the serial port at `$84`.
-  On the User port without flow control, the sender must wait while `RZ` writes to the disk. On a
-  Linux PC, `sz -l 1024 FILE` does that: it waits for an answer after every 1,024
-  bytes. `SZ` on the MrZ80 needs no such option.
+- **File transfer under RomWBW:** `RZ` receives and `SZ` sends files with ZModem. The recipe is in
+  [Cookbook: moving files with ZModem](#cookbook-moving-files-with-zmodem).
 - A **master reset** of the ACIA (a 6850-style control write) discards
   buffered input and can truncate a character in flight — RomWBW's driver
   detection relies on this behaviour; nothing to do, just be aware.
@@ -579,8 +579,8 @@ environment, and a bundled CamelFORTH (§9.3).
   the mounted disk image and the SD socket, the clock, the front-panel LEDs,
   sound and the interval-timer tick. The port is well tested and reliable.
 - Under RomWBW all consoles are live at once: the serial port at `$82` is unit 0, the
-  screen+keyboard unit 1 and the serial port at `$84` unit 2. A key pressed on one of them at the
-  boot-loader prompt takes that console.
+  screen+keyboard unit 1 and the serial port at `$84` unit 2. The space bar pressed twice in a row on one
+  of them at the boot-loader prompt takes that console.
 - The ports that are not the console are free for programs. RomWBW's `MODE` calls the units `COM0:`,
   `COM1:` and `COM2:`. With the console on unit 0, CP/M 2.2 has unit 2 as `UR1:` and `UP1:`, so
   `STAT PUN:=UP1:` and then `PIP PUN:=FILE.TXT` send a file there; CP/M 3
@@ -588,12 +588,14 @@ environment, and a bundled CamelFORTH (§9.3).
 - The boot banner reports what was found (`AY:
   MODE=COLECO IO=0x50`, the three ACIAs, the interval timer, …).
 - CP/M applications are ordinary `.COM` files: populate a disk image on your
-  PC (§8.1) and mount it, or transfer over serial at a modest baud (§6.2).
+  PC (§8.1) and mount it, or [transfer it with ZModem](#cookbook-moving-files-with-zmodem).
 
 **Booting an operating system.** After the banner, RomWBW lists the disk
 units it found and waits at its loader prompt, `Boot [H=Help]:`.
 
-- Press a key on the console you want to use: serial or screen and keyboard.
+- To use another console, press the **space bar twice in a row** there. One press, or any other key, does
+  nothing. RomWBW sends the banner and the first prompt only to the serial port at `$82`; the screen and the other
+  serial port stay blank until you do this. `D` then lists the devices again.
 - `H` shows the loader's commands.
 - To boot from a disk, type its unit number, optionally followed by a slice
   number: `<unit>[.<slice>]`. The unit numbers are the ones in the banner's
@@ -611,6 +613,62 @@ to slice 2 of the mounted image.
 If a disk access fails, HBIOS prints a line that names the disk and the reason, for
 example `MRZ80SD0: READ-ONLY [WRITE @ LBA=0x00001388]` when a program writes to an
 image that is mounted read-only. The program gets its error as well.
+
+#### Cookbook: moving files with ZModem
+
+`RZ` receives files on the MrZ80 and `SZ` sends them. This recipe leaves the console on the screen and keyboard
+and moves the files through a serial port that is free. You need:
+
+- a system disk with the two programs: in `hd1k_all.img` and `hd1k_combo.img`, CP/M 2.2 (slice 0) and CP/M 3 (slice 3)
+  have them in user area 0. The MrZ80 utilities disk (§9.2) has them in user area 15, and finds them there
+  when you boot from it. If yours is an older one without them, start CP/M 2.2 from slice 0 and copy them over:
+  `ASSIGN D:=MRZ80SD0:22`, `PIP D:=A:RZ.COM` and `PIP D:=A:SZ.COM`;
+- `sz` and `rz` on the Linux side: the MiSTer has them, and on a PC they are in the package `lrzsz`.
+
+**1. Set the OSD:**
+
+| Item | Setting | Why |
+|---|---|---|
+| **Serial at $82** (Settings page) | **HPS Port** | The commands below are for this setting |
+| **Serial Escape** (SSP Monitor page) | **Off** | Otherwise the first `^]` in a file from the MiSTer stops the Z80 and enters the monitor |
+| **Flow Control** (Settings page) | **None** | Right for both ports, unless the User port's RTS and CTS wires are connected |
+
+**2. Start CP/M** on the screen and keyboard: press the space bar twice at the boot-loader prompt, then type the unit and slice,
+for example `2.0`.
+
+**3. Transfer.** Start the MrZ80's side first. Nothing else in Linux may have the port open, so leave `screen` or `tio` before:
+a second program takes some of the characters away.
+
+*With the MiSTer's Linux*, logged in over SSH. The option `-0` selects the HPS port. Files get there from your PC with `scp`.
+
+| | On the MrZ80 | On the MiSTer |
+|---|---|---|
+| To the MrZ80 | `RZ -0` | `(stty 115200 raw -echo crtscts; sz FILE.TXT) <>/dev/ttyS1 >&0` |
+| From the MrZ80 | `SZ -0 FILE.TXT` | `(stty 115200 raw -echo crtscts; rz -y) <>/dev/ttyS1 >&0` |
+
+*With a Linux PC on the User port*, without RTS and CTS wires. The option `-2` selects the User port, and `-l 1024` makes `sz` wait for an answer after every
+1,024 bytes, so that `RZ` has time to write to the disk:
+
+| | On the MrZ80 | On the PC |
+|---|---|---|
+| To the MrZ80 | `RZ -2` | `(stty 115200 raw -echo; sz -l 1024 FILE.TXT) <>/dev/ttyUSB0 >&0` |
+| From the MrZ80 | `SZ -2 FILE.TXT` | `(stty 115200 raw -echo; rz -y) <>/dev/ttyUSB0 >&0` |
+
+*With a terminal program that has ZModem*, on the port that is the console: type `RZ` or `SZ FILE.TXT` without a
+number, then start the upload or download in the terminal program. `RZ` and `SZ` show nothing meanwhile.
+
+Good to know:
+
+- `RZ` puts the files in the current drive and user area, and replaces a file of the same name. So does `rz -y`,
+  in the current directory; `rz` without `-y` does not replace files.
+- Several files at once: `SZ -0 *.TXT` on the MrZ80, `sz *.TXT` in Linux. Use names of at most 8 characters and an extension of
+  3.
+- Files arrive unchanged. CP/M wants CR and LF at the end of each line: convert Linux text with `unix2dos` first. CP/M counts files
+  in units of 128 bytes, so a file that comes back can be a little longer than it was.
+- To check a transfer, send the file there and back, and compare the two with `md5sum`. This works for a file
+  whose length is a multiple of 128 bytes.
+- **To stop a transfer**, press `Esc` on the MrZ80's keyboard and `Ctrl-C` in Linux. If `Esc` does nothing and **Serial
+  Escape** was On, the Z80 is stopped in the monitor: turn the item Off and choose **Reset**.
 
 **Forth without a disk.** `F` at the loader prompt starts CamelFORTH from the ROM,
 with its library: see [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
@@ -1529,9 +1587,14 @@ Check the OSD **Baud Rate** matches your terminal (default 115200 8N1), that
 try **Flow Control: None**. On the MiSTer's Linux the device is `/dev/ttyS1`. For the USER port, recheck the pinout
 (§6.3) — and remember the signals are 3.3 V.
 
+**RomWBW lists two ACIAs, not three.**
+**Flow Control** is RTS/CTS, and nothing drives the CTS pin of the USER connector: the cable has no CTS wire, or
+nothing is connected. RomWBW then takes the User port for absent (§6.2). Set **Flow Control: None**, save the
+settings (§5), and choose **Reset**. If it was None before, loading the core again has brought back the saved setting.
+
 **The video terminal shows nothing but the OSD works.**
 The console software drives may be on the serial port (RomWBW's boot console
-is unit 0 by default); connect there, or press a key on the keyboard at the
+is unit 0 by default); connect there, or press the space bar twice on the keyboard at the
 boot-loader prompt to take the video console (RomWBW's `AUTOCON`).
 Standalone CamelFORTH asks at start-up and settles on the serial port after ten
 seconds; restart it and press the space bar on the keyboard (§9.3).

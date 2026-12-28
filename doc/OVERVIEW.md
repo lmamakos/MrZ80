@@ -750,7 +750,7 @@ What RomWBW does with the hardware:
 | Device | Under RomWBW |
 |--------|--------------|
 | Serial port | Console unit 0, where it boots |
-| Screen and keyboard | Console unit 1. Press a key on either one at the loader prompt and the console moves there |
+| Screen and keyboard | Console unit 1. Press the space bar twice on either one at the loader prompt and the console moves there |
 | Mounted disk image | `MRZ80SD0`, a hard disk of up to 8 GB |
 | SD card in the socket | `MRZ80SD1`. RomWBW reads the card's size and can use up to 1 TB of it |
 | ROM and RAM disks | Two small drives that are always there |
