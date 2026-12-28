@@ -291,9 +291,10 @@ MIN1:   dw DROP,EXIT
     head SPACE,5,'SPACE',docolon
         dw BL,EMIT,EXIT
 
-;C SPACES   n --            output n spaces
-;   BEGIN DUP WHILE SPACE 1- REPEAT DROP ;
+;C SPACES   n --            output n spaces, none if n<0
+;   0 MAX BEGIN DUP WHILE SPACE 1- REPEAT DROP ;
     head SPACES,6,'SPACES',docolon
+        DW LIT,0,MAX
 SPCS1:  DW DUP,qbranch,SPCS2
         DW SPACE,ONEMINUS,branch,SPCS1
 SPCS2:  DW DROP,EXIT

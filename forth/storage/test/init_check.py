@@ -107,6 +107,13 @@ def run(job):
         expect('DEPTH .', '0')
         expect('HERE INIT HERE - .', AGAIN + ' 0')
         expect('VOL.', 'SLICE 0 UNIT 0')
+        # A number wider than its column: no spaces, and not 65535 of them
+        for line, want in (('-1 SPACES 0 SPACES 2 SPACES 1 .', '  1 '),
+                           ('123 2 .R -45 2 .R 678 1 U.R 9 3 .R', '123-45678  9'),
+                           ('99 100 INDEX', ' 99: 0| ( 099 )\n100: 0| ( 100')):
+            got = f.send(line).replace('\r', '')
+            if want not in got.replace(line, '', 1) or len(got) > 200:
+                bad.append('%s: %r' % (line, got[:200]))
         if cpm != ('CP/M' in f.start) or cpm and ('custom' in f.start) != (kernel == 'camelf.com'):
             bad.append('sign-on: %r' % f.start)
         for n in range(len(ENDS)):
