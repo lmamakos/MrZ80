@@ -353,13 +353,13 @@ type('A miniature Forth. Type WORDS to see what it knows.\n');
 
 // ---- Life, as on the Dazzler -------------------------------------------
 const lc = $('life'), lg = lc.getContext('2d'), pic = lg.createImageData(64, 64); let cells = new Uint8Array(4096), lifeOn = !still;
-const DZ = [[0, 0, 0], [255, 255, 255], [255, 230, 60], [60, 235, 110], [30, 200, 235], [60, 90, 255], [200, 60, 235], [240, 50, 60]];
-function lifeDraw() { for (let i = 0; i < 4096; i++) { const a = cells[i], c = DZ[a ? Math.min(7, 1 + Math.floor(a / 3)) : 0]; pic.data.set([c[0], c[1], c[2], 255], i * 4); } lg.putImageData(pic, 0, 0); }
+// All in bright green, as the Forth program draws it
+function lifeDraw() { for (let i = 0; i < 4096; i++) pic.data.set([0, cells[i] * 255, 0, 255], i * 4); lg.putImageData(pic, 0, 0); }
 function lifeStep() {
   const n = new Uint8Array(4096); let alive = 0;
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
     let s = 0; for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) if ((j || k) && cells[(y + j & 63) * 64 + (x + k & 63)]) s++;
-    const a = cells[y * 64 + x]; if (a ? s === 2 || s === 3 : s === 3) { n[y * 64 + x] = Math.min(250, a + 1); alive++; }
+    const a = cells[y * 64 + x]; if (a ? s === 2 || s === 3 : s === 3) { n[y * 64 + x] = 1; alive++; }
   }
   cells = n; lifeDraw(); if (!alive) soup();
 }

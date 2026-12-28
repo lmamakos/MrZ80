@@ -1565,9 +1565,10 @@ While a bitmap is on the screen the Dazzler's picture is hidden.
 ### 14.2 The Dazzler
 
 The core emulates the **Cromemco TV Dazzler** (1976, the first commercial
-S-100 color graphics card) at ports `$0E`/`$0F`: up to 128×128 color
-picture elements in up to 16 colors, drawn **over** the text screen. Three
-differences from the original board, all in your favour:
+S-100 color graphics card) at ports `$0E`/`$0F`, drawn **over** the
+text screen. A program chooses between detail and color: 32×32 or 64×64 squares, each in any
+of 16 colors (or 16 shades of gray), or up to 128×128 that are only on or off, in one color for the
+whole picture. Three differences from the original board, all in your favour:
 
 - **No DMA, no wait states** — the peripheral snoops the CPU's writes into a
   picture window, so drawing costs the CPU nothing (the original cost ~15 %).

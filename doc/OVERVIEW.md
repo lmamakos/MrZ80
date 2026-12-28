@@ -126,8 +126,9 @@ A program that wants pictures has two displays to choose from. Either one takes 
 of the terminal while it is on. The terminal goes on working underneath and comes back as
 it was.
 
-**The Dazzler** is the period piece: Cromemco's 1976 color board, with up to 128×128
-squares in up to 16 colors, for software that already knows it.
+**The Dazzler** is the period piece: Cromemco's 1976 color board, for software that
+already knows it. It trades detail for color: 32×32 or 64×64 squares, each in any of 16
+colors, or 128×128 squares that are only on or off, in one color for the whole picture.
 
 **The bitmap page** is what you might have wished for instead: 320×200 or 320×180 square
 pixels, each with its own choice of 256 colors, and one byte for each pixel. What makes it
