@@ -36,7 +36,7 @@ disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
 millisecond-resolution counters, hardware performance counters that show where a
 program's time goes, a programmable interval timer and interrupt
 source, two AY-3-8910/YM2149 sound chips, full-color bitmap graphics, a Cromemco
-Dazzler color graphics page, a bootable ANS Forth, and an embedded RISC-V "system
+Dazzler color graphics page, a TMS9918A video chip with sprites, a bootable ANS Forth, and an embedded RISC-V "system
 support processor" running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
 none of this comes close to filling the chip: it occupies about 60 % of the
@@ -53,7 +53,7 @@ three or five from its 50 MHz system clock, so the CPU sees true Z80 T-states). 
   at essentially block-RAM speed (§8); above 10 MHz with the help of an 8 KB cache.
 * **64 KB of on-FPGA block RAM** — the fastest memory in the machine, at
   physical `0x8000000`; the OSD can load a boot image straight into it, and it holds
-  the picture of the bitmap graphics page.
+  the pictures of the bitmap graphics page and the TMS9918A.
 * An **MMU** (compatible with the RomWBW **Z2** platform) maps four 16 KB
   frames anywhere in the resulting 28-bit / 256 MB physical address space.
   The Z80's 64 KB logical address space is thus four live pages over a
@@ -85,14 +85,14 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$84`–`$85` | Second serial port | The same again. One of the two goes to the MiSTer's Linux (`/dev/ttyS1`), the other to TTL pins on the USER connector, and the OSD says which one is at `$82`. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
 | `$90`–`$97` | HPS block device | A disk-image file on the MiSTer Linux side, mounted from the OSD. Same register layout as the SD controller *plus* size registers, and it lets you move a whole sector with `INIR`/`OTIR` because its ready flag stays asserted for the block. Hot-mountable while running. |
+| `$98`–`$99` | TMS9918A | The video chip of the MSX and the ColecoVision, with sprites, at the ports it has in an MSX and in RCBus systems. Its memory is in the on-chip RAM, shared with the bitmap graphics; the one turned on last is shown (`HARDWARE.md`). |
 | `$A0`–`$A7` | Front panel | Brightness, LED mapping, colors, lamp model, profile select for the blinkenlights (§4). |
 | `$A8`–`$AF` | Title line indicators | Which front-panel signals the 16 indicators at the top of the screen show; at first, the byte written to `$FF` and the cache's hits and misses. |
 | `$B0`–`$BF` | MMU | Frame mapping + direct physical-access port (§1). |
 | `$C0`–`$CF` | Benchmark timers | Free-running 32-bit **microsecond and millisecond** counters that run from the moment the core is loaded and carry on through every CPU reset. (Loading the core again starts them from zero.) Four snapshot channels so your program and a monitor can time things simultaneously without corrupting each other. |
-| `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
+| `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the five sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
-| `$98`/`$99` | TMS9918A | The video chip of the MSX and the ColecoVision, with sprites, in the same on-chip RAM as the bitmap graphics; the one turned on last is shown (`HARDWARE.md`). |
 | `$DC`–`$DF` | Bitmap graphics | A 320×200 or 320×180 picture with 256 colors in the on-chip RAM: `$DC` shows it, `$DD` tells when a frame ends, `$DE` scrolls it (`doc/GRAPHICS.md`). |
 | `$F8`–`$FF` | Front-panel sense ports and output latches | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. **Write `$F8`–`$FE`:** seven more latches of the same kind, which a panel profile or the indicators can show. |
 
@@ -121,9 +121,9 @@ Four details programmers will care about:
   emulator is a state machine in the FPGA fabric rather than fixed silicon,
   extending its repertoire is a weekend of HDL, not a hardware mod.
 
-### Graphics, twice over
+### Graphics, three times over
 
-A program that wants pictures has two displays to choose from. Either one takes the place
+A program that wants pictures has three displays to choose from. Each of them takes the place
 of the terminal while it is on. The terminal goes on working underneath and comes back as
 it was.
 
@@ -156,6 +156,15 @@ green, a death in red and a cell that lives on in gray. With its inner loops in 
 it makes 5 to 10 generations a second. The same program entirely in Forth, `FLIFE!`, is there
 to compare. `GFXDEMO` shows the colors and the scrolling, and `MZSHOW` shows a PNG picture
 from CP/M. [`doc/GRAPHICS.md`](GRAPHICS.md) is the programming guide, with a complete example.
+
+**The TMS9918A** is the one other retrocomputers have: Texas Instruments' video chip, known
+from the MSX, the ColecoVision and the TI-99/4A. It makes its 256×192 picture from tiles, in 15
+colors, and moves 32 sprites over it without any redrawing. Its ports, `$98` and `$99`, are the
+same as in the MSX and in RCBus and RC2014 systems with such a video board, so a CP/M program
+that uses the chip there finds it here. Unlike the real chip, it never makes the Z-80 wait
+between two accesses. It shares its memory with the bitmap page, so use one of the two at a
+time. `tmsdemo` shows its colors and sprites; [`HARDWARE.md`](../HARDWARE.md) has the registers and
+the list of compatible machines.
 
 ### Writing and loading your own code
 
@@ -390,7 +399,7 @@ diagnostics are one line long:
 * The library that ships in those blocks has line and full-screen **editors**,
   `DUMP`/`DUMPW` hex dumps, a benchmark suite (`timed`, `utimed`, `times`,
   `bench`) that measures the machine with its own hardware timers, Conway's
-  **Life** on either graphics display (§2), and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
+  **Life** on the Dazzler or in the bitmap graphics (§2), and **`DISASM`** — a full Z-80 disassembler (`HEX 100 10 DISASM`) that
   even decodes the custom instructions below. It is the same source the SSP
   monitor's `U` command uses (see §6).
 * The **performance counters** have words too. Load them with `perf`, then put

@@ -1314,8 +1314,23 @@ picture, and it stays when the setting goes back to Auto.
 ### TMS9918A (`0x98`-`0x99`)
 
 `Components/VDP18/tms9918.vhd` is a TMS9918A, the video display processor of the MSX, the
-ColecoVision and the TI-99/4A, at the MSX's port numbers. The registers, the memory tables and
-the display modes are those of TI's data manual.
+ColecoVision and the TI-99/4A. The registers, the memory tables and the display modes are those
+of TI's data manual.
+
+**Compatible addresses.** `98` and `99` are the ports of this chip in several other Z-80
+machines, so a program that uses the chip directly on one of them finds it here, too:
+
+| Machine | Ports of its TMS9918A or V9938/58 | |
+|---|---|---|
+| MSX | `98`, `99` | the same |
+| RCBus and RC2014 systems, as RomWBW sets them up | `98`, `99` | the same |
+| N8, MBC, and the SCG board for the ECB bus | `98`, `99` | the same |
+| ColecoVision | `BE`, `BF` | different: those ports are the MMU's here |
+| NABU, Duodyne | `A0`, `A1` | different: those ports are the front panel's here |
+
+Only the video chip is the same. A program that also needs the other machine's BIOS, keyboard,
+joysticks or memory layout does not run, which includes the MSX's games. RomWBW's own
+TMS9918A driver is not turned on; its console is the machine's 80-column terminal.
 
 | Port | R/W | Function |
 |------|-----|----------|

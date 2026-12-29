@@ -26,7 +26,7 @@ yourself from source is described separately, in
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
-| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2). Analog VGA is not available in the shipped build (§8.2) |
+| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2); TMS9918A video chip with sprites, at the MSX's ports (§14.3). Analog VGA is not available in the shipped build (§8.2) |
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
@@ -1606,9 +1606,13 @@ Try `diags/dazzldemo.bin` as a boot image. Full port/element detail:
 ### 14.3 The TMS9918A
 
 The video chip of the MSX, the ColecoVision and the TI-99/4A: 256×192 pixels in 15 colors,
-built from tiles, with 32 sprites. It is for CP/M programs written for a TMS9918A at ports
-`$98`/`$99`, as on many RCBus systems, and for your own. Games for those other
-machines do not run: they need the rest of the machine as well.
+built from tiles, with 32 sprites. It is at ports `$98` and `$99`, the same as in the MSX and in
+RCBus and RC2014 systems with such a video board. So CP/M programs written for the chip
+there can use it here without a change, and so can your own.
+
+- **Programs for the ColecoVision's ports**, `$BE` and `$BF`, must be changed. Do not try them as they
+  are: those ports belong to the memory management here.
+- **Games for the MSX and the others** do not run: they need the rest of the machine as well.
 
 There is nothing to set up: the picture appears when a program turns the display on. To try
 it, load `diags/tmsdemo.bin` with **Boot Rom Image**: 16 bars, one for each color, with eight balls
