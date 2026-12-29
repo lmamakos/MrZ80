@@ -684,6 +684,7 @@ programs written for (or tuned to) this machine. The highlights:
   front panel and the sound chips from the CP/M prompt;
 - **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
   can do;
+- **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
@@ -858,6 +859,33 @@ scrolling pictures. Any key goes on to the next picture, Esc ends it (§14.1).
 
 `TMSDEMO` shows the colors and sprites of the TMS9918A video chip: bars with a checkerboard at the
 bottom, and eight balls moving in front of them. Any key ends it (§14.3).
+
+#### `WASTENOT`: a game that plays itself
+
+Unused logic gates fall out of the FPGA, and a Z-80 on foot has to catch them before they go to
+waste. Every gate fills a bit of the chip. The round is won when the chip is full, and lost with the
+tenth wasted gate.
+
+- **Bugs** are worth catching, too: they become features.
+- **Light bulbs** are sensible ideas. Stay away from them: they undo your progress.
+
+**Leave it alone** and it goes on for ever: the title page, a round played by the Z-80, a review of its
+performance, and two more scenes. Together they use all four display modes of the
+TMS9918A (§14.3). The first sound chip plays along: a tune for every scene, from *Daisy Bell* to
+*Also sprach Zarathustra*, and a sound for every gate. In the game the music gets faster with the gates.
+
+**To play,** press a key on the title page.
+
+| Key | |
+|---|---|
+| Left and right arrow, or `A` and `D` | run that way, until you press another key |
+| Space bar | stop |
+| `M` | sound off and on |
+| `Esc` | end the program, from anywhere |
+| Any other key in the scenes between the rounds | go on to the next scene |
+
+After five seconds without a key the Z-80 takes over again. At a **CPU Speed** below 25 MHz one of
+the scenes moves more slowly, and so does its music.
 
 #### `BNKTEST`: memory banks
 
@@ -1112,6 +1140,7 @@ Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14.2) |
 | `diags/gfxdemo.bin` | bitmap graphics demo (§14.1): all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it. `GFXDEMO` on the utilities disk is the same |
 | `diags/tmsdemo.bin` | TMS9918A demo (§14.3): all its colors, single pixels and sprites. Any key ends it. `TMSDEMO` on the utilities disk is the same |
+| `diags/wastenot.bin` | `WASTENOT`, the game that plays itself (§9.2), as a boot image |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
@@ -1141,7 +1170,8 @@ run at the MSX clock (1.789772 MHz), so pitch does not depend on CPU speed.
   for 200 ms (to let the DC filter settle), then applies the OSD panning.
   Software may write the PSG registers at any time.
 - From CP/M, `MZINFO PSG` shows every register of both chips and plays tones and
-  noise, and `RTTTL` plays ringtones, with 38 supplied to get you started (§9.2).
+  noise, `RTTTL` plays ringtones, with 38 supplied to get you started, and `WASTENOT` is a game
+  with music and sound effects (§9.2).
 - Bit-level register and mixer detail: `HARDWARE.md`, "PSG sound".
 
 ## 11. Front panel — Maximum Blinkenlights
@@ -1627,6 +1657,9 @@ a fine checkerboard of single pixels. Any key ends it.
 Changing **OSD → Settings → Graphics Device** to **Bitmap** or **Off**, even only on the way to
 another setting, resets the TMS9918A. Its picture does not come back until a program turns the
 display on again: restart the program.
+
+`WASTENOT` (§9.2) shows more of what the chip can do: all four display modes, scrolling text, and all
+32 sprites at once.
 
 Ports, memory and the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
 

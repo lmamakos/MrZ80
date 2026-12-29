@@ -164,7 +164,8 @@ colors, and moves 32 sprites over it without any redrawing. Its ports, `$98` and
 same as in the MSX and in RCBus and RC2014 systems with such a video board, so a CP/M program
 that uses the chip there finds it here. Unlike the real chip, it never makes the Z-80 wait
 between two accesses. It shares its memory with the bitmap page, so use one of the two at a
-time. `tmsdemo` shows its colors and sprites; [`HARDWARE.md`](../HARDWARE.md) has the registers and
+time. `TMSDEMO` shows its colors and sprites, and `WASTENOT` is a game that plays itself in all four of
+its display modes; [`HARDWARE.md`](../HARDWARE.md) has the registers and
 the list of compatible machines.
 
 ### Writing and loading your own code

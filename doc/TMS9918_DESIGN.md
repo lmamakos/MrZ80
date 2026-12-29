@@ -130,6 +130,7 @@ difference is from one placement to the next.
   other clock.
 - `make -C sim vt220`: the title `TMS9918A`.
 - `testing/test_tmsdemo.py`: the demo, in a Z-80 emulator.
+- `testing/test_wastenot.py`, half a minute: the game `wastenot`, the same way. It plays 13 rounds by itself, and some with keys.
 - **On the board** (2026-12-29): the demo's picture with its checkerboard of single pixels, the sprites in front
   of it, and **Off**, which brings the terminal back; it stays when the setting is changed again. The
   bitmap page works with this core, too (`MZSHOW`).

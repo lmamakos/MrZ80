@@ -31,7 +31,7 @@ clean:
 ROMWBW ?= $(HOME)/RomWBW
 
 # The CP/M programs among the demos and tests are on the disk, too
-TESTPROGS = gfxdemo.com tmsdemo.com bnktest.com
+TESTPROGS = gfxdemo.com tmsdemo.com wastenot.com bnktest.com
 
 testing:
 	$(MAKE) -C ../testing $(TESTPROGS)

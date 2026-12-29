@@ -5876,3 +5876,12 @@ the OSD's Off and the bitmap page (`MZSHOW`) are confirmed on the board (owner, 
 
 FPGA: 25,411 ALMs and 513 of 553 memory blocks; before, 24,933 and 512. Timing is met: worst HDMI setup slack 0.250 ns, smallest
 slack of any kind 0.073 ns.
+
+## WASTE NOT, a game for the TMS9918A (2026-12-29)
+
+`testing/wastenot.azm`, as a CP/M program on the utilities disk and as a boot image: a game that plays itself, and a tour of the
+four display modes. The display stays on from the first scene to the last, because the terminal shows when it is off: text mode in
+black on black hides the loading. The multicolor scene computes 64x48 blocks a frame and takes about 325,000 T-states of the 417,000 in a frame
+at 25 MHz. Music and effects on the first YM2149: a player of three channels, called once a frame, with chords as fast arpeggios and
+effects that borrow the third channel. The tunes are out of copyright, written down from memory; the tempo in the game follows its speed. At the end
+the mixer register gets back what HBIOS had written to it, because the driver does that only once. Tried in the emulator only.

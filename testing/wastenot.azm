@@ -1,0 +1,3661 @@
+; ============================================================================
+; wastenot.azm - WASTE NOT: a game that plays itself, and a tour of the TMS9918A
+; ----------------------------------------------------------------------------
+; Build:  make -C testing      -> wastenot.com and wastenot.bin, from the same .rel
+; Run:    WASTENOT under CP/M (utilities disk, user area 5), or load wastenot.bin with
+;         "Boot Rom Image".  It finds out which of the two it is from its own address.
+;
+; Unused logic gates fall out of the FPGA, and a Z-80 has to catch them before they go to
+; waste.  With nobody at the keyboard the program plays for itself, for ever:
+;
+;   title     Graphics II    a large logo, its colors rolling; the lamps show the bytes of
+;                            this program
+;   game      Graphics I     tiles, text, sprites
+;   review    Text           40 columns
+;   chorus    Graphics I     all 32 sprites, 4 on a line
+;   multi     Multicolor     64x48 blocks, sprites of double size
+;
+; Keys: any key on the title page begins a game for a human: left and right arrow, or A and
+; D; the space bar stops.  After five seconds without a key the program takes over again.
+; In the other scenes a key goes on to the next.  M turns the sound off and on.  Esc ends the
+; program.
+;
+; Sound: the first YM2149.  Channel A plays the bass, B the melody, C the chords and drums; an
+; effect takes C away from the music for as long as it lasts.
+;
+; One step a frame, 60 a second.  The multicolor scene needs a CPU speed of 25 MHz for that.
+; Between two scenes the display is not turned off, because the terminal would appear:
+; text mode in black on black hides the changes (black).
+; ============================================================================
+
+        .z80
+        cseg
+
+BDOS    equ     0005h
+VDATA   equ     98h
+VCTL    equ     99h             ; write: address or register; read: status
+TSTAT   equ     80h             ; video terminal: bit 0 a key waits, bit 1 can take a byte
+TDATA   equ     81h
+SSTAT   equ     82h             ; serial port, the same
+SDATA   equ     83h
+WR      equ     4000h           ; address to write to
+PSEL    equ     50h             ; the first sound chip: number of a register
+PDAT    equ     51h             ;   and its value
+
+; the video memory; the sprites' patterns stay there in all modes
+PATS    equ     0000h
+TNAMES  equ     0C00h           ; names in text mode
+SPATS   equ     1800h
+COLORS  equ     2000h
+NAMES   equ     3800h
+ATTRS   equ     3B00h
+
+; sprites, times 4 for the attribute table
+SCHIPL  equ     0*4             ; left half; + 4 the other legs
+SCHIPR  equ     2*4             ; right half, looking right; + 8 looking left
+SEYES   equ     6*4             ; + 4 looking left
+SGATE   equ     8*4             ; the things that fall, by their kind
+SPUFF   equ     15*4
+KBUG    equ     5               ; kinds: 0 to 4 gates, then these
+KBULB   equ     6
+
+; characters of the game
+CFREE   equ     60h             ; + 1 half used, + 2 used
+CFLOOR  equ     70h
+CON     equ     78h
+COFF    equ     80h
+CJUNK   equ     88h
+CTRACE  equ     98h             ; down, up, a pad
+CTICK   equ     0E0h            ; to FFh: the ticker
+
+; memory outside the program, below page C000h: the video memory is there in a boot image
+SINE    equ     6000h           ; on a page of its own
+PAL     equ     6100h           ; the same
+TICK    equ     6200h           ; 8 lines of 33 bytes
+SAT     equ     6400h           ; the sprites' attributes, and the end mark
+ITEMS   equ     6500h           ; NITEMS times 8 bytes
+LINE    equ     6580h           ; a line of text
+XT      equ     6600h           ; multicolor: 64 values for x,
+YT      equ     6680h           ;   48 for y, on the same page,
+DT      equ     6700h           ;   112 for x + y
+VARS    equ     6800h           ; zero at the start
+STACK   equ     7000h
+MCBUF   equ     8000h           ; multicolor: the picture,
+MCAND   equ     8600h           ;   what the letters leave of it,
+MCOR    equ     8C00h           ;   what they add,
+MCLIST  equ     9200h           ;   and a list of the bytes where they do
+NITEMS  equ     8
+
+iscpm   equ     VARS+0
+oldsp   equ     VARS+1
+clock   equ     VARS+3          ; frames
+seed    equ     VARS+5
+satp    equ     VARS+7          ; next free sprite in SAT
+half    equ     VARS+9          ; from the chip's left half to the right one: 16, 32
+gcol    equ     VARS+10         ; color of a text in Graphics II
+tptr    equ     VARS+11         ; ticker: next letter
+tbits   equ     VARS+13         ;   lines until it is needed
+tbase   equ     VARS+14         ;   its place in the video memory
+msg     equ     VARS+16         ; the message
+dirty   equ     VARS+18         ; not 0: write the numbers and the message
+px      equ     VARS+19         ; the player's x, 0 to 224
+dir     equ     VARS+20         ; 0 stands, 1 left, 2 right
+looks   equ     VARS+21         ; 0 to the right, 8 to the left
+human   equ     VARS+22         ; frames until the program takes over
+used    equ     VARS+24         ; half cells of the FPGA in use, 0 to 128
+saved   equ     VARS+25
+lost    equ     VARS+26
+bugs    equ     VARS+27
+ideas   equ     VARS+28
+best    equ     VARS+29
+washum  equ     VARS+30         ; a human has played
+speed   equ     VARS+31         ; 1/64 pixels a frame
+spacc   equ     VARS+32
+drop    equ     VARS+33         ; pixels in this frame
+gap     equ     VARS+34         ; pixels until the next thing falls
+lastx   equ     VARS+35
+target  equ     VARS+36         ; where the program wants to be
+besty   equ     VARS+37
+count   equ     VARS+38         ; frames of a scene, 16 bits
+peek    equ     VARS+40         ; what the lamps show
+retp    equ     VARS+42         ; review: go on here after an insertion
+rpos    equ     VARS+44         ;   address of the letter
+row0    equ     VARS+46         ;   and of its line
+xv      equ     VARS+48
+tmpx    equ     VARS+50         ; the chip: x, 16 bits
+walk    equ     VARS+52         ;   and where it walks in a scene
+tkind   equ     VARS+54         ; title: what it is after
+mood    equ     VARS+55         ; game: of 16 things the program does not notice so many
+verse   equ     VARS+56         ; title: which half of its tune
+mute    equ     VARS+57         ; not 0: no sound
+mixer   equ     VARS+58         ; the chip's register 7 as it was before
+tempo   equ     VARS+59         ; 1/256 ticks a frame
+tacc    equ     VARS+60
+beat    equ     VARS+61         ; not 0: a tick begins
+arpn    equ     VARS+62         ; which of a chord's three notes sounds
+fxp     equ     VARS+64         ; effect: next step, or 0
+fxn     equ     VARS+66         ;   the step now: frames left; the rest as in the table
+fxvol   equ     VARS+67
+fxmix   equ     VARS+68
+fxnoi   equ     VARS+69
+fxper   equ     VARS+70
+fxsl    equ     VARS+72
+CHANS   equ     VARS+80         ; 3 channels of 16 bytes
+
+HANDS   equ     300             ; frames without a key until the program plays again
+TEN     equ     10              ; so many gates may be lost
+FULL    equ     128             ; halves of the 64 cells
+
+start:  ld      (STACK-2),sp
+        ld      sp,STACK-2
+        ld      hl,VARS
+        ld      de,VARS+1
+        ld      bc,255
+        ld      (hl),0
+        ldir
+        ld      hl,(STACK-2)
+        ld      (oldsp),hl
+        ld      hl,start        ; linked at 100h: a CP/M program; at 0: a boot image
+        ld      a,h
+        ld      (iscpm),a
+        in      a,(VCTL)        ; the second time the frame flag is clear, so a VDP
+        in      a,(VCTL)        ; cannot read FFh
+        inc     a
+        ld      de,m_none
+        jp      z,message
+
+        ld      a,7             ; HBIOS sets this register only once
+        out     (PSEL),a
+        in      a,(PDAT)
+        ld      (mixer),a
+        ld      a,r
+        ld      h,a
+        ld      l,5Ah
+        ld      (seed),hl
+        ld      hl,start
+        ld      (peek),hl
+        ld      hl,sines
+        ld      de,SINE
+        ld      bc,256
+        ldir
+        call    black
+        call    sprpats
+        call    tickgo
+
+main:   call    intro
+        call    game
+        call    review
+        call    chorus
+        call    multi
+        jr      main
+
+quit:   ld      sp,STACK-2
+        call    hush
+        ld      a,(mixer)
+        ld      e,a
+        ld      a,7
+        call    psg
+        ld      a,80h           ; the display off: the terminal comes back
+        out     (VCTL),a
+        ld      a,81h
+        out     (VCTL),a
+        ld      de,m_end
+; DE = text, up to "$"; then the end
+message: ld     a,(iscpm)
+        or      a
+        jr      z,mes1
+        ld      c,9
+        call    BDOS
+        ld      sp,(oldsp)
+        ret
+mes1:   ld      a,(de)          ; a boot image: to both consoles
+        cp      '$'
+        jr      z,$
+        call    out1
+        inc     de
+        jr      mes1
+out1:   push    af
+out2:   in      a,(TSTAT)
+        and     2
+        jr      z,out2
+        pop     af
+        out     (TDATA),a
+        push    af
+        ld      bc,4000         ; not for ever: there may be nobody on the serial port
+out3:   in      a,(SSTAT)
+        and     2
+        jr      nz,out4
+        dec     bc
+        ld      a,b
+        or      c
+        jr      nz,out3
+out4:   pop     af
+        out     (SDATA),a
+        ret
+
+; ---------------------------------------------------------------------------- keys, time
+; wait for the end of the picture
+frame:  in      a,(VCTL)
+        rlca
+        jr      nc,frame
+        ld      hl,(clock)
+        inc     hl
+        ld      (clock),hl
+        jp      sound
+
+; A = a character, or 0
+rawkey: ld      a,(iscpm)
+        or      a
+        jr      z,raw1
+        push    ix
+        push    iy
+        ld      c,6
+        ld      e,0FFh
+        call    BDOS
+        pop     iy
+        pop     ix
+        ret
+raw1:   in      a,(TSTAT)
+        rrca
+        jr      c,raw2
+        in      a,(SSTAT)
+        and     1
+        ret     z
+        in      a,(SDATA)
+        ret
+raw2:   in      a,(TDATA)
+        ret
+
+; A = 0 no key, 1 left, 2 right, 3 stop, 4 any other; Esc does not return
+getkey: call    rawkey
+        or      a
+        ret     z
+        cp      1Bh
+        jr      z,esc
+        cp      'a'
+        jr      c,gk1
+        sub     20h
+gk1:    cp      'M'
+        jr      nz,gk1a
+        ld      a,(mute)
+        cpl
+        ld      (mute),a
+        xor     a
+        ret
+gk1a:   ld      c,a
+        ld      hl,keytab
+gk2:    ld      a,(hl)
+        inc     hl
+        or      a
+        ld      b,(hl)
+        inc     hl
+        jr      z,gk3
+        cp      c
+        jr      nz,gk2
+gk3:    ld      a,b
+        or      a
+        ret
+; Esc, or the beginning of an arrow key: the rest of that follows at once
+esc:    call    next
+        jp      z,quit
+        cp      '['
+        jr      z,esc1
+        cp      'O'
+        jp      nz,quit
+esc1:   call    next
+        ld      b,1
+        cp      'D'
+        jr      z,gk3
+        inc     b
+        cp      'C'
+        jr      z,gk3
+        inc     b
+        jr      gk3
+next:   ld      b,4             ; frames
+nex1:   push    bc
+        call    rawkey
+        or      a
+        jr      nz,nex2
+        call    frame
+        pop     bc
+        djnz    nex1
+        xor     a
+        ret
+nex2:   pop     bc
+        or      a
+        ret
+keytab: db      'A',1, 'J',1, ',',1, 13h,1, 08h,1
+        db      'D',2, 'L',2, '.',2, 04h,2, 0Ch,2
+        db      ' ',3, 'S',3, 'K',3
+        db      0,4
+
+; A = a random number
+rnd:    push    hl
+        ld      hl,(seed)
+        ld      a,h
+        rra
+        ld      a,l
+        rra
+        xor     h
+        ld      h,a
+        ld      a,l
+        rra
+        ld      a,h
+        rra
+        xor     l
+        ld      l,a
+        xor     h
+        ld      h,a
+        ld      (seed),hl
+        pop     hl
+        ret
+
+; ---------------------------------------------------------------------------- sound
+; register A of the chip = E
+psg:    out     (PSEL),a
+        ld      a,e
+        out     (PDAT),a
+        ret
+; all channels silent
+hush:   ld      hl,0
+        ld      (fxp),hl
+        ld      e,0
+        ld      a,10
+        call    psg
+hush2:  ld      e,0             ; those of the music
+        ld      a,8
+        call    psg
+        ld      a,9
+        jr      psg
+
+; HL = a tune, it begins in the next frame
+music:  push    hl
+        call    hush2
+        pop     hl
+        ld      a,(hl)
+        inc     hl
+        ld      (tempo),a
+        ld      a,0FFh
+        ld      (tacc),a
+        ld      ix,CHANS
+        ld      b,3
+mus1:   ld      e,(hl)          ; where its notes are
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        ld      (ix),e
+        ld      (ix+1),d
+        ld      (ix+6),e
+        ld      (ix+7),d
+        ld      a,(hl)          ; how a note sounds: volume at the start,
+        inc     hl
+        ld      (ix+8),a
+        ld      a,(hl)          ;   frames until it falls by 1,
+        inc     hl
+        ld      (ix+9),a
+        ld      a,(hl)          ;   volume where that ends
+        inc     hl
+        ld      (ix+10),a
+        ld      (ix+2),1        ; ticks left
+        ld      (ix+3),0        ; the note
+        ld      de,16
+        add     ix,de
+        djnz    mus1
+        ret
+
+; HL = an effect.  Only A and HL change
+effect: ld      (fxp),hl
+        ld      a,1
+        ld      (fxn),a
+        ret
+; the same, but it does not cut off another one
+softly: push    hl
+        ld      hl,(fxp)
+        ld      a,h
+        or      l
+        pop     hl
+        jr      z,effect
+        ret
+
+; once a frame.  Only A and HL change
+sound:  push    bc
+        push    de
+        push    ix
+        ld      hl,arpn
+        inc     (hl)
+        ld      a,(hl)
+        cp      3
+        jr      c,sou1
+        ld      (hl),0
+sou1:   ld      a,(tempo)
+        ld      hl,tacc
+        add     a,(hl)
+        ld      (hl),a
+        sbc     a,a
+        ld      (beat),a
+        call    fxstep
+        ld      ix,CHANS
+        ld      c,0
+sou2:   ld      a,(beat)
+        or      a
+        jr      z,sou3
+        dec     (ix+2)
+        call    z,fetch
+sou3:   call    voice
+        ld      de,16
+        add     ix,de
+        inc     c
+        ld      a,c
+        cp      3
+        jr      nz,sou2
+        pop     ix
+        pop     de
+        pop     bc
+        ret
+
+; the channel's next note
+fetch:  ld      l,(ix)
+        ld      h,(ix+1)
+fet1:   ld      a,(hl)
+        cp      AGAIN
+        jr      nz,fet2
+        ld      l,(ix+6)
+        ld      h,(ix+7)
+        jr      fet1
+fet2:   cp      THATSIT
+        jr      nz,fet3
+        ld      (ix+3),0        ; a rest; after 256 ticks it comes here again
+        ret
+fet3:   ld      (ix+3),a
+        inc     hl
+        ld      a,(hl)
+        inc     hl
+        ld      (ix+2),a
+        ld      (ix),l
+        ld      (ix+1),h
+        ld      a,(ix+8)
+        ld      (ix+4),a        ; volume
+        ld      a,(ix+9)
+        ld      (ix+5),a        ; frames until it falls
+        ld      (ix+11),0       ; age
+        ret
+
+; channel C = 0 to 2 for this frame
+voice:  ld      a,(ix+11)
+        inc     a
+        jr      z,voi1
+        ld      (ix+11),a
+voi1:   dec     (ix+5)
+        jr      nz,voi2
+        ld      a,(ix+9)
+        ld      (ix+5),a
+        ld      a,(ix+10)
+        cp      (ix+4)
+        jr      nc,voi2
+        dec     (ix+4)
+voi2:   ld      a,c
+        cp      2
+        jr      nz,voi3
+        ld      hl,(fxp)        ; an effect has this channel
+        ld      a,h
+        or      l
+        ret     nz
+voi3:   ld      a,(ix+3)
+        and     3Fh
+        jr      z,voi7
+        ld      l,a
+        ld      a,(ix+3)
+        and     0C0h
+        jr      z,voi4
+        rlca                    ; a chord: 1 to 3
+        rlca
+        ld      e,a
+        add     a,a
+        add     a,e
+        ld      e,a
+        ld      a,(arpn)
+        add     a,e
+        ld      e,a
+        ld      d,0
+        push    hl
+        ld      hl,arps-3
+        add     hl,de
+        ld      a,(hl)
+        pop     hl
+        add     a,l
+        ld      l,a
+voi4:   ld      h,0
+        add     hl,hl
+        ld      de,periods-2
+        add     hl,de
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        ld      a,c             ; a long note of the melody trembles
+        dec     a
+        jr      nz,voi5
+        ld      a,(ix+11)
+        cp      14
+        jr      c,voi5
+        ld      a,(clock)
+        and     7
+        ld      hl,tremble
+        add     a,l
+        ld      l,a
+        jr      nc,voi4a
+        inc     h
+voi4a:  ld      l,(hl)
+        ld      h,0
+        add     hl,de
+        dec     hl
+        ex      de,hl
+voi5:   ld      a,c
+        add     a,a
+        ld      b,a
+        call    psg
+        ld      e,d
+        ld      a,b
+        inc     a
+        call    psg
+        ld      a,c
+        cp      2
+        ld      a,TONE
+        call    z,setmix
+        ld      a,(ix+4)
+; volume of channel C = A
+setvol: ld      e,a
+        ld      a,(mute)
+        or      a
+        jr      z,setv1
+        ld      e,0
+setv1:  ld      a,c
+        add     a,8
+        jr      psg3
+; a rest or a drum
+voi7:   ld      a,(ix+3)
+        or      a
+        jr      z,setvol
+        ld      de,14*256+14    ; DRUM: volume, noise
+        ld      b,(ix+11)
+        rlca
+        jr      nc,voi8
+        ld      de,10*256+3     ; HAT
+        sla     b
+voi8:   ld      a,6
+        call    psg
+        ld      a,NOISE
+        call    setmix
+        ld      a,d
+        sub     b
+        jr      nc,setvol
+        xor     a
+        jr      setvol
+; the mixer: channel C = A, TONE, NOISE or BOTH; the port bits stay as they were
+setmix: ld      e,a
+        ld      a,(mixer)
+        and     0C0h
+        or      e
+        ld      e,a
+        ld      a,7
+psg3:   jp      psg
+
+; one frame of an effect
+fxstep: ld      hl,(fxp)
+        ld      a,h
+        or      l
+        ret     z
+        ld      a,(fxn)
+        dec     a
+        ld      (fxn),a
+        jr      nz,fxs2
+        ld      a,(hl)
+        or      a
+        jr      nz,fxs1
+        ld      l,a             ; the end
+        ld      h,a
+        ld      (fxp),hl
+        ret
+fxs1:   ld      de,fxn
+        ld      bc,7
+        ldir
+        ld      (fxp),hl
+        jr      fxs4
+fxs2:   ld      hl,(fxper)
+        ld      a,(fxsl)
+        ld      e,a
+        rlca
+        sbc     a,a
+        ld      d,a
+        add     hl,de
+        ld      (fxper),hl
+        ld      hl,fxvol
+        bit     7,(hl)
+        jr      z,fxs4
+        ld      a,(hl)
+        and     0Fh
+        jr      z,fxs4
+        dec     (hl)
+fxs4:   ld      hl,(fxper)
+        ld      e,l
+        ld      a,4
+        call    psg
+        ld      e,h
+        ld      a,5
+        call    psg
+        ld      a,(fxnoi)
+        ld      e,a
+        ld      a,6
+        call    psg
+        ld      a,(fxmix)
+        call    setmix
+        ld      a,(fxvol)
+        and     0Fh
+        ld      c,2
+        jp      setvol
+
+; ---------------------------------------------------------------------------- the VDP
+setadr: ld      a,l
+        out     (VCTL),a
+        ld      a,h
+        out     (VCTL),a
+        ret
+; to the video memory at HL: BC times the byte E
+fill:   call    setadr
+fil1:   ld      a,e
+        out     (VDATA),a
+        dec     bc
+        ld      a,b
+        or      c
+        jr      nz,fil1
+        ret
+; HL = a register's value and 80h + its number, 8 times
+setregs: ld     bc,16*256+VCTL
+        otir
+        ret
+; a black screen with the display on: the video memory can change unseen
+black:  ld      hl,rblack
+        jr      setregs
+rblack: db      11h,87h, 0D0h,81h, 00h,80h, 0Eh,82h, 80h,83h, 00h,84h, 76h,85h, 03h,86h
+rgraph1: db     00h,80h, 0Eh,82h, 80h,83h, 00h,84h, 76h,85h, 03h,86h, 01h,87h, 0C2h,81h
+rgraph2: db     02h,80h, 0Eh,82h, 0FFh,83h, 03h,84h, 76h,85h, 03h,86h, 01h,87h, 0C2h,81h
+rmulti: db      00h,80h, 0Eh,82h, 80h,83h, 00h,84h, 76h,85h, 03h,86h, 01h,87h, 0CBh,81h
+rtext:  db      00h,80h, 03h,82h, 80h,83h, 00h,84h, 76h,85h, 03h,86h, 31h,87h, 0D0h,81h
+
+; the sprites' patterns: the left half of all 16 lines comes first
+sprpats: ld     hl,SPATS+WR
+        call    setadr
+        ld      hl,sprart
+        ld      b,NSPR
+spp1:   push    bc
+        push    hl
+        inc     hl              ; the high bytes
+        call    spp2
+        pop     hl
+        call    spp2            ; the low ones; HL = the next sprite
+        pop     bc
+        djnz    spp1
+        ret
+spp2:   ld      b,16
+spp3:   ld      a,(hl)
+        out     (VDATA),a
+        inc     hl
+        inc     hl
+        djnz    spp3
+        ret
+
+; the letters: bold ones in 8 columns to HL, 64 times 8 bytes
+bold:   call    setadr
+        ld      hl,font
+        ld      b,64
+bol1:   push    bc
+        call    glyph
+        pop     bc
+        djnz    bol1
+        ret
+; one letter, HL = its 7 lines; goes on behind them
+glyph:  ld      b,7
+gly1:   ld      a,(hl)
+        inc     hl
+        rlca
+        ld      c,a
+        rlca
+        or      c
+        out     (VDATA),a
+        djnz    gly1
+        xor     a
+        out     (VDATA),a
+        ret
+; A = a letter; HL = its lines
+fontadr: sub    20h
+        ld      l,a
+        ld      h,0
+        ld      c,l
+        ld      b,h
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        or      a
+        sbc     hl,bc
+        ld      bc,font
+        add     hl,bc
+        ret
+
+; B = the length of the text at HL
+length: push    hl
+        ld      b,0
+len1:   ld      a,(hl)
+        inc     hl
+        or      a
+        jr      z,len2
+        inc     b
+        jr      len1
+len2:   pop     hl
+        ret
+
+; Graphics I: the text at HL in the middle of line A, the rest of the line empty
+ctext:  push    hl
+        call    rowadr
+        call    setadr
+        pop     hl
+        call    length
+        ld      a,32
+        sub     b
+        ld      d,a             ; empty columns
+        srl     a
+        ld      e,a             ; those on the left
+        call    blanks
+ctx1:   ld      a,(hl)
+        inc     hl
+        or      a
+        jr      z,ctx2
+        out     (VDATA),a
+        jr      ctx1
+ctx2:   ld      a,d
+        sub     e
+blanks: or      a
+        ret     z
+        ld      b,a
+        ld      a,20h
+bla1:   out     (VDATA),a
+        djnz    bla1
+        ret
+; HL = address of line A in the name table, to write to
+rowadr: ld      l,a
+        ld      h,0
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        ld      bc,NAMES+WR
+        add     hl,bc
+        ret
+
+; ---------------------------------------------------------------------------- sprites
+satnew: ld      hl,SAT
+        ld      (satp),hl
+        ret
+; one more sprite: HL = x, with a sign, D = y, E = pattern, C = color.  BC, DE, HL stay
+spr:    push    hl
+        push    bc
+        ld      a,h
+        or      a
+        jr      z,spr1
+        inc     a
+        jr      nz,spr2         ; beyond the right edge
+        ld      a,l
+        cp      -32
+        jr      c,spr2          ; beyond the left one
+        add     a,32
+        ld      l,a
+        set     7,c             ; 32 columns to the left
+spr1:   ld      a,l
+        ld      hl,(satp)
+        ld      (hl),d
+        dec     (hl)            ; 255 is the first line
+        inc     hl
+        ld      (hl),a
+        inc     hl
+        ld      (hl),e
+        inc     hl
+        ld      (hl),c
+        inc     hl
+        ld      (satp),hl
+spr2:   pop     bc
+        pop     hl
+        ret
+; the end mark, and all of them to the VDP
+satshow: ld     hl,(satp)
+        ld      (hl),208
+        ld      hl,ATTRS+WR
+        call    setadr
+        ld      hl,SAT
+        ld      bc,128*256+VDATA
+        otir
+        ret
+
+; the Z-80: HL = x, with a sign, D = y; (looks), (half), and it walks if A is not 0
+chip:   ld      (tmpx),hl
+        ld      b,0
+        or      a
+        jr      z,chi1
+        ld      a,(clock)
+        and     8
+        rrca
+        ld      b,a             ; 0 or 4: the legs
+chi1:   push    bc
+        ld      bc,(half)
+        ld      b,0
+        add     hl,bc
+        pop     bc
+        ld      a,(looks)
+        rrca
+        add     a,SEYES
+        ld      e,a
+        ld      c,15
+        call    spr
+        ld      a,(looks)
+        add     a,SCHIPR
+        add     a,b
+        ld      e,a
+        ld      c,14
+        call    spr
+        ld      hl,(tmpx)
+        ld      a,b
+        add     a,SCHIPL
+        ld      e,a
+        jp      spr
+
+; ---------------------------------------------------------------------------- the ticker
+; 32 characters whose patterns move to the left by one column a frame
+tickgo: ld      hl,TICK
+        ld      de,TICK+1
+        ld      bc,8*33-1
+        ld      (hl),0
+        ldir
+        ld      hl,news
+        ld      (tptr),hl
+        ld      a,1
+        ld      (tbits),a
+        ret
+ticker: ld      hl,tbits
+        dec     (hl)
+        jr      nz,tic3
+        ld      (hl),8
+        ld      hl,(tptr)       ; the next letter, into the 33rd column
+        ld      a,(hl)
+        or      a
+        jr      nz,tic1
+        ld      hl,news
+        ld      a,(hl)
+tic1:   inc     hl
+        ld      (tptr),hl
+        call    fontadr
+        ld      de,TICK+32
+        ld      b,7
+tic2:   ld      a,(hl)
+        inc     hl
+        rlca
+        ld      c,a
+        rlca
+        or      c
+        ld      (de),a
+        ld      a,e
+        add     a,33
+        ld      e,a
+        jr      nc,tic2a
+        inc     d
+tic2a:  djnz    tic2
+tic3:   ld      hl,TICK+8*33-1  ; a column to the left
+        ld      c,8
+tic4:   ld      b,33
+        or      a
+tic5:   rl      (hl)
+        dec     hl
+        djnz    tic5
+        dec     c
+        jr      nz,tic4
+        ld      hl,(tbase)      ; and to the VDP, character by character
+        call    setadr
+        ld      ix,TICK
+        ld      c,32
+        ld      de,33
+tic6:   push    ix
+        pop     hl
+        ld      b,8
+tic7:   ld      a,(hl)
+        out     (VDATA),a
+        add     hl,de
+        djnz    tic7
+        inc     ix
+        dec     c
+        jr      nz,tic6
+        ret
+
+; ============================================================================ the title
+LOGO    equ     2               ; its first line
+LAMPS   equ     10
+TCOLOR  equ     71h
+
+intro:  call    black
+        ld      hl,verse
+        inc     (hl)
+        bit     0,(hl)
+        ld      hl,u_daisy1
+        jr      nz,int1
+        ld      hl,u_daisy2
+int1:   call    music
+        ld      hl,PATS+WR
+        ld      bc,1800h
+        ld      e,0
+        call    fill
+        ld      hl,COLORS+WR
+        ld      bc,1800h
+        ld      e,11h
+        call    fill
+        ld      hl,NAMES+WR     ; every place has a pattern of its own
+        call    setadr
+        ld      c,3
+        xor     a
+tit1:   out     (VDATA),a
+        inc     a
+        jr      nz,tit1
+        dec     c
+        jr      nz,tit1
+        ld      hl,tlines
+tit2:   ld      a,(hl)          ; line, color, text
+        inc     a
+        jr      z,tit3
+        dec     a
+        inc     hl
+        ld      c,(hl)
+        inc     hl
+        call    gtext
+        jr      tit2
+tit3:   call    biglogo
+        ld      hl,PATS+LAMPS*256+WR
+        call    setadr
+        ld      c,128
+tit4:   ld      hl,lamp
+        ld      b,8
+tit5:   ld      a,(hl)
+        inc     hl
+        out     (VDATA),a
+        djnz    tit5
+        dec     c
+        jr      nz,tit4
+        ld      hl,PATS+20*256+WR ; the ground
+        call    setadr
+        ld      c,32
+tit6:   ld      hl,ground
+        ld      b,8
+tit7:   ld      a,(hl)
+        inc     hl
+        out     (VDATA),a
+        djnz    tit7
+        dec     c
+        jr      nz,tit6
+        ld      hl,COLORS+20*256+WR
+        ld      bc,256
+        ld      e,0C1h
+        call    fill
+        ld      hl,COLORS+23*256+WR
+        ld      bc,256
+        ld      e,TCOLOR
+        call    fill
+        ld      hl,PATS+23*256+WR
+        ld      (tbase),hl
+        ld      hl,-120
+        ld      (walk),hl
+        ld      a,16
+        ld      (half),a
+        xor     a
+        ld      (looks),a
+        ld      hl,0
+        ld      (human),hl
+        ld      hl,900
+        ld      (count),hl
+        call    lamps2
+        call    roll
+        call    satnew
+        call    satshow
+        call    ticker
+        call    frame
+        ld      hl,rgraph2
+        call    setregs
+
+tit8:   call    frame
+        call    satshow
+        call    roll
+        call    ticker
+        ld      a,(clock)
+        and     7
+        call    z,lamps2
+; the Z-80 after a gate that stays ahead of it
+        call    satnew
+        ld      hl,(walk)
+        inc     hl
+        ld      de,256
+        or      a
+        sbc     hl,de
+        add     hl,de
+        jr      nz,tit9
+        ld      hl,tkind
+        inc     (hl)
+        ld      hl,-120
+tit9:   ld      (walk),hl
+        push    hl
+        ld      a,(clock)       ; the gate hops
+        and     1Fh
+        add     a,a
+        add     a,a
+        ld      e,a
+        ld      d,high SINE
+        ld      a,(de)
+        rrca
+        rrca
+        and     0Fh
+        ld      d,a
+        ld      a,144
+        sub     d
+        ld      d,a
+        ld      bc,64
+        add     hl,bc
+        ld      a,(tkind)       ; another gate each time
+        and     3
+        add     a,a
+        add     a,a
+        add     a,SGATE
+        ld      e,a
+        ld      c,10
+        call    spr
+        pop     hl
+        ld      d,144
+        ld      a,1
+        call    chip
+        call    getkey
+        jr      z,tit10
+        ld      hl,HANDS        ; somebody is there
+        ld      (human),hl
+        ld      hl,x_start
+        jp      effect
+tit10:  ld      hl,(count)
+        dec     hl
+        ld      (count),hl
+        ld      a,h
+        or      l
+        jr      nz,tit8
+        ret
+
+; Graphics II: the text at HL, in the middle of line A, in the color C; goes on behind it
+gtext:  ld      d,a
+        ld      a,c
+        ld      (gcol),a
+        call    length
+        ld      a,32
+        sub     b
+        srl     a
+        add     a,a
+        add     a,a
+        add     a,a
+        ld      e,a             ; DE = its place in the patterns
+gtx1:   ld      a,(hl)
+        inc     hl
+        or      a
+        ret     z
+        push    hl
+        push    de
+        push    af
+        ld      h,d
+        ld      l,e
+        set     6,h
+        call    setadr
+        pop     af
+        call    fontadr
+        call    glyph
+        pop     de
+        ld      h,d
+        ld      l,e
+        ld      bc,COLORS+WR
+        add     hl,bc
+        call    setadr
+        ld      b,8
+        ld      a,(gcol)
+gtx2:   out     (VDATA),a
+        djnz    gtx2
+        ld      hl,8
+        add     hl,de
+        ex      de,hl
+        pop     hl
+        jr      gtx1
+
+; WASTE NOT, 9 letters of 3x4 places: every dot of a letter is 4x4 pixels
+biglogo: ld      ix,logotxt
+        ld      de,PATS+LOGO*256+2*8+WR
+log1:   ld      a,(ix)
+        inc     ix
+        or      a
+        ret     z
+        call    fontadr
+        ld      c,0             ; places from left to right, 2 dots each
+log2:   push    hl
+        push    de
+        ld      b,8             ; lines of the letter; the last one is empty
+log3:   bit     0,b             ; every other one begins a place, below the one before
+        jr      nz,log4
+        ld      a,e
+        out     (VCTL),a
+        ld      a,d
+        out     (VCTL),a
+        inc     d
+log4:   ld      a,b
+        dec     a
+        jr      z,log5
+        ld      a,(hl)
+log5:   inc     hl
+        rlca                    ; dots in bits 7 to 3
+        rlca
+        rlca
+        push    hl
+        push    bc
+        inc     c
+log6:   rlca
+        rlca
+        dec     c
+        jr      nz,log6
+        and     3
+        ld      c,a
+        ld      b,0
+        ld      hl,wide
+        add     hl,bc
+        ld      a,(hl)
+        out     (VDATA),a
+        out     (VDATA),a
+        out     (VDATA),a
+        out     (VDATA),a
+        pop     bc
+        pop     hl
+        djnz    log3
+        pop     de
+        ld      hl,8
+        add     hl,de
+        ex      de,hl
+        pop     hl
+        inc     c
+        ld      a,c
+        cp      3
+        jr      nz,log2
+        jr      log1
+
+; the logo's colors roll through it
+roll:   ld      a,(clock)
+        rrca
+        and     1Fh
+        ld      e,a
+        ld      d,0
+        ld      hl,rainbow
+        add     hl,de
+        ld      de,COLORS+LOGO*256+2*8+WR
+        ld      c,4
+rol1:   ex      de,hl
+        call    setadr
+        inc     h
+        ex      de,hl
+        push    bc
+        ld      c,27
+rol2:   push    hl
+        push    bc
+        ld      bc,8*256+VDATA
+        otir
+        pop     bc
+        pop     hl
+        dec     c
+        jr      nz,rol2
+        ld      bc,8
+        add     hl,bc
+        pop     bc
+        dec     c
+        jr      nz,rol1
+        ret
+
+; the next 16 bytes of this program on 4 rows of 32 lamps
+lamps2: ld      hl,COLORS+LAMPS*256+WR
+        call    setadr
+        call    peek16
+        ld      c,16
+lam1:   ld      d,(hl)
+        inc     hl
+        push    hl
+        ld      b,8
+lam2:   push    bc
+        rl      d
+        ld      hl,lampon
+        jr      c,lam3
+        ld      hl,lampoff
+lam3:   ld      bc,8*256+VDATA
+        otir
+        pop     bc
+        djnz    lam2
+        pop     hl
+        dec     c
+        jr      nz,lam1
+        ret
+; HL = the next 16 bytes of the program
+peek16: ld      hl,(peek)
+        ld      de,16
+        add     hl,de
+        ld      (peek),hl
+        ld      de,theend
+        or      a
+        sbc     hl,de
+        add     hl,de
+        ret     c
+        ld      hl,start
+        ld      (peek),hl
+        ret
+
+; ============================================================================ the game
+; the letters, tiles and colors of Graphics I, and an empty screen
+tiles:  ld      hl,PATS+WR
+        ld      bc,800h
+        ld      e,0
+        call    fill
+        ld      hl,PATS+20h*8+WR
+        call    bold
+        ld      hl,tiletab      ; character, 8 lines
+til1:   ld      a,(hl)
+        inc     hl
+        or      a
+        jr      z,til2
+        push    hl
+        ld      l,a
+        ld      h,0
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        ld      bc,PATS+WR
+        add     hl,bc
+        call    setadr
+        pop     hl
+        ld      bc,8*256+VDATA
+        otir
+        jr      til1
+til2:   ld      hl,COLORS+WR
+        call    setadr
+        ld      hl,tcolors
+        ld      bc,32*256+VDATA
+        otir
+        ld      hl,PATS+CTICK*8+WR
+        ld      (tbase),hl
+        ld      hl,NAMES+WR
+        ld      bc,768
+        ld      e,20h
+        jp      fill
+
+game:   call    black
+        ld      hl,u_king
+        call    music
+        call    tiles
+        ld      hl,used         ; the numbers of the round; the best result stays
+        ld      (hl),78         ; 61 percent, as in reality
+        inc     hl
+        ld      b,4
+        xor     a
+gam1:   ld      (hl),a
+        inc     hl
+        djnz    gam1
+        ld      (dir),a
+        ld      (looks),a
+        ld      (spacc),a
+        ld      hl,ITEMS
+        ld      b,NITEMS*8
+gam2:   ld      (hl),a
+        inc     hl
+        djnz    gam2
+        ld      a,16
+        ld      (half),a
+        ld      a,80
+        ld      (speed),a
+        ld      a,30
+        ld      (gap),a
+        ld      a,112
+        ld      (px),a
+        ld      (lastx),a
+        ld      (target),a
+        ld      hl,(human)
+        ld      a,h
+        or      l
+        ld      a,0
+        jr      z,gam3a
+        inc     a
+gam3a:  ld      (washum),a
+        ld      hl,m_human
+        ld      b,2
+        jr      nz,gam3b
+        ld      hl,m_begin
+        call    rnd             ; it has better and worse days
+        and     6
+        jr      nz,gam3b
+        ld      hl,m_tired
+        ld      b,6
+gam3b:  ld      a,b
+        ld      (mood),a
+        call    say
+; the tracks: in every fourth column, down and up by turns, with a pad somewhere
+        ld      b,8
+gam3:   push    bc
+        ld      a,b
+        dec     a
+        add     a,a
+        add     a,a
+        add     a,2
+        ld      e,a
+        ld      d,0
+        ld      a,b
+        and     1
+        add     a,CTRACE
+        ld      c,a
+        call    rnd
+        and     7
+        add     a,7
+        ld      b,a             ; the pad's line
+        ld      a,5
+gam4:   push    af
+        push    bc
+        call    rowadr
+        add     hl,de
+        call    setadr
+        pop     bc
+        pop     af
+        push    af
+        cp      b
+        ld      a,c
+        jr      nz,gam5
+        ld      a,CTRACE+2
+gam5:   out     (VDATA),a
+        pop     af
+        inc     a
+        cp      18
+        jr      nz,gam4
+        pop     bc
+        djnz    gam3
+        ld      a,20            ; the floor
+        call    rowadr
+        ld      bc,32
+        ld      e,CFLOOR
+        call    fill
+        ld      a,23            ; the ticker
+        call    rowadr
+        call    setadr
+        ld      a,CTICK
+gam6:   out     (VDATA),a
+        inc     a
+        jr      nz,gam6
+        call    satnew
+        call    satshow
+        call    show
+        call    frame
+        ld      hl,rgraph1
+        call    setregs
+
+gam7:   call    frame
+        call    show
+        call    getkey
+        call    nz,pressed
+        call    pace
+        call    player
+        call    spawn
+        call    things
+        call    draw
+        ld      a,(used)
+        cp      FULL
+        jr      nc,won
+        ld      a,(lost)
+        cp      TEN
+        jr      c,gam7
+        ld      hl,u_lost
+        call    music
+        ld      hl,m_lost
+        jr      over
+won:    ld      hl,u_won
+        call    music
+        ld      hl,m_won
+over:   call    say
+        ld      a,(saved)
+        ld      hl,best
+        cp      (hl)
+        jr      c,ove1
+        ld      (hl),a
+ove1:   ld      hl,200
+        ld      (count),hl
+ove2:   call    frame
+        call    show
+        ld      hl,COLORS+CFREE/8+WR ; the FPGA flashes when it is full, the junk when it is lost
+        ld      a,(used)
+        cp      FULL
+        jr      nc,ove3
+        ld      hl,COLORS+CJUNK/8+WR
+ove3:   call    setadr
+        ld      a,(clock)
+        rrca
+        rrca
+        and     0Fh
+        cp      2
+        jr      nc,ove4
+        add     a,9
+ove4:   add     a,a
+        add     a,a
+        add     a,a
+        add     a,a
+        inc     a
+        out     (VDATA),a
+        call    getkey
+        ret     nz
+        ld      hl,(count)
+        dec     hl
+        ld      (count),hl
+        ld      a,h
+        or      l
+        jr      nz,ove2
+        ret
+
+; a key: a human plays from here on
+pressed: ld     hl,(human)
+        ld      b,a
+        ld      a,h
+        or      l
+        jr      nz,pre1
+        ld      hl,m_human
+        call    say
+pre1:   ld      hl,HANDS
+        ld      (human),hl
+        ld      a,1
+        ld      (washum),a
+        ld      a,b
+        cp      4
+        ret     z
+        cp      3
+        jr      nz,pre2
+        xor     a
+pre2:   ld      (dir),a
+        ret
+
+; the pixels that everything falls in this frame
+pace:   ld      a,(speed)
+        ld      hl,spacc
+        add     a,(hl)
+        ld      c,a
+        and     3Fh
+        ld      (hl),a
+        ld      a,c
+        rlca
+        rlca
+        and     3
+        ld      (drop),a
+        ret
+
+player: ld      hl,(human)
+        ld      a,h
+        or      l
+        jr      z,pla1
+        dec     hl
+        ld      (human),hl
+        ld      a,h
+        or      l
+        jr      nz,pla4
+        ld      hl,m_gone
+        call    say
+pla1:   call    think
+        ld      a,(px)          ; towards the target, 3 pixels a frame
+        ld      b,a
+        ld      a,(target)
+        ld      c,0
+        sub     b
+        jr      z,pla3
+        jr      c,pla2
+        ld      c,2
+        cp      3
+        jr      nc,pla3
+        ld      a,(target)
+        ld      (px),a
+        ld      c,0
+        jr      pla3
+pla2:   ld      c,1
+        neg
+        cp      3
+        jr      nc,pla3
+        ld      a,(target)
+        ld      (px),a
+        ld      c,0
+pla3:   ld      a,c
+        ld      (dir),a
+pla4:   ld      a,(dir)
+        or      a
+        ret     z
+        dec     a
+        ld      a,(px)
+        jr      nz,pla5
+        ld      b,8             ; to the left
+        sub     3
+        jr      nc,pla6
+        xor     a
+        jr      pla6
+pla5:   ld      b,0
+        add     a,3
+        cp      224
+        jr      c,pla6
+        ld      a,224
+pla6:   ld      (px),a
+        ld      a,b
+        ld      (looks),a
+        ret
+
+; the program's own play: to the lowest thing it has noticed, but not under a sensible idea
+think:  xor     a
+        ld      (besty),a
+        ld      ix,ITEMS
+        ld      de,8
+        ld      b,NITEMS
+thi1:   ld      a,(ix)
+        dec     a
+        jr      nz,thi2
+        ld      a,(ix+3)
+        cp      KBULB
+        jr      z,thi2
+        ld      a,(ix+4)
+        or      a
+        jr      z,thi2          ; not noticed
+        ld      a,(besty)
+        cp      (ix+2)
+        jr      nc,thi2
+        ld      a,(ix+2)
+        ld      (besty),a
+        ld      a,(ix+1)
+        call    under
+        ld      (target),a
+thi2:   add     ix,de
+        djnz    thi1
+        ld      ix,ITEMS
+        ld      b,NITEMS
+thi3:   ld      a,(ix)
+        dec     a
+        jr      nz,thi6
+        ld      a,(ix+3)
+        cp      KBULB
+        jr      nz,thi6
+        ld      a,(ix+2)
+        cp      96
+        jr      c,thi6
+        ld      a,(ix+1)
+        call    under
+        ld      c,a
+        ld      a,(target)
+        sub     c
+        jr      nc,thi4
+        neg
+thi4:   cp      34
+        jr      nc,thi6
+        ld      a,(px)          ; out of its way, to the side where it is now
+        cp      c
+        ld      a,c
+        jr      nc,thi5
+        sub     36
+        jr      nc,thi7
+        ld      a,c
+thi5:   add     a,36
+        jr      c,thi8
+        cp      225
+        jr      c,thi7
+thi8:   ld      a,c
+        sub     36
+thi7:   ld      (target),a
+thi6:   add     ix,de
+        djnz    thi3
+        ret
+; A = the player's place under a thing at x = A
+under:  sub     8
+        jr      nc,und1
+        xor     a
+und1:   cp      225
+        ret     c
+        ld      a,224
+        ret
+
+; the next thing falls out of the FPGA
+spawn:  ld      a,(drop)
+        ld      b,a
+        ld      a,(gap)
+        sub     b
+        ld      (gap),a
+        jr      z,spw1
+        ret     nc
+spw1:   call    rnd
+        and     15
+        add     a,30
+        ld      (gap),a
+        ld      ix,ITEMS
+        ld      de,8
+        ld      b,NITEMS
+spw2:   ld      a,(ix)
+        or      a
+        jr      z,spw3
+        add     ix,de
+        djnz    spw2
+        ret
+spw3:   ld      (ix),1
+        call    rnd             ; not too far from the last one: it can be reached
+        and     63
+        add     a,24
+        ld      c,a
+        ld      a,(lastx)
+        ld      b,a
+        call    rnd
+        rlca
+        ld      a,b
+        jr      c,spw4
+        add     a,c
+        jr      c,spw5
+        cp      233
+        jr      c,spw6
+spw5:   ld      a,b
+        sub     c
+        jr      spw6
+spw4:   sub     c
+        jr      c,spw7
+        cp      8
+        jr      nc,spw6
+spw7:   ld      a,b
+        add     a,c
+spw6:   ld      (ix+1),a
+        ld      (lastx),a
+        ld      (ix+2),38
+        call    rnd
+        and     15
+        ld      e,a
+        ld      hl,kinds
+        add     hl,de
+        ld      a,(hl)
+        ld      (ix+3),a
+        ld      hl,mood         ; does the program notice it?
+        call    rnd
+        and     15
+        sub     (hl)
+        sbc     a,a
+        inc     a
+        ld      (ix+4),a
+        ret
+
+; everything that moves.  An item: +0 what it does, 0 nothing, 1 falls, 2 flies to its cell,
+; 3 a puff; +1 x, +2 y, +3 kind, +4 noticed, time or half cells, +5 +6 where it flies to
+things: ld      ix,ITEMS
+        ld      b,NITEMS
+thg1:   push    bc
+        ld      a,(ix)
+        dec     a
+        jr      z,falls
+        dec     a
+        jp      z,flies
+        dec     a
+        jr      nz,thg2
+        dec     (ix+4)
+        jr      nz,thg2
+        ld      (ix),0
+thg2:   pop     bc
+        ld      de,8
+        add     ix,de
+        djnz    thg1
+        ret
+
+falls:  ld      a,(drop)
+        add     a,(ix+2)
+        ld      (ix+2),a
+        ld      a,(ix+3)
+        cp      KBUG
+        jr      nz,fal2
+        ld      a,(clock)       ; a bug does not fall straight
+        and     8
+        jr      z,fal1
+        inc     (ix+1)
+        jr      fal2
+fal1:   dec     (ix+1)
+fal2:   ld      a,(ix+2)
+        cp      130
+        jr      c,thg2
+        cp      150
+        jr      nc,missed
+        ld      a,(px)          ; the middles are at x + 8 and px + 16
+        add     a,8
+        sub     (ix+1)
+        jr      nc,fal3
+        neg
+fal3:   cp      21
+        jr      nc,thg2
+; caught
+        ld      a,(ix+3)
+        cp      KBULB
+        jr      z,idea
+        ld      c,1
+        cp      KBUG
+        jr      nz,cau1
+        ld      hl,bugs
+        inc     (hl)
+        ld      c,4
+        jr      cau2
+cau1:   ld      hl,saved
+        inc     (hl)
+cau2:   ld      (ix+4),c        ; so many half cells
+        ld      (ix),2
+        ld      a,(used)        ; to the first free one
+        cp      FULL
+        jr      c,cau3
+        ld      a,FULL-1
+cau3:   srl     a               ; the cell
+        ld      c,a
+        and     31
+        rlca
+        rlca
+        rlca
+        ld      (ix+5),a
+        ld      a,c
+        and     32
+        rrca
+        rrca
+        add     a,20
+        ld      (ix+6),a
+        ld      hl,speed
+        ld      a,(hl)
+        cp      150
+        jr      nc,cau4
+        inc     a
+        ld      (hl),a
+        ld      c,a             ; the music, too, gets faster: speed / 4 + (speed - 80) / 8
+        sub     80
+        srl     a
+        srl     c
+        srl     c
+        srl     a
+        srl     a
+        add     a,c
+        ld      (tempo),a
+cau4:   ld      a,(ix+3)
+        add     a,a
+        ld      e,a
+        ld      d,0
+        ld      hl,fxcaught
+        add     hl,de
+        ld      a,(hl)
+        inc     hl
+        ld      h,(hl)
+        ld      l,a
+        call    effect
+        ld      a,(ix+3)
+        ld      hl,caught
+        call    sayone
+        jp      thg2
+
+idea:   ld      hl,ideas
+        inc     (hl)
+        ld      a,(used)
+        sub     8
+        ld      (used),a
+        call    puff
+        ld      hl,x_idea
+        call    effect
+        ld      a,KBULB
+        ld      hl,caught
+        call    sayone
+        jp      thg2
+
+missed: ld      a,(ix+3)
+        cp      KBUG
+        jr      c,mis1
+        ld      (ix),0
+        sub     KBUG
+        ld      hl,passed
+        call    sayone
+        jp      thg2
+mis1:   ld      hl,lost
+        inc     (hl)
+        ld      a,(ix+1)        ; it stays on the floor
+        add     a,8
+        rrca
+        rrca
+        rrca
+        and     31
+        ld      hl,NAMES+20*32+WR
+        ld      e,a
+        ld      d,0
+        add     hl,de
+        call    setadr
+        ld      a,CJUNK
+        out     (VDATA),a
+        call    puff
+        ld      hl,x_waste
+        call    effect
+        call    rnd
+        and     3
+        ld      hl,wasted
+        call    sayone
+        jp      thg2
+puff:   ld      (ix),3
+        ld      (ix+4),14
+        ret
+
+flies:  ld      a,(ix+1)
+        ld      c,(ix+5)
+        call    ease
+        ld      (ix+1),a
+        ld      a,(ix+2)
+        ld      c,(ix+6)
+        call    ease
+        ld      (ix+2),a
+        cp      (ix+6)
+        jp      nz,thg2
+        ld      a,(ix+1)
+        cp      (ix+5)
+        jp      nz,thg2
+        ld      (ix),0
+        ld      a,(used)
+        add     a,(ix+4)
+        cp      FULL+1
+        jr      c,fly1
+        ld      a,FULL
+fly1:   ld      (used),a
+        ld      (dirty),a
+        ld      hl,x_cell
+        call    softly
+        jp      thg2
+; A = from A a quarter of the way to C, at least 1
+ease:   sub     c
+        jr      z,eas3
+        jr      c,eas1
+        ld      b,a
+        srl     a
+        srl     a
+        jr      nz,eas0
+        inc     a
+eas0:   ld      e,a
+        ld      a,b
+        sub     e
+        add     a,c
+        ret
+eas1:   neg
+        ld      b,a
+        srl     a
+        srl     a
+        jr      nz,eas2
+        inc     a
+eas2:   sub     b               ; -(what is left)
+        add     a,c
+        ret
+eas3:   ld      a,c
+        ret
+
+; all sprites of the game
+draw:   call    satnew
+        ld      a,(px)
+        ld      l,a
+        ld      h,0
+        ld      d,144
+        ld      a,(dir)
+        call    chip
+        ld      ix,ITEMS
+        ld      b,NITEMS
+dra1:   ld      a,(ix)
+        or      a
+        jr      z,dra3
+        ld      l,(ix+1)
+        ld      h,0
+        ld      d,(ix+2)
+        cp      3
+        jr      nz,dra2
+        ld      e,SPUFF
+        ld      a,(ix+4)
+        and     3
+        add     a,8
+        ld      c,a
+        call    spr
+        jr      dra3
+dra2:   ld      a,(ix+3)
+        push    hl
+        ld      hl,kcolors
+        ld      c,a
+        add     a,l
+        ld      l,a
+        jr      nc,dra4
+        inc     h
+dra4:   ld      a,c
+        ld      c,(hl)
+        pop     hl
+        add     a,a
+        add     a,a
+        add     a,SGATE
+        ld      e,a
+        call    spr
+dra3:   ld      de,8
+        add     ix,de
+        djnz    dra1
+        ret
+
+; a message: HL = the text
+say:    ld      (msg),hl
+        ld      a,1
+        ld      (dirty),a
+        ret
+; number A of the table at HL, which has two for each
+sayone: add     a,a
+        ld      c,a
+        call    rnd
+        and     1
+        add     a,c
+        add     a,a
+        ld      c,a
+        ld      b,0
+        add     hl,bc
+        ld      a,(hl)
+        inc     hl
+        ld      h,(hl)
+        ld      l,a
+        jr      say
+
+; everything on the screen that changes
+show:   call    satshow
+        call    ticker
+; the pulses on the tracks: their patterns turn
+        ld      hl,PATS+CTRACE*8+WR
+        call    setadr
+        ld      a,(clock)
+        rrca
+        and     7
+        ld      c,a
+        ld      a,8
+        sub     c
+        call    sho1
+        ld      a,c
+        call    sho1
+; the lamps: frames, the random number, and this program
+        ld      a,21
+        call    rowadr
+        call    setadr
+        ld      hl,clock
+        ld      b,4
+        call    lampsn
+        ld      a,(clock)
+        and     15
+        jr      nz,sho0
+        ld      a,22
+        call    rowadr
+        call    setadr
+        call    peek16
+        ld      b,4
+        call    lampsn
+sho0:   ld      a,(dirty)
+        or      a
+        ret     z
+        xor     a
+        ld      (dirty),a
+; the numbers
+        ld      hl,hud1
+        call    hudline
+        ld      a,(saved)
+        ld      hl,LINE+6
+        call    num3
+        ld      a,(lost)
+        ld      hl,LINE+15
+        call    num3
+        ld      a,(best)
+        ld      hl,LINE+24
+        call    num3
+        ld      hl,(human)
+        ld      a,h
+        or      l
+        jr      z,sho2
+        ld      hl,h_you
+        ld      de,LINE+28
+        ld      bc,5
+        ldir
+sho2:   xor     a
+        call    ctextl
+        ld      hl,hud2
+        call    hudline
+        ld      a,(used)        ; percent: * 25 / 32
+        ld      l,a
+        ld      h,0
+        ld      e,l
+        ld      d,h
+        add     hl,hl
+        add     hl,de
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,de
+        ld      de,16           ; rounded
+        add     hl,de
+        add     hl,hl           ; / 32 is * 8 / 256
+        add     hl,hl
+        add     hl,hl
+        ld      a,h
+        ld      hl,LINE+11
+        call    num3
+        ld      a,2
+        call    ctextl
+        ld      hl,(msg)
+        ld      a,1
+        call    ctext
+; the cells of the FPGA
+        ld      a,3
+        call    rowadr
+        call    setadr
+        ld      a,(used)
+        ld      c,a
+        ld      b,FULL/2
+sho3:   ld      a,c
+        cp      2
+        jr      c,sho3a
+        dec     c
+        dec     c
+        ld      a,2             ; full; 1 half full, 0 empty
+        jr      sho4
+sho3a:  ld      c,0
+sho4:   add     a,CFREE
+        out     (VDATA),a
+        djnz    sho3
+        ret
+; 8 lines of a track, the pulse at line A
+sho1:   ld      hl,pulse
+        add     a,l
+        ld      l,a
+        jr      nc,sho5
+        inc     h
+sho5:   ld      b,8
+sho6:   ld      a,(hl)
+        inc     hl
+        out     (VDATA),a
+        djnz    sho6
+        ret
+; B bytes at HL as lamps
+lampsn: ld      d,(hl)
+        inc     hl
+        push    bc
+        ld      b,8
+lmn1:   ld      a,COFF
+        rl      d
+        jr      nc,lmn2
+        ld      a,CON
+lmn2:   out     (VDATA),a
+        djnz    lmn1
+        pop     bc
+        djnz    lampsn
+        ret
+hudline: ld     de,LINE
+        ld      bc,33
+        ldir
+        ret
+ctextl: ld      hl,LINE
+        jp      ctext
+; A as three digits at HL
+num3:   ld      c,100
+        call    num1
+        ld      c,10
+        call    num1
+        add     a,'0'
+        ld      (hl),a
+        ret
+num1:   ld      (hl),'0'-1
+num2:   inc     (hl)
+        sub     c
+        jr      nc,num2
+        add     a,c
+        inc     hl
+        ret
+
+; ============================================================================ the review
+; 40 columns, typed; the numbers 1 to 7 in the text are for values
+review: call    black
+        ld      hl,u_funeral
+        ld      a,(used)
+        cp      FULL
+        jr      c,rev0
+        ld      hl,u_pomp
+rev0:   call    music
+        ld      hl,TNAMES+WR
+        ld      bc,960
+        ld      e,20h
+        call    fill
+        ld      hl,PATS+20h*8+WR ; letters of 6 columns
+        call    setadr
+        ld      hl,font
+        ld      c,64
+rev1:   ld      b,7
+rev2:   ld      a,(hl)
+        inc     hl
+        rlca
+        rlca
+        rlca
+        out     (VDATA),a
+        djnz    rev2
+        xor     a
+        out     (VDATA),a
+        dec     c
+        jr      nz,rev1
+        ld      hl,PATS+7Fh*8+WR ; the cursor
+        ld      bc,8
+        ld      e,0FCh
+        call    fill
+        ld      hl,TNAMES+40+WR
+        ld      (row0),hl
+        inc     hl
+        ld      (rpos),hl
+        ld      hl,0
+        ld      (retp),hl
+        call    frame
+        ld      hl,rtext
+        call    setregs
+        ld      hl,report
+rev3:   push    hl
+        call    frame
+        call    getkey
+        pop     hl
+        ret     nz
+        call    typech
+        call    nz,typech
+        jr      nz,rev3
+        ld      hl,x_ding
+        call    effect
+        ld      hl,360
+        ld      (count),hl
+rev4:   call    frame
+        ld      hl,(rpos)       ; the cursor blinks
+        call    setadr
+        ld      a,(clock)
+        and     10h
+        ld      a,20h
+        jr      z,rev5
+        ld      a,7Fh
+rev5:   out     (VDATA),a
+        call    getkey
+        ret     nz
+        ld      hl,(count)
+        dec     hl
+        ld      (count),hl
+        ld      a,h
+        or      l
+        jr      nz,rev4
+        ret
+
+; the letter at HL; Z: that was the end
+typech: ld      a,(hl)
+        inc     hl
+        or      a
+        jr      nz,typ1
+        ld      hl,(retp)       ; the end of an insertion
+        ld      a,h
+        or      l
+        ret     z
+        push    hl
+        ld      hl,0
+        ld      (retp),hl
+        pop     hl
+        or      1
+        ret
+typ1:   cp      10
+        jr      nz,typ2
+        push    hl
+        ld      a,20h           ; no cursor here any more
+        call    typ5
+        ld      hl,(row0)
+        ld      bc,40
+        add     hl,bc
+        ld      (row0),hl
+        inc     hl
+        ld      (rpos),hl
+        ld      hl,x_line
+        call    effect
+        pop     hl
+        or      1
+        ret
+typ2:   cp      20h
+        jr      c,typ3
+        push    hl
+        call    typ5
+        ld      hl,(rpos)
+        inc     hl
+        ld      (rpos),hl
+        ld      a,7Fh
+        out     (VDATA),a
+        ld      a,(clock)       ; a key clicks now and then: there are 120 letters a second
+        and     3
+        ld      hl,x_key
+        call    z,softly
+        pop     hl
+        or      1
+        ret
+; a value
+typ3:   ld      (retp),hl
+        cp      6
+        jr      nc,typ4
+        dec     a
+        ld      e,a
+        ld      d,0
+        ld      hl,saved        ; saved, lost, bugs, ideas, best
+        add     hl,de
+        ld      a,(hl)
+        ld      hl,LINE
+        call    num3
+        inc     hl
+        ld      (hl),0
+        ld      hl,LINE
+        or      1
+        ret
+typ4:   jr      nz,typ6         ; 7
+        ld      hl,r_auto
+        ld      a,(washum)
+        or      a
+        jr      z,typ7
+        ld      hl,r_human
+        jr      typ7
+typ6:   ld      hl,r_lost
+        ld      a,(used)
+        cp      FULL
+        jr      c,typ7
+        ld      hl,r_won
+typ7:   or      1
+        ret
+; the letter A at the cursor
+typ5:   push    af
+        ld      hl,(rpos)
+        call    setadr
+        pop     af
+        out     (VDATA),a
+        ret
+
+; ============================================================================ the chorus
+; 8 rows of 4 sprites in the 16 lines between two lines of text
+chorus: call    black
+        ld      hl,u_cancan
+        call    music
+        call    tiles
+        call    satnew
+        call    satshow
+        ld      hl,820
+        ld      (count),hl
+        call    frame
+        ld      hl,rgraph1
+        call    setregs
+        ld      hl,ctexts
+cho1:   push    hl
+        call    frame
+        call    satshow
+        ld      hl,(count)      ; a line of text every 64 frames
+        ld      a,h
+        cp      1
+        jr      c,cho3
+        ld      a,l
+        and     3Fh
+        jr      nz,cho3
+        pop     hl
+        ld      a,(hl)
+        inc     a
+        jr      z,cho2
+        dec     a
+        inc     hl
+        push    hl
+        call    ctext
+        pop     hl
+        call    length
+        ld      c,b
+        ld      b,0
+        add     hl,bc
+        inc     hl
+        push    hl
+        jr      cho3
+cho2:   push    hl
+cho3:   call    dance
+        call    getkey
+        pop     hl
+        ret     nz
+        ld      de,(count)
+        dec     de
+        ld      (count),de
+        ld      a,d
+        or      e
+        jr      nz,cho1
+        ret
+
+; sprite C of row B: x = 4 + 56 * C + a sine of the time and the row
+dance:  call    satnew
+        ld      b,0
+dan1:   ld      a,(clock)       ; every other row the other way round
+        add     a,a
+        bit     0,b
+        jr      z,dan2
+        neg
+dan2:   ld      e,a
+        ld      a,b
+        rlca
+        rlca
+        rlca
+        rlca
+        add     a,e
+        ld      e,a
+        ld      d,high SINE
+        ld      a,(de)
+        add     a,4
+        ld      l,a
+        ld      h,0
+        ld      a,b             ; y = 8 + 24 * row
+        add     a,a
+        add     a,b
+        add     a,a
+        add     a,a
+        add     a,a
+        add     a,8
+        ld      d,a
+        ld      c,0
+dan3:   push    bc
+        ld      a,b
+        add     a,c
+        ld      e,a             ; row + column: the kind
+dan4:   ld      a,e
+        sub     7
+        jr      c,dan5
+        ld      e,a
+        jr      dan4
+dan5:   ld      a,e
+        push    af
+        add     a,a
+        add     a,a
+        add     a,SGATE
+        ld      e,a
+        ld      a,(clock)       ; the colors go through the ranks
+        rrca
+        rrca
+        rrca
+        and     1Fh
+        add     a,b
+        add     a,c
+        and     7
+        push    hl
+        ld      hl,ccolors
+        add     a,l
+        ld      l,a
+        jr      nc,dan6
+        inc     h
+dan6:   ld      c,(hl)
+        pop     hl
+        call    spr
+        pop     af
+        ld      bc,56
+        add     hl,bc
+        pop     bc
+        inc     c
+        ld      a,c
+        cp      4
+        jr      nz,dan3
+        inc     b
+        ld      a,b
+        cp      8
+        jr      nz,dan1
+        jp      satshow
+
+; ============================================================================ multicolor
+multi:  call    black
+        ld      hl,u_dawn
+        call    music
+        ld      hl,NAMES+WR     ; line r, column c: character 32 * (r / 4) + c
+        call    setadr
+        ld      d,0
+mul1:   ld      a,d
+        and     0FCh
+        rlca
+        rlca
+        rlca
+        ld      b,32
+mul2:   out     (VDATA),a
+        inc     a
+        djnz    mul2
+        inc     d
+        ld      a,d
+        cp      24
+        jr      nz,mul1
+; the palette: 32 colors of 8 steps, both halves of a byte
+        ld      hl,PAL
+        ld      de,ramp
+        ld      c,32
+mul3:   ld      a,(de)
+        inc     de
+        ld      b,8
+mul4:   ld      (hl),a
+        inc     hl
+        djnz    mul4
+        dec     c
+        jr      nz,mul3
+; the letters
+        ld      hl,MCAND
+        ld      de,MCAND+1
+        ld      bc,1535
+        ld      (hl),0FFh
+        ldir
+        ld      hl,MCOR
+        ld      de,MCOR+1
+        ld      bc,1535
+        ld      (hl),0
+        ldir
+        ld      hl,mtexts
+mul5:   ld      d,(hl)          ; y, x, letters
+        inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      a,d
+        inc     a
+        jr      z,mul7
+mul6:   ld      a,(hl)
+        inc     hl
+        or      a
+        jr      z,mul5
+        push    hl
+        push    de
+        call    fontadr
+        pop     de
+        call    mletter
+        pop     hl
+        jr      mul6
+mul7:   call    mlist
+        ld      a,32
+        ld      (half),a
+        xor     a
+        ld      (looks),a
+        ld      hl,-64
+        ld      (walk),hl
+        ld      hl,720
+        ld      (count),hl
+        call    satnew
+        call    satshow
+        call    plasma
+        call    mshow
+        call    frame
+        ld      hl,rmulti
+        call    setregs
+mul8:   call    plasma
+        call    frame
+        call    mshow
+        call    satshow
+        call    satnew
+        ld      hl,(walk)       ; the big Z-80 walks to and fro
+        ld      a,(looks)
+        or      a
+        jr      nz,mul9
+        inc     hl
+        ld      a,h
+        or      a
+        jr      nz,mul10
+        ld      a,l
+        cp      200
+        jr      c,mul10
+        ld      a,8
+        jr      mul11
+mul9:   dec     hl
+        ld      a,h
+        or      a
+        jr      z,mul10
+        ld      a,l
+        cp      -20
+        jr      nc,mul10
+        xor     a
+mul11:  ld      (looks),a
+mul10:  ld      (walk),hl
+        ld      d,152
+        ld      a,1
+        call    chip
+        call    getkey
+        ret     nz
+        ld      hl,(count)
+        dec     hl
+        ld      (count),hl
+        ld      a,h
+        or      l
+        jr      nz,mul8
+        ret
+
+; a letter of white blocks with a black shadow: HL = its lines, D = y, E = x, which goes on
+mletter: ld     b,7
+mle1:   push    bc
+        push    de
+        ld      a,(hl)
+        inc     hl
+        add     a,a
+        add     a,a
+        add     a,a
+        ld      c,a
+        ld      b,5
+mle2:   sla     c
+        jr      nc,mle3
+        push    de
+        push    bc
+        push    hl
+        inc     d
+        inc     e
+        xor     a               ; the shadow
+        call    mdot
+        dec     d
+        dec     e
+        ld      a,0Fh
+        call    mdot
+        pop     hl
+        pop     bc
+        pop     de
+mle3:   inc     e
+        djnz    mle2
+        pop     de
+        inc     d
+        pop     bc
+        djnz    mle1
+        ld      a,d
+        sub     7
+        ld      d,a
+        ld      a,e
+        add     a,6
+        ld      e,a
+        ret
+; block D = y, E = x: A = 0Fh white, 0 black where there is no white
+mdot:   ld      c,a
+        ld      a,d             ; its byte: 256 * (y / 8) + 8 * (x / 2) + y mod 8
+        rrca
+        rrca
+        rrca
+        and     7
+        ld      h,a
+        ld      a,e
+        rlca
+        rlca
+        and     0F8h
+        ld      b,a
+        ld      a,d
+        and     7
+        or      b
+        ld      l,a
+        ld      a,0F0h
+        bit     0,e
+        jr      nz,mdo1
+        cpl
+mdo1:   ld      b,a             ; what stays: the other block
+        push    de
+        ld      de,MCAND
+        add     hl,de
+        ld      a,c
+        or      a
+        jr      nz,mdo2
+        ld      a,(hl)          ; a shadow: nothing if there is something
+        or      b
+        inc     a
+        jr      nz,mdo3
+mdo2:   ld      a,(hl)
+        and     b
+        ld      (hl),a
+        ld      de,MCOR-MCAND
+        add     hl,de
+        ld      a,(hl)
+        and     b
+        ld      e,a
+        ld      a,b
+        cpl
+        ld      b,a
+        ld      a,c             ; 0Fh in both halves, or 1 for black
+        or      a
+        jr      z,mdo4
+        ld      a,0FFh
+        jr      mdo5
+mdo4:   ld      a,11h
+mdo5:   and     b
+        or      e
+        ld      (hl),a
+mdo3:   pop     de
+        ret
+; the list: address, AND, OR of every byte that the letters touch; an address of 0 ends it
+mlist:  ld      de,MCAND
+        ld      ix,MCLIST
+        ld      bc,1536
+mli1:   ld      a,(de)
+        inc     a
+        jr      z,mli2
+        dec     a
+        ld      (ix+2),a
+        ld      hl,MCBUF-MCAND
+        add     hl,de
+        ld      (ix),l
+        ld      (ix+1),h
+        ld      hl,MCOR-MCAND
+        add     hl,de
+        ld      a,(hl)
+        ld      (ix+3),a
+        ld      hl,4
+        push    de
+        ex      de,hl
+        add     ix,de
+        pop     de
+mli2:   inc     de
+        dec     bc
+        ld      a,b
+        or      c
+        jr      nz,mli1
+        ld      (ix),a
+        ld      (ix+1),a
+        ret
+
+; 64x48 values: a sine of x, one of y and one of x + y
+plasma: ld      hl,(clock)
+        ld      a,l
+        ld      b,64            ; x: 5 steps a block
+        ld      c,5
+        ld      de,XT
+        call    wave
+        ld      a,(clock)
+        neg
+        add     a,a
+        ld      b,48
+        ld      c,7
+        ld      de,YT
+        call    wave
+        ld      a,(clock)
+        add     a,a
+        add     a,a
+        ld      b,112
+        ld      c,3
+        ld      de,DT
+        call    wave
+        ld      hl,YT           ; the colors as a whole move, too
+        ld      a,(clock)
+        ld      c,a
+        ld      b,48
+pls1:   ld      a,(hl)
+        add     a,c
+        ld      (hl),a
+        inc     hl
+        djnz    pls1
+
+        exx
+        ld      de,MCBUF
+        ld      h,high PAL
+        exx
+        ld      e,low YT        ; y: 6 rows of characters
+pls2:   ld      c,0             ; x, in steps of 2
+pls3:   ld      b,0
+        ld      hl,XT
+        add     hl,bc
+        ld      a,(hl)
+        ld      (xv),a
+        inc     hl
+        ld      a,(hl)
+        ld      (xv+1),a
+        ld      a,e
+        sub     low YT
+        add     a,c
+        ld      l,a
+        ld      h,high DT       ; DT + x + y
+        ld      d,high YT
+        push    de
+        push    bc
+        ld      bc,(xv)
+        exx
+        ld      b,8
+pls4:   exx
+        ld      a,(de)          ; the left block
+        add     a,(hl)
+        add     a,c
+        exx
+        ld      l,a
+        ld      a,(hl)
+        and     0F0h
+        ld      c,a
+        exx
+        inc     l               ; the right one
+        ld      a,(de)
+        add     a,(hl)
+        add     a,b
+        inc     e
+        exx
+        ld      l,a
+        ld      a,(hl)
+        and     0Fh
+        or      c
+        ld      (de),a
+        inc     de
+        djnz    pls4
+        exx
+        pop     bc
+        pop     de
+        inc     c
+        inc     c
+        ld      a,c
+        cp      64
+        jr      nz,pls3
+        ld      a,e
+        add     a,8
+        ld      e,a
+        cp      low YT + 48
+        jr      nz,pls2
+; the letters over it
+        ld      hl,MCLIST
+pls5:   ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        ld      a,d
+        or      e
+        ret     z
+        ld      a,(de)
+        and     (hl)
+        inc     hl
+        or      (hl)
+        inc     hl
+        ld      (de),a
+        jr      pls5
+; B values of the sine from A on in steps of C, times 2, to DE
+wave:   ld      l,a
+        ld      h,high SINE
+wav1:   ld      a,(hl)
+        add     a,a
+        ld      (de),a
+        inc     de
+        ld      a,l
+        add     a,c
+        ld      l,a
+        djnz    wav1
+        ret
+; the picture to the VDP
+mshow:  ld      hl,PATS+WR
+        call    setadr
+        ld      hl,MCBUF
+        ld      bc,VDATA
+        ld      a,6
+msh1:   otir
+        dec     a
+        jr      nz,msh1
+        ret
+
+; ============================================================================ texts, tables
+m_none: db      'There is no TMS9918A.  Set Graphics Device in the OSD (Settings) to Auto.',13,10,'$'
+m_end:  db      'Back to work.  39 percent of the FPGA is still idle.',13,10,'$'
+
+tlines: db      0,71h,'MR.Z80 PRESENTS',0
+        db      7,0F1h,'LETTING ALL THOSE GATES GO TO',0
+        db      8,0F1h,'WASTE WOULD BE TERRIBLE.',0
+        db      14,0E1h,'THE LAMPS SHOW THIS PROGRAM,',0
+        db      15,0E1h,'WONDERING WHAT IT IS FOR.',0
+        db      21,0B1h,'PRESS A KEY TO PLAY. OR DON''T.',0
+        db      22,0B1h,'IT PLAYS BETTER WITHOUT YOU.',0
+        db      0FFh
+logotxt: db     'WASTE NOT',0
+
+news:   db      'THE MRZ80 ALREADY HAD TWO COLOR DISPLAYS.   THEN SOMEBODY NOTICED THAT 40 PERCENT '
+        db      'OF THE FPGA WAS DOING NOTHING.   NOW IT HAS THREE.     ***     '
+        db      'CP/M DID NOT ASK FOR ANY OF THIS.     ***     '
+        db      'CATCH THE GATES.   CATCH THE BUGS, TOO: WE CALL THEM FEATURES.   '
+        db      'STAY AWAY FROM SENSIBLE IDEAS.     ***     '
+        db      'ARROW KEYS, IF YOU THINK YOU CAN DO BETTER THAN A Z-80.   '
+        db      'ESC, IF YOU HAVE REAL WORK TO DO.     ***     '
+        db      'THERE ARE TWO SOUND CHIPS IN HERE.   THIS USES ONE.   TERRIBLE.   '
+        db      'M TURNS IT OFF, IF YOU HAVE NO EAR FOR CULTURE.     ***     '
+        db      'WORDSTAR STILL WORKS.   NOBODY IS WATCHING IT.     ***     ',0
+
+hud1:   db      'SAVED 000 LOST 000 BEST 000 AUTO',0
+h_you:  db      'YOU ',0
+hud2:   db      'LOGIC USED 000%. ROOM FOR MORE.',0,0
+
+m_begin: db     'THESE GATES HAVE NOTHING TO DO.',0
+m_tired: db     'THE Z-80 DID NOT SLEEP WELL.',0
+m_human: db     'A HUMAN. THIS WILL BE GOOD.',0
+m_gone: db      'THE HUMAN LEFT. TYPICAL.',0
+m_won:  db      'FULL! NOW WE NEED A BIGGER CHIP.',0
+m_lost: db      'TEN GATES WASTED. TERRIBLE.',0
+
+caught: dw      c_and1,c_and2, c_or1,c_or2, c_not1,c_not2, c_xor1,c_xor2, c_nan1,c_nan2
+        dw      c_bug1,c_bug2, c_bul1,c_bul2
+passed: dw      p_bug1,p_bug2, p_bul1,p_bul2
+wasted: dw      w_1,w_2, w_3,w_4, w_5,w_6, w_7,w_8
+c_and1: db      'AN AND GATE. AND WHY NOT?',0
+c_and2: db      'AND ANOTHER ONE.',0
+c_or1:  db      'AN OR GATE. OR IS IT?',0
+c_or2:  db      'OR WE COULD HAVE STOPPED.',0
+c_not1: db      'NOT WASTED.',0
+c_not2: db      'AN INVERTER. NOT BAD.',0
+c_xor1: db      'EITHER USEFUL OR FUN. NOT BOTH.',0
+c_xor2: db      'XOR. SOMEBODY WILL NEED IT.',0
+c_nan1: db      'NAND: ALL YOU EVER NEEDED.',0
+c_nan2: db      'A NAND. BUILD A COMPUTER.',0
+c_bug1: db      'A BUG. IT IS A FEATURE NOW.',0
+c_bug2: db      'BUG CAUGHT AND DOCUMENTED.',0
+c_bul1: db      'A SENSIBLE IDEA. PROGRESS LOST.',0
+c_bul2: db      'WHO LET COMMON SENSE IN HERE?',0
+p_bug1: db      'A BUG GOT AWAY. SHIP IT.',0
+p_bug2: db      'THAT BUG WILL BE BACK.',0
+p_bul1: db      'SENSIBLE IDEA AVOIDED. PHEW.',0
+p_bul2: db      'THAT WAS ALMOST REASONABLE.',0
+w_1:    db      'A PERFECTLY GOOD GATE. GONE.',0
+w_2:    db      'THAT GATE HAD PLANS.',0
+w_3:    db      'WASTE. SHAMEFUL.',0
+w_4:    db      'IT WAS ONLY USED ONCE. NEVER.',0
+w_5:    db      'SOMEBODY PAID FOR THAT ONE.',0
+w_6:    db      'IDLE SILICON EVERYWHERE.',0
+w_7:    db      'AN IMSAI WOULD HAVE KEPT IT.',0
+w_8:    db      'THE FLOOR IS NOT A CIRCUIT.',0
+
+report: db      'PERFORMANCE REVIEW',10
+        db      '==================',10,10
+        db      'EMPLOYEE ......... ',6,10
+        db      'GATES SAVED ...... ',1,10
+        db      'GATES WASTED ..... ',2,10
+        db      'BUGS PROMOTED .... ',3,' (FEATURES NOW)',10
+        db      'SENSIBLE IDEAS ... ',4,' (REGRETTED)',10
+        db      'MOST EVER SAVED .. ',5,10,10
+        db      'VERDICT: ',7,10,10,10
+        db      'THIS IS THE TMS9918A''S TEXT MODE:',10
+        db      '40 COLUMNS AND TWO COLORS.',10
+        db      'THE TERMINAL HAS 80 COLUMNS AND 256.',10
+        db      'WE BUILT THIS ONE ANYWAY.',10,10
+        db      'THE NEXT ROUND BEGINS SHORTLY.',10
+        db      'NOBODY HAS TO DO ANYTHING. ',0
+r_auto: db      'Z-80, UNSUPERVISED',0
+r_human: db     'A HUMAN, ALLEGEDLY',0
+r_won:  db      'THE CHIP IS FULL.',10
+        db      '         PLEASE ORDER A BIGGER ONE.',0
+r_lost: db      'TEN GATES, DOWN THE DRAIN.',10
+        db      '         THIS GOES ON YOUR RECORD.',0
+
+ctexts: db      0,'32 SPRITES, ALL AT ONCE.',0
+        db      3,'NEVER MORE THAN 4 ON A LINE.',0
+        db      6,'THAT IS THE CHIP''S OWN RULE.',0
+        db      9,'WE COULD HAVE IMPROVED IT.',0
+        db      12,'BUT THEN IT WOULD BE WRONG.',0
+        db      15,'SO THEY DANCE IN ROWS OF FOUR.',0
+        db      18,'IT TOOK UNDER 1% OF THE FPGA.',0
+        db      21,'39% IS STILL IDLE. TERRIBLE.',0
+        db      0FFh
+
+mtexts: db      3,8,'TOO MUCH',0
+        db      13,8,'IS NEVER',0
+        db      23,14,'ENOUGH',0
+        db      0FFh,0
+
+; one color in both halves
+ramp:   db      44h,44h,44h,55h,55h,77h,77h,77h, 55h,55h,44h,44h,44h,0DDh,0DDh,0DDh
+        db      99h,99h,88h,88h,66h,66h,66h,88h, 88h,99h,99h,0DDh,0DDh,0DDh,44h,44h
+; twice, so that the logo can begin anywhere in it
+rainbow: db     61h,61h,81h,81h,81h,91h,91h,91h, 0B1h,0B1h,0F1h,0F1h,0B1h,0B1h,0A1h,0A1h
+        db      31h,31h,31h,21h,21h,71h,71h,71h, 51h,51h,51h,41h,41h,0D1h,0D1h,0D1h
+        db      61h,61h,81h,81h,81h,91h,91h,91h, 0B1h,0B1h,0F1h,0F1h,0B1h,0B1h,0A1h,0A1h
+        db      31h,31h,31h,21h,21h,71h,71h,71h, 51h,51h,51h,41h,41h,0D1h,0D1h,0D1h
+        db      61h,61h,81h,81h,81h,91h,91h,91h
+wide:   db      00h,0Fh,0F0h,0FFh
+lamp:   db      00h,3Ch,7Eh,7Eh,7Eh,7Eh,3Ch,00h
+lampon: db      81h,81h,91h,0F1h,91h,81h,81h,81h
+lampoff: db     11h,61h,11h,11h,11h,11h,61h,11h
+ground: db      0FFh,0FFh,00h,0EEh,0EEh,00h,0BBh,00h
+pulse:  db      18h,18h,18h,18h,18h,18h,00h,00h, 18h,18h,18h,18h,18h,18h,00h,00h
+
+tiletab: db     CFREE,   0FEh,82h,82h,82h,82h,82h,0FEh,00h
+        db      CFREE+1, 0FEh,82h,82h,0FEh,0FEh,0FEh,0FEh,00h
+        db      CFREE+2, 0FEh,0FEh,0FEh,0FEh,0FEh,0FEh,0FEh,00h
+        db      CFLOOR,  0FFh,0FFh,00h,0EEh,0EEh,00h,0BBh,00h
+        db      CON,     00h,3Ch,7Eh,7Eh,7Eh,7Eh,3Ch,00h
+        db      COFF,    00h,3Ch,42h,42h,42h,42h,3Ch,00h
+        db      CJUNK,   10h,54h,38h,0FEh,7Dh,0BEh,0FFh,0FFh
+        db      CTRACE+2, 18h,3Ch,66h,0C3h,0C3h,66h,3Ch,18h
+        db      0
+; the colors of 8 characters each
+tcolors: db     11h,11h,11h,11h, 0F1h,0F1h,0B1h,0B1h, 0F1h,0F1h,0F1h,0F1h, 31h,11h,0C1h,91h
+        db      41h,0E1h,11h,0C1h, 11h,11h,11h,11h, 11h,11h,11h,11h, 71h,71h,71h,71h
+kcolors: db     7,10,9,13,3,2,11
+ccolors: db     7,10,9,13,3,11,8,5
+kinds:  db      0,1,2,3,4,0,1,2,3,4,0,4,KBUG,KBUG,KBULB,KBULB
+
+; ============================================================================ music, effects
+; A tune: ticks in 256 frames; for channels A, B and C the address of the notes, and volume at
+; the start, frames until it falls by 1, volume where that ends.
+; A note: pitch, ticks.  Pitch 0 is a rest; + MAJOR, MINOR or SEVENTH makes it a chord, whose
+; three notes take turns.  DRUM and HAT only on channel C.
+; The composers have been dead for so long that nobody owns these tunes.
+MAJOR   equ     40h
+MINOR   equ     80h
+SEVENTH equ     0C0h
+DRUM    equ     40h
+HAT     equ     80h
+THATSIT equ     0FEh            ; the end
+AGAIN   equ     0FFh            ; from the start
+C2      equ     1
+CS2     equ     2
+D2      equ     3
+DS2     equ     4
+E2      equ     5
+F2      equ     6
+FS2     equ     7
+G2      equ     8
+GS2     equ     9
+A2      equ     10
+AS2     equ     11
+B2      equ     12
+C3      equ     13
+CS3     equ     14
+D3      equ     15
+DS3     equ     16
+E3      equ     17
+F3      equ     18
+FS3     equ     19
+G3      equ     20
+GS3     equ     21
+A3      equ     22
+AS3     equ     23
+B3      equ     24
+C4      equ     25
+CS4     equ     26
+D4      equ     27
+DS4     equ     28
+E4      equ     29
+F4      equ     30
+FS4     equ     31
+G4      equ     32
+GS4     equ     33
+A4      equ     34
+AS4     equ     35
+B4      equ     36
+C5      equ     37
+CS5     equ     38
+D5      equ     39
+DS5     equ     40
+E5      equ     41
+F5      equ     42
+FS5     equ     43
+G5      equ     44
+GS5     equ     45
+A5      equ     46
+AS5     equ     47
+B5      equ     48
+C6      equ     49
+CS6     equ     50
+D6      equ     51
+DS6     equ     52
+E6      equ     53
+F6      equ     54
+FS6     equ     55
+G6      equ     56
+GS6     equ     57
+A6      equ     58
+AS6     equ     59
+B6      equ     60
+C7      equ     61
+
+; 1789772 / 16 / frequency, from C2
+periods:
+        dw      1710,1614,1524,1438,1357,1281,1209,1141,1077,1017,960,906
+        dw      855,807,762,719,679,641,605,571,539,508,480,453
+        dw      428,404,381,360,339,320,302,285,269,254,240,226
+        dw      214,202,190,180,170,160,151,143,135,127,120,113
+        dw      107,101,95,90,85,80,76,71,67,64,60,57
+        dw      53,50,48
+arps:   db      0,4,7, 0,3,7, 0,4,10
+tremble: db     1,2,2,2, 1,0,0,0        ; - 1
+
+; the title: Daisy Bell (Harry Dacre, 1892), the first song that a computer sang
+u_daisy1: db    28
+        dw      daisy1a
+        db      13,4,0
+        dw      daisy1b
+        db      13,7,9
+        dw      daisy1c
+        db      9,3,0
+u_daisy2: db    28
+        dw      daisy2a
+        db      13,4,0
+        dw      daisy2b
+        db      13,7,9
+        dw      daisy2c
+        db      9,3,0
+daisy1b: db     G5,6, E5,6, C5,6, G4,6, A4,2, B4,2, C5,2, A4,4, C5,2, G4,12
+        db      D5,6, G5,6, E5,6, C5,6, A4,2, B4,2, C5,2, D5,4, E5,2, D5,12, THATSIT
+daisy1a: db     C3,6, G2,6, C3,6, G2,6, F2,6, C3,6, C3,6, G2,6
+        db      G2,6, D3,6, C3,6, A2,6, D3,6, A2,6, G2,6, D3,6, THATSIT
+; one bar behind the bass
+pah     macro   chord
+        db      0,2, chord,2, chord,2
+        endm
+daisy1c: pah    C4+MAJOR
+        pah     C4+MAJOR
+        pah     C4+MAJOR
+        pah     C4+MAJOR
+        pah     F4+MAJOR
+        pah     F4+MAJOR
+        pah     C4+MAJOR
+        pah     C4+MAJOR
+        pah     G4+MAJOR
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        pah     A4+MINOR
+        pah     D4+SEVENTH
+        pah     D4+SEVENTH
+        pah     G4+MAJOR
+        pah     G4+SEVENTH
+        db      THATSIT
+daisy2b: db     E5,2, F5,2, E5,2, D5,2, G5,4, E5,2, D5,4, C5,6, D5,2
+        db      E5,4, C5,2, A4,4, C5,2, A4,4, G4,6, G4,2
+        db      C5,4, E5,2, D5,4, G4,2, C5,4, E5,2, D5,2, E5,2, F5,2
+        db      G5,2, E5,2, C5,2, D5,4, G4,2, C5,12, THATSIT
+daisy2a: db     0,2, G2,6, C3,6, G2,6, C3,6, A2,6, F2,6, C3,6, G2,6
+        db      C3,6, G2,6, C3,6, G2,6, C3,6, G2,6, C3,6, C2,6, THATSIT
+daisy2c: db     0,2
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        pah     A4+MINOR
+        pah     F4+MAJOR
+        pah     C4+MAJOR
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        pah     G4+MAJOR
+        pah     C4+MAJOR
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        pah     G4+SEVENTH
+        pah     C4+MAJOR
+        db      C4+MAJOR,6, THATSIT
+
+; the game: In the Hall of the Mountain King (Edvard Grieg, 1875), which gets faster anyway
+u_king: db      20
+        dw      kinga
+        db      13,4,0
+        dw      kingb
+        db      13,3,6
+        dw      kingc
+        db      10,2,0
+king1   macro   up
+        db      A3+up,1, B3+up,1, C4+up,1, D4+up,1, E4+up,1, C4+up,1, E4+up,2
+        db      DS4+up,1, B3+up,1, DS4+up,2, D4+up,1, AS3+up,1, D4+up,2
+        db      A3+up,1, B3+up,1, C4+up,1, D4+up,1, E4+up,1, C4+up,1, E4+up,1, A4+up,1
+        db      G4+up,1, E4+up,1, C4+up,1, E4+up,1, G4+up,4
+        endm
+king2   macro   up
+        db      E4+up,1, FS4+up,1, GS4+up,1, A4+up,1, B4+up,1, GS4+up,1, B4+up,2
+        db      C5+up,1, GS4+up,1, C5+up,2, B4+up,1, GS4+up,1, B4+up,2
+        db      E4+up,1, FS4+up,1, GS4+up,1, A4+up,1, B4+up,1, GS4+up,1, B4+up,2
+        db      C5+up,1, GS4+up,1, C5+up,2, B4+up,4
+        endm
+kingb:  king1   0
+        king1   12
+        king2   0
+        king2   12
+        king1   0
+        king1   12
+        db      AGAIN
+bass1   macro
+        db      A2,2, E3,2, A2,2, E3,2, B2,2, FS3,2, AS2,2, F3,2
+        db      A2,2, E3,2, A2,2, E3,2, C3,2, G3,2, C3,2, G2,2
+        endm
+bass2   macro
+        db      E3,2, B2,2, E3,2, B2,2, E3,2, C3,2, E3,2, B2,2
+        db      E3,2, B2,2, E3,2, B2,2, E3,2, C3,2, E3,2, GS2,2
+        endm
+kinga:  bass1
+        bass1
+        bass2
+        bass2
+        bass1
+        bass1
+        db      AGAIN
+; four ticks
+chk     macro   chord
+        db      HAT,1, chord,1, DRUM,1, chord,1
+        endm
+chks1   macro
+        chk     A4+MINOR
+        chk     A4+MINOR
+        chk     B4+MAJOR
+        chk     AS4+MAJOR
+        chk     A4+MINOR
+        chk     A4+MINOR
+        chk     C5+MAJOR
+        chk     C5+MAJOR
+        endm
+chks2   macro
+        chk     E4+MAJOR
+        chk     E4+MAJOR
+        chk     A4+MINOR
+        chk     E4+MAJOR
+        chk     E4+MAJOR
+        chk     E4+MAJOR
+        chk     A4+MINOR
+        chk     E4+SEVENTH
+        endm
+kingc:  chks1
+        chks1
+        chks2
+        chks2
+        chks1
+        chks1
+        db      AGAIN
+
+; the round is won
+u_won:  db      44
+        dw      wona
+        db      13,8,6
+        dw      wonb
+        db      14,8,10
+        dw      wonc
+        db      11,8,6
+wonb:   db      G4,1, C5,1, E5,1, G5,3, E5,2, G5,10, 0,2, G5,2, C6,10, THATSIT
+wona:   db      0,3, C3,5, C3,10, 0,2, G2,2, C3,10, THATSIT
+wonc:   db      DRUM,1, DRUM,1, DRUM,1, C4+MAJOR,3, DRUM,2, C4+MAJOR,8, DRUM,1, DRUM,1
+        db      DRUM,2, G4+MAJOR,2, C4+MAJOR,10, THATSIT
+; lost: a sad trombone
+u_lost: db      34
+        dw      losta
+        db      12,8,5
+        dw      lostb
+        db      14,16,11
+        dw      lostc
+        db      10,8,5
+lostb:  db      D5,4, CS5,4, C5,4, B4,14, THATSIT
+losta:  db      G2,4, FS2,4, F2,4, E2,14, THATSIT
+lostc:  db      G4+MAJOR,4, FS4+MAJOR,4, F4+MAJOR,4, E4+MINOR,14, THATSIT
+
+; the review after a round that was won: Pomp and Circumstance (Edward Elgar, 1901)
+u_pomp: db      14
+        dw      pompa
+        db      13,8,4
+        dw      pompb
+        db      13,12,9
+        dw      pompc
+        db      9,8,4
+pompb:  db      C5,4, B4,1, C5,1, D5,2, A4,4, G4,4, F4,4, E4,1, F4,1, D4,2, C4,8, THATSIT
+pompa:  db      C3,2, B2,2, A2,2, G2,2, F2,2, A2,2, C3,2, E3,2
+        db      D3,2, C3,2, B2,2, G2,2, C3,2, G2,2, C3,4, THATSIT
+pompc:  db      C4+MAJOR,8, F4+MAJOR,4, C4+MAJOR,4, D4+MINOR,4, G4+SEVENTH,4, C4+MAJOR,8, THATSIT
+; lost: the Funeral March (Frederic Chopin, 1839)
+u_funeral: db   14
+        dw      funa
+        db      13,10,5
+        dw      funb
+        db      13,10,9
+        dw      func
+        db      9,10,4
+funb:   db      A4,4, A4,3, A4,1, A4,4, C5,3, B4,1, B4,3, A4,1, A4,3, GS4,1, A4,8, THATSIT
+funa:   db      A2,4, E3,4, F2,4, C3,4, A2,4, E3,4, A2,8, THATSIT
+func:   db      A3+MINOR,8, F3+MAJOR,8, A3+MINOR,4, E3+MAJOR,4, A3+MINOR,8, THATSIT
+
+; the chorus: the Can-can (Jacques Offenbach, 1858)
+u_cancan: db    23
+        dw      cana
+        db      13,4,0
+        dw      canb
+        db      13,3,7
+        dw      canc
+        db      10,2,0
+can1    macro
+        db      D5,4, E5,1, G5,1, FS5,1, E5,1, A5,2, A5,2, A5,1, B5,1, FS5,1, G5,1
+        db      E5,2, E5,2, E5,1, G5,1, FS5,1, E5,1
+        endm
+canb:   db      0,8
+        can1
+        db      D5,1, D6,1, CS6,1, B5,1, A5,1, G5,1, FS5,1, E5,1
+        can1
+        db      D5,1, A5,1, E5,1, FS5,1, D5,2, 0,2, AGAIN
+cana:   db      D3,2, A2,2, D3,2, A2,2
+        db      D3,2, A2,2, E3,2, A2,2, D3,2, A2,2, D3,2, A2,2
+        db      E3,2, A2,2, E3,2, A2,2, D3,2, A2,2, E3,2, A2,2
+        db      D3,2, A2,2, E3,2, A2,2, D3,2, A2,2, D3,2, A2,2
+        db      E3,2, A2,2, E3,2, A2,2, D3,2, A2,2, D3,2, D2,2, AGAIN
+; one bar
+kick    macro   chord
+        db      HAT,1, chord,1, DRUM,1, chord,1
+        endm
+kicks   macro
+        kick    D4+MAJOR
+        kick    A4+SEVENTH
+        kick    D4+MAJOR
+        kick    D4+MAJOR
+        kick    A4+SEVENTH
+        kick    A4+SEVENTH
+        kick    D4+MAJOR
+        endm
+canc:   db      DRUM,1, HAT,1, DRUM,1, HAT,1, DRUM,1, HAT,1, DRUM,1, DRUM,1
+        kicks
+        kick    A4+SEVENTH
+        kicks
+        db      D4+MAJOR,2, DRUM,2, AGAIN
+
+; the multicolor scene: Also sprach Zarathustra (Richard Strauss, 1896)
+u_dawn: db      34
+        dw      dawna
+        db      14,12,8
+        dw      dawnb
+        db      14,16,11
+        dw      dawnc
+        db      12,8,7
+dawnb:  db      C4,6, G4,6, C5,8, E5,1, DS5,11
+        db      C4,6, G4,6, C5,8, DS5,1, E5,11
+        db      C4,4, G4,4, C5,6, A5,6, B5,4, C6,8, THATSIT
+dawna:  db      C2,20, C3,4, C3,1, G2,1, C3,1, G2,1, C3,1, G2,1, C3,2
+        db      C2,20, C3,4, C3,1, G2,1, C3,1, G2,1, C3,1, G2,1, C3,2
+        db      C2,14, F2,6, G2,4, C2,8, THATSIT
+dawnc:  db      0,20, C4+MAJOR,1, C4+MINOR,11
+        db      0,20, C4+MINOR,1, C4+MAJOR,11
+        db      0,14, F4+MAJOR,6, G4+MAJOR,4, C4+MAJOR,8, THATSIT
+
+; Effects, on channel C.  A step: frames, volume (+ FALL: 1 less in every frame), what sounds,
+; period of the noise, period of the tone, what is added to that in every frame.  0 ends it.
+TONE    equ     38h
+NOISE   equ     1Ch
+BOTH    equ     18h
+FALL    equ     80h
+step    macro   frames,volume,what,noi,period,slide
+        db      frames,volume,what,noi
+        dw      period
+        db      slide
+        endm
+fxcaught: dw    x_and,x_or,x_not,x_xor,x_nand,x_bug
+x_and:  step    3,13,TONE,0,127,0       ; A5
+        step    8,13+FALL,TONE,0,85,0   ; E6
+        db      0
+x_or:   step    3,13,TONE,0,107,0       ; C6
+        step    8,13+FALL,TONE,0,71,0   ; G6
+        db      0
+x_not:  step    3,13,TONE,0,64,0        ; an inverter: the other way round
+        step    8,13+FALL,TONE,0,127,0
+        db      0
+x_xor:  step    3,13,TONE,0,95,0        ; D6
+        step    2,0,TONE,0,95,0
+        step    8,13+FALL,TONE,0,64,0   ; A6
+        db      0
+x_nand: step    3,13,TONE,0,85,0        ; E6
+        step    8,13+FALL,TONE,0,53,0   ; C7
+        db      0
+x_bug:  step    2,13,TONE,0,127,0
+        step    2,13,TONE,0,107,0
+        step    2,13,TONE,0,127,0
+        step    2,13,TONE,0,107,0
+        step    2,13,TONE,0,85,0
+        step    9,13+FALL,TONE,0,64,0
+        db      0
+x_idea: step    10,13,TONE,0,214,6
+        step    3,0,TONE,0,214,0
+        step    16,13+FALL,TONE,0,320,14
+        db      0
+x_waste: step   3,15,NOISE,4,400,0
+        step    15,14+FALL,BOTH,20,500,60
+        db      0
+x_cell: step    3,11+FALL,TONE,0,214,-40
+        db      0
+x_start: step   4,13,TONE,0,214,0       ; C5 E5 G5 C6
+        step    4,13,TONE,0,170,0
+        step    4,13,TONE,0,143,0
+        step    14,14+FALL,TONE,0,107,0
+        db      0
+x_key:  step    2,10+FALL,NOISE,5,400,0
+        db      0
+x_line: step    6,11+FALL,NOISE,16,400,0
+        db      0
+x_ding: step    15,14+FALL,TONE,0,53,0
+        db      0
+
+; The sprites, 16x16 each: a number of 16 bits for a line
+sprart:
+; chip, left half, legs 1
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0111111111111111b
+        dw      1111111111111111b
+        dw      1000011001110011b
+        dw      1111010110101101b
+        dw      1100111001101101b
+        dw      1011110110101101b
+        dw      1000011001110011b
+        dw      1111111111111111b
+        dw      0111111111111111b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0011000000001100b
+        dw      0011000000001100b
+; chip, left half, legs 2
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0111111111111111b
+        dw      1111111111111111b
+        dw      1000011001110011b
+        dw      1111010110101101b
+        dw      1100111001101101b
+        dw      1011110110101101b
+        dw      1000011001110011b
+        dw      1111111111111111b
+        dw      0111111111111111b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0000000110000000b
+        dw      0000000110000000b
+; chip, right half, looking right, legs 1
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      1111111111111110b
+        dw      1111111111111111b
+        dw      1111001111100111b
+        dw      1111001111100111b
+        dw      1111111111111111b
+        dw      1111111111111111b
+        dw      1110111111110111b
+        dw      1111000000001111b
+        dw      1111111111111110b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0000000110000000b
+        dw      0000000110000000b
+; legs 2
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      1111111111111110b
+        dw      1111111111111111b
+        dw      1111001111100111b
+        dw      1111001111100111b
+        dw      1111111111111111b
+        dw      1111111111111111b
+        dw      1110111111110111b
+        dw      1111000000001111b
+        dw      1111111111111110b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0011000000001100b
+        dw      0011000000001100b
+; chip, right half, looking left, legs 1
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      1111111111111110b
+        dw      1111111111111111b
+        dw      1110011111001111b
+        dw      1110011111001111b
+        dw      1111111111111111b
+        dw      1111111111111111b
+        dw      1110111111110111b
+        dw      1111000000001111b
+        dw      1111111111111110b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0000000110000000b
+        dw      0000000110000000b
+; legs 2
+        dw      0000000000000000b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      1111111111111110b
+        dw      1111111111111111b
+        dw      1110011111001111b
+        dw      1110011111001111b
+        dw      1111111111111111b
+        dw      1111111111111111b
+        dw      1110111111110111b
+        dw      1111000000001111b
+        dw      1111111111111110b
+        dw      0011000110001100b
+        dw      0011000110001100b
+        dw      0011000000001100b
+        dw      0011000000001100b
+; eyes, looking right
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0011110001111000b
+        dw      0011000001100000b
+        dw      0011000001100000b
+        dw      0011110001111000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; eyes, looking left
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0011110001111000b
+        dw      0010010001001000b
+        dw      0010010001001000b
+        dw      0011110001111000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; AND
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0011111111000000b
+        dw      0011111111110000b
+        dw      1111100001111000b
+        dw      1111100000011100b
+        dw      0011100000011100b
+        dw      0011100000001111b
+        dw      0011100000001111b
+        dw      0011100000011100b
+        dw      1111100000011100b
+        dw      1111100001111000b
+        dw      0011111111110000b
+        dw      0011111111000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; OR
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0011111110000000b
+        dw      0001111111100000b
+        dw      1111110001111000b
+        dw      1111111000011100b
+        dw      0000111000001100b
+        dw      0000111000000111b
+        dw      0000111000000111b
+        dw      0000111000001100b
+        dw      1111111000011100b
+        dw      1111110001111000b
+        dw      0001111111100000b
+        dw      0011111110000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; NOT
+        dw      0000000000000000b
+        dw      0011000000000000b
+        dw      0011110000000000b
+        dw      0011111100000000b
+        dw      0011101110000000b
+        dw      0011100111000000b
+        dw      0011100011101100b
+        dw      1111100001110011b
+        dw      1111100001110011b
+        dw      0011100011101100b
+        dw      0011100111000000b
+        dw      0011101110000000b
+        dw      0011111100000000b
+        dw      0011110000000000b
+        dw      0011000000000000b
+        dw      0000000000000000b
+; XOR
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0110111111000000b
+        dw      0011011111110000b
+        dw      1111001100111100b
+        dw      0111101110001100b
+        dw      0001100111000110b
+        dw      0001100111000011b
+        dw      0001100111000011b
+        dw      0001100111000110b
+        dw      0111101110001100b
+        dw      1111001100111100b
+        dw      0011011111110000b
+        dw      0110111111000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; NAND
+        dw      0000000000000000b
+        dw      0000000000000000b
+        dw      0011111110000000b
+        dw      0011111111100000b
+        dw      1111100011110000b
+        dw      1111100000111000b
+        dw      0011100000111010b
+        dw      0011100000011101b
+        dw      0011100000011101b
+        dw      0011100000111010b
+        dw      1111100000111000b
+        dw      1111100011110000b
+        dw      0011111111100000b
+        dw      0011111110000000b
+        dw      0000000000000000b
+        dw      0000000000000000b
+; bug
+        dw      0000000000000000b
+        dw      0001000000001000b
+        dw      0000100000010000b
+        dw      0000011111100000b
+        dw      0000110110110000b
+        dw      0100111111110010b
+        dw      0011111111110100b
+        dw      0001110110111000b
+        dw      0111111111111100b
+        dw      1001110110111010b
+        dw      0001111111111000b
+        dw      0111111111111010b
+        dw      1001110110111001b
+        dw      0000011111100000b
+        dw      0001100000011000b
+        dw      0010000000000100b
+; light bulb
+        dw      0000000100000000b
+        dw      0100000000000100b
+        dw      0001011111010000b
+        dw      0000111111100000b
+        dw      0001111111110000b
+        dw      1001110101110010b
+        dw      0001110101110000b
+        dw      0001111011110000b
+        dw      0000111011100000b
+        dw      0000011011000000b
+        dw      0000011111000000b
+        dw      0000000000000000b
+        dw      0000011111000000b
+        dw      0000000000000000b
+        dw      0000001110000000b
+        dw      0000000000000000b
+; puff
+        dw      0000000000000000b
+        dw      0010000100000100b
+        dw      0001000100001000b
+        dw      0000100000010000b
+        dw      0000000001000000b
+        dw      0000010000000000b
+        dw      0000000000000000b
+        dw      0111000000001110b
+        dw      0000000000000000b
+        dw      0000001000000000b
+        dw      0000000000100000b
+        dw      0000100000010000b
+        dw      0001000100001000b
+        dw      0010000100000100b
+        dw      0000000000000000b
+        dw      0000000000000000b
+NSPR    equ     16
+
+; The letters, characters 20h to 5Fh: 7 lines of 5 bits
+font:
+        db      000h,000h,000h,000h,000h,000h,000h   ; space
+        db      004h,004h,004h,004h,004h,000h,004h   ; !
+        db      00Ah,00Ah,00Ah,000h,000h,000h,000h   ; "
+        db      00Ah,00Ah,01Fh,00Ah,01Fh,00Ah,00Ah   ; #
+        db      004h,00Fh,014h,00Eh,005h,01Eh,004h   ; $
+        db      018h,019h,002h,004h,008h,013h,003h   ; %
+        db      00Ch,012h,014h,008h,015h,012h,00Dh   ; &
+        db      004h,004h,008h,000h,000h,000h,000h   ; '
+        db      002h,004h,008h,008h,008h,004h,002h   ; (
+        db      008h,004h,002h,002h,002h,004h,008h   ; )
+        db      000h,004h,015h,00Eh,015h,004h,000h   ; *
+        db      000h,004h,004h,01Fh,004h,004h,000h   ; +
+        db      000h,000h,000h,000h,00Ch,004h,008h   ; ,
+        db      000h,000h,000h,01Fh,000h,000h,000h   ; -
+        db      000h,000h,000h,000h,000h,00Ch,00Ch   ; .
+        db      000h,001h,002h,004h,008h,010h,000h   ; /
+        db      00Eh,011h,011h,011h,011h,011h,00Eh   ; 0
+        db      004h,00Ch,004h,004h,004h,004h,00Eh   ; 1
+        db      00Eh,011h,001h,002h,004h,008h,01Fh   ; 2
+        db      01Fh,002h,004h,002h,001h,011h,00Eh   ; 3
+        db      002h,006h,00Ah,012h,01Fh,002h,002h   ; 4
+        db      01Fh,010h,01Eh,001h,001h,011h,00Eh   ; 5
+        db      006h,008h,010h,01Eh,011h,011h,00Eh   ; 6
+        db      01Fh,001h,002h,004h,008h,008h,008h   ; 7
+        db      00Eh,011h,011h,00Eh,011h,011h,00Eh   ; 8
+        db      00Eh,011h,011h,00Fh,001h,002h,00Ch   ; 9
+        db      000h,00Ch,00Ch,000h,00Ch,00Ch,000h   ; :
+        db      000h,00Ch,00Ch,000h,00Ch,004h,008h   ; ;
+        db      002h,004h,008h,010h,008h,004h,002h   ; <
+        db      000h,000h,01Fh,000h,01Fh,000h,000h   ; =
+        db      008h,004h,002h,001h,002h,004h,008h   ; >
+        db      00Eh,011h,001h,002h,004h,000h,004h   ; ?
+        db      00Eh,011h,001h,00Dh,015h,015h,00Eh   ; @
+        db      00Eh,011h,011h,011h,01Fh,011h,011h   ; A
+        db      01Eh,011h,011h,01Eh,011h,011h,01Eh   ; B
+        db      00Eh,011h,010h,010h,010h,011h,00Eh   ; C
+        db      01Ch,012h,011h,011h,011h,012h,01Ch   ; D
+        db      01Fh,010h,010h,01Eh,010h,010h,01Fh   ; E
+        db      01Fh,010h,010h,01Eh,010h,010h,010h   ; F
+        db      00Eh,011h,010h,017h,011h,011h,00Fh   ; G
+        db      011h,011h,011h,01Fh,011h,011h,011h   ; H
+        db      00Eh,004h,004h,004h,004h,004h,00Eh   ; I
+        db      007h,002h,002h,002h,002h,012h,00Ch   ; J
+        db      011h,012h,014h,018h,014h,012h,011h   ; K
+        db      010h,010h,010h,010h,010h,010h,01Fh   ; L
+        db      011h,01Bh,015h,015h,011h,011h,011h   ; M
+        db      011h,011h,019h,015h,013h,011h,011h   ; N
+        db      00Eh,011h,011h,011h,011h,011h,00Eh   ; O
+        db      01Eh,011h,011h,01Eh,010h,010h,010h   ; P
+        db      00Eh,011h,011h,011h,015h,012h,00Dh   ; Q
+        db      01Eh,011h,011h,01Eh,014h,012h,011h   ; R
+        db      00Fh,010h,010h,00Eh,001h,001h,01Eh   ; S
+        db      01Fh,004h,004h,004h,004h,004h,004h   ; T
+        db      011h,011h,011h,011h,011h,011h,00Eh   ; U
+        db      011h,011h,011h,011h,011h,00Ah,004h   ; V
+        db      011h,011h,011h,015h,015h,015h,00Ah   ; W
+        db      011h,011h,00Ah,004h,00Ah,011h,011h   ; X
+        db      011h,011h,011h,00Ah,004h,004h,004h   ; Y
+        db      01Fh,001h,002h,004h,008h,010h,01Fh   ; Z
+        db      00Eh,008h,008h,008h,008h,008h,00Eh   ; [
+        db      000h,010h,008h,004h,002h,001h,000h   ; \
+        db      00Eh,002h,002h,002h,002h,002h,00Eh   ; ]
+        db      004h,00Ah,011h,000h,000h,000h,000h   ; ^
+        db      000h,000h,000h,000h,000h,000h,01Fh   ; _
+
+; 32 + 31.5 * sine, 256 steps
+sines:
+        db      32,32,33,34,35,35,36,37,38,38,39,40,41,41,42,43
+        db      44,44,45,46,46,47,48,48,49,50,50,51,51,52,53,53
+        db      54,54,55,55,56,56,57,57,58,58,59,59,59,60,60,60
+        db      61,61,61,61,62,62,62,62,62,63,63,63,63,63,63,63
+        db      63,63,63,63,63,63,63,63,62,62,62,62,62,61,61,61
+        db      61,60,60,60,59,59,59,58,58,57,57,56,56,55,55,54
+        db      54,53,53,52,51,51,50,50,49,48,48,47,46,46,45,44
+        db      44,43,42,41,41,40,39,38,38,37,36,35,35,34,33,32
+        db      32,31,30,29,28,28,27,26,25,25,24,23,22,22,21,20
+        db      19,19,18,17,17,16,15,15,14,13,13,12,12,11,10,10
+        db      9,9,8,8,7,7,6,6,5,5,4,4,4,3,3,3
+        db      2,2,2,2,1,1,1,1,1,0,0,0,0,0,0,0
+        db      0,0,0,0,0,0,0,0,1,1,1,1,1,2,2,2
+        db      2,3,3,3,4,4,4,5,5,6,6,7,7,8,8,9
+        db      9,10,10,11,12,12,13,13,14,15,15,16,17,17,18,19
+        db      19,20,21,22,22,23,24,25,25,26,27,28,28,29,30,31
+theend:
+        end     start
