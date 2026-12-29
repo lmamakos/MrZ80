@@ -45,6 +45,10 @@ picture goes at once, its registers are cleared and its interrupt ends. The Dazz
 answer. **Off** is there to get the terminal back from any picture; since the registers are
 cleared, the terminal stays when the setting goes back to Auto.
 
+The menu goes through the settings in order and each acts at once, so the way from Auto to
+TMS9918A leads through Bitmap and resets a VDP that is in use. That is accepted: with Auto there is
+no need to go there.
+
 ## 3. Hardware: `Components/VDP18/tms9918.vhd`
 
 Everything is in `clk_sys`, 50 MHz.
@@ -126,4 +130,6 @@ difference is from one placement to the next.
   other clock.
 - `make -C sim vt220`: the title `TMS9918A`.
 - `testing/test_tmsdemo.py`: the demo, in a Z-80 emulator.
-- **On the board:** not yet.
+- **On the board** (2026-12-29): the demo's picture with its checkerboard of single pixels, the sprites in front
+  of it, and **Off**, which brings the terminal back; it stays when the setting is changed again. Not
+  yet: the bitmap page (`MZSHOW`) with this core.

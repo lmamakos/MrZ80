@@ -1611,8 +1611,13 @@ built from tiles, with 32 sprites. It is for CP/M programs written for a TMS9918
 machines do not run: they need the rest of the machine as well.
 
 There is nothing to set up: the picture appears when a program turns the display on. To try
-it, load `diags/tmsdemo.bin` with **Boot Rom Image**: bars in all the colors, with eight balls
-moving over them. Any key ends it.
+it, load `diags/tmsdemo.bin` with **Boot Rom Image**: 16 bars, one for each color, with eight balls
+moving in front of them. The two bars on the left are black, and the bottom third of the bars is
+a fine checkerboard of single pixels. Any key ends it.
+
+Changing **OSD → Settings → Graphics Device** to **Bitmap** or **Off**, even only on the way to
+another setting, resets the TMS9918A. Its picture does not come back until a program turns the
+display on again: restart the program.
 
 Ports, memory and the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
 
