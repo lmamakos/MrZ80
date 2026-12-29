@@ -682,7 +682,8 @@ programs written for (or tuned to) this machine. The highlights:
 
 - **`MZINFO`** shows you what the hardware is doing, and lets you play with the
   front panel and the sound chips from the CP/M prompt;
-- **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** shows what the graphics can do;
+- **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
+  can do;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
@@ -710,9 +711,7 @@ If you booted the slice itself, you are in Z-System, which has no `USER` command
 type `A5:` instead.
 
 The slice's `README.TXT` has the same information as this section, handy when the
-manual is on another screen. `MZINFO.COM`, `RTTTL.COM` and `MZSHOW.COM` are also in the
-distribution's `cpm/` directory and `GFXDEMO.COM` in `diags/`, if you would like to copy
-them to a disk of your own. The tunes are on the disk images only.
+manual is on another screen.
 
 #### `MZINFO`: what is this machine doing?
 
@@ -855,6 +854,16 @@ a file from a JPEG on Linux.
 `GFXDEMO` shows all 256 colors, a frame and a grid in both picture sizes, and two
 scrolling pictures. Any key goes on to the next picture, Esc ends it (§14.1).
 
+#### `TMSDEMO`: the TMS9918A
+
+`TMSDEMO` shows the colors and sprites of the TMS9918A video chip: bars with a checkerboard at the
+bottom, and eight balls moving in front of them. Any key ends it (§14.3).
+
+#### `BNKTEST`: memory banks
+
+`BNKTEST` tests how RomWBW copies, reads and writes memory in other banks, and measures the time. It
+overwrites the first two of RomWBW's application banks.
+
 #### VibeTune and `TUNE.COM`: chip music
 
 - **VibeTune** (`VTUNE.COM`) plays PT2 and PT3 music files, and the disk has a
@@ -883,7 +892,7 @@ ways from the same dictionary:
   > the kernel says so and stops.
 - **Under CP/M** — `CAMELF`, a CP/M 2.2 or CP/M 3 program that uses the custom
   instructions too. It is on the MrZ80 utilities disk with `FORTH.BLK`, the block library
-  (§9.2), and in the distribution's `cpm/`. Its blocks are a file: `CAMELF B:WORK.BLK` uses
+  (§9.2). Its blocks are a file: `CAMELF B:WORK.BLK` uses
   `WORK.BLK` on drive B, and with no name it opens `FORTH.BLK` on the current drive.
   [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md#common-jobs-camelforth-under-cpm) shows
   how to make that file. `bye` returns to CP/M.
@@ -1088,8 +1097,7 @@ the old MultiComp boot ROM:
 
 The distribution carries these programs for exploring and testing the
 machine. The `.BIN` boot images in `diags/` are selected with **Boot Rom
-Image**; the `.COM` programs in `cpm/` (and those in `diags/`) are copied
-onto a CP/M disk image (§8.1) and run from CP/M.
+Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 
 | File | What it does |
 |------|--------------|
@@ -1097,21 +1105,17 @@ onto a CP/M disk image (§8.1) and run from CP/M.
 | `camel80.bin` | standalone CamelFORTH kernel, stock Z-80 (§9.3) |
 | `camelf.bin` | standalone CamelFORTH kernel with the custom CPU instructions (§9.3) |
 | `forth.ram` | the Forth block library — load with **8MB Disk Image** (§9.3) |
-| `cpm/camelf.com` | CamelFORTH for CP/M (§9.3); already on `hd_mrz80.img` and `hd1k_all.img`, with `FORTH.BLK` |
-| `cpm/mzinfo.com` | `MZINFO`: hardware information, front-panel and sound control (§9.2); already on `hd_mrz80.img` and `hd1k_all.img` |
-| `cpm/rtttl.com` | `RTTTL`: the ringtone player (§9.2); already on the same two images, along with 38 sample tunes |
-| `cpm/mzshow.com`, `cpm/*.png` | `MZSHOW`: shows a PNG picture (§9.2), and four pictures for it; already on the same two images |
 | `diags/psgtest.bin` | probes both PSGs, prints the mixer settings and OSD mode, plays the *Close Encounters* motif on each chip (under ABC panning: left, then right) |
 | `diags/timertest.bin` | benchmark-timer snapshot channels and the interval timer, including interrupt modes 0 and 1 |
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14.2) |
-| `diags/gfxdemo.bin`, `diags/gfxdemo.com` | bitmap graphics demo (§14.1), as a boot image and as a CP/M program: all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it. The CP/M program is already on `hd_mrz80.img` and `hd1k_all.img` |
+| `diags/gfxdemo.bin` | bitmap graphics demo (§14.1): all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it. `GFXDEMO` on the utilities disk is the same |
+| `diags/tmsdemo.bin` | TMS9918A demo (§14.3): all its colors, single pixels and sprites. Any key ends it. `TMSDEMO` on the utilities disk is the same |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
 | `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |
-| `diags/bnktest.com` | RomWBW HBIOS inter-bank copy/peek/poke test with timings (runs on any RomWBW image) |
 
 ## 10. Sound
 
@@ -1616,7 +1620,7 @@ there can use it here without a change, and so can your own.
 - **Games for the MSX and the others** do not run: they need the rest of the machine as well.
 
 There is nothing to set up: the picture appears when a program turns the display on. To try
-it, load `diags/tmsdemo.bin` with **Boot Rom Image**: 16 bars, one for each color, with eight balls
+it, run `TMSDEMO` from the utilities disk (§9.2), or load `diags/tmsdemo.bin` with **Boot Rom Image**: 16 bars, one for each color, with eight balls
 moving in front of them. The two bars on the left are black, and the bottom third of the bars is
 a fine checkerboard of single pixels. Any key ends it.
 

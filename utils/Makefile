@@ -30,18 +30,18 @@ clean:
 # so it is re-concatenated whenever the slice is newer.
 ROMWBW ?= $(HOME)/RomWBW
 
-# The graphics demo is on the disk too; its source is with the test programs
-GFXDEMO = ../testing/gfxdemo.com
+# The CP/M programs among the demos and tests are on the disk, too
+TESTPROGS = gfxdemo.com tmsdemo.com bnktest.com
 
-$(GFXDEMO): ../testing/gfxdemo.azm
-	$(MAKE) -C ../testing gfxdemo.com
+testing:
+	$(MAKE) -C ../testing $(TESTPROGS)
 
 # CamelFORTH for CP/M, with the core's custom instructions, and its block library
 forth:
 	$(MAKE) -C ../forth camelf.com blocks
 
-install: $(PROGS) $(GFXDEMO) forth
-	cp $(PROGS) $(GFXDEMO) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
+install: $(PROGS) testing forth
+	cp $(PROGS) $(addprefix ../testing/,$(TESTPROGS)) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
 	cp splash/cpm/*.png $(ROMWBW)/Source/Images/d_mrz80/u5/
 
 slice: install
@@ -49,4 +49,4 @@ slice: install
 	$(MAKE) -C $(ROMWBW)/Source/Images hd1k_mrz80.img hd1k_all.img hd1k_combo.img
 	cd $(ROMWBW)/Source/Images && cp hd1k_prefix.dat hd1k_mrz80.img hd1k_all.img hd1k_combo.img ../../Binary/
 
-.PHONY: all clean install slice forth
+.PHONY: all clean install slice forth testing

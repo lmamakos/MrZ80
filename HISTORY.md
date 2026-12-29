@@ -5871,6 +5871,8 @@ the OSD's Off and the bitmap page (`MZSHOW`) are confirmed on the board (owner, 
 - **`InternalRam64K`** can be written through its second port.
 - **`MZINFO` 1.2:** `DZOFF` turns the TMS9918A's display off, too.
 - **`testing/tmsdemo.azm`**, as a CP/M program and a boot image.
+- **CP/M programs are only on the utilities disk now** (`TMSDEMO` and `BNKTEST` are new there), not in `games/MrZ80`, where CP/M cannot reach
+  them. `make dist` stops if one gets there again.
 
 FPGA: 25,411 ALMs and 513 of 553 memory blocks; before, 24,933 and 512. Timing is met: worst HDMI setup slack 0.250 ns, smallest
 slack of any kind 0.073 ns.

@@ -1,7 +1,9 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  gfxdemo.com  tmsdemo.bin  tmsdemo.com  termlink.bin  bnktest.com
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  termlink.bin
+# CP/M programs: for user area 5 of the utilities disk (../utils/Makefile), not for the MiSTer's folders
+CPMPROGS=	gfxdemo.com  tmsdemo.com  bnktest.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
 
-all:	${PROGS}
+all:	${PROGS} ${CPMPROGS}
 
 install:
 	scp  ${PROGS}  ${MISTER}

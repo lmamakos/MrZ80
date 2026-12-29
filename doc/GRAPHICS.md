@@ -6,8 +6,8 @@ first:
 
 - `MZSHOW` shows a PNG picture ([user guide](../USER.md), §9.2). Section 8 is about making
   pictures for it from your own photos.
-- `GFXDEMO` shows test pictures and scrolling (section 7). It comes as a CP/M program,
-  `diags/gfxdemo.com`, and as a boot image, `diags/gfxdemo.bin`.
+- `GFXDEMO` shows test pictures and scrolling (section 7). It is on the MrZ80
+  utilities disk for CP/M, and comes as a boot image, `diags/gfxdemo.bin`.
 - `GLIFE!` in CamelFORTH is the Game of Life in color ([user guide](../USER.md), §14.1).
 
 The [Dazzler](DAZZLER.md) is a bitmap display as well, with far fewer and larger squares. In this

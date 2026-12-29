@@ -124,7 +124,7 @@ dist: software
 	@[ "$$(cat $(RBF_STAMP) 2>/dev/null)" = "$$($(rbf_hash))" ] || \
 	  echo "warning: $(MRBF) is not built from the current FPGA inputs (or has no record of them); dist/ gets it anyway. Run make rbf to rebuild." >&2
 	rm -rf $(DIST)
-	mkdir -p $(DIST)/_Computer $(GAMES)/diags $(GAMES)/cpm $(GAMES)/ssp
+	mkdir -p $(DIST)/_Computer $(GAMES)/diags $(GAMES)/ssp
 	cp -p MrZ80.mgl MrZ80-CamelFORTH.mgl $(DIST)/
 	cp -p $(MRBF) $(DIST)/_Computer/MrZ80_$$(date -r $(MRBF) +%Y%m%d).rbf
 	cp -p testing/CPMBOOT.BIN forth/camel80.bin forth/camelf.bin \
@@ -135,8 +135,6 @@ dist: software
 	python3 tools/forthdisk.py create $(GAMES)/forth.img --slices 1 >/dev/null
 	cp -p tools/forthdisk.py tools/mkforthlib.py $(GAMES)/
 	cp -p $(DIAGS) $(GAMES)/diags/
-	cp -p forth/camelf.com utils/mzinfo.com utils/rtttl.com utils/mzshow.com \
-	      utils/splash/cpm/*.png $(GAMES)/cpm/
 	cp -p bench/life/ssp/lifebench.fs ssp/fw/build/profile.fs $(GAMES)/ssp/
 	@for f in MRZ80_std.rom MRZ80_debug.rom hd1k_combo.img hd1k_all.img; do \
 	  src=$(ROMWBW)/Binary/$$f; \
@@ -149,11 +147,15 @@ dist: software
 	  cat $$b/hd1k_prefix.dat $$b/hd1k_mrz80.img > $(GAMES)/hd_mrz80.img; \
 	  touch -r $$b/hd1k_mrz80.img $(GAMES)/hd_mrz80.img; \
 	else echo "warning: $$b/hd1k_mrz80.img not found; hd_mrz80.img is not in $(DIST)/" >&2; fi
-	@for c in utils/mzinfo.com utils/rtttl.com utils/mzshow.com testing/gfxdemo.com \
+	@for c in utils/mzinfo.com utils/rtttl.com utils/mzshow.com \
+	         testing/gfxdemo.com testing/tmsdemo.com testing/bnktest.com \
 	         forth/camelf.com forth/blocks/forth.blk; do \
 	  if [ -f $(ROMWBW)/Binary/hd1k_mrz80.img ] && [ $$c -nt $(ROMWBW)/Binary/hd1k_mrz80.img ]; then \
 	    echo "warning: $$c is newer than the RomWBW disk images; run make romwbw" >&2; fi; \
 	done
+	@# CP/M programs are of no use in the MiSTer's folders: they belong on the utilities disk
+	@! find $(DIST) -iname '*.com' | grep . || \
+	  { echo "CP/M programs go in user area 5 of the utilities disk (utils/Makefile), not in $(DIST)/." >&2; exit 1; }
 	@echo; echo "$(DIST)/ is ready:"; cd $(DIST) && find . -type f | sort | sed 's|^\./|  |'
 
 check-rsync:

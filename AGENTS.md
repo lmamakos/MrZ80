@@ -76,6 +76,18 @@ is stale, so run `make rbf` first after a core change. When a new artifact is me
 `dist` recipe and to the layout in `doc/BUILDING.md`, which lists every target
 and prerequisite.
 
+**CP/M programs never go in `dist/games/MrZ80` (owner's rule):** they cannot be used from
+there. A new `.COM`, demos and tests included, goes in user area 5 of the MrZ80 utilities
+disk, with `MZINFO.COM` and `GFXDEMO.COM`, in the change that adds it:
+
+1. `utils/Makefile`: `install` copies it to `~/RomWBW/Binary/Apps/`.
+2. In the RomWBW tree: a line in `Source/Images/hd_mrz80.txt`, and a section in
+   `Source/Images/d_mrz80/u5/ReadMe.txt` (both have CRLF line ends).
+3. The warning in the `dist` recipe, and `USER.md` §9.2.
+4. `make romwbw`, then look for it in `hd1k_mrz80.img`.
+
+`make dist` stops if it finds a `.com` file. Boot images (`.bin`) go in `diags/`.
+
 ### Using the build wrapper scripts (recommended)
 
 Two wrapper scripts in `tools/` simplify remote Quartus invocation via SSH+Docker on `tycho`:

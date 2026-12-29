@@ -25,7 +25,7 @@ From the top of the tree:
 | `make forth` | `forth/camel80.bin`, `forth/camelf.bin`, `forth/camelf.com`, `forth/camel80cpm.com` (the same without the custom instructions), `forth/camel80wbw.bin`, `forth/blocks/forth.blk`, `forth/romwbw/FORTH.LIB` |
 | `make -C forth portable` | CamelFORTH for other machines, without the words for the MrZ80's hardware and without its custom instructions: `forth/camelgen.com` for CP/M; `forth/camelgenwbw.bin` and `forth/romwbw/FORTHGEN.LIB` for a RomWBW ROM ([`forth/README.md`](../forth/README.md), "Other machines"). Not part of `make` |
 | `make testing` | the test and diagnostic programs in `testing/` |
-| `make utils` | `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
+| `make utils` | the CP/M programs `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
@@ -77,16 +77,16 @@ dist/
     ├── mrz80-ssp.mrz         SSP monitor ROM
     ├── profile.fpp           front-panel profiles
     ├── example_profiles.fpp
-    ├── cpm/                  CP/M programs, to copy onto a disk image:
-    │                         camelf.com, mzinfo.com, rtttl.com,
-    │                         mzshow.com and its sample pictures (*.png)
     ├── ssp/                  Forth source for the SSP monitor: lifebench.fs,
     │                         profile.fs
-    └── diags/                test and diagnostic programs (testing/)
+    └── diags/                test and diagnostic boot images (testing/*.bin)
 ```
 
+There are no CP/M programs in it: CP/M cannot read the MiSTer's folders. They are in user area 5 of
+the utilities slice, where `make romwbw` puts them. `make dist` stops if it finds a `.com` file.
+
 `hd_mrz80.img` is RomWBW's `hd1k_prefix.dat` followed by `hd1k_mrz80.img`, so
-it can be mounted on its own. `make dist` warns when `utils/*.com` are newer
+it can be mounted on its own. `make dist` warns when one of the CP/M programs is newer
 than the RomWBW disk images; `make romwbw` refreshes them.
 
 ## Copying to the MiSTer

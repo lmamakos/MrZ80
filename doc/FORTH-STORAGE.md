@@ -929,11 +929,12 @@ Here Forth is an ordinary CP/M program and its blocks are in an ordinary CP/M fi
 ### Set it up
 
 You need two files on a CP/M disk: the program, and a block file that begins with the
-block library. You make the block file on your PC and copy both into the disk image.
+block library. The program is on the MrZ80 utilities disk, `hd_mrz80.img`, in user area 5. You make
+the block file on your PC and copy it into that image.
 `cpmcp` does the copying; it is part of `cpmtools`, and it needs the `diskdefs` file from
 RomWBW in the current folder ([`USER.md`](../USER.md) §8.1).
 
-**1. On your PC**, in a folder with `forth.ram`, `mkforthlib.py`, `camelf.com` and
+**1. On your PC**, in a folder with `forth.ram`, `mkforthlib.py`, `hd_mrz80.img` and
 your source file, make the block file:
 
 ```sh
@@ -961,16 +962,15 @@ yourself. Forth can't do that later. This makes it 1 MB, which is blocks 0 to 10
 truncate -s 1M work.blk
 ```
 
-**3. On your PC**, copy the program and the block file into the disk image:
+**3. On your PC**, copy the block file into the disk image, beside the program:
 
 ```sh
-cpmcp -f wbw_hd1k_0 hd_mrz80.img camelf.com 0:camelf.com
-cpmcp -f wbw_hd1k_0 hd_mrz80.img work.blk 0:work.blk
+cpmcp -f wbw_hd1k_0 hd_mrz80.img work.blk 5:work.blk
 ```
 
 `-f wbw_hd1k_0` says what kind of disk it is: slice 0 of a RomWBW disk. `hd_mrz80.img` is
-the image, and `0:` is CP/M's user area 0, the one you are in when CP/M starts. Use an
-image of your own if you prefer; it must have a megabyte free.
+the image, and `5:` is CP/M's user area 5, where `CAMELF.COM` is. The image must have a megabyte
+free.
 
 **4. On your PC**, copy the image to the MiSTer, while it isn't in use there:
 
@@ -984,10 +984,11 @@ scp hd_mrz80.img root@mister:/media/fat/games/MrZ80/
 disk a drive letter if it has none ([`USER.md`](../USER.md) §9.2 shows how, with
 `ASSIGN`).
 
-**At the CP/M prompt**, go to that drive and start Forth with the name of the block file.
-Without a name it opens `FORTH.BLK`:
+**At the CP/M prompt**, go to that drive and to user area 5, and start Forth with the name of the
+block file. Without a name it opens `FORTH.BLK`:
 
 ```
+D>USER 5
 D>CAMELF WORK.BLK
 ```
 
@@ -1016,7 +1017,7 @@ bye                \ back to CP/M
   on your PC, as above. To get such a file from the CP/M disk to your PC:
 
   ```sh
-  cpmcp -f wbw_hd1k_0 hd_mrz80.img 0:myprog.fth myprog.fth
+  cpmcp -f wbw_hd1k_0 hd_mrz80.img 5:myprog.fth myprog.fth
   ```
 
   It can go into the block file, or onto any other Forth disk, just as it is.
