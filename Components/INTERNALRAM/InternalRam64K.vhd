@@ -2,8 +2,8 @@
 --
 -- Port A: the Z-80 and the OSD's block-RAM download, read and write.  A read of the
 -- address being written returns the new data.
--- Port B: a second, read-only port, for a display.  When port A writes the address
--- that port B reads in the same clock, q_b is undefined for that clock.
+-- Port B: a second port, for the displays.  When one port writes the address that the
+-- other one reads in the same clock, what is read is undefined for that clock.
 --
 -- Both ports register the address and not the output: q and q_b follow the clock edge
 -- that takes the address.
@@ -27,6 +27,8 @@ ENTITY InternalRam64K IS
 		wren		: IN STD_LOGIC ;
 		q		: OUT STD_LOGIC_VECTOR (7 DOWNTO 0);
 		address_b	: IN STD_LOGIC_VECTOR (15 DOWNTO 0);
+		data_b		: IN STD_LOGIC_VECTOR (7 DOWNTO 0) := (OTHERS => '0');
+		wren_b		: IN STD_LOGIC := '0';
 		q_b		: OUT STD_LOGIC_VECTOR (7 DOWNTO 0)
 	);
 END InternalRam64K;
@@ -72,9 +74,9 @@ BEGIN
 		address_b => address_b,
 		clock0 => clock,
 		data_a => data,
-		data_b => (OTHERS => '0'),
+		data_b => data_b,
 		wren_a => wren,
-		wren_b => '0',
+		wren_b => wren_b,
 		q_a => q,
 		q_b => q_b
 	);

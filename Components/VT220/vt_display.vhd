@@ -59,6 +59,7 @@ entity vt_display is
         -- bitmap graphics
         bm_show  : in  std_logic;
         bm_full  : in  std_logic;
+        bm_tms   : in  std_logic := '0';                -- it is the TMS9918A's picture: the title
         bm_r     : in  std_logic_vector(7 downto 0);
         bm_g     : in  std_logic_vector(7 downto 0);
         bm_b     : in  std_logic_vector(7 downto 0);
@@ -151,7 +152,7 @@ begin
     back <= (others => '0') when page = 1 or page = 3 else unsigned(disp(29 downto 24));
     titles : entity work.vt_title
         port map (clk => clk, z80 => z80_title, ssp => ssp_title,
-                  page => page, back => back, col => t_col, glyph => t_glyph);
+                  page => page, tms => bm_tms, back => back, col => t_col, glyph => t_glyph);
 
     lamps : entity work.vt_lamps
         port map (clk => clk, hpos => h, vpos => v, sel => ind_sel, level => ind_level,

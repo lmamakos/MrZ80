@@ -253,7 +253,10 @@ entity MicrocomputerZ80CPM is
 		dz_r			: out std_logic_vector(7 downto 0);
 		dz_g			: out std_logic_vector(7 downto 0);
 		dz_b			: out std_logic_vector(7 downto 0);
-		-- The bitmap graphics page (doc/GRAPHICS_DESIGN.md), in the same way.
+		-- The graphics device that has the block RAM's second port, and answers at its
+		-- I/O ports: 0 the bitmap graphics page, 1 the TMS9918A (doc/TMS9918_DESIGN.md).
+		gfx_tms			: in std_logic := '0';
+		-- The picture of that device (doc/GRAPHICS_DESIGN.md), in the same way.
 		-- bm_full: it covers the whole picture, the title line's place too.
 		bm_show			: out std_logic;
 		bm_full			: out std_logic;
@@ -353,6 +356,19 @@ architecture struct of MicrocomputerZ80CPM is
 	signal bm_q						: std_logic_vector(7 downto 0);
 	signal n_bitmapCS				: std_logic :='1';   -- bitmap graphics page at 0xDC..0xDF
 	signal bitmapDataOut			: std_logic_vector(7 downto 0);
+	-- the same port, as each of the two graphics devices uses it
+	signal bmp_addr					: std_logic_vector(15 downto 0);
+	signal tms_addr					: std_logic_vector(13 downto 0);
+	signal tms_data					: std_logic_vector(7 downto 0);
+	signal tms_we					: std_logic;
+	signal bmp_n_reset				: std_logic;
+	signal bmp_show, tms_show		: std_logic;
+	signal bmp_full					: std_logic;
+	signal bmp_r, bmp_g, bmp_b		: std_logic_vector(7 downto 0);
+	signal tms_r, tms_g, tms_b		: std_logic_vector(7 downto 0);
+	signal n_tmsCS					: std_logic :='1';   -- TMS9918A at 0x98/0x99
+	signal tmsDataOut				: std_logic_vector(7 downto 0);
+	signal n_int_tms				: std_logic;
 	signal interface1DataOut		: std_logic_vector(7 downto 0);
 	signal interface2DataOut		: std_logic_vector(7 downto 0);
 	signal interface3DataOut		: std_logic_vector(7 downto 0);
@@ -805,7 +821,7 @@ hist_regs_in       <= cpuDbgRegisters(7 downto 0)     & cpuDbgRegisters(15 downt
 -- IntervalTimer ($D0-$D7), the Terminal and the ACIA devices
 -- (io1/io2/io3); the Z80 runs in interrupt mode 1 and software polls
 -- the sources at $38.
-n_INT   <= n_int_itimer and n_int1 and n_int2 and n_int3;
+n_INT   <= n_int_itimer and n_int1 and n_int2 and n_int3 and n_int_tms;
 
 -- R39 single-step interrupt mask (owner ruling): while the SSP step
 -- sequencer is armed (ssp_int_hold), INT is forced inactive for the T80.
@@ -904,6 +920,8 @@ port map
 	wren => bram_wren,
 	q => internalRam1DataOut,
 	address_b => bm_addr,
+	data_b => tms_data,
+	wren_b => tms_we,
 	q_b => bm_q
 );
 
@@ -1007,21 +1025,55 @@ port map (
 bitmap1 : entity work.bitmap
 port map (
 	clk => clk,
-	n_reset => N_RESET,
+	n_reset => bmp_n_reset,
 	hpos => ieee.numeric_std.unsigned(vt_hpos),
 	vpos => ieee.numeric_std.unsigned(vt_vpos),
 	reg => cpuAddress(1 downto 0),
 	n_wr => n_bitmapCS or n_ioWR,
 	wdata => cpuDataOut,
 	rdata => bitmapDataOut,
-	v_addr => bm_addr,
+	v_addr => bmp_addr,
 	v_q => bm_q,
-	show => bm_show,
-	full => bm_full,
-	r => bm_r,
-	g => bm_g,
-	b => bm_b
+	show => bmp_show,
+	full => bmp_full,
+	r => bmp_r,
+	g => bmp_g,
+	b => bmp_b
 );
+
+-- The TMS9918A (doc/TMS9918_DESIGN.md), ports $98/$99.  Its 16 KB of video memory are the
+-- block RAM's last page, 8195.  It and the bitmap page share the RAM's second port:
+-- gfx_tms says whose it is, and the other device is held in reset.
+tms1 : entity work.tms9918
+port map (
+	clk => clk,
+	n_reset => N_RESET,
+	enable => gfx_tms,
+	hpos => ieee.numeric_std.unsigned(vt_hpos),
+	vpos => ieee.numeric_std.unsigned(vt_vpos),
+	mode => cpuAddress(0),
+	n_rd => n_tmsCS or n_ioRD,
+	n_wr => n_tmsCS or n_ioWR,
+	wdata => cpuDataOut,
+	rdata => tmsDataOut,
+	n_int => n_int_tms,
+	v_addr => tms_addr,
+	v_data => tms_data,
+	v_we => tms_we,
+	v_q => bm_q,
+	show => tms_show,
+	r => tms_r,
+	g => tms_g,
+	b => tms_b
+);
+
+bmp_n_reset <= N_RESET and not gfx_tms;
+bm_addr <= "11" & tms_addr when gfx_tms = '1' else bmp_addr;
+bm_show <= tms_show        when gfx_tms = '1' else bmp_show;
+bm_full <= '0'             when gfx_tms = '1' else bmp_full;
+bm_r    <= tms_r           when gfx_tms = '1' else bmp_r;
+bm_g    <= tms_g           when gfx_tms = '1' else bmp_g;
+bm_b    <= tms_b           when gfx_tms = '1' else bmp_b;
 
 -- Serial ports.  serial_swap exchanges their chip selects, never during an access.
 process (clk)
@@ -1679,7 +1731,8 @@ n_timerCS <= '0' when cpuAddress(7 downto 4) = "1100" and (n_ioWR='0' or n_ioRD 
 n_itimerCS <= '0' when cpuAddress(7 downto 3) = "11010" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $D0-$D7 (interval timer + tick latch)
 n_speedCS <= '0' when cpuAddress(7 downto 0) = x"D8" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $D8 (CPU speed)
 n_perfCS <= '0' when cpuAddress(7 downto 0) = x"D9" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $D9 (performance counters)
-n_bitmapCS <= '0' when cpuAddress(7 downto 2) = "110111" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 4 Bytes $DC-$DF (bitmap graphics page)
+n_bitmapCS <= '0' when gfx_tms = '0' and cpuAddress(7 downto 2) = "110111" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 4 Bytes $DC-$DF (bitmap graphics page)
+n_tmsCS <= '0' when gfx_tms = '1' and cpuAddress(7 downto 1) = "1001100" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $98-$99 (TMS9918A)
 
 n_rtcCS <= '0' when cpuAddress(7 downto 1) = "0111000" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $70-$71 (DS12887 RTC index/data)
 
@@ -1731,6 +1784,7 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                                            n_psg2SelCS = '0' or n_psg2DatCS = '0') else
                  dazzlerDataOut      when (n_dazzlerCS = '0') else
                  bitmapDataOut       when (n_bitmapCS = '0') else
+                 tmsDataOut          when (n_tmsCS = '0') else
                  mmu_dataOut         when (mmu_io_cs = '1' and cpuAddress(3 downto 0) /= "1100") else
                  internalRam1DataOut when (mmu_req_mem_out = '1' and phys_in_blockram = '1') else
                  sdram_rdata         when (mmu_req_mem_out = '1' and phys_in_sdram = '1') else

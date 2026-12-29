@@ -17,7 +17,7 @@ entity tb_vt_display is
     generic (
         SCRIPT : string := "";
         DUMP   : string := "";
-        PAGE   : natural := 0;          -- 0 Z-80, 1 Dazzler, 2 SSP monitor, 3 bitmap, 4 full bitmap
+        PAGE   : natural := 0;          -- 0 Z-80, 1 Dazzler, 2 SSP monitor, 3 bitmap, 4 full bitmap, 5 TMS9918A
         TITLE  : natural := 1;
         ROWS   : natural := 0           -- as the OSD's
     );
@@ -31,6 +31,7 @@ architecture sim of tb_vt_display is
     constant SSP_SHOW : std_logic := bit_if(PAGE = 2);
     constant BM_SHOW  : std_logic := bit_if(PAGE >= 2);     -- the monitor comes first,
     constant BM_FULL  : std_logic := bit_if(PAGE = 2 or PAGE = 4);
+    constant BM_TMS   : std_logic := bit_if(PAGE = 5);
     constant DZ_SHOW  : std_logic := bit_if(PAGE /= 0);     -- the Dazzler after the bitmap
 
     signal clk, z_clk, s_clk, n_reset : std_logic := '0';
@@ -112,7 +113,7 @@ begin
             ind_sel => ind_sel, ind_level => ind_level, ind_used => ind_used,
             addr => addr, row => row,
             dz_show => DZ_SHOW, dz_r => x"12", dz_g => x"34", dz_b => x"56",
-            bm_show => BM_SHOW, bm_full => BM_FULL, bm_r => x"9A", bm_g => x"BC", bm_b => x"DE",
+            bm_show => BM_SHOW, bm_full => BM_FULL, bm_tms => BM_TMS, bm_r => x"9A", bm_g => x"BC", bm_b => x"DE",
             r => red, g => green, b => blue,
             hsync => hso, vsync => vso, hblank => hbo, vblank => vbo);
 
