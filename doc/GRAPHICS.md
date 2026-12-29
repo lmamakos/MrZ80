@@ -12,6 +12,9 @@ first:
 
 ## 1. The page
 
+The page is there while the OSD's **Graphics Device** is set to Bitmap, the default. It
+shares its memory with the [TMS9918A](../HARDWARE.md), the other setting.
+
 The picture takes the place of the terminal on the screen, and gives it back when it is
 turned off. The screen shows the first of these that is on:
 

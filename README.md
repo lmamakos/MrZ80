@@ -111,6 +111,7 @@ terms before reusing it.
 | MiST-to-MiSTer lineage of the top level | Based on Grant Searle's MultiComp and **WiSo**'s MiST port write-up: [part 1](https://ws0.org/building-your-own-custom-computer-with-the-mist-fpga-board-part-1/), [part 2](https://ws0.org/building-your-own-custom-computer-with-the-mist-fpga-board-part-2/). | `MrZ80.sv` |
 | MiSTer framework | **Alexey Melnikov (Sorgelig)** and the MiSTer-devel contributors, including **Till Harbaum**, **Ludvig Strigeus** (hq2x), **Kitrinx** (mt32pi), **Grabulosaure** (video_freak) and **bellwood420** (f2sdram terminator). [Main_MiSTer](https://github.com/MiSTer-devel/Main_MiSTer), [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer). Maintained externally and never modified here. | `sys/` |
 | Intel/Altera generated IP | PLL and block-RAM/ROM wrappers produced by Quartus MegaWizard under Intel's licence. | `rtl/`, `Components/INTERNALRAM/` |
+| TMS9918A video display processor | **Arnim Läuger** (2006), *vdp18*, taken from the [MiSTer ColecoVision core](https://github.com/MiSTer-devel/ColecoVision_MiSTer) (`rtl/vdp18/`). Two corrections to the sprites, and a new CPU interface and raster (`tms9918.vhd`); see `PROVENANCE.md` there. | `Components/VDP18/` |
 | YM2149 / AY-3-8910 PSG system | **epsilon537** ([YM2149_PSG_system](https://github.com/epsilon537/YM2149_PSG_system)), with enhancements by **BrianHG** and **nockieboy**; built on **Jose Tejada**'s [jt49](https://github.com/jotego/jt49) core (GPLv3). Dual PSG, programmable stereo mixer with bass/treble, DC filter, 8-10-bit exponential DAC and I2S transmitter. Full provenance in `Components/YM2149/README.md`. Vendored unmodified; wrapped by `Components/PSG/` (with a generated Quartus 17 replacement for `BHG_jt49_exp.sv`). | `Components/YM2149/`, `Components/PSG/` |
 
 **System Support Processor cores** (the upstream files are kept unmodified, with
@@ -159,6 +160,7 @@ on-FPGA block RAM. Peripherals:
 | Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
+| TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the OSD picks one of the two; see `HARDWARE.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |

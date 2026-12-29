@@ -237,6 +237,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
+| **Graphics Device** | Bitmap, TMS9918A | Which of the two graphics devices programs can use (§14.1, §14.3). They share memory, so only one works at a time. It changes at once and turns the other one's picture off. |
 | **CPU Speed** | 25, 16.7, 10 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
@@ -748,7 +749,7 @@ There is much more to it:
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
 | `MZINFO PSG` | Every register of both sound chips and the stereo mixers |
 | `MZINFO ALL` | Everything above in one go |
-| `MZINFO DZOFF` | Turns the Dazzler and the bitmap graphics off (§14) and returns to the normal screen, if a program left its picture up |
+| `MZINFO DZOFF` | Turns the Dazzler, the bitmap graphics and the TMS9918A off (§14) and returns to the normal screen, if a program left its picture up |
 | `MZINFO HELP` | The command summary |
 
 You can shorten the words: `S` is `SYS`, `SP` is `SPEED`, `P` is `PANEL`, `PS` is `PSG`. Addresses
@@ -1538,7 +1539,7 @@ The profiler stays loaded until a **Reset SSP**.
 
 ## 14. Color graphics
 
-Two kinds of picture can take the place of the terminal on the screen. The terminal goes
+Three kinds of picture can take the place of the terminal on the screen. The terminal goes
 on underneath and keeps the keyboard, and it comes back as it was. If a program leaves its
 picture up, `MZINFO DZOFF` or the OSD's **Reset** brings the terminal back, and **Enter
 SSP Monitor** shows the monitor whatever is on the screen.
@@ -1565,7 +1566,8 @@ other memory.
   [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example and routines for
   scrolling.
 
-While a bitmap is on the screen the Dazzler's picture is hidden.
+While a bitmap is on the screen the Dazzler's picture is hidden. The bitmap graphics work
+while **OSD → Settings → Graphics Device** is set to Bitmap, as it is unless you change it.
 
 ### 14.2 The Dazzler
 
@@ -1595,6 +1597,22 @@ Dazzler software does).
 
 Try `diags/dazzldemo.bin` as a boot image. Full port/element detail:
 [`doc/DAZZLER.md`](doc/DAZZLER.md).
+
+### 14.3 The TMS9918A
+
+The video chip of the MSX, the ColecoVision and the TI-99/4A: 256×192 pixels in 15 colors,
+built from tiles, with 32 sprites. It is for CP/M programs written for a TMS9918A at ports
+`$98`/`$99`, as on many RCBus systems, and for your own. Games for those other
+machines do not run: they need the rest of the machine as well.
+
+1. Set **OSD → Settings → Graphics Device** to **TMS9918A**. The bitmap graphics (§14.1)
+   are then not there: `MZSHOW` and `GLIFE!` say so.
+2. To try it, load `diags/tmsdemo.bin` with **Boot Rom Image**: bars in all the colors, with
+   eight balls moving over them. Any key ends it.
+3. Set it back to **Bitmap** when you are done.
+
+The picture is on the screen while the program has the display turned on. Ports, memory and
+the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
 
 ## 15. Custom Z-80 instructions (for programmers)
 
@@ -1677,8 +1695,9 @@ type `MZINFO DZOFF` at the CP/M prompt, even though you can't see it, or choose 
 the OSD (§14).
 
 **`MZSHOW` or `GLIFE!` says there are no bitmap graphics.**
-The core is older than the program. Install the core from the same distribution, then load
-the core again.
+**OSD → Settings → Graphics Device** is set to TMS9918A: set it to Bitmap. If it is not there or
+is set to Bitmap, the core is older than the program: install the core from the same
+distribution, then load the core again.
 
 **CP/M cannot access storage.**
 For the mounted image: is one mounted (**SD card image**)? Try **Reset after

@@ -134,6 +134,12 @@ have the monitor), never by address: `tools/ssp_regmap.py` generates them from
 that the sizes of the SSP's ROM and RAM agree in the RTL, the kernel and the tools. After changing
 the RAM size, run it and `make -C sim ssp-ram`, refresh the built-in monitor and rebuild the core.
 
+### Graphics devices
+
+The bitmap page (`Components/BITMAP/`) and the TMS9918A (`Components/VDP18/`) share the block RAM's
+second port; `gfx_tms` (OSD **Graphics Device**) says whose it is. After changing either, or the
+port, run `make -C sim bitmap` and `make -C sim tms9918` (about a minute each).
+
 ### OSD menu
 
 After changing `CONF_STR` in `MrZ80.sv`, run `make -C sim osd-check` (page and line

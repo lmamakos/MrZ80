@@ -32,6 +32,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0x84`-`0x85`    | The other serial port (6850 ACIA model; RomWBW ACIA unit 2)       |
 | `0x88`-`0x8F`    | SPI SD card controller (physical SD socket)                        |
 | `0x90`-`0x97`    | HPS image block device (mounted image file)                        |
+| `0x98`-`0x99`    | TMS9918A video display processor, if the OSD selects it            |
 | `0xA0`-`0xA7`    | Front-panel subsystem control                                      |
 | `0xA8`-`0xAF`    | Indicators of the screen's title line                              |
 | `0xB0`-`0xBF`    | MMU register window                                                |
@@ -39,7 +40,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
 | `0xD8`           | CPU speed                                                          |
 | `0xD9`           | Performance counters                                               |
-| `0xDC`-`0xDF`    | Bitmap graphics                                                    |
+| `0xDC`-`0xDF`    | Bitmap graphics, if the OSD selects it (the default)               |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and output latches (write)          |
 
 Note: `0x38`, the ROM-disable port on some other machines, is unmapped here. Writes
@@ -49,7 +50,8 @@ to it do nothing.
 
 Pages are 16K each (14 bits). The physical address is 28 bits, or 256 MB: the
 lower 128 MB is SDRAM, and the first 64 KB of the upper half is on-FPGA block RAM,
-which also holds the picture of the bitmap graphics page (`0xDC`-`0xDF`).
+which also holds the picture of the bitmap graphics page (`0xDC`-`0xDF`) or the video
+memory of the TMS9918A (`0x98`-`0x99`).
 
 ```
 1MB    =  0x10 0000
@@ -370,14 +372,15 @@ source file for each device.
 | `0x84`-`0x85` | 2     | The other bufferedUART (`n_ser84CS`). The OSD's **Serial at $82** exchanges the chip selects of the two serial ports. RomWBW ACIA unit 2. |
 | `0x88`-`0x8F` | 8     | SPI SD card controller (`n_sdCardCS`, `sd_controller.vhd`). Talks only to the physical SD socket. Register offset via `cpuAddress(2 downto 0)`. See SD storage below. |
 | `0x90`-`0x97` | 8     | HPS image block device (`n_blockDevCS`, `Components/SDCARD/hps_blockdev.vhd`). Same register layout as the SD controller plus image-size registers; storage is an image file on the MiSTer Linux side, mounted from the OSD. See SD storage below. |
+| `0x98`-`0x99` | 2     | TMS9918A video display processor (`n_tmsCS`, `Components/VDP18/tms9918.vhd`), only while the OSD's **Graphics Device** is TMS9918A; otherwise unmapped. `0x98` = data, `0x99` = control and status. See below. |
 | `0xA0`-`0xA7` | 8     | Front-panel subsystem control window (`n_fpSubsysCS`). See Front-panel I/O register map below.            |
 | `0xA8`-`0xAF` | 8     | Which signals the title line's 16 indicators show (`n_fpIndCS`, in the same block). `0xAB`-`0xAF` reserved, read 0. See Title line below. |
 | `0xB0`-`0xBF` | 16    | MMU register window (`n_mmuCS`). 4 frame-mapping low bytes at `+0..+3` (Z2-compatible), 4 high bytes at `+4..+7`, direct-access pointer at `+8..+11` (little-endian), direct-access data port at `+12`. |
 | `0xC0`-`0xCF` | 16    | Benchmark timers (`n_timerCS`, `BenchTimer`). Four 32-bit snapshot channels: ch0/ch1 1 ms/tick, ch2/ch3 1 µs/tick. See below. |
-| `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of four sources driving the Z80 `INT` pin (interrupt mode 1; with the ACIAs of the terminal and the two serial ports). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
+| `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of five sources driving the Z80 `INT` pin (interrupt mode 1; with the ACIAs of the terminal and the two serial ports, and the TMS9918A). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
-| `0xDC`-`0xDF` | 4     | Bitmap graphics page, 320×200 or 320×180 in the block RAM (`n_bitmapCS`, `Components/BITMAP/bitmap.vhd`). See below. |
+| `0xDC`-`0xDF` | 4     | Bitmap graphics page, 320×200 or 320×180 in the block RAM (`n_bitmapCS`, `Components/BITMAP/bitmap.vhd`), only while the OSD's **Graphics Device** is Bitmap. See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xF8`-`0xFF` | 8     | Eight output latches, **write** (`n_fpLatchCS`): each byte appears on the front panel's capture chain, `0xF8` at positions 304-311 up to `0xFF` at 360-367, bit 7 first.  `0xFF` is also at positions 0-7, and lights the title line's indicators 0 to 7 after a reset.  A machine reset clears them all.  They cannot be read back: a read gives the sense port above. |
 
@@ -1290,6 +1293,42 @@ CamelFORTH and the SSP monitor have words for this: see
   to `DC` and read it back.
 - A machine reset clears the registers, not the memory.
 - Order on the screen: SSP monitor, bitmap, Dazzler, terminal.
+- While the OSD's **Graphics Device** is set to TMS9918A, the page is off, its registers are
+  cleared and its ports read `FF`, as in a core without it.
+
+### TMS9918A (`0x98`-`0x99`)
+
+`Components/VDP18/tms9918.vhd` is a TMS9918A, the video display processor of the MSX, the
+ColecoVision and the TI-99/4A, at the MSX's port numbers. It answers while the OSD's
+**Graphics Device** (`status[34]`) is set to TMS9918A. The registers, the memory tables and
+the display modes are those of TI's data manual.
+
+| Port | R/W | Function |
+|------|-----|----------|
+| `98` | R/W | Video memory at the address counter, which then goes up by one |
+| `99` | R   | Status: bit 7 end of the picture, 6 fifth sprite on a line, 5 sprites touch, 4:0 number of the fifth sprite. Reading clears bits 7 to 5, and the next byte written to `99` is the first of a pair |
+| `99` | W   | Two bytes: the low half of an address, then `00` + bits 13:8 to read or `40` + bits 13:8 to write; or a value, then `80` + register number, 0-7 |
+
+- **Modes:** Graphics I, Graphics II, Multicolor and Text (40×24), with 32 sprites, 4 on a
+  line. There is no external video input.
+- **Video memory:** 16 KB in page 8195 of the block RAM, physical `0x800C000` to
+  `0x800FFFF`. The Z-80 can also reach it there, through the MMU. It is the memory of rows
+  153 to 203 of the bitmap page, so each device overwrites the other's picture. Changing
+  the device does not change the memory.
+- **No waiting:** the Z-80 can write and read at full speed at any time, `OTIR` and `INIR` at 25
+  MHz included. The original chip needs up to 8 µs between two accesses; programs that
+  wait for it work too.
+- **On the screen:** 256×192 at twice the size, in the middle, with the backdrop color all
+  around it. The page takes the bitmap's place in the order of pages while the display is on
+  (register 1, bit 6). With the display off the next page is shown, the terminal as a
+  rule, and not an empty screen in the backdrop color.
+- **Interrupt:** with register 1 bit 5 set, at the end of each picture, 60 times a second, on
+  the Z-80's `INT` pin until the status is read. An interrupt handler must know about
+  it: RomWBW's does not, so a program under RomWBW polls the status instead, or puts its own
+  handler in front.
+- **To test for it,** read `99` twice: the second value is never `FF` when it is there.
+- A machine reset, and changing the OSD setting to Bitmap, clear all registers.
+- Extensions of later chips (V9938, F18A) are not there, nor is the Yamaha chips' 80-column mode.
 
 ### Real-time clock window detail (`0x70`-`0x71`)
 

@@ -174,7 +174,8 @@ Everything is in the 50 MHz `clk_sys` domain.
 like `ssp/rtl/ssp_sdp_ram.vhd`:
 
 - Port A is exactly today's port, including its read-during-write mode.
-- Port B has a registered address, an unregistered output and no write.
+- Port B has a registered address and an unregistered output. The bitmap page only reads
+  through it; the [TMS9918A](TMS9918_DESIGN.md), which can have the port instead, writes too.
 - It still takes **64 M10K**, measured (§8.1).
 - If both ports use one address in the same clock, one pixel may be wrong for one frame.
 - Entity and instance names stay `InternalRam64K` and `ram1`, because `MrZ80.sdc` finds
