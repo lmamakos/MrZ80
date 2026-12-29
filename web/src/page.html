@@ -345,6 +345,11 @@ BREAK 0 X @0270100 PC=0100
       <p class="fine" id="gfxsay" aria-live="polite"></p>
     </div>
   </div>
+  <div class="gap" id="third">
+    <h3>And a third one, because there were gates left</h3>
+    <p>Two color graphics displays, and still 40 percent of the chip sat there doing nothing. Letting all those gates go to waste would be terrible. So there is yet another display: a TMS9918A, the Texas Instruments chip that drew the pictures in the MSX, the ColecoVision and the TI-99/4A. It has 15 colors, 32 sprites, and its own opinion of how a picture should be made.</p>
+    <p>It answers at ports <code>$98</code> and <code>$99</code>, just as in an MSX or on an RC2014 with a video board, so CP/M programs that know the chip there will find it here. It took less than one percent of the FPGA. The gates are still going to waste, and suggestions are welcome.</p>
+  </div>
   </div>
 </section>
 
@@ -451,7 +456,7 @@ ok</pre></div>
         <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints, instruction history and profiler</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
         <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
-        <li><b>Graphics</b>A Dazzler, and 320 × 200 dots in 256 colors</li>
+        <li><b>Graphics</b>A Dazzler, 320 × 200 dots in 256 colors, and a TMS9918A with sprites</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
         <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
