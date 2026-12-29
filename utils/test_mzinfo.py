@@ -234,7 +234,7 @@ def main():
 
     s, t = run(com)
     check('where', t,
-          'MZINFO 1.1', 'HBIOS bank 80h, user bank BEh',
+          'MZINFO 1.2', 'HBIOS bank 80h, user bank BEh',
           '0000-3FFF  009C  0270000   RAM bank BEh +0000h  (user bank)',
           '4000-7FFF  009D  0274000   RAM bank BEh +4000h  (user bank)',
           '8000-BFFF  009E  0278000   RAM bank BFh +0000h  (common)',
@@ -770,12 +770,13 @@ def main():
     s, t = run(com, 'ALL')
     check('all', t, 'MMU frames', 'RomWBW 3.5.1', 'Front panel sense', 'PSG 1', 'PSG 2',
           'Uptime counter', 'Real-time clock')
-    check('all leaves the graphics alone', str([w for w in s.writes if w[0] in (0x0E, 0x0F, 0xDC, 0xDE)]), '[]')
+    check('all leaves the graphics alone', str([w for w in s.writes if w[0] in (0x0E, 0x0F, 0x98, 0x99, 0xDC, 0xDE)]), '[]')
 
     for arg in ('DZOFF', 'dzoff'):
         s, t = run(com, arg)
-        check(arg, t, 'MZINFO 1.1', 'Dazzler and bitmap graphics off.')
-        check(arg + ': ports 0E and DC = 0, no other', str(s.writes), '[(14, 0), (220, 0)]')
+        check(arg, t, 'MZINFO 1.2', 'Dazzler, bitmap graphics and TMS9918A off.')
+        check(arg + ': ports 0E and DC = 0, VDP register 1 = 80h, no other', str(s.writes),
+              '[(14, 0), (220, 0), (153, 128), (153, 129)]')
 
     s, t = run(com, 'HELP')
     check('help', t, 'Usage: MZINFO', 'BANK bb oooo', 'DZOFF')
