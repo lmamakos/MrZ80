@@ -10,6 +10,9 @@ first:
   `diags/gfxdemo.com`, and as a boot image, `diags/gfxdemo.bin`.
 - `GLIFE!` in CamelFORTH is the Game of Life in color ([user guide](../USER.md), §14.1).
 
+The [Dazzler](DAZZLER.md) is a bitmap display as well, with far fewer and larger squares. In this
+guide "the bitmap" is always the full-color one.
+
 ## 1. The page
 
 The picture takes the place of the terminal on the screen, and gives it back when it is

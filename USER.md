@@ -237,7 +237,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
-| **Graphics Device** | Auto, Bitmap, TMS9918A, Off | Which of these two graphics devices programs can use (§14). **Auto** allows both and shows the one turned on last. **Off** takes any picture off the screen, the Dazzler's too, and brings the terminal back. It acts at once. |
+| **Graphics Device** | Auto, Bitmap, TMS9918A, Off | Whether programs can use the full-color bitmap graphics (§14.1), the TMS9918A (§14.3) or both. **Auto** allows both and shows the one turned on last. **Off** takes any picture off the screen, the Dazzler's too, and brings the terminal back. It acts at once. |
 | **CPU Speed** | 25, 16.7, 10 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
@@ -1553,7 +1553,8 @@ the monitor whatever is on the screen.
 
 Full-color pictures with 256 colors: 320×200 pixels in the middle of the screen, or 320×180
 filling it. They are in the 64 KB of on-chip RAM, which programs read and write like
-other memory.
+other memory. The Dazzler (§14.2) draws bitmaps too, much coarser ones; in this guide and in the
+OSD, "bitmap" on its own means the full-color graphics described here.
 
 - **`MZSHOW`** (§9.2) shows a PNG picture from CP/M.
 - **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to

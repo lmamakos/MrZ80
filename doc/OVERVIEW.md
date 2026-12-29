@@ -131,7 +131,8 @@ it was.
 already knows it. It trades detail for color: 32×32 or 64×64 squares, each in any of 16
 colors, or 128×128 squares that are only on or off, in one color for the whole picture.
 
-**The bitmap page** is what you might have wished for instead: 320×200 or 320×180 square
+**The bitmap page** is what you might have wished for instead. The Dazzler's picture is a bitmap
+too, but a very coarse one; this one has 320×200 or 320×180 square
 pixels, each with its own choice of 256 colors, and one byte for each pixel. What makes it
 pleasant to program:
 
