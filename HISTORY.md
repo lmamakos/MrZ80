@@ -5858,8 +5858,8 @@ The new block library needs a new kernel: with an older one, `INIT` stops at `D+
 ## TMS9918A, sharing the block RAM with the bitmap page (2026-12-29)
 
 A TMS9918A at `$98`/`$99`: `vdp18` (Arnim Läuger) for the picture, with a new CPU interface and raster around it
-(`Components/VDP18/tms9918.vhd`). Design and figures: `doc/TMS9918_DESIGN.md`. On the branch `tms9918`. The demo and
-the OSD's Off are confirmed on the board (owner, 2026-12-29); the bitmap page with this core is not yet.
+(`Components/VDP18/tms9918.vhd`). Design and figures: `doc/TMS9918_DESIGN.md`. On the branch `tms9918`. The demo,
+the OSD's Off and the bitmap page (`MZSHOW`) are confirmed on the board (owner, 2026-12-29).
 
 - **The device turned on last is shown**, by the enable bits both have (`$DC` bit 7, VDP register 1 bit 6). The first version on the branch
   gave the memory to one device at a time, picked in the OSD; now both work at once and an arbiter shares the RAM's second port.
