@@ -1,8 +1,8 @@
 # TMS9918A: design
 
 A TMS9918A at ports `$98`/`$99`, with its 16 KB of video memory in the on-chip RAM that also
-holds the [bitmap graphics page](GRAPHICS_DESIGN.md). Only one of the two devices works at a
-time. How to program it is in [`HARDWARE.md`](../HARDWARE.md), "TMS9918A".
+holds the [bitmap graphics page](GRAPHICS_DESIGN.md). Both devices work at the same time, and
+the one turned on last is on the screen. How to program it is in [`HARDWARE.md`](../HARDWARE.md), "TMS9918A".
 
 ## 1. Decisions
 
@@ -12,40 +12,57 @@ time. How to program it is in [`HARDWARE.md`](../HARDWARE.md), "TMS9918A".
   [`PROVENANCE.md`](../Components/VDP18/PROVENANCE.md).
 - **Memory: the RAM's last page, 8195.** A boot image loaded into the block RAM begins in the
   first one. It costs no block RAM; a memory of its own would take 16 M10K.
-- **One owner at a time**, chosen in the OSD (§2).
+- **The device turned on last is shown**, by the enable bits that both have already. Programs
+  need no new register, and nobody has to change a setting first. The OSD can override it (§2).
 - **Ports `$98`/`$99`**, as in the MSX and on RCBus boards. The ColecoVision's `$BE`/`$BF` belong to
   the MMU.
 - **No terminal on it.** RomWBW's driver for it stays off: the machine has a better terminal.
 
-## 2. Who has the memory
+## 2. Which device is shown
 
-The OSD's **Graphics Device**, `status[34]`, is the signal `gfx_tms` in `MicrocomputerZ80CPM.vhd`:
+Both have an enable bit that is 0 after a reset: bit 7 of `$DC`, and bit 6 of the VDP's register 1.
+Programs fill the video memory first and set the bit last. So the bit cannot decide who may
+use the memory, only whose picture is shown; both devices' ports work all the time.
 
-| | 0, Bitmap | 1, TMS9918A |
-|---|---|---|
-| Second port of the RAM | reads for the bitmap page | reads and writes for the VDP |
-| `$DC`–`$DF` | the bitmap page | read `$FF` |
-| `$98`, `$99` | read `$FF` | the VDP |
-| Held in reset | the VDP | the bitmap page |
-| `bm_show`, `bm_r/g/b` to `vt_display` | the bitmap page's | the VDP's |
+- **Auto:** the device whose bit went from 0 to 1 last is shown. When it is turned off, the other
+  one is shown if it is still on, otherwise the next page. Writing a 1 over a 1 changes nothing.
+- The choice, `gfx_tms`, is taken over at raster position (0, 590), when `vt_display` chooses its
+  page, so a picture never changes halfway down.
+- The memory is shared all the same: what a program writes for one device shows in the
+  other's picture, in rows 153 to 203 of the bitmap.
 
-- The device without the memory looks as if it were not in the core. Programs that test
-  for the bitmap page, as `GRAPHICS.md` tells them to, need no change.
-- The change acts at once. The old device's picture goes, its registers are cleared and
-  its interrupt ends. The memory stays as it is.
-- `gfx_tms` is the only signal that says who the owner is. A choice by software, for example
-  in the free bits of `$DC`, would be made there, as `$D8` does with the OSD's CPU speed.
+The OSD's **Graphics Device**, `status[35:34]`, is `gfx_sel` in `MicrocomputerZ80CPM.vhd`:
+
+| `gfx_sel` | Bitmap page | TMS9918A | Dazzler |
+|---|---|---|---|
+| 0, Auto | works | works | works |
+| 1, Bitmap | works | held in reset | works |
+| 2, TMS9918A | held in reset | works | works |
+| 3, Off | held in reset | held in reset | held in reset |
+
+A graphics device held in reset looks as if it were not in the core: its ports read `$FF`, its
+picture goes at once, its registers are cleared and its interrupt ends. The Dazzler's ports still
+answer. **Off** is there to get the terminal back from any picture; since the registers are
+cleared, the terminal stays when the setting goes back to Auto.
 
 ## 3. Hardware: `Components/VDP18/tms9918.vhd`
 
 Everything is in `clk_sys`, 50 MHz.
 
-### 3.1 Accesses by the Z-80
+### 3.1 The RAM's second port
 
-`vdp18`'s own CPU interface waits for a time slot, like the chip. In simulation it lost bytes
-written 6 µs apart; `OTIR` at 25 MHz writes one every microsecond. Here an access is
-done in the next clock: the picture needs the RAM once in 14 clocks. The address of the
-picture stays the same for all 14, so its byte comes a clock later at most and in time.
+The arbiter is in `MicrocomputerZ80CPM.vhd`. The VDP raises `v_req` and has the port in the clock
+in which `v_gnt` is high, but never in two successive clocks. The bitmap page has it the rest
+of the time.
+
+- **The bitmap page** keeps each address for 2 or 3 clocks, a pixel's width. `v_own` tells it
+  which bytes are its own; one of the first two always is.
+- **The VDP's picture** needs a byte once in 14 clocks, and the first one of the sprites 7 clocks
+  after its address. It goes before the Z-80's accesses, and is in time even if one of those
+  has just begun and both have to wait.
+- **The Z-80's accesses** are done one at a time between those. `vdp18`'s own CPU interface waits
+  for a time slot, like the chip; in simulation it lost bytes written 6 µs apart. `OTIR` at
+  25 MHz writes one every microsecond, 50 clocks.
 
 The status is taken, and its flags are cleared, at the beginning of the read; a flag that is set
 during the read stays for the next one.
@@ -83,14 +100,14 @@ Full builds with Quartus 17.0, worst of all timing corners:
 
 | | Before | With the TMS9918A |
 |---|---|---|
-| ALMs, whole device | 24,933 of 41,910 | 25,426 |
+| ALMs, whole device | 24,933 of 41,910 | 25,411 |
 | M10K, whole device | 512 of 553 | 513 |
 | DSP | 51 of 112 | 51 |
-| Setup slack, HDMI | 0.240 ns | 0.246 ns |
-| Setup slack, `clk_sys` | 0.809 ns | 1.381 ns |
-| Smallest slack of any kind | 0.070 ns | 0.085 ns |
+| Setup slack, HDMI | 0.240 ns | 0.250 ns |
+| Setup slack, `clk_sys` | 0.809 ns | 1.565 ns |
+| Smallest slack of any kind | 0.070 ns | 0.073 ns |
 
-`tms9918` itself takes 352 ALMs, 452 registers and the one M10K of its line buffers. The rest of the
+`tms9918` itself takes 361 ALMs, 463 registers and the one M10K of its line buffers. The rest of the
 difference is from one placement to the next.
 
 ## 5. Tests
@@ -101,8 +118,12 @@ difference is from one placement to the next.
     with a second renderer (`sim/tms9918_check.py`), written from the data manual, and so are the
     sprite flags. The memory is read and written every 0.8 µs meanwhile.
   - All 16 KB written and read back with an access every 0.4 µs; the interrupt flag.
-  - A Z-80 program on the whole machine at 25 MHz: ports with either device, `OTIR` and `INIR`, the
-    same memory through the MMU, one interrupt a frame, and the change of owner both ways.
+  - In both of these every request for the RAM has to wait for a clock, the worst the arbiter does.
+  - A Z-80 program on the whole machine at 25 MHz: the ports of both devices, `OTIR` and `INIR`, the
+    same memory through the MMU, one interrupt a frame, which device is shown after each
+    change, all four settings of the OSD, and 20 lines of a bitmap while `INIR` reads the video memory.
+- `make -C sim bitmap`: the bitmap page while the port is taken away at random moments and in every
+  other clock.
 - `make -C sim vt220`: the title `TMS9918A`.
 - `testing/test_tmsdemo.py`: the demo, in a Z-80 emulator.
 - **On the board:** not yet.

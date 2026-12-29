@@ -237,7 +237,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
-| **Graphics Device** | Bitmap, TMS9918A | Which of the two graphics devices programs can use (§14.1, §14.3). They share memory, so only one works at a time. It changes at once and turns the other one's picture off. |
+| **Graphics Device** | Auto, Bitmap, TMS9918A, Off | Which of these two graphics devices programs can use (§14). **Auto** allows both and shows the one turned on last. **Off** takes any picture off the screen, the Dazzler's too, and brings the terminal back. It acts at once. |
 | **CPU Speed** | 25, 16.7, 10 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
@@ -1540,9 +1540,14 @@ The profiler stays loaded until a **Reset SSP**.
 ## 14. Color graphics
 
 Three kinds of picture can take the place of the terminal on the screen. The terminal goes
-on underneath and keeps the keyboard, and it comes back as it was. If a program leaves its
-picture up, `MZINFO DZOFF` or the OSD's **Reset** brings the terminal back, and **Enter
-SSP Monitor** shows the monitor whatever is on the screen.
+on underneath and keeps the keyboard, and it comes back as it was. **Enter SSP Monitor** shows
+the monitor whatever is on the screen.
+
+**If a program leaves its picture up,** either of these brings the terminal back:
+
+- `MZINFO DZOFF` at the CP/M prompt, which you may have to type without seeing it;
+- **OSD → Settings → Graphics Device → Off**, which does not stop the program. Then set it
+  back to **Auto**: the terminal stays.
 
 ### 14.1 Bitmap graphics
 
@@ -1566,8 +1571,8 @@ other memory.
   [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example and routines for
   scrolling.
 
-While a bitmap is on the screen the Dazzler's picture is hidden. The bitmap graphics work
-while **OSD → Settings → Graphics Device** is set to Bitmap, as it is unless you change it.
+While a bitmap is on the screen the Dazzler's picture is hidden. Bitmaps share memory with the
+TMS9918A (§14.3): a program for one draws over the picture of the other.
 
 ### 14.2 The Dazzler
 
@@ -1605,14 +1610,11 @@ built from tiles, with 32 sprites. It is for CP/M programs written for a TMS9918
 `$98`/`$99`, as on many RCBus systems, and for your own. Games for those other
 machines do not run: they need the rest of the machine as well.
 
-1. Set **OSD → Settings → Graphics Device** to **TMS9918A**. The bitmap graphics (§14.1)
-   are then not there: `MZSHOW` and `GLIFE!` say so.
-2. To try it, load `diags/tmsdemo.bin` with **Boot Rom Image**: bars in all the colors, with
-   eight balls moving over them. Any key ends it.
-3. Set it back to **Bitmap** when you are done.
+There is nothing to set up: the picture appears when a program turns the display on. To try
+it, load `diags/tmsdemo.bin` with **Boot Rom Image**: bars in all the colors, with eight balls
+moving over them. Any key ends it.
 
-The picture is on the screen while the program has the display turned on. Ports, memory and
-the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
+Ports, memory and the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
 
 ## 15. Custom Z-80 instructions (for programmers)
 
@@ -1695,8 +1697,8 @@ type `MZINFO DZOFF` at the CP/M prompt, even though you can't see it, or choose 
 the OSD (§14).
 
 **`MZSHOW` or `GLIFE!` says there are no bitmap graphics.**
-**OSD → Settings → Graphics Device** is set to TMS9918A: set it to Bitmap. If it is not there or
-is set to Bitmap, the core is older than the program: install the core from the same
+**OSD → Settings → Graphics Device** is set to TMS9918A or Off: set it to Auto. If it is not there
+or is set to Auto, the core is older than the program: install the core from the same
 distribution, then load the core again.
 
 **CP/M cannot access storage.**

@@ -137,8 +137,8 @@ the RAM size, run it and `make -C sim ssp-ram`, refresh the built-in monitor and
 ### Graphics devices
 
 The bitmap page (`Components/BITMAP/`) and the TMS9918A (`Components/VDP18/`) share the block RAM's
-second port; `gfx_tms` (OSD **Graphics Device**) says whose it is. After changing either, or the
-port, run `make -C sim bitmap` and `make -C sim tms9918` (about a minute each).
+second port, and the one turned on last is shown; `gfx_sel` (OSD **Graphics Device**) overrides
+that. After changing either, or the arbiter in `MicrocomputerZ80CPM.vhd`, run `make -C sim bitmap` and `make -C sim tms9918` (about a minute each).
 
 ### OSD menu
 

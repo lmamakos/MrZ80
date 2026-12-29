@@ -5860,8 +5860,9 @@ The new block library needs a new kernel: with an older one, `INIT` stops at `D+
 A TMS9918A at `$98`/`$99`: `vdp18` (Arnim Läuger) for the picture, with a new CPU interface and raster around it
 (`Components/VDP18/tms9918.vhd`). Design and figures: `doc/TMS9918_DESIGN.md`. On the branch `tms9918`; not yet tried on the board.
 
-- **One owner of the memory at a time**, picked by the new OSD item **Graphics Device** (`status[34]`, default Bitmap). The device without it
-  is held in reset and its ports read `FF`.
+- **The device turned on last is shown**, by the enable bits both have (`$DC` bit 7, VDP register 1 bit 6). The first version on the branch
+  gave the memory to one device at a time, picked in the OSD; now both work at once and an arbiter shares the RAM's second port.
+- **OSD Graphics Device** (`status[35:34]`): Auto, Bitmap, TMS9918A, Off. Off also clears the Dazzler, to get the terminal back.
 - **No RomWBW driver**: the machine's own terminal is better than a 40-column one.
 - **`vdp18` as it was would have lost bytes**: its CPU interface takes one about every 8 us, and `OTIR` writes one every microsecond.
 - **Two errors in its sprites, found by comparing pictures and status with a second renderer:** the fifth-sprite flag was set only when
@@ -5870,5 +5871,5 @@ A TMS9918A at `$98`/`$99`: `vdp18` (Arnim Läuger) for the picture, with a new C
 - **`MZINFO` 1.2:** `DZOFF` turns the TMS9918A's display off, too.
 - **`testing/tmsdemo.azm`**, as a CP/M program and a boot image.
 
-FPGA: 25,426 ALMs and 513 of 553 memory blocks; before, 24,933 and 512. Timing is met: worst HDMI setup slack 0.246 ns, smallest
-slack of any kind 0.085 ns.
+FPGA: 25,411 ALMs and 513 of 553 memory blocks; before, 24,933 and 512. Timing is met: worst HDMI setup slack 0.250 ns, smallest
+slack of any kind 0.073 ns.

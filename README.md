@@ -160,7 +160,7 @@ on-FPGA block RAM. Peripherals:
 | Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
-| TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the OSD picks one of the two; see `HARDWARE.md` |
+| TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown; see `HARDWARE.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |

@@ -92,7 +92,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the three sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
-| `$98`/`$99` | TMS9918A | The video chip of the MSX and the ColecoVision, with sprites, in the same on-chip RAM as the bitmap graphics; the menu's *Graphics Device* picks one of the two (`HARDWARE.md`). |
+| `$98`/`$99` | TMS9918A | The video chip of the MSX and the ColecoVision, with sprites, in the same on-chip RAM as the bitmap graphics; the one turned on last is shown (`HARDWARE.md`). |
 | `$DC`–`$DF` | Bitmap graphics | A 320×200 or 320×180 picture with 256 colors in the on-chip RAM: `$DC` shows it, `$DD` tells when a frame ends, `$DE` scrolls it (`doc/GRAPHICS.md`). |
 | `$F8`–`$FF` | Front-panel sense ports and output latches | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. **Write `$F8`–`$FE`:** seven more latches of the same kind, which a panel profile or the indicators can show. |
 

@@ -12,20 +12,17 @@ first:
 
 ## 1. The page
 
-The page is there while the OSD's **Graphics Device** is set to Bitmap, the default. It
-shares its memory with the [TMS9918A](../HARDWARE.md), the other setting.
-
 The picture takes the place of the terminal on the screen, and gives it back when it is
 turned off. The screen shows the first of these that is on:
 
 1. the SSP monitor's screen
-2. the bitmap
+2. the bitmap, or the [TMS9918A](../HARDWARE.md)'s picture, whichever was turned on last
 3. the [Dazzler](DAZZLER.md)
 4. the terminal
 
 - The terminal goes on working underneath, scrollback included, and keeps the keyboard.
 - **Getting the screen back** from a program that left its picture up: `MZINFO DZOFF`
-  from CP/M, or the OSD's **Reset**. **Enter SSP Monitor** also takes the screen.
+  from CP/M, or the OSD's **Graphics Device → Off**, then back to **Auto**, or **Reset**. **Enter SSP Monitor** also takes the screen.
 
 | Size | Pixels | On the screen |
 |---|---|---|
