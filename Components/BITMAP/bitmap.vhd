@@ -17,7 +17,10 @@
 --
 -- hpos and vpos are the raster position (vt_timing).  The colors follow it by 9
 -- clocks, like those of every other source:
---   7 v_addr   8 v_q   9 r, g, b
+--   6 v_addr   7 or 8 v_q   9 r, g, b
+-- The TMS9918A uses the same port of the RAM.  v_own is low when v_q is not this page's
+-- byte, because the other device had the port one clock ago; never twice in succession.
+-- An address stays for 2 or 3 clocks, so one of the first two brings the byte.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -37,6 +40,7 @@ entity bitmap is
         -- the RAM: v_q follows v_addr by one clock
         v_addr  : out std_logic_vector(15 downto 0);
         v_q     : in  std_logic_vector(7 downto 0);
+        v_own   : in  std_logic := '1';
         -- to vt_display
         show    : out std_logic;
         full    : out std_logic;                -- size 1: there is no room for a title line
@@ -70,7 +74,9 @@ architecture rtl of bitmap is
     signal px       : natural range 0 to 2 := 0;
     signal col      : natural range 0 to COLS-1 := 0;
     signal addr     : unsigned(15 downto 0) := (others => '0');
-    signal run_q    : std_logic := '0';
+    signal run_q, run_q2     : std_logic := '0';
+    signal start_q, start_q2 : std_logic := '0';                -- the first clock of a pixel
+    signal held     : std_logic_vector(7 downto 0) := (others => '0');
 begin
     show   <= en;
     full   <= size_r;
@@ -103,6 +109,7 @@ begin
     process (clk)
         variable last : natural range 1 to 2;           -- raster lines, or clocks, less 1
         variable x0   : natural range 0 to 160;
+        variable p    : std_logic_vector(7 downto 0);
     begin
         if rising_edge(clk) then
             if size = '1' then last := 2; x0 := 0; else last := 1; x0 := 160; end if;
@@ -154,8 +161,8 @@ begin
                 end if;
             end if;
 
-            -- ---- 7: along the line --------------------------------------------------
-            if hpos = x0 + 6 then
+            -- ---- 6: along the line --------------------------------------------------
+            if hpos = x0 + 5 then
                 run  <= live;
                 addr <= row_addr;
                 px   <= 0;
@@ -173,13 +180,22 @@ begin
                     end if;
                 end if;
             end if;
-            run_q <= run;                               -- 8
+            run_q    <= run;                            -- 7
+            run_q2   <= run_q;                          -- 8
+            start_q  <= '0';
+            if px = 0 then start_q <= '1'; end if;
+            start_q2 <= start_q;
+            p := held;
+            if v_own = '1' then p := v_q; end if;
+            held <= p;
 
             -- ---- 9: RRRGGGBB ----------------------------------------------------------
-            if run_q = '1' then
-                r <= v_q(7 downto 5) & v_q(7 downto 5) & v_q(7 downto 6);
-                g <= v_q(4 downto 2) & v_q(4 downto 2) & v_q(4 downto 3);
-                b <= v_q(1 downto 0) & v_q(1 downto 0) & v_q(1 downto 0) & v_q(1 downto 0);
+            if run_q2 = '1' then
+                if start_q2 = '1' then
+                    r <= p(7 downto 5) & p(7 downto 5) & p(7 downto 6);
+                    g <= p(4 downto 2) & p(4 downto 2) & p(4 downto 3);
+                    b <= p(1 downto 0) & p(1 downto 0) & p(1 downto 0) & p(1 downto 0);
+                end if;
             else
                 r <= x"00"; g <= x"00"; b <= x"00";
             end if;

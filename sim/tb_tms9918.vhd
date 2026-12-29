@@ -27,7 +27,8 @@ architecture sim of tb_tms9918 is
     signal v       : unsigned(9 downto 0);
     signal mode    : std_logic := '0';
     signal n_rd, n_wr : std_logic := '1';
-    signal n_int, we, show : std_logic;
+    signal n_int, we, show, req, gnt : std_logic;
+    signal req_q, gnt_q : std_logic := '0';
     signal wdata, rdata, d, q, r, g, b : std_logic_vector(7 downto 0) := x"00";
     signal a       : std_logic_vector(13 downto 0);
     type pos_t is array (1 to 9) of natural;
@@ -44,8 +45,11 @@ begin
     dut : entity work.tms9918
         port map (clk => clk, n_reset => n_reset, enable => enable, hpos => h, vpos => v,
                   mode => mode, n_rd => n_rd, n_wr => n_wr, wdata => wdata, rdata => rdata,
-                  n_int => n_int, v_addr => a, v_data => d, v_we => we, v_q => q,
+                  n_int => n_int, v_req => req, v_gnt => gnt, v_addr => a, v_data => d, v_we => we, v_q => q,
                   show => show, r => r, g => g, b => b);
+    -- the worst case that is allowed: every request has to wait for a clock
+    gnt <= req and req_q and not gnt_q;
+
     ram : process (clk)                 -- a variable: much faster than a signal
         type ram_t is array (0 to 16383) of std_logic_vector(7 downto 0);
         impure function start return ram_t is
@@ -63,8 +67,13 @@ begin
         variable m : ram_t := start;
     begin
         if rising_edge(clk) then
-            if we = '1' then m(to_integer(unsigned(a))) := d; end if;
-            q <= m(to_integer(unsigned(a)));
+            gnt_q <= gnt;
+            req_q <= req;
+            q <= x"E7";                         -- somebody else's
+            if gnt = '1' then
+                if we = '1' then m(to_integer(unsigned(a))) := d; end if;
+                q <= m(to_integer(unsigned(a)));
+            end if;
         end if;
     end process;
 
@@ -160,7 +169,7 @@ begin
 
         enable <= '0';                                  -- gives the memory up
         for i in 1 to 4 loop wait until falling_edge(clk); end loop;
-        assert show = '0' and n_int = '1' and we = '0' report "FAIL: disabled" severity failure;
+        assert show = '0' and n_int = '1' and req = '0' report "FAIL: disabled" severity failure;
         report "PASS: tb_tms9918";
         std.env.stop;
     end process;

@@ -76,10 +76,10 @@ nextc:          ld      a,c
                 jr      c,test          ; 86-87
                 cp      90h
                 jr      c,skip          ; 88-8F
-                cp      98h
-                jr      c,skip          ; 90-97 HPS block device
+                cp      9Ah
+                jr      c,skip          ; 90-97 HPS block device, 98-99 TMS9918A
                 cp      0A0h
-                jr      c,test          ; 98-9F
+                jr      c,test          ; 9A-9F
                 cp      0D0h
                 jr      c,skip          ; A0-CF
                 cp      0DAh

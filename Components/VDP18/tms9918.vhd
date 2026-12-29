@@ -16,7 +16,8 @@
 --
 -- Ports ("mode"): 0 data, 1 control and status, as in TI's data manual.
 -- n_rd and n_wr are low for several clocks and qualified by the address decode.
--- The video memory: v_q follows v_addr by one clock.
+-- The video memory: while v_req is high the device wants the RAM's port, and v_gnt says that
+-- it has it in this clock; v_q follows by one clock.  v_gnt may be low in every other clock.
 -- hpos and vpos are the raster position (vt_timing).  The colors follow it by 9 clocks,
 -- like those of every other source.
 -- With enable low the device is held in reset.
@@ -41,6 +42,8 @@ entity tms9918 is
         rdata   : out std_logic_vector(7 downto 0);
         n_int   : out std_logic;
         -- video memory
+        v_req   : out std_logic;
+        v_gnt   : in  std_logic;
         v_addr  : out std_logic_vector(13 downto 0);
         v_data  : out std_logic_vector(7 downto 0);
         v_we    : out std_logic;
@@ -76,8 +79,11 @@ architecture rtl of tms9918 is
     signal f_int, f_5th, f_coll  : std_logic := '0';
     signal num_5th : std_logic_vector(0 to 4) := (others => '0');
 
-    -- ---- video memory: whose read arrives ------------------------------------------
-    signal cpu1, cpu2, vdp1, vdp2 : std_logic := '0';
+    -- ---- video memory ----------------------------------------------------------------
+    type op_t is (OP_NONE, OP_WRITE, OP_READ, OP_VDP);
+    signal op     : op_t := OP_NONE;                            -- waits for the port
+    signal op_q   : op_t := OP_NONE;                            -- had it in the last clock
+    signal vdp_due : std_logic := '0';                          -- the picture needs a byte
     signal vdp_q  : std_logic_vector(0 to 7) := (others => '0');
 
     -- ---- registers, decoded ---------------------------------------------------------
@@ -92,6 +98,7 @@ architecture rtl of tms9918 is
     signal pix    : hv_t := (others => '0');
     signal line   : hv_t := (others => '0');
     signal en_pix, en_acc, vert_inc : boolean;
+    signal new_line, new_addr : boolean;        -- the next clock begins a line, has another vdp_a
     signal n_vsync : std_logic := '1';
 
     -- ---- vdp18 -----------------------------------------------------------------------
@@ -157,6 +164,8 @@ begin
     -- taken and its flags are cleared at the beginning, so that none is lost.
     status_now <= f_int & f_5th & f_coll & num_5th;
     rdata      <= status_rd when mode = '1' else ahead;
+    v_req      <= '0' when op = OP_NONE else '1';
+    v_we       <= '1' when op = OP_WRITE else '0';
 
     process (clk)
         variable wr_end, rd_end, clear : boolean;
@@ -173,29 +182,38 @@ begin
             rd_end := rd_q = '1' and n_rd = '1';
             clear  := n_rd = '0' and rd_q = '0' and mode = '1';
 
+            -- one access at a time, the picture's first.  Its byte is used 7 clocks after
+            -- vdp_due at the earliest (vert_inc), and is there in time even if an access of
+            -- the Z-80 has just begun and v_gnt makes both of them wait
             next_addr := addr;
-            v_we <= '0';
-            cpu1 <= '0';
-            vdp1 <= '0';
-            if want_wr = '1' then
-                want_wr   <= '0';
-                v_we      <= '1';
-                v_addr    <= std_logic_vector(addr);
-                next_addr := addr + 1;
-            elsif want_rd = '1' then
-                want_rd   <= '0';
-                cpu1      <= '1';
-                v_addr    <= std_logic_vector(addr);
-                next_addr := addr + 1;
-            else
-                vdp1      <= '1';
-                v_addr    <= vdp_a;
+            op_q      <= OP_NONE;
+            if op = OP_NONE then
+                if vdp_due = '1' then
+                    op        <= OP_VDP;
+                    v_addr    <= vdp_a;
+                elsif want_wr = '1' then
+                    want_wr   <= '0';
+                    op        <= OP_WRITE;
+                    v_addr    <= std_logic_vector(addr);
+                    v_data    <= ahead;         -- a write goes through it too
+                    next_addr := addr + 1;
+                elsif want_rd = '1' then
+                    want_rd   <= '0';
+                    op        <= OP_READ;
+                    v_addr    <= std_logic_vector(addr);
+                    next_addr := addr + 1;
+                end if;
+            elsif v_gnt = '1' then
+                op   <= OP_NONE;
+                op_q <= op;
             end if;
-            v_data <= ahead;                    -- a write goes through it too
-            cpu2 <= cpu1;
-            vdp2 <= vdp1;
-            if cpu2 = '1' then ahead <= v_q; end if;
-            if vdp2 = '1' then vdp_q <= v_q; end if;
+            if op_q = OP_READ then ahead <= v_q; end if;
+            if op_q = OP_VDP  then vdp_q <= v_q; end if;
+            if new_addr then
+                vdp_due <= '1';
+            elsif op = OP_NONE then
+                vdp_due <= '0';
+            end if;
 
             if wr_end and mode_q = '0' then
                 ahead   <= wdata_q;
@@ -233,7 +251,7 @@ begin
                 regs    <= (others => (others => '0'));
                 second  <= '0';
                 want_wr <= '0'; want_rd <= '0';
-                v_we    <= '0';
+                op      <= OP_NONE;
                 f_int   <= '0'; f_5th <= '0'; f_coll <= '0';
                 num_5th <= (others => '0');
             end if;
@@ -244,6 +262,8 @@ begin
     en_pix   <= run = '1' and div = 6;
     en_acc   <= en_pix and pix(8) = '1';
     vert_inc <= en_pix and pix = hv_vertical_inc_c;
+    new_line <= hpos = 0 and vpos(0) = '0' and vpos >= V_FIRST and vpos <= V_LAST;
+    new_addr <= new_line or en_acc or vert_inc; -- vert_inc: the first sprite, in mid-access
 
     process (clk)
     begin
@@ -265,7 +285,7 @@ begin
                     div <= div + 1;
                 end if;
             end if;
-            if hpos = 0 and vpos(0) = '0' and vpos >= V_FIRST and vpos <= V_LAST then
+            if new_line then
                 run <= '1';
                 div <= 0;
                 if text = '1' then pix <= hv_first_pix_text_c; else pix <= hv_first_pix_graph_c; end if;
@@ -341,35 +361,37 @@ begin
         variable odd  : natural range 0 to 1;
     begin
         if rising_edge(clk) then
-            -- 6
-            x := to_integer(hpos) - 5;
-            y := to_integer(vpos) - Y0;
-            vis6 <= '0';
-            if x >= 0 and x < 960 and vpos < 540 then vis6 <= '1'; end if;
-            col := to_signed(x - X0, 12);
-            odd := (y / 2) mod 2;
-            buf_ra <= to_unsigned(odd, 1) & unsigned(col(8 downto 1));
-            pic6 <= '0';
-            if y >= 0 and y < 384 then
-                if text_line(odd) = '1' then
-                    if x >= X0 + 16 and x < X0 + 496 then pic6 <= '1'; end if;
-                elsif x >= X0 and x < X0 + 512 then
-                    pic6 <= '1';
+            if regs(1)(1) = '1' then            -- at rest while it is not shown
+                -- 6
+                x := to_integer(hpos) - 5;
+                y := to_integer(vpos) - Y0;
+                vis6 <= '0';
+                if x >= 0 and x < 960 and vpos < 540 then vis6 <= '1'; end if;
+                col := to_signed(x - X0, 12);
+                odd := (y / 2) mod 2;
+                buf_ra <= to_unsigned(odd, 1) & unsigned(col(8 downto 1));
+                pic6 <= '0';
+                if y >= 0 and y < 384 then
+                    if text_line(odd) = '1' then
+                        if x >= X0 + 16 and x < X0 + 496 then pic6 <= '1'; end if;
+                    elsif x >= X0 and x < X0 + 512 then
+                        pic6 <= '1';
+                    end if;
                 end if;
-            end if;
-            -- 7
-            vis7 <= vis6;
-            pic7 <= pic6;
-            -- 8
-            vis8 <= vis7;
-            if pic7 = '1' then idx <= buf_q; else idx <= backdrop; end if;
-            -- 9
-            if vis8 = '1' then
-                r <= PALETTE(to_integer(unsigned(idx)))(23 downto 16);
-                g <= PALETTE(to_integer(unsigned(idx)))(15 downto 8);
-                b <= PALETTE(to_integer(unsigned(idx)))(7 downto 0);
-            else
-                r <= x"00"; g <= x"00"; b <= x"00";
+                -- 7
+                vis7 <= vis6;
+                pic7 <= pic6;
+                -- 8
+                vis8 <= vis7;
+                if pic7 = '1' then idx <= buf_q; else idx <= backdrop; end if;
+                -- 9
+                if vis8 = '1' then
+                    r <= PALETTE(to_integer(unsigned(idx)))(23 downto 16);
+                    g <= PALETTE(to_integer(unsigned(idx)))(15 downto 8);
+                    b <= PALETTE(to_integer(unsigned(idx)))(7 downto 0);
+                else
+                    r <= x"00"; g <= x"00"; b <= x"00";
+                end if;
             end if;
         end if;
     end process;

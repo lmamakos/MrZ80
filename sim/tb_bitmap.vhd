@@ -1,6 +1,7 @@
 -- tb_bitmap.vhd -- Components/BITMAP/bitmap.vhd on the real raster (vt_timing), with a
 -- memory whose contents are a function of the address (sim/run_bitmap.sh).  Checks the
--- registers, then every pixel of two frames: one with SIZE and FIRST, during which the
+-- registers, then, while the RAM's port is taken away as often as is allowed, at random
+-- moments and in every other clock, every pixel of two frames: one with SIZE and FIRST, during which the
 -- registers change to SIZE2 and FIRST2, and one with those.
 library ieee;
 use ieee.std_logic_1164.all;
@@ -20,6 +21,7 @@ architecture sim of tb_bitmap is
     signal wdata, rdata, q, r, g, b : std_logic_vector(7 downto 0) := x"00";
     signal a       : std_logic_vector(15 downto 0);
     signal show, full : std_logic;
+    signal own, steal : std_logic := '1';           -- steal: the next clock is not ours
     type pos_t is array (1 to 9) of natural;
     signal hd, vd  : pos_t := (others => 700);      -- the raster position 1 to 9 clocks ago
     signal cur_size, cur_first : natural := 0;      -- what the frame should show
@@ -70,15 +72,20 @@ begin
                   hblank => open, vblank => open, frame => open);
     dut : entity work.bitmap
         port map (clk => clk, n_reset => n_reset, hpos => h, vpos => v, reg => reg, n_wr => n_wr,
-                  wdata => wdata, rdata => rdata, v_addr => a, v_q => q,
+                  wdata => wdata, rdata => rdata, v_addr => a, v_q => q, v_own => own,
                   show => show, full => full, r => r, g => g, b => b);
 
     process (clk)
         variable x, y, row : integer;
+        variable random : natural := 1;
         variable want : std_logic_vector(23 downto 0);
     begin
         if rising_edge(clk) then
-            q  <= MEM(to_integer(unsigned(a)));
+            random := (random * 1103 + 12345) mod 1048576;
+            if steal = '1' then q <= x"E7"; else q <= MEM(to_integer(unsigned(a))); end if;
+            own   <= not steal;
+            steal <= '0';
+            if steal = '0' and (v(3) = '0' or random / 1024 mod 4 = 0) then steal <= '1'; end if;
             hd <= to_integer(h) & hd(1 to 8);
             vd <= to_integer(v) & vd(1 to 8);
             if checking and hd(9) < 960 and vd(9) < 540 then

@@ -444,7 +444,7 @@ parameter CONF_STR = {
 	"P2OR,ESP Link,Off,Loopback Test;",              // status[27]: MuxLink on USER_IO[2]/[3] (doc/MUXLINK_DESIGN.md); byte echo for the electrical test
 	"P2-;",
 	"P2OPQ,PSG Stereo,Mono,ABC,ACB;",                // status[26:25]: YM2149 pan: Mono / A-left B-centre C-right / A-left C-centre B-right
-	"P2o2,Graphics Device,Bitmap,TMS9918A;",         // status[34]: which of the two has the block RAM and its ports ($DC-$DF or $98/$99); at once
+	"P2o23,Graphics Device,Auto,Bitmap,TMS9918A,Off;", // status[35:34]: Auto = the one turned on last is shown; Off = no picture, the Dazzler's neither: back to the terminal
 	"P2-;",
 	"P2OGJ,Panel Profile,Software,0,1,2,3,4,5,6,7;", // status[19:16]: 0=Z-80 selects (port $A7), 1..8 = force profile 0..7 on the fly
 	"P2OST,Panel Lamps,Software,Snapshot,LED,Incandescent;", // status[29:28]: 0=Z-80 selects (port $A4 bits 3:2, LED at reset), 1..3 = force lamp model 0..2
@@ -477,7 +477,7 @@ parameter CONF_STR = {
 // bits 25-26 = PSG Stereo ("OPQ"): 0 = Mono, 1 = ABC, 2 = ACB (3 unused, treated as Mono)
 // bit 27 = ESP Link ("OR")
 // bits 28-29 = Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
-// bits 32-33 = CPU Speed ("o01"), bit 34 = Graphics Device ("o2"): 0 = Bitmap, 1 = TMS9918A
+// bits 32-33 = CPU Speed ("o01"), bits 34-35 = Graphics Device ("o23"): 0 = Auto, 1 = Bitmap, 2 = TMS9918A, 3 = Off
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -1340,7 +1340,7 @@ wire [29:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
 wire        bm_show, bm_full;
 wire  [7:0] bm_r, bm_g, bm_b;
-wire        gfx_tms = status[34];           // bm_* is the TMS9918A's picture (doc/TMS9918_DESIGN.md)
+wire        bm_tms;                         // bm_* is the TMS9918A's picture (doc/TMS9918_DESIGN.md)
 wire        vt_title_on = ~status[7];
 wire [17:0] z80_vt_title, ssp_vt_title;
 wire  [3:0] fp_ind_sel;
@@ -1492,7 +1492,8 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .dz_r               (dz_r),
     .dz_g               (dz_g),
     .dz_b               (dz_b),
-    .gfx_tms            (gfx_tms),
+    .gfx_sel            (status[35:34]),
+    .bm_tms             (bm_tms),
     .bm_show            (bm_show),              // bitmap graphics page, or TMS9918A
     .bm_full            (bm_full),
     .bm_r               (bm_r),
@@ -1713,7 +1714,7 @@ vt_display vt_display
     .dz_b     (dz_b),
     .bm_show  (bm_show),
     .bm_full  (bm_full),
-    .bm_tms   (gfx_tms),
+    .bm_tms   (bm_tms),
     .bm_r     (bm_r),
     .bm_g     (bm_g),
     .bm_b     (bm_b),

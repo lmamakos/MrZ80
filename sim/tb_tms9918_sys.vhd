@@ -1,6 +1,8 @@
 -- tb_tms9918_sys.vhd -- the TMS9918A in the real MicrocomputerZ80CPM fabric, and the change
 -- between it and the bitmap graphics page: sim/tb_tms9918.asm checks the ports, the video
--- memory through the ports and through the MMU, and the interrupt.
+-- memory through the ports and through the MMU, and the interrupt.  This bench checks at
+-- each PHASE which picture is shown, and, while the program reads the video memory without
+-- a pause, 20 lines of the bitmap.
 -- Run from the project root:  sim/run_tms9918.sh
 
 library ieee;
@@ -40,10 +42,15 @@ architecture sim of tb_tms9918_sys is
     signal probe_bram_wren : std_logic;
     -- raster and picture
     signal h : unsigned(10 downto 0) := (others => '0');
-    signal v : unsigned(9 downto 0) := to_unsigned(300, 10);
+    signal v : unsigned(9 downto 0) := to_unsigned(240, 10);
     signal bm_show, bm_full : std_logic;
     signal bm_r, bm_g, bm_b : std_logic_vector(7 downto 0);
-    signal gfx_tms : std_logic := '0';
+    signal gfx_sel : std_logic_vector(1 downto 0) := "00";
+    signal bm_tms, dz_show : std_logic;
+    signal phase : natural := 0;
+    type pos_t is array (1 to 9) of natural;
+    signal hd, vd : pos_t := (others => 700);
+    signal seen, wrong, stolen : natural := 0;
 
     signal sh_fail : std_logic_vector(7 downto 0) := x"FF";
     signal sh_got  : std_logic_vector(7 downto 0) := (others => '0');
@@ -66,12 +73,12 @@ begin
         wait;
     end process;
 
-    -- the raster begins in line 300, where the VDP's own line counter would be at 111; held
+    -- the raster begins in line 240, where the VDP's own line counter would be at 81; held
     -- until the VDP has counted on from there
     seed_line: process
     begin
-        << signal .tb_tms9918_sys.dut.tms1.line : signed(0 to 8) >> <= force to_signed(111, 9);
-        wait until v = 301;
+        << signal .tb_tms9918_sys.dut.tms1.line : signed(0 to 8) >> <= force to_signed(81, 9);
+        wait until v = 241;
         << signal .tb_tms9918_sys.dut.tms1.line : signed(0 to 8) >> <= release;
         wait;
     end process;
@@ -104,7 +111,7 @@ begin
             fp_sense_sw => x"44332211", fp_sense_enc => x"77",
             cpu_speed => "10",
             vt_hpos => std_logic_vector(h), vt_vpos => std_logic_vector(v),
-            gfx_tms => gfx_tms, bm_show => bm_show, bm_full => bm_full, bm_r => bm_r, bm_g => bm_g, bm_b => bm_b,
+            gfx_sel => gfx_sel, bm_tms => bm_tms, dz_show => dz_show, bm_show => bm_show, bm_full => bm_full, bm_r => bm_r, bm_g => bm_g, bm_b => bm_b,
 
             sdram_addr  => sdram_addr,
             sdram_din   => sdram_din,
@@ -143,7 +150,25 @@ begin
             h <= h + 1;
             if h = 1249 then
                 h <= (others => '0');
-                if v = 666 then v <= (others => '0'); else v <= v + 1; end if;
+                -- to save time, on to the change of frames when the program begins to read
+                if    phase = 7 and v > 460 and v < 588 then v <= to_unsigned(588, 10);
+                elsif v = 594 then v <= to_unsigned(660, 10);
+                elsif v = 666 then v <= (others => '0');
+                else v <= v + 1; end if;
+            end if;
+        end if;
+    end process;
+
+    -- the first 20 lines show rows 56 to 62 of the memory, all of them E3h
+    picture : process (clk_sys)
+    begin
+        if rising_edge(clk_sys) then
+            hd <= to_integer(h) & hd(1 to 8);
+            vd <= to_integer(v) & vd(1 to 8);
+            if hd(9) < 960 and vd(9) < 20 then
+                seen <= seen + 1;
+                if (bm_r & bm_g & bm_b) /= x"FF00FF" then wrong <= wrong + 1; end if;
+                if << signal .tb_tms9918_sys.dut.tms_gnt : std_logic >> = '1' then stolen <= stolen + 1; end if;
             end if;
         end if;
     end process;
@@ -176,14 +201,21 @@ begin
         variable a : integer;
     begin
         if rising_edge(clk_sys) then
-            if gfx_tms = '1' and sim_done and v = 500 then gfx_tms <= '0'; end if;
             if probe_bram_wren = '1' then
                 a := to_integer(unsigned(probe_bram_addr));
                 case a is
                     when 16#0900# => sh_fail <= probe_bram_data;
                     when 16#0902# => sh_got  <= probe_bram_data;
                     when 16#0903# => sh_want <= probe_bram_data;
-                    when 16#0904# => gfx_tms <= '1';
+                    when 16#0904# =>
+                        phase <= to_integer(unsigned(probe_bram_data));
+                        case to_integer(unsigned(probe_bram_data)) is
+                            when 8  => gfx_sel <= "01";
+                            when 9  => gfx_sel <= "10";
+                            when 11 => gfx_sel <= "11";
+                            when 12 => gfx_sel <= "00";
+                            when others => null;
+                        end case;
                     when 16#0901# =>
                         if probe_bram_data = x"AA" then sim_done <= true; end if;
                     when others => null;
@@ -193,23 +225,39 @@ begin
     end process;
 
     report_proc: process
+        procedure step(n : natural; show, full : std_logic) is
+        begin
+            if phase /= n then wait until phase = n for 5 ms; end if;
+            assert phase = n report "FAIL: tb_tms9918_sys: step " & integer'image(n) & " not reached, check "
+                & integer'image(to_integer(unsigned(sh_fail))) severity failure;
+            for i in 1 to 6 loop wait until falling_edge(clk_sys); end loop;
+            assert bm_show = show and bm_full = full
+                report "FAIL: tb_tms9918_sys: what is shown in step " & integer'image(n) severity failure;
+        end procedure;
     begin
-        wait until gfx_tms = '1' for 5 ms;
-        assert bm_show = '1' and bm_full = '1' report "FAIL: tb_tms9918_sys: the bitmap" severity failure;
-        wait until falling_edge(clk_sys); wait until falling_edge(clk_sys);
-        assert bm_show = '0' and bm_full = '0' report "FAIL: tb_tms9918_sys: the bitmap is still shown" severity failure;
-        wait until sim_done for 14 ms;
+        -- tms: the choice for the next frame.  bm_full is only high for the bitmap (size 1)
+        step(1, '1', '1'); step(2, '1', '0'); step(3, '1', '0'); step(4, '1', '1');
+        step(5, '1', '1'); step(6, '1', '0');
+        wait until phase = 7 for 8 ms;
+        assert phase = 7 report "FAIL: tb_tms9918_sys: stuck at check "
+            & integer'image(to_integer(unsigned(sh_fail))) & ", got " & to_hstring(sh_got) severity failure;
+        step(8, '1', '1');
+        assert seen = 20 * 960 report "FAIL: tb_tms9918_sys: the picture was not checked" severity failure;
+        assert stolen > 300 report "FAIL: tb_tms9918_sys: the memory was not read" severity failure;
+        assert wrong = 0 report "FAIL: tb_tms9918_sys: wrong pixels: " & integer'image(wrong) severity failure;
+        assert dz_show = '1' report "FAIL: tb_tms9918_sys: the Dazzler" severity failure;
+        step(9, '0', '0');
+        step(10, '1', '0');
+        assert dz_show = '1' report "FAIL: tb_tms9918_sys: the Dazzler" severity failure;
+        step(11, '0', '0');
+        assert dz_show = '0' report "FAIL: tb_tms9918_sys: the Dazzler is still shown" severity failure;
+        step(12, '0', '0');
+        assert dz_show = '0' report "FAIL: tb_tms9918_sys: the Dazzler is back" severity failure;
+        if not sim_done then wait until sim_done for 1 ms; end if;
         assert sim_done report "FAIL: tb_tms9918_sys: the program did not finish" severity failure;
         assert sh_fail = x"00"
             report "FAIL: tb_tms9918_sys: check " & integer'image(to_integer(unsigned(sh_fail)))
                  & " got " & to_hstring(sh_got) & " want " & to_hstring(sh_want) severity failure;
-        assert bm_show = '1' and bm_full = '0' report "FAIL: tb_tms9918_sys: show, full" severity failure;
-        wait until v = 480 and h = 500;
-        wait until falling_edge(clk_sys);
-        assert (bm_r & bm_g & bm_b) = x"5455ED" report "FAIL: tb_tms9918_sys: backdrop" severity failure;
-        wait until gfx_tms = '0';
-        wait until falling_edge(clk_sys); wait until falling_edge(clk_sys);
-        assert bm_show = '0' report "FAIL: tb_tms9918_sys: still shown" severity failure;
         report "PASS: tb_tms9918_sys";
         std.env.stop;
     end process;
