@@ -13,7 +13,8 @@
 --   OP_VECTOR  from (x0, y0) to (x1, y1) with line type op_line, 0 = solid
 --   OP_CHAR    character op_char, 21 to 7E, its left end and baseline at (x0, y0)
 --   OP_ERASE
--- The first operation after a reset is always an erase, because the picture's memory
+--   OP_CLEAR   the same, at once and without a flash
+-- The first operation after a reset is always OP_CLEAR, because the picture's memory
 -- holds anything then.
 --
 -- Reply: 6 bytes, the first in the low bits, while q_req is high and until q_take.
@@ -48,7 +49,12 @@ entity tek_parse is
         op_y1    : out unsigned(9 downto 0);
         op_line  : out std_logic_vector(2 downto 0);
         op_char  : out std_logic_vector(6 downto 0);
-        op_small : out std_logic                -- the small font
+        op_small : out std_logic;               -- the small font
+        -- for the cursor: the beam's place, in dots, and "alpha" while there is one
+        alpha    : out std_logic;
+        x_dot    : out unsigned(9 downto 0);
+        y_dot    : out unsigned(9 downto 0);
+        small    : out std_logic
     );
 end entity tek_parse;
 
@@ -56,6 +62,7 @@ architecture rtl of tek_parse is
     constant OP_VECTOR : std_logic_vector(1 downto 0) := "00";
     constant OP_CHAR_C : std_logic_vector(1 downto 0) := "01";
     constant OP_ERASE  : std_logic_vector(1 downto 0) := "10";
+    constant OP_CLEAR  : std_logic_vector(1 downto 0) := "11";
 
     subtype code_t is std_logic_vector(6 downto 0);
     constant NUL : code_t := "0000000";
@@ -149,6 +156,10 @@ begin
     b_ready  <= '1' when st = P_READY and on_r = '1' and enter_req = '0' and page_req = '0' else '0';
     op_valid <= valid_r;
     q_req    <= q_r;
+    alpha    <= on_r when mode = M_ALPHA else '0';
+    x_dot    <= x(11 downto 2);
+    y_dot    <= y(11 downto 2);
+    small    <= size(1);
 
     process (clk)
         variable sum  : unsigned(12 downto 0);
@@ -215,7 +226,10 @@ begin
                     to_alpha;
                     bypass <= '0';
                     fresh  <= '0';
-                    if fresh = '1' then erase; end if;
+                    if fresh = '1' then
+                        erase;
+                        op <= OP_CLEAR;
+                    end if;
                 elsif page_req = '1' then
                     page_req <= '0';
                     lx <= L_GROUND;

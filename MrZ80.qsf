@@ -382,6 +382,7 @@ set_global_assignment -name VHDL_FILE Components/TEK4014/tek_font_pkg.vhd
 set_global_assignment -name VHDL_FILE Components/TEK4014/tek_parse.vhd
 set_global_assignment -name VHDL_FILE Components/TEK4014/tek_draw.vhd
 set_global_assignment -name VHDL_FILE Components/TEK4014/tek_mem.vhd
+set_global_assignment -name VHDL_FILE Components/TEK4014/tek_flash.vhd
 set_global_assignment -name VHDL_FILE Components/TEK4014/tek_show.vhd
 set_global_assignment -name VHDL_FILE Components/TEK4014/tek4014.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_bell.vhd

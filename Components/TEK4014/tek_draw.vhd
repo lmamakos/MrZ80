@@ -1,11 +1,14 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- tek_draw.vhd -- the 4014's beam: draws vectors and characters, one dot per clock, and
--- gathers the dots into the 8-byte words of the picture's memory (doc/TEK4014_DESIGN.md
--- 3.4, 3.5, 5.5).  The operations are described in tek_parse.vhd.
+-- tek_draw.vhd -- the 4014's beam: draws vectors and characters, and gathers the dots into
+-- the 8-byte words of the picture's memory (doc/TEK4014_DESIGN.md 3.4, 3.5, 3.7, 5.5).  The
+-- operations are described in tek_parse.vhd.
+--
+-- With "fast" a dot takes a clock, and an operation no longer than its dots.  Otherwise a
+-- vector takes 12 us, and 2.5 us for each step from dot to dot, and a character 1 ms.
 --
 -- m_*: one word at a time; m_be marks its dots.  It stays until m_ready is high in a clock.
--- m_erase asks for an empty picture, which is there when m_ready is high.  All of an
+-- e_req asks for an empty picture, which is there when e_done is high (tek_flash).  All of an
 -- operation's words have been taken before the next operation is.
 --
 -- A vector of n steps along its longer axis, and m along the other one, has n + 1 dots;
@@ -20,6 +23,7 @@ entity tek_draw is
     port (
         clk      : in  std_logic;
         n_reset  : in  std_logic;
+        fast     : in  std_logic;
         op_valid : in  std_logic;
         op_ready : out std_logic;
         op       : in  std_logic_vector(1 downto 0);
@@ -30,8 +34,11 @@ entity tek_draw is
         op_line  : in  std_logic_vector(2 downto 0);
         op_char  : in  std_logic_vector(6 downto 0);
         op_small : in  std_logic;
+        -- tek_flash
+        e_req    : out std_logic;
+        e_plain  : out std_logic;                   -- at once and without light
+        e_done   : in  std_logic;
         -- tek_mem
-        m_erase  : out std_logic;
         m_valid  : out std_logic;
         m_row    : out unsigned(9 downto 0);        -- 0 is the top one
         m_word   : out unsigned(7 downto 0);
@@ -42,6 +49,10 @@ end entity tek_draw;
 
 architecture rtl of tek_draw is
     constant TOP : natural := 779;                  -- y of the picture's first row
+    -- in clocks of 20 ns
+    constant T_VECTOR : natural := 600;             -- 12 us
+    constant T_STEP   : natural := 125;             -- 2.5 us
+    constant T_CHAR   : natural := 50000;           -- 1 ms
 
     type state_t is (D_IDLE, D_SETUP, D_LINE, D_GLYPH, D_ROW, D_FETCH, D_DOTS, D_FLUSH, D_WAIT, D_ERASE);
     signal st     : state_t := D_IDLE;
@@ -83,6 +94,10 @@ architecture rtl of tek_draw is
     signal row    : signed(11 downto 0);
     signal other  : std_logic;                      -- it belongs to another word
     signal stall  : std_logic;
+    signal plain  : std_logic := '0';
+
+    signal rest   : natural range 0 to 65535 := 0;  -- of the operation's time, but for the steps
+    signal beat   : natural range 0 to T_STEP-1 := 0;           -- until the next dot
 
     -- patterns begin with their longest dash
     function lit(l : std_logic_vector(2 downto 0); p : natural) return std_logic is
@@ -109,7 +124,8 @@ architecture rtl of tek_draw is
     end function;
 begin
     op_ready <= '1' when st = D_IDLE else '0';
-    m_erase  <= '1' when st = D_ERASE else '0';
+    e_req    <= '1' when st = D_ERASE else '0';
+    e_plain  <= plain;
     m_valid  <= o_valid;
     m_row    <= o_row;
     m_word   <= o_word;
@@ -149,6 +165,9 @@ begin
                 g_be(to_integer(x(2 downto 0))) <= '1';
             end if;
 
+            if beat /= 0 then beat <= beat - 1; end if;
+            if rest /= 0 and st /= D_LINE then rest <= rest - 1; end if;
+
             case st is
             when D_IDLE =>
                 x      <= '0' & op_x0;
@@ -161,6 +180,9 @@ begin
                 glyph  <= g;
                 phase  <= 0;
                 steep  <= '0';
+                plain  <= op(0);
+                rest   <= T_VECTOR;
+                if op = "01" then rest <= T_CHAR; end if;
                 if op_valid = '1' then
                     case op is
                         when "00"   => st <= D_SETUP;
@@ -187,11 +209,13 @@ begin
                         left <= m;
                         acc  <= '0' & m(9 downto 1);
                     end if;
+                    beat <= T_STEP - 1;
                     st <= D_LINE;
                 end if;
 
             when D_LINE =>
-                if stall = '0' then
+                if stall = '0' and (beat = 0 or fast = '1' or left = 0) then
+                    beat <= T_STEP - 1;
                     if phase = last(line) then phase <= 0; else phase <= phase + 1; end if;
                     sum  := ('0' & acc) + m;
                     side := sum >= n;
@@ -254,10 +278,10 @@ begin
                 end if;
 
             when D_WAIT =>
-                if o_valid = '0' then st <= D_IDLE; end if;
+                if o_valid = '0' and (rest = 0 or fast = '1') then st <= D_IDLE; end if;
 
             when D_ERASE =>
-                if m_ready = '1' then st <= D_IDLE; end if;
+                if e_done = '1' then st <= D_IDLE; end if;
             end case;
 
             if n_reset = '0' then

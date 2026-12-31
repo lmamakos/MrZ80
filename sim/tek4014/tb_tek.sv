@@ -12,8 +12,10 @@ module tb_tek (
 	input  [16:0] key,             // see MicrocomputerZ80CPM.vhd
 	input         title,
 	input         dz_show,
+	input         fast,            // the OSD's items, see tek4014.vhd
+	input   [1:0] flash,
 	// what happens
-	output        ok, active, used, wanted, show, bell, late, text_busy,
+	output        ok, active, used, wanted, show, bell, late, text_busy, replies,
 	output [10:0] hpos,
 	output  [9:0] vpos,
 	output  [7:0] r, g, b,
@@ -41,6 +43,7 @@ wire [47:0] q_data;
 assign bell = vt_bell | tek_bell;
 assign tr = active ? tek_ready : text_ready;
 assign text_busy = tv | ~text_ready;
+assign replies = q_take;
 
 vt_acia acia (.clk(clk), .n_reset(n_reset), .n_wr(n_wr), .n_rd(n_rd), .reg_sel(reg_sel),
 	.data_in(din), .data_out(dout), .n_int(), .tx_valid(tv), .tx_data(td), .tx_ready(tr),
@@ -81,7 +84,7 @@ wire        busy, m_rd, m_we, rvalid;
 wire  [7:0] burst, be;
 wire [28:0] addr;
 wire [63:0] wdata, rdata;
-tek4014 tek (.clk(clk), .reset(reset_core[1]), .n_reset(n_reset), .ok(ok), .enter(enter),
+tek4014 tek (.clk(clk), .reset(reset_core[1]), .n_reset(n_reset), .fast(fast), .flash(flash), .ok(ok), .enter(enter),
 	.active(active), .used(used), .wanted(wanted), .home(home), .page(page),
 	.b_valid(tv & active), .b_data(td), .b_ready(tek_ready),
 	.q_req(q_req), .q_data(q_data), .q_take(q_take), .bell(tek_bell), .covered(dz_show),

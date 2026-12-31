@@ -7,6 +7,8 @@
 --              home, page  the keys that show the other picture, and erase this one
 --   show                   this picture is on the screen: "wanted", and "covered" is low
 --   r, g, b                follow hpos and vpos by 9 clocks, as vt_display expects
+--   fast, flash            the OSD's Tektronix Speed (1 = Full) and Erase Flash (0 = Tube,
+--                          1 = Explosion, others = Off)
 --
 -- "ok" is low while the memory cannot be used; then the mode cannot be entered.  If the
 -- memory stops answering in the mode, bytes are taken and understood as before, but nothing
@@ -26,6 +28,8 @@ entity tek4014 is
         clk     : in  std_logic;
         reset   : in  std_logic;                    -- the framework's RESET, synchronized to clk
         n_reset : in  std_logic;                    -- the machine's
+        fast    : in  std_logic;
+        flash   : in  std_logic_vector(1 downto 0);
         -- the terminal
         ok      : out std_logic;
         enter   : in  std_logic;
@@ -78,16 +82,28 @@ architecture rtl of tek4014 is
     signal op_line  : std_logic_vector(2 downto 0);
     signal op_char  : std_logic_vector(6 downto 0);
 
-    signal m_erase, m_valid, m_ready : std_logic;
+    signal tick     : std_logic := '0';             -- a frame begins, with this number:
+    signal now      : unsigned(6 downto 0) := (others => '0');
+
+    signal e_req, e_plain, e_done : std_logic;
+    signal m_erase, m_empty, m_valid, m_ready : std_logic;
     signal m_row    : unsigned(9 downto 0);
     signal m_word   : unsigned(7 downto 0);
     signal m_be     : std_logic_vector(7 downto 0);
 
-    signal r_req, r_take, r_valid : std_logic_vector(0 downto 0);
+    signal alpha, c_on, small : std_logic;
+    signal c_x, c_y : unsigned(9 downto 0);
+    signal light    : unsigned(8 downto 0);
+    signal hide     : std_logic;
+    signal top      : unsigned(9 downto 0);
+
+    -- readers: tek_show, tek_mem
+    signal r_req, r_take, r_valid : std_logic_vector(1 downto 0);
     signal r_last   : std_logic;
     signal r_word   : std_logic_vector(7 downto 0);
     signal r_data   : std_logic_vector(63 downto 0);
-    signal r_addr   : std_logic_vector(24 downto 0);
+    signal r_addr   : std_logic_vector(49 downto 0);
+    signal r_len    : std_logic_vector(15 downto 0);
     signal s_row    : unsigned(9 downto 0);
     signal w_req, w_take : std_logic_vector(0 downto 0);
     signal w_addr   : std_logic_vector(24 downto 0);
@@ -123,37 +139,60 @@ begin
         end if;
     end process;
 
+    -- A frame begins when the picture of the one before is over
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            tick <= '0';
+            if unsigned(hpos) = 0 and unsigned(vpos) = 590 then
+                tick <= '1';
+                now  <= now + 1;
+            end if;
+        end if;
+    end process;
+
     parse : entity work.tek_parse
         port map (clk => clk, n_reset => n_reset, enter => enter, active => active_i,
                   page_key => erase_key, b_valid => b_valid, b_data => b_data, b_ready => b_ready,
                   bell => bell, q_req => q_req, q_data => q_data, q_take => q_take,
                   op_valid => op_valid, op_ready => op_ready, op => op, op_x0 => op_x0, op_y0 => op_y0,
                   op_x1 => op_x1, op_y1 => op_y1, op_line => op_line, op_char => op_char,
-                  op_small => op_small);
+                  op_small => op_small, alpha => alpha, x_dot => c_x, y_dot => c_y, small => small);
+    c_on <= alpha and not e_req and not now(5);
 
     draw : entity work.tek_draw
-        port map (clk => clk, n_reset => n_reset, op_valid => op_valid, op_ready => op_ready,
-                  op => op, op_x0 => op_x0, op_y0 => op_y0, op_x1 => op_x1, op_y1 => op_y1,
-                  op_line => op_line, op_char => op_char, op_small => op_small, m_erase => m_erase,
-                  m_valid => m_valid, m_row => m_row, m_word => m_word, m_be => m_be,
+        port map (clk => clk, n_reset => n_reset, fast => fast, op_valid => op_valid,
+                  op_ready => op_ready, op => op, op_x0 => op_x0, op_y0 => op_y0, op_x1 => op_x1, op_y1 => op_y1,
+                  op_line => op_line, op_char => op_char, op_small => op_small, e_req => e_req,
+                  e_plain => e_plain, e_done => e_done, m_valid => m_valid, m_row => m_row, m_word => m_word, m_be => m_be,
                   m_ready => m_ready);
 
+    light_1 : entity work.tek_flash
+        port map (clk => clk, n_reset => n_reset, tick => tick, vis => vis, fast => fast, kind => flash,
+                  req => e_req, plain => e_plain, done => e_done, m_erase => m_erase, m_ready => m_empty,
+                  top => top, hpos => unsigned(hpos), vpos => unsigned(vpos), light => light, hide => hide);
+
     mem : entity work.tek_mem
-        port map (clk => clk, off => off, m_erase => m_erase, m_valid => m_valid, m_row => m_row,
-                  m_word => m_word, m_be => m_be, m_ready => m_ready, w_req => w_req(0),
+        port map (clk => clk, off => off, ready => ready, keep => used_r, tick => tick, now => now,
+                  m_erase => m_erase, m_empty => m_empty, m_valid => m_valid, m_row => m_row,
+                  m_word => m_word, m_be => m_be, m_ready => m_ready, r_req => r_req(1),
+                  r_addr => r_addr(49 downto 25), r_len => r_len(15 downto 8), r_take => r_take(1),
+                  r_valid => r_valid(1), r_last => r_last, r_word => r_word, r_data => r_data, w_req => w_req(0),
                   w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take(0));
 
     picture : entity work.tek_show
-        port map (clk => clk, enable => vis, title => title, hpos => unsigned(hpos),
+        port map (clk => clk, enable => vis, title => title, now => now, hpos => unsigned(hpos),
                   vpos => unsigned(vpos), ready => live, req => r_req(0), row => s_row,
                   take => r_take(0), valid => r_valid(0), last => r_last, word => r_word,
-                  data => r_data, busy => open, late => late, show => open, r => r, g => g, b => b);
-    r_addr <= "0000000" & std_logic_vector(s_row) & x"00";
+                  data => r_data, busy => open, late => late, c_on => c_on, c_x => c_x, c_y => c_y,
+                  c_small => small, light => light, hide => hide, top => top, show => open, r => r, g => g, b => b);
+    r_addr(24 downto 0) <= "0000000" & std_logic_vector(s_row) & x"00";
+    r_len(7 downto 0)   <= x"82";
 
     port_1 : entity work.ddr3_port
-        generic map (READERS => 1, WRITERS => 1, SETTLE => SETTLE, TIMEOUT => TIMEOUT)
+        generic map (READERS => 2, WRITERS => 1, SETTLE => SETTLE, TIMEOUT => TIMEOUT)
         port map (clk => clk, reset => reset, long_ok => '1', ready => ready, stuck => stuck,
-                  r_req => r_req, r_addr => r_addr, r_len => x"82", r_take => r_take,
+                  r_req => r_req, r_addr => r_addr, r_len => r_len, r_take => r_take,
                   r_valid => r_valid, r_last => r_last, r_word => r_word, r_data => r_data,
                   w_req => w_req, w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take,
                   waiting => open, extra => open,

@@ -3,9 +3,10 @@
 """Tests of the 4014 (Components/TEK4014) on tb_tek: bytes written to $81, checked against
 tekmodel.py and against expectations written here from doc/TEK4014_DESIGN.md.
 
-  test_tek.py WORKDIR [--seeds N] [--only NAME]     (the bench is in WORKDIR/obj)
+  test_tek.py WORKDIR [--seeds N] [--only NAME] [--jobs N]     (the bench is in WORKDIR/obj)
 """
 import concurrent.futures
+import copy
 import os
 import random
 import re
@@ -14,7 +15,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tekmodel import DOTS, HOME, ROWS, STEPS, Tek, picture, write_png         # noqa: E402
+from tekmodel import (APART, BOOM_ERASED, COLORS, DOTS, ERASE_FRAMES, ROWS, STEPS, TUBE_ERASED, Tek,  # noqa: E402
+                      flash, picture, stored, tube, write_png)
 
 ENTER, LEAVE, LEAVE2 = b'\x1b[?38h', b'\x1b[?38l', b'\x1b\x03'
 ERASE, ENQ = b'\x1b\x0c', b'\x1b\x05'
@@ -46,11 +48,15 @@ class Run:
         if data:
             self.lines.append('b ' + data.hex(' '))
 
-    def file(self, command):
+    def file(self, command, more=''):
         self.n += 1
         name = '%s_%d.bin' % (self.base, self.n)
-        self.lines.append('%s %s' % (command, name))
+        self.lines.append('%s %s %s' % (command, name, more))
         return name
+
+    def look(self):
+        """a frame, and the memory it shows"""
+        return self.file('f'), self.file('m')
 
     def go(self):
         """returns the state lines, as dictionaries"""
@@ -63,33 +69,45 @@ class Run:
         states = []
         for x in out[:-1]:
             s = dict(re.findall(r'(\w+)=(\w*)', x))
-            states.append({k: bytes.fromhex(v) if k == 'got' else int(v) for k, v in s.items()})
+            states.append({k: bytes.fromhex(v) if k in ('got', 'green') else int(v) for k, v in s.items()})
         return states
 
 
 def read(name):
+    """a picture or a memory, and the number of its frame"""
     with open(name, 'rb') as f:
         data = f.read()
     os.remove(name)
-    return data
+    return data[:-1], data[-1]
 
 
 def same_dots(name, model, what):
-    got = read(name)
+    got, now = read(name)
+    old = max([(now - v) % 128 for v in set(got) if v > 127], default=0)
+    check(old <= 93, '%s: a dot is %d frames old' % (what, old))
+    got = stored(got)
     if got != model.mem:
         bad = [i for i in range(len(got)) if got[i] != model.mem[i]]
         i = bad[0]
         raise Failed('%s: %d dots differ, first (%d, %d) is %d' % (what, len(bad), i % DOTS, ROWS - 1 - i // DOTS, got[i]))
 
 
-def same_frame(name, want, what, first=0, last=540):
-    got = read(name)
+def same_look(files, what, title=True, cursor=lambda now: None, first=20):
+    """a frame shows the memory"""
+    return same_frame(files[0], None, what, first, title=title, mem=read(files[1])[0], cursor=cursor)
+
+
+def same_frame(name, want, what, first=0, last=540, title=True, mem=None, cursor=None):
+    got, now = read(name)
+    if want is None:
+        want = picture(mem, title, now, cursor(now))
     a, b = first * 960 * 3, last * 960 * 3
     if got[a:b] != want[a:b]:
         bad = [i for i in range(a, b, 3) if got[i:i + 3] != want[i:i + 3]]
         write_png(name[:-4] + '_got.png', got)
         write_png(name[:-4] + '_want.png', want)
         raise Failed('%s: %d pixels differ, first (%d, %d): %s' % (what, len(bad), bad[0] // 3 % 960, bad[0] // 2880, name))
+    return now
 
 
 # ---- streams ---------------------------------------------------------------------------------
@@ -283,7 +301,7 @@ def visit(work, name, middle):
         runs.append((run, files))
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         states = list(pool.map(lambda r: r[0].go()[0], runs))
-    (a, a_back), (b, b_back) = ([read(f) for f in files] for _, files in runs)
+    (a, a_back), (b, b_back) = ([read(f)[0] for f in files] for _, files in runs)
     for i, s in enumerate(states):
         check(s['got'] == b'' and s['wanted'] == 0 and s['used'] == i, 'state')
     check(a == b, 'the text screen has changed')
@@ -385,24 +403,93 @@ def frames(work, name, title):
     run('t %d' % title, 'n 1000')
     run.send(ENTER + data)
     run('i')
-    one = run.file('f')
+    one = run.look()
     run('z 1')
     two = run.file('f')
     run('z 0')
-    three = run.file('f')
+    three = run.look()
     run('k %x' % SHIFT_HOME)
     four = run.file('f')
-    run('s')
+    run('m ' + run.base + '.mem', 's')
     s = run.go()[0]
-    want = picture(m.mem, title)
-    write_png(os.path.join(work, '%s.png' % name), want)
     first = 20 if title else 0
-    same_frame(one, want, 'the 4014', first)
+    same_look(one, 'the 4014', title, m.cursor, first)
     same_frame(two, b'\x12\x34\x56' * 960 * 540, 'the Dazzler comes first', first)
-    same_frame(three, want, 'the 4014 again', first)
-    check(read(four)[first * 2880:] != want[first * 2880:], 'Shift-Home shows the text')
+    same_look(three, 'the 4014 again', title, m.cursor, first)
+    mem, now = read(run.base + '.mem')
+    want = picture(mem, title, now)
+    write_png(os.path.join(work, '%s.png' % name), want)
+    check(read(four)[0][first * 2880:] != want[first * 2880:], 'Shift-Home shows the text')
     check(s['late'] == 0, 'late raster lines')
     return 'title line %d' % title
+
+
+def cursor(work, name):
+    """the cursor at the edges, in both fonts, and where there is none"""
+    run, m, looks = Run(work, name), Tek(), []
+    m.enter()
+    run.send(ENTER)
+    for what, data, on in (
+            ('home', b'', True), ('behind a text', b'text\r\nMM\b', True),
+            ('small', b'\x1b;small', True), ('small, in the corner', GS + addr(0, 0) + US, True),
+            ('right edge', GS + addr(4095, 160) + US, True), ('small, at the top', GS + addr(700, 3119) + US, True),
+            ('at the top', b'\x1b8', True), ('above it', GS + addr(700, 3120) + US, False),
+            ('far above it', GS + addr(700, 4095) + US, False), ('Graph mode', GS + A, True),
+            ('in Bypass', US + b'\x1b\x18', True)):
+        run.send(data)
+        m.feed(data)
+        run('i')
+        looks.append((what, run.look(), m.cursor, on))
+        m = copy.copy(m)
+    run.send(LEAVE)
+    run('k %x' % SHIFT_HOME, 'i')
+    looks.append(('after leaving', run.look(), lambda now: None, False))
+    run.go()
+    blink = {}
+    for what, files, c, on in looks:
+        now = same_look(files, what, True, c)
+        blink.setdefault(now & 32, []).append(what)
+    check(len(blink[0]) >= 9, 'the cursor is on only in: %s' % blink)
+    return 'on in %d pictures, off in %d' % (len(blink[0]), len(blink.get(32, [])))
+
+
+def glow(work, name):
+    """dots of all ages, from a memory with all bytes there can be; and the marks of real strokes"""
+    run, rnd, looks, marks = Run(work, name), random.Random(3), [], []
+    run.send(ENTER)
+    run('i')
+    for i in range(3):                                      # dots in twos and threes, and single ones
+        mem = b''.join(bytes(random_bytes(rnd)) for _ in range(ROWS))
+        with open('%s_in%d' % (run.base, i), 'wb') as f:
+            f.write(mem)
+        run('M %s_in%d' % (run.base, i))
+        looks.append(run.look())
+    run.send(ERASE)
+    run('i')
+    for i in range(5):
+        run('v %d' % (100 + 100 * i))
+        run.send(GS + addr(100, 400 * i + 100) + addr(3900, 400 * i + 300))
+        run('i')
+        marks.append(run.file('m'))
+    looks.append(run.look())
+    run.go()
+    for i, files in enumerate(looks):
+        same_look(files, 'picture %d' % i, True, lambda now: None if i == 3 else Tek.new().cursor(now))
+    seen = bytes(ROWS * DOTS)
+    for name in marks:
+        mem, now = read(name)
+        new = {b for a, b in zip(seen, mem) if a != b}
+        check(new == {0x80 | now}, 'struck in frame %d: %s' % (now, new))
+        seen = mem
+    return '%d pictures' % len(looks)
+
+
+def random_bytes(rnd):
+    """a row of the memory"""
+    out = []
+    while len(out) < DOTS:
+        out += [rnd.choice((0, 1, rnd.randrange(128, 256), rnd.randrange(128, 256), rnd.randrange(64, 128)))] * rnd.randrange(1, 4)
+    return out[:DOTS]
 
 
 def waits(work, name, memory, late):
@@ -418,17 +505,219 @@ def waits(work, name, memory, late):
     run.send(b'\x1b`' + more)
     file = None if late else run.file('f')
     run('s', 'w 5 25 10 5', 'h 0 0', 'i', 'n 900000', 's')
-    after = run.file('f')
+    after = run.look()
     run('s')
     s = run.go()
-    want = picture(m.mem, True)
     check(s[0]['late'] == 0, 'late too early')
     check((s[1]['late'] > 0) == late, '%d late raster lines' % s[1]['late'])
-    if not late:
-        same_frame(file, want, 'during the waits', 20)
+    if not late:                                            # each dot is somewhere between fresh and settled
+        got, now = read(file)
+        low, high = (picture(m.mem.translate(bytes([0, v]) + bytes(254)), True, 0) for v in (1, 128))
+        bad = sum(not a <= g <= b for a, g, b in zip(low[20 * 2880 + 1::3], got[20 * 2880 + 1::3], high[20 * 2880 + 1::3]))
+        check(bad == 0, '%d pixels are wrong during the waits' % bad)
     check(s[3]['late'] == 0, 'still late')
-    same_frame(after, want, 'after the waits', 20)
+    same_look(after, 'after the waits')
     return '%s: %d late' % (memory, s[1]['late'])
+
+
+# ---- speed ------------------------------------------------------------------------------------
+
+def pace(work, name):
+    """the times of Original speed.  ENQ is answered as soon as the dot before it can be drawn"""
+    run, m, times = Run(work, name), Tek(), []
+    m.enter()
+    run('o 0 2', 'g 500 300')
+    run.send(ENTER)
+    run('i', 's')
+    dot = GS + addr(5, 5) + addr(5, 5) + ENQ
+
+    def steps(*points):
+        return sum(max(abs(a[0] // 4 - b[0] // 4), abs(a[1] // 4 - b[1] // 4)) for a, b in zip(points, points[1:]))
+    path = [(0, 0), (4095, 0), (4095, 3119), (0, 0), (2000, 3000), (2010, 3000)]
+    items = [('vectors', GS + b''.join(addr(*p) for p in path), 12 * 5 + 2.5 * steps(*path)),
+             ('dots', FS + addr(300, 300) * 40, 12 * 40),
+             ('characters', US + b'Text 12', 6000),         # a space takes no time
+             ('small ones', US + b'\x1b;Te\x1b8', 2000)]
+    for what, data, us in items:
+        run('s')
+        run.send(data + dot)
+        run('i 60000', 's')
+        times.append((what, us))
+        m.feed(data + dot)
+    end = [run.file('m')]
+    drawn = [bytes(m.mem)]
+    # much more than the display buffer holds, while the 4014 is busy
+    data = FS + b''.join(addr(i * 37 % 4096, i * 91 % 3120) for i in range(600)) + b'\x1b`' + star(2000, 1500, 300)
+    run.send(data)
+    m.feed(data)
+    run('i 60000')
+    end.append(run.file('m'))
+    drawn.append(bytes(m.mem))
+    run('v 100', 's')
+    run.send(ERASE + dot)
+    run('i 60000', 's')                                     # the text terminal has nothing to do either
+    m.feed(ERASE + dot)
+    end.append(run.file('m'))
+    drawn.append(bytes(m.mem))
+    # Full speed ends all waiting
+    run.send(b'x' * 8 + ERASE + dot)
+    run('n 300000', 's', 'o 1 2', 'n 400000', 's')
+    states = run.go()
+    out = []
+    for i, (what, us) in enumerate(times):
+        took = (states[2 * i + 2]['replied'] - states[2 * i + 1]['clocks']) / 50
+        check(us <= took <= us * 1.005 + 25, '%s: %.0f us instead of %.0f' % (what, took, us))
+        out.append('%s %.0f us' % (what, took))
+    a, b = states[2 * len(times) + 1:][:2]
+    took = (b['replied'] - a['clocks']) / 833750            # frames
+    check(ERASE_FRAMES - 1 <= took <= ERASE_FRAMES + 1, 'erase: %.1f frames' % took)
+    check(len(set(b['green'])) == 1, 'there was light: %s' % b['green'].hex())
+    out.append('erase %.1f frames' % took)
+    a, b = states[-2:]
+    check(a['got'] == b'' and len(b['got']) == 6, 'from Original to Full')
+    for f, mem, what in zip(end, drawn, ('after it', 'more than the buffer', 'erased')):
+        same_dots(f, type('', (), {'mem': mem}), what)
+    return ', '.join(out)
+
+
+# ---- the flash -----------------------------------------------------------------------------------
+
+def light(work, name, kind, title):
+    """every frame of a flash at Original speed: the old picture, the light, and what comes after"""
+    run, m = Run(work, name), Tek()
+    m.enter()
+    data = show_data() + US + b'ab'
+    m.feed(data)
+    run('t %d' % title)
+    run.send(ENTER + data)
+    run('i', 'v 100')
+    old = run.file('m')
+    run('o 0 %d' % kind)
+    run.send(ERASE)
+    m.feed(ERASE)
+    n = ERASE_FRAMES + 3
+    file = run.file('f', n)
+    end = run.file('m')
+    run('s')
+    s = run.go()[0]
+    check(s['late'] == 0, 'late raster lines')
+    old, dark = read(old)[0], bytes(ROWS * DOTS)
+    check(read(end)[0] == dark, 'the memory is not empty at the end')
+    until = (TUBE_ERASED, BOOM_ERASED)[kind]
+    size = 960 * 540 * 3
+    with open(file, 'rb') as f:
+        for k in range(n):
+            got, now = f.read(size), f.read(1)[0]
+            mem = old if k < until else dark
+            want = picture(mem, title, now, m.cursor(now) if k >= ERASE_FRAMES - 1 else None,
+                           flash(kind, k, k <= until))
+            first = 2880 * (20 if title else 0)
+            if got[first:] != want[first:]:
+                write_png('%s_%d_got.png' % (run.base, k), got)
+                write_png('%s_%d_want.png' % (run.base, k), want)
+                raise Failed('frame %d of the flash differs: %s_%d_*.png' % (k, run.base, k))
+            if kind == 1 and k == 12:
+                write_png('%s_%d.png' % (run.base, k), got)
+    os.remove(file)
+    return '%d frames' % n
+
+
+def light_fast(work, name, kind):
+    """at Full speed the program goes on at once, and draws under the light"""
+    run, m = Run(work, name), Tek()
+    m.enter()
+    run.send(ENTER + b'old' + star(2000, 1500, 900))
+    run('i', 'o 1 %d' % kind, 'v 100')
+    data = ERASE + b'new' + star(2100, 1300, 900)
+    run.send(data)
+    m.feed(data)
+    run('i')
+    new = run.file('m')
+    files = []
+    for gap in (0, 0, 3, 5, 5, 12, 12, 8):                  # frames, and one that is always skipped
+        run('n %d' % (833750 * gap))
+        files.append(run.file('f'))
+    run.go()
+    mem, start, ks = read(new)[0], None, []
+    check(stored(mem) == m.mem, 'the new picture')
+    for file in files:
+        got, now = read(file)
+        start = now if start is None else start
+        ks.append(now - start)
+        want = picture(mem, True, now, None, flash(kind, ks[-1]))
+        check(got[20 * 2880:] == want[20 * 2880:], 'frame %d differs' % ks[-1])
+    return 'frames %s' % ks
+
+
+def apart(work, name, kind):
+    """a program that erases all the time: never two flashes in half a second"""
+    run, rnd = Run(work, name), random.Random(kind)
+    run('g 480 280')                                        # near the middle
+    run.send(ENTER)
+    run('i', 'o 1 %d' % kind, 's')
+    for _ in range(45):
+        run('n %d' % rnd.randrange(3000000))
+        run.send(ERASE)
+    run('s')
+    green = run.go()[1]['green']
+    first = [i for i in range(1, len(green)) if green[i] > green[i - 1] + 40 and green[i - 1] < 30]
+    gaps = [b - a for a, b in zip(first, first[1:])]
+    check(len(first) >= 3 and min(gaps) >= APART, 'flashes after %s frames' % gaps)
+    if kind == 0:
+        for i in first:
+            n = min(len(green) - i, APART)
+            check(list(green[i:i + n]) == [COLORS[tube(k)][1] for k in range(n)], 'the course of a flash')
+    return '%d flashes in %d frames, %d frames apart at least' % (len(first), len(green), min(gaps))
+
+
+def broken_off(work, name, how):
+    """an explosion at Original speed, broken off after 5 frames: the memory is erased at once"""
+    run, m = Run(work, name), Tek()
+    m.enter()
+    data = b'text' + star(2000, 1500, 900)
+    run.send(ENTER + data)
+    run('i', 'o 0 1', 'v 100', 's')
+    run.send(ERASE + (LEAVE if how == 'leave' else b'') + (b'x' + ENQ if how in ('page', 'speed') else b''))
+    if how != 'leave':
+        run('n 4200000')
+        before = run.file('m')
+    m.feed(ERASE + (b'x' if how in ('page', 'speed') else b''))
+    empty = None
+    if how == 'page':                                       # another page, and back after a while
+        run('z 1', 'n 300000')
+        empty = run.file('m')
+        run('z 0', 'n 900000')
+    elif how == 'leave':
+        run('n 300000')
+        empty = run.file('m')
+        run('k %x' % SHIFT_HOME, 'n 900000')
+    elif how == 'speed':
+        run('o 1 1', 'n 1200000')
+    elif how == 'reset':
+        run('r', 'n 2000000')
+        run.send(ENTER)
+        run('i', 'n 900000')
+        empty = run.file('m')
+    look = run.look()
+    if how == 'page':
+        run('n 45000000', 's')
+        end = run.look()
+    s = run.go()
+    if how != 'leave':
+        check(any(read(before)[0]), 'the memory before it')
+    if empty:
+        check(not any(read(empty)[0]), 'the memory is not empty')
+    if how == 'page':
+        took = (s[1]['replied'] - s[0]['clocks']) / 833750
+        check(ERASE_FRAMES - 1 <= took <= ERASE_FRAMES + 1.1, 'erase: %.1f frames' % took)
+        same_look(end, 'at the end', True, m.cursor)
+    if how == 'speed':                                      # the light goes on
+        mem, (got, now) = read(look[1])[0], read(look[0])
+        want = [picture(mem, True, now, m.cursor(now), flash(1, k)) for k in range(5, 9)]
+        check(any(got[20 * 2880:] == w[20 * 2880:] for w in want), 'the light goes on')
+    else:
+        same_look(look, 'no light', True, m.cursor if how == 'reset' else lambda now: None)
+    return how
 
 
 def dead(work, name):
@@ -444,7 +733,7 @@ def dead(work, name):
     run.send(ENTER + b'back')
     m.feed(b'back')
     run('i', 's')
-    mem, pic = run.file('m'), run.file('f')
+    mem, pic = run.file('m'), run.look()
     s = run.go()
     check(s[0]['ok'] == 0 and s[0]['show'] == 0 and s[0]['active'] == 1, 'no answer: state')
     check(s[1]['got'] == b'5  7?\r', 'no answer: ENQ gives %r' % s[1]['got'])
@@ -453,7 +742,7 @@ def dead(work, name):
     check(s[4]['ok'] == 1, 'the memory is back')
     check(s[5]['active'] == 1 and s[5]['show'] == 1, 'entered again')
     same_dots(mem, m, 'after no answer')
-    same_frame(pic, picture(m.mem, True), 'after no answer', 20)
+    same_look(pic, 'after no answer', True, m.cursor)
     return 'bytes taken, back after a reset'
 
 
@@ -470,13 +759,13 @@ def resets(work, name):
         run.send(ENTER + data)
         run('i', 's')
         files.append(run.file('m'))
-    last = run.file('f')
+    last = run.look()
     s = run.go()
     check(all(x['ok'] == 1 and x['active'] == 0 for x in s[::2]), 'state after RESET')
     check(all(x['show'] == 1 for x in s[1::2]), 'entered after RESET')
     for i, f in enumerate(files):
         same_dots(f, m, 'after RESET %d' % i)
-    same_frame(last, picture(m.mem, True), 'after RESET', 20)
+    same_look(last, 'after RESET')
     return '25 times'
 
 
@@ -490,6 +779,7 @@ def main():
     work = os.path.abspath(args[0])
     seeds = int(args[args.index('--seeds') + 1]) if '--seeds' in args else 240
     only = args[args.index('--only') + 1] if '--only' in args else ''
+    at_once = int(args[args.index('--jobs') + 1]) if '--jobs' in args else 6
     jobs = [('streams%d' % i, streams, (CASES[i::4], ('', 'w 5 60 40 20')[i % 2])) for i in range(4)]
     for k in range(6):
         rnd = random.Random(1000 + k)
@@ -498,10 +788,14 @@ def main():
              ('dead', dead, ()), ('resets', resets, ()),
              ('waits1', waits, ('w 600 600 0 0', False)), ('waits2', waits, ('h 900 60000', False)),
              ('waits3', waits, ('w 60 60 40 30', False)), ('waits4', waits, ('w 1500 1500 0 0', True))]
+    jobs += [('cursor', cursor, ()), ('glow', glow, ()), ('pace', pace, ()),
+             ('light0', light, (0, True)), ('light1', light, (1, False)),
+             ('fast0', light_fast, (0,)), ('fast1', light_fast, (1,)), ('apart0', apart, (0,)), ('apart1', apart, (1,))]
+    jobs += [('off_' + how, broken_off, (how,)) for how in ('page', 'leave', 'reset', 'speed')]
     jobs += [('visit%d' % i, visit, (v,)) for i, v in enumerate(VISITS)]
     jobs = [j for j in jobs if only in j[0]]
     failed = 0
-    with concurrent.futures.ProcessPoolExecutor(6) as pool:
+    with concurrent.futures.ProcessPoolExecutor(at_once) as pool:
         for name, f in [(j[0], pool.submit(timed, j[1], work, j[0], *j[2])) for j in jobs]:
             try:
                 print('PASS: %s: %s' % (name, f.result()), flush=True)

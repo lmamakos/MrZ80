@@ -1,7 +1,8 @@
 # Tektronix 4010/4014 graphics on the video terminal: design
 
-Status: **M1, the DDR3 test, has passed on the board: one read for a row and 4 rows are enough (§7.2).
-M2, the switch, text and lines, is built and passes in simulation; it has not run on the board.**
+Status: **M1, the DDR3 test, and M2, the switch, text and lines, work on the board. M3, glow, aging,
+Original speed, the flash and the cursor, is built and passes in simulation; it has not run on the
+board, and its values are not tuned yet (§7.4).**
 Figures marked *(est.)* are estimates; §9 says what was checked and how.
 
 The video terminal at `$80`/`$81` gets a second face: a Tektronix 4014 storage-tube terminal,
@@ -85,12 +86,14 @@ of its own. Here it would be gone before anyone saw it. So a key shows the other
 | Tektronix Speed | Original, Full | 36 |
 | Erase Flash | Tube, Explosion, Off | 38–37 |
 
+Both act at once; a flash that has begun goes on as it is.
+
 **Original** keeps the 4014's pace, §3.7. It is the default because it is what makes the picture
 look right: at full speed a whole plot is struck within a few frames, and everything glows at
 once. It is not slow: 2,000 strokes of 1 inch take 0.4 s.
 
 **Erase Flash** Tube is what a 4014 does, and Explosion is for fun (§4.4). Off clears the picture at
-once, without light. Some people cannot tolerate
+once, without light; at Original speed the erase still takes its second. Some people cannot tolerate
 flashes, so there are never more than two a second, whatever a program sends (§4.4).
 
 ## 3. The 4014
@@ -175,7 +178,9 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 - **Bottom:** a line feed below the last line goes to the top line and changes the margin, from
   the left edge to the middle (2048) or back. The position moves sideways by as much. The page is
   not erased.
-- **Cursor:** a blinking block at the position, in Alpha mode only. It is not stored.
+- **Cursor:** a block of the size of a capital letter, 8×13 or 6×10 dots, at the position. It is
+  shown in Alpha mode while the 4014 gets the host's bytes, but not during an erase, and is on
+  and off for 32 frames each. It is not stored.
 
 ### 3.5 Beam and line type
 
@@ -222,12 +227,15 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 | | Original | Full |
 |---|---|---|
 | Vector | 12 µs + 2.5 µs for each step of one dot | up to one dot per clock (20 ns) |
-| Character | 1 ms; write-through 0.25 ms | about 4 µs *(est.)* |
-| Erase | 1 s | 3.3 ms, 4.4 at the worst (measured, §7.2) |
+| Character | 1 ms; write-through 0.25 ms (M5) | about 4 µs *(est.)* |
+| Erase | 1 s, 60 frames | 3.3 ms, 4.4 at the worst (measured, §7.2) |
 
 - The figures for Original are the manual's. It gives 2.5 ms for 14 inches, which is what comes
   out here. Diagonal lines are up to 30 % faster than on the 4014, because the steps are counted
   and not the length.
+- The dots of a vector appear one by one at this pace. Spaces and control characters take no time.
+- The erase before the first use after a reset is done at once, at both speeds.
+- Changing to Full ends all waiting at once.
 - While the 4014 is busy, bytes wait in the display buffer of 1,024 bytes. When it is full,
   status bit 1 of `$80` goes to 0 and the Z-80 waits as it does for the VT220. Nothing is lost.
 
@@ -272,15 +280,17 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
   blanking 26 rows are read, and in them stored bytes of 64 frames or more become `01`, and
   write-through bytes of 32 or more become `00`. All rows are done in 30 frames. The oldest byte
   ever left is 93 frames old of 128, or 61 of 64 (§9).
-- **One writer at a time:** erasing, aging one row, or drawing. So nothing can be lost or come
+- A row is aged in parts of 32 words, and only words with a change are written.
+- **One writer at a time:** erasing, aging one part, or drawing. So nothing can be lost or come
   back between a read and its write. The display only reads.
 
 ### 4.3 Brightness
 
 For a stored dot of age *a* frames, `rest + (peak − rest) × e^(−a/8)`: half of the glow is gone
-after 0.09 s and all of it after a second. A write-through dot is at `peak` for 3 frames, so that
-a program that redraws it 30 times a second gets a steady image, and then fades quickly.
-Start values, of 63: `peak` 63, `rest` 35. **These are to be tuned on the board, in M3.**
+after 0.09 s and all of it after half a second. A write-through dot is at `peak` for 3 frames, so that
+a program that redraws it 30 times a second gets a steady image, and then fades quickly, with
+`peak × e^(−(a−2)/2)`. The cursor makes a dark dot 24, and leaves brighter ones alone.
+Start values, of 63: `peak` 63, `rest` 35. **These are to be tuned on the board** (§7.4).
 
 **From 3 dots to 2 pixels,** across and down: pixels 0 and 1 are `(2a + b)/3` and `(b + 2c)/3`.
 So each pixel adds four dots, weighted 4, 2, 2 and 1. The sum goes through a table to the color: a
@@ -291,38 +301,50 @@ use the last one.
 
 **Place:** x 133–826; y 20–539 with the title line, 10–529 without. The rest is black.
 
-The crosshair and the cursor are added as dots before the filter.
+The crosshair (M4) and the cursor are added as dots before the filter.
 
 ### 4.4 The flash
 
 Both kinds are a brightness added after the filter, before the table of colors. Neither writes to
-the DDR3.
+the DDR3. A flash begins with the frame after the erase was asked for, and that is frame 0. The
+figures are in the units of the sum of §4.3: 210 is a stored line, 378 is full brightness.
 
-**Tube:** the whole picture goes up to full green in 2 frames, is held for 6, and then goes down to
-nothing over about 0.5 s. The memory is erased behind it in the first 4 ms.
+**Tube:** the whole picture goes up to full green, 120 in frame 0 and 240 in frame 1. That is held up to
+frame 7. Then a light *v* becomes *v* − ⌊*v*/8⌋ − 1 with each frame, and is gone after 0.6 s.
 
 **Explosion:** a ring, almost white, spreads from the middle of the picture. It is fast at first, and
-passes the corners after 24 frames (0.4 s).
+passes the corners after 21 frames (0.35 s).
 
 - Outside the ring the old picture is still there; inside it is gone.
-- Behind the ring the light falls off within about 40 pixels. A fainter second ring follows 9 frames
-  later. One place in 128, 2×2 pixels large, is a spark that fades more slowly. All light is gone
-  after about 0.7 s.
+- **The ring** has a radius of 16 pixels in frame 0. It grows by 30, 29, 28 and so on, and from
+  frame 16 on by 14 pixels in each frame. *r* pixels inside it the light is `390 e^(−i/16) − 12`
+  with *i* = *r*/2.
+- **A second ring,** half as bright, follows 9 frames later.
+- **Glow:** inside the first ring there is an even light as well. It begins with 300 and fades like the
+  tube's, so the first frames show a ball of light rather than a ring.
+- **Sparks:** one place in 128, 2×2 pixels large. In them *i* is *r*/16 + *frame*/4, so that they fade
+  slowly. They come from a shift register, and are the same ones every time.
+- All light is gone after 56 frames, 0.93 s.
 - **The distance from the middle** decides the brightness of a pixel. From one pixel to the next it
   changes by 1 at the most, so it is kept up to date with additions and comparisons, without a
-  multiplication or a root. The sparks come from a mix of the bits of x and y.
-- **When the memory is erased:** at Original speed after 24 frames, because the old picture is needed
-  until then; that is within the 1 s which an erase takes anyway. At Full speed at once, so that
-  programs do not wait: the picture is gone and only the light is shown.
-- The memory is erased at once in all cases if the terminal is reset, if the 4014 is left, or if
-  another page is shown.
+  multiplication or a root.
 
-At Full speed drawing goes on under the fading light of either kind.
+**When the memory is erased**
 
-A new flash starts only if the last one began at least 0.5 s ago. Otherwise the picture is just
-erased. Accessibility rules (WCAG 2.3.1) allow three flashes a second.
+| | Original speed | Full speed |
+|---|---|---|
+| Tube | in frame 2, under full light | at once |
+| Explosion | in frame 24, when the ring has passed the corners | at once: the picture is gone and only the light is shown |
+| Off | at once | at once |
 
-The numbers above are start values, to be tuned on the board in M3.
+- At Original speed it is also erased at once if the terminal is reset, if the 4014 is left, or if
+  another page or the text is shown. The light ends then, and does not come back.
+- At Full speed the program does not wait, and drawing goes on under the fading light.
+
+A new flash begins only if the last one began at least 30 frames, 0.5 s, before it. Otherwise the
+picture is just erased. Accessibility rules (WCAG 2.3.1) allow three flashes a second.
+
+The numbers above are start values, to be tuned on the board (§7.4).
 
 ## 5. Hardware
 
@@ -348,7 +370,8 @@ inside the ARM side's hard memory controller.
 | `tek_parse.vhd` | bytes to operations: modes, addresses, replies, GIN |
 | `tek_draw.vhd` | vectors, line types, characters, 2×2 dots, pacing; gathers dots into 8-byte words |
 | `tek_mem.vhd` | erase, aging and drawing in the picture's memory: a reader and a writer of `ddr3_port` |
-| `tek_show.vhd` | row buffer (the first reader of `ddr3_port`), brightness, filter, color, crosshair, cursor, flash |
+| `tek_flash.vhd` | the course of an erase: its time, when the memory is erased, and the light of each pixel |
+| `tek_show.vhd` | row buffer (the first reader of `ddr3_port`), brightness, filter, color, crosshair, cursor |
 | `tek_font_pkg.vhd` | 94 glyphs in both sizes, made by `tools/vt_font.py` from the fonts it has |
 
 `tek4014` is instantiated in `MrZ80.sv`, beside `vt_display`, and not in `MicrocomputerZ80CPM.vhd`.
@@ -395,8 +418,8 @@ port. The scaler has a port of its own.
 - **P6:** the terminator does not see a machine reset. If `ddr3_port` were reset by it, the
   words still on their way would be taken for the answer to its next read.
 
-Order of service: 1. rows for the display; 2. replies to write-through reads; 3. erase, aging or
-drawing.
+Order of service: 1. rows for the display; 2. reads for aging, and later for write-through;
+3. writes: erase, aging or drawing.
 
 | Traffic | MB/s |
 |---|---|
@@ -468,6 +491,10 @@ M10K, 6 of them for the font of its figures.
 `tek_parse` 289 ALMs, `tek_draw` 230 with the font's 3 M10K, `tek_show` 283 with 5 M10K, `ddr3_port`
 55, `tek_mem` 14. The whole core has 30,657 ALMs and 521 M10K, 94 %.
 
+**Measured in the build of M3** (2026-12-31): `tek4014` 1,462 ALMs, 8 M10K and one DSP block:
+`tek_parse` 295 ALMs, `tek_draw` 260, `tek_show` 462, `tek_flash` 279, `ddr3_port` 87, `tek_mem` 73.
+The whole core has 31,122 ALMs, 74 %, and 521 M10K.
+
 **Conflict:** doubling the SSP's RAM to 128 KB (`SSP_STATUS.md`, "More RAM later") takes 32 M10K.
 Both together would use all 553, which is not a build to count on. In practice it is one or the
 other, unless blocks are freed elsewhere. The nine blocks of `vt_keys` mentioned there are no longer
@@ -515,6 +542,9 @@ Each one leaves a core that works and can stay as it is.
 | **M4** | GIN mode, crosshair, cursor keys and mouse | the tests pass; a CP/M program reads positions |
 | **M5** | Write-through and defocused strokes | the tests pass; `vttest`'s 4014 screens are right |
 | **M6** | Demo program `TEKDEMO.COM` in user area 5 of the utilities disk, documents | the owner has confirmed it on the board |
+
+**M2 on the board:** the owner has confirmed it (2026-12-31). Which of the steps of §7.3 were done was not
+noted.
 
 **M1 has decided:** the port is fast enough, so the work can go on (§7.2). The test page is the only
 throwaway work, and was removed when M2 began. It is in the git history, with the core of M1.
@@ -578,6 +608,20 @@ and over on both of its processors. Files were copied to the MiSTer over the net
    were. **Shift-Page Down** erases the plot while it is shown.
 5. `vttest`, menu *Non-VT100*, Tektronix screens.
 
+### 7.4 The board test of M3
+
+1. OSD **Terminal**: **Tektronix Speed** `Original`, **Erase Flash** `Tube`.
+2. OSD **Boot Rom Image**: a program that draws, such as `termlink.bin` with gnuplot (§7.3).
+3. **Glow:** new strokes are bright and settle within half a second. Values: `PEAK`, `REST`, `GLOW` and
+   the function `colors` in `tek_show.vhd`.
+4. **Speed:** a plot grows in front of the eyes, and text comes at 1,000 characters a second.
+5. **Flash:** **Shift-Page Down**, with both kinds, at both speeds. Values: the constants at the top of
+   `tek_flash.vhd`.
+6. **Cursor:** visible in Alpha mode, not in a plot.
+7. **Aging:** a picture that is left alone for some minutes stays as it is. No dot lights up again.
+
+The model in `sim/tek4014/tekmodel.py` has the same values, and must be changed with them.
+
 **Documents in M6:** `USER.md` (Terminal, OSD table), `HARDWARE.md` (terminal section),
 `TERMINAL_DESIGN.md` (§1.2 names other graphics as needing DDR3; §6.6 gets mode 38; §8 the keys; §16.2
 the title), `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md` (the new lane), and the
@@ -604,15 +648,17 @@ It has two models:
 | Random streams | long and cut off at random: always returns to a known state, no simulator range error, memory equals the model's | M2 |
 | Switch | bytes sent without a pause around both sequences go to the right terminal; the cells, cursor, modes and scrollback of `vt_core` are the same after a visit; the SSP screen ignores the sequence | M2 |
 | Pictures | whole frames against the filter in Python, with and without the title line; the page order; Shift-Home | M2 |
-| Aging | dots struck in all 128 phases, watched for 400 frames: brightness follows the formula once and never rises again. The same for write-through | M3 |
-| Pace | times of §3.7, and no byte lost with a full display buffer | M3 |
-| Flash | the course of both kinds, the explosion's distances against exact ones; the old picture outside the ring; when the memory is erased, at both speeds; reset, leaving and another page in the middle of an explosion; never more than two a second; none when Off; no old dot after it | M3 |
+| Aging | dots struck in all 128 phases and in all rows, stored and written through, and followed for 400 frames while vectors are drawn: each byte tells the true age, settles or goes out at the right time and never lights up again; no dot is lost; 26 rows in each frame; no traffic after a reset | M3 |
+| Glow | whole frames with dots of all ages, against §4.3; strokes get the number of their frame; the cursor at all edges, in both fonts, and where there is none | M3 |
+| Pace | times of §3.7; no byte lost with a full display buffer; a change to Full in the middle of an erase | M3 |
+| Flash | every frame of both kinds at Original speed, and some at Full speed with new drawing under the light, against §4.4 with exact distances; reset, leaving, another page and a change of speed in the middle of an explosion; 45 erases at random: never two flashes within 30 frames; none when Off | M3 |
 | No answer | a DDR3 that stops answering: the Z-80's bytes go on being taken; the text comes back, and after a reset the 4014 | M2 |
 | GIN | crosshair at the edges; replies whole, or not at all with a full buffer; Bypass | M4 |
 | Write-through | over dark and over stored dots; stored ones stay | M5 |
 | Whole computer | a Z-80 program that switches, draws, asks for the position and switches back, through `$80` and `$81` | M2 |
 
-The parts of the lane: `port`; `tek`, where `test_tek.py` writes to the registers at `$81` of
+The parts of the lane: `port`; `age`, for the aging, with `tek4014` alone and frames cut short to save
+time; `tek`, where `test_tek.py` writes to the registers at `$81` of
 `tb_tek.sv`, which has the real `vt_acia`, `vt_core`, `tek4014` and `vt_display`; and `sys`, the
 whole computer. `sim/vt220/test_picture.py` checks the title.
 
@@ -635,7 +681,8 @@ picture is shown; the text screen and scrollback before and after.
 | `CSI ? 38 h` and `l`; keeping or erasing; cursor keys in GIN mode | VT330/VT340 manual, chapter 13; xterm's control sequences |
 | What gnuplot sends | its source, `term/tek.trm` |
 | All four sizes can be read at 694×520 (then without the margin of 16 dots) | a sample picture drawn in Python with these fonts and this filter, doubled to 1080p |
-| No dot glows again; oldest byte 93 and 61 frames | every phase, in Python |
+| No dot glows again; oldest byte 93 and 61 frames | every phase, in Python, and of the VHDL in simulation (§8) |
+| The tests of M3 notice errors | 15 deliberate ones in the VHDL, among them drawing between the read and the write of aging: each was noticed |
 | Waits that the row buffer stands | a model of the fetches in Python; the VHDL in simulation, for every read (14.0 and 6.9 µs pass, 0.1 µs more does not) and for one single wait of 32 µs |
 | Writes per vector | counted in Python |
 | How long the DDR3 takes to answer, and what is left for writing | measured on the board for an hour, §7.2 |
@@ -654,9 +701,10 @@ picture is shown; the text screen and scrollback before and after.
 
 - How the memory controller ranks the requests of the scaler, Linux and this port. M1 measured only
   what comes of it.
-- Logic and timing beyond M2. M2's build has no negative slack: 0.405 ns on the HDMI clock, 1.158 ns
+- Logic and timing beyond M3. M3's build has no negative slack: 0.246 ns on the HDMI clock, 0.989 ns
   on `clk_sys`.
-- M2 on the board, and with the output of real programs, such as gnuplot (§7.3).
+- M3 on the board, and the look of glow and flash there (§7.4).
+- The output of real programs, such as gnuplot, in simulation.
 - The patterns of the line types against a real 4014, or its pictures.
 - The mouse on the board.
 
@@ -678,7 +726,7 @@ picture is shown; the text screen and scrollback before and after.
 | 1 | This page in DDR3, the text terminal not (K5)? | yes |
 | 2 | Shift-Home for the other picture, Shift-Page Down for PAGE? | yes; M2 has it |
 | 3 | Keep the picture when the mode is entered, as xterm, or erase it, as DEC? | keep; M2 does |
-| 4 | Original speed as the default? | yes |
+| 4 | Original speed as the default? | yes; M3 has it |
 | 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR |
 | 6 | "Hold", the dimming after 90 s? | leave out |
 

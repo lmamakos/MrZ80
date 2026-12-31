@@ -78,7 +78,7 @@ begin
 
     tek : entity work.tek4014
         generic map (SETTLE => 2000)
-        port map (clk => clk_sys, reset => reset, n_reset => n_reset, ok => ok, enter => enter,
+        port map (clk => clk_sys, reset => reset, n_reset => n_reset, fast => '1', flash => "10", ok => ok, enter => enter,
                   active => active, used => used, wanted => wanted, home => home, page => page,
                   b_valid => valid, b_data => data, b_ready => ready, q_req => req, q_data => reply,
                   q_take => take, bell => open, covered => '0', title => '1',

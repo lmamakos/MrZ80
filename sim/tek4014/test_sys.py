@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tekmodel import Tek                                                    # noqa: E402
+from tekmodel import Tek, stored                                              # noqa: E402
 from test_tek import ENQ, ENTER, ERASE, GS, LEAVE, LEAVE2, US, addr, star     # noqa: E402
 
 CPR = b'\x1b[6n'                    # the text terminal: where is the cursor?
@@ -54,7 +54,7 @@ def main():
     if said[-2] != "column 7 row 1 active '0' used '1'":
         sys.exit('FAIL: sys: at the end: ' + said[-2])
     with open(dump, 'rb') as f:
-        if f.read() != m.mem:
+        if stored(f.read()) != m.mem:
             sys.exit('FAIL: sys: the picture differs')
     print('PASS: sys: %d bytes, %d of them back' % (len(STREAM), len(got)))
 

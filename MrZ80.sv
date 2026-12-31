@@ -458,6 +458,9 @@ parameter CONF_STR = {
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
+	"P3-;",
+	"P3o4,Tektronix Speed,Original,Full;",           // status[36]: of the 4014 (doc/TEK4014_DESIGN.md); at once
+	"P3o56,Erase Flash,Tube,Explosion,Off;",         // status[38:37]: when its screen is erased; from the next one on
 	// Not a line of the menu: the names in the MiSTer's "Define joystick buttons", for bits
 	// 4 to 7 of joystick_N, and which buttons of a known gamepad they are at first.
 	// "J", not "J1": that would take the keyboard for a joystick.
@@ -483,6 +486,7 @@ parameter CONF_STR = {
 // bit 27 = ESP Link ("OR")
 // bits 28-29 = Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
 // bits 32-33 = CPU Speed ("o01"), bits 34-35 = Graphics Device ("o23"): 0 = Auto, 1 = Bitmap, 2 = TMS9918A, 3 = Off
+// bit 36 = Tektronix Speed ("o4"): 0 = Original; bits 37-38 = Erase Flash ("o56"): 0 = Tube, 1 = Explosion, 2 = Off (3 unused, treated as Off)
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -1727,6 +1731,8 @@ tek4014 tek4014
     .clk            (clk_sys),
     .reset          (RESET_sync),       // the framework's: what the DDR3 port must know
     .n_reset        (~reset),           // the machine's, as the terminal's
+    .fast           (status[36]),
+    .flash          (status[38:37]),
     .ok             (tek_ok),
     .enter          (tek_enter),
     .active         (tek_active),

@@ -2,8 +2,11 @@
 """A Tektronix 4014 in Python, written from doc/TEK4014_DESIGN.md 3 and not from the VHDL.
 
 Tek().feed(bytes) gives the dots in memory (mem, 780 rows of 1040 bytes, the top row
-first), the replies (out), the number of bells and the state.  picture() is what the screen shows.
+first; 1 is a stored dot), the replies (out), the number of bells and the state.  picture() is
+what the screen shows of the bytes in the real memory, which also tell when a dot was struck.
 """
+import functools
+import math
 import os
 import re
 import sys
@@ -32,6 +35,13 @@ class Tek:
         self.reg = dict(hy=0, ly=0, hx=0, lx=0, ex=0)
         self.enter()
         self.active = False
+
+    @classmethod
+    def new(cls):
+        """after a reset and CSI ? 38 h"""
+        m = cls()
+        m.enter()
+        return m
 
     def enter(self):
         """CSI ? 38 h"""
@@ -92,6 +102,13 @@ class Tek:
         """the PAGE key"""
         self.seq = None
         self.erase()
+
+    def cursor(self, now):
+        """the dots of the cursor, as sums() wants them"""
+        if not self.active or self.mode != 'alpha' or now & 32:
+            return None
+        x, y = self.x // 4, ROWS - 1 - self.y // 4
+        return (x + 1, x + 8, y - 12, y) if SIZES[self.size][2] == 'large' else (x, x + 5, y - 9, y)
 
     # ---- bytes ------------------------------------------------------------------------
     def feed(self, data):
@@ -241,7 +258,20 @@ class Tek:
         self.x, self.y = x, y
 
 
+# ---- the picture's memory (4.2) --------------------------------------------------------------
+
+STORED = bytes([0, 1] + [2] * 126 + [1] * 128)              # 2: written through, or no dot at all
+
+
+def stored(mem):
+    """1 for each byte that is a stored dot, 0 for a dark one"""
+    return mem.translate(STORED)
+
+
 # ---- the screen (4.3) -----------------------------------------------------------------
+
+PEAK, REST, CURSOR = 63, 35, 24
+
 
 def color(s):
     s = min(s, 378)
@@ -253,23 +283,121 @@ def color(s):
     return bytes([r & 0xFC | r >> 6, g, b & 0xFC | b >> 6])
 
 
-def picture(mem, title):
-    """960x540 pixels, 3 bytes each.  With a title line, the top 20 rows are left black."""
-    colors = [color(s) for s in range(64 * 9)]
-    bright = [35 if v == 1 else 0 for v in range(256)]
-    out = [bytes(960 * 3)] * (20 if title else 10)
+COLORS = [color(s) for s in range(1500)]
+
+
+def bright(v, now):
+    """a byte of the memory in frame "now" """
+    if v & 0x80:
+        return round(REST + (PEAK - REST) * math.exp(-((now - v) % 128) / 8))
+    if v & 0x40:
+        age = (now - v) % 64
+        return PEAK if age < 3 else round(PEAK * math.exp(-(age - 2) / 2))
+    return REST if v == 1 else 0
+
+
+def sums(mem, now, cursor=None):
+    """the brightness of 520 lines of 694 pixels; cursor: its first and last column and row"""
+    table = bytes(bright(v, now) for v in range(256))
+    if not cursor and not any(mem):
+        return [[0] * 694] * 520
+    out = []
     for v in range(520):
         base = v // 2 * 3
-        a, b = (base, base + 1) if v % 2 == 0 else (base + 2, base + 1)
-        near, far = (mem[r * DOTS:(r + 1) * DOTS].translate(bytes(bright)) + bytes(2) for r in (a, b))
-        rows = [2 * p + q for p, q in zip(near, far)]
+        pair = []
+        for r in (base, base + 1) if v % 2 == 0 else (base + 2, base + 1):
+            row = bytearray(mem[r * DOTS:(r + 1) * DOTS].translate(table) + bytes(2))
+            if cursor and cursor[2] <= r <= cursor[3]:
+                for x in range(cursor[0], cursor[1] + 1):
+                    row[x] = max(row[x], CURSOR)
+            pair.append(row)
+        rows = [2 * p + q for p, q in zip(*pair)]
         line = []
         for u in range(0, 1041, 3):
-            line.append(colors[2 * rows[u] + rows[u + 1]])
-            line.append(colors[2 * rows[u + 2] + rows[u + 1]])
-        out.append(bytes(133 * 3) + b''.join(line) + bytes((960 - 133 - 694) * 3))
-    out += [bytes(960 * 3)] * (540 - len(out))
-    return b''.join(out)
+            line += (2 * rows[u] + rows[u + 1], 2 * rows[u + 2] + rows[u + 1])
+        out.append(line)
+    return out
+
+
+def picture(mem, title, now, cursor=None, light=None):
+    """960x540 pixels, 3 bytes each.  With a title line, the top 20 rows are left black.
+    light: from flash()"""
+    black = [bytes(960 * 3)]
+    out = black * (20 if title else 10)
+    lines = sums(mem, now, cursor)
+    if light:
+        lines = light(lines)
+    for line in lines:
+        # a sum of the filter stops at 511 before the light is added, but so does the table at 378
+        out.append(bytes(133 * 3) + b''.join([COLORS[s] for s in line]) + bytes((960 - 133 - 694) * 3))
+    return b''.join(out + black * (540 - len(out)))
+
+
+# ---- the flash (4.4) ---------------------------------------------------------------------
+
+TUBE_ERASED, BOOM_ERASED, APART, ERASE_FRAMES = 2, 24, 30, 60
+
+
+def fading(level, k):
+    """after k frames"""
+    for _ in range(k):
+        level = max(0, level - level // 8 - 1)
+    return level
+
+
+def tube(k):
+    """the light in frame k of a tube's flash"""
+    return 120 if k == 0 else 240 if k < 8 else fading(240, k - 7)
+
+
+def radius(k):
+    return 16 + sum(30 - i if i < 16 else 14 for i in range(k))
+
+
+def fall(i):
+    return max(0, round(390 * math.exp(-i / 16) - 12)) if i < 63 else 0
+
+
+@functools.lru_cache(1)
+def places():
+    """for each pixel its distance from the middle, and for each line the pixels that are sparks"""
+    lines, state = [], 0xACE1
+    for v in range(520):
+        if v % 2 == 0:
+            sparks = []
+            for u in range(0, 694, 2):
+                if not state & 0b1010010100010011:
+                    sparks += (u, u + 1)
+                state = state << 1 & 0xFFFF | (state >> 15 ^ state >> 13 ^ state >> 12 ^ state >> 10) & 1
+        lines.append(([math.isqrt((u - 347) ** 2 + (v - 260) ** 2) for u in range(694)], sparks))
+    return lines
+
+
+def flash(kind, k, old=False):
+    """what frame k of a flash makes of the lines of sums(); old: the old picture is still there"""
+    if kind == 0:
+        level = tube(k)
+        return lambda lines: [[s + level for s in line] for line in lines]
+
+    def light(lines):
+        if k >= 56:
+            return lines
+        add, spark, r = [0] * 512, [0] * 512, radius(k)
+        for d in range(min(r + 1, 512)):
+            inner = fading(300, k)
+            if k >= 9 and d <= radius(k - 9):
+                inner += fall((radius(k - 9) - d) // 2) // 2
+            add[d] = inner + fall((r - d) // 2)
+            spark[d] = inner + fall((r - d) // 16 + k // 4)
+        out = []
+        for line, (dist, sparks) in zip(lines, places()):
+            new = [(0 if old and d <= r else s) + add[d] for s, d in zip(line, dist)]
+            for u in sparks:
+                if dist[u] <= r:
+                    new[u] += spark[dist[u]] - add[dist[u]]
+            out.append(new)
+        return out
+    return light
 
 
 def write_png(name, rgb, w=960, h=540):

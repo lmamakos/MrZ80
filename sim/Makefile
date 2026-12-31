@@ -263,7 +263,7 @@ tms9918:
 
 # The 4014's picture in DDR3 (doc/TEK4014_DESIGN.md): Components/DDR3 behind the framework's own
 # terminator, Components/TEK4014 against a model of the terminal in Python, and a Z-80 program
-# that draws on it (GHDL and Verilator, about two minutes)
+# that draws on it (GHDL and Verilator, about three minutes)
 tek4014:
 	$(ROOT)/sim/run_tek4014.sh
 
