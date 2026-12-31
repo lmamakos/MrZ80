@@ -21,6 +21,8 @@ needs.
 | Bitmap graphics | `$DC-$DF` | 320 × 200 or 320 × 180 pixels with 256 colors, in place of the text screen. The picture is in the on-chip RAM, where the Z-80 draws it. See `doc/GRAPHICS.md`. |
 | TMS9918A | `$98-$99` | The video chip of the MSX and the ColecoVision: 256 × 192 pixels, tiles and sprites. It shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown. |
 | Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
+| Joysticks | `$18-$1F` | Two game controllers of the MiSTer, as Cromemco's joystick consoles. |
+| Floating point | `$DA-$DB` | Calculates with single precision and decimal numbers, in less time than the Z-80 needs to send them. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
 | Serial ports | `$82-$83`, `$84-$85` | Two: one to the MiSTer's Linux, one on the USER connector. The on-screen menu sets the baud rate and which one is at `$82`, the usual console address. |
 | Real-time clock | `$70-$71` | Clock and calendar; the time of day comes from the MiSTer board. |
@@ -49,6 +51,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | Ports | Device | Notes |
 |-------|--------|-------|
 | `$0E`, `$0F` | Dazzler control / format | `$0E` enable + picture base, reads status; `$0F` cell format + color word |
+| `$18`–`$1F` | joysticks | buttons at `$18`, axes at `$19`–`$1C`; Cromemco D+7A and JS-1 |
 | `$50`, `$51` | PSG 1 select / data | the mapping RomWBW calls `AYMODE_COLECO`; both ports read back the selected register |
 | `$60`, `$68` | PSG 2 data / select | the second chip, so dual-PSG players work |
 | `$70`, `$71` | real-time clock index / data | |
@@ -65,6 +68,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$D0`–`$D7` | interval timer | can interrupt the CPU; tick count at `$D4` |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz |
 | `$D9` | performance counters | cache hits and misses, T-states, instructions, I/O |
+| `$DA`, `$DB` | floating point unit: data / start and state | IEEE single precision, and North Star's decimal format |
 | `$DC`–`$DF` | bitmap graphics control, status, first row | the picture is in the on-chip RAM; *Graphics Device* in the menu can turn it off |
 | `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
 | `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |

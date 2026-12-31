@@ -5886,3 +5886,24 @@ at 25 MHz. Music and effects on the first YM2149: a player of three channels, ca
 effects that borrow the third channel. The tunes are out of copyright, written down from memory; the tempo in the game follows its speed. At the end
 the mixer register gets back what HBIOS had written to it, because the driver does that only once. Confirmed on the board (owner,
 2026-12-29): the game works, the tunes sound right, and the multicolor scene moves smoothly.
+
+## Joysticks, a floating point unit, and LUNAR LANDER (2026-12-30)
+
+Tested in simulation and in the emulators. LUNAR LANDER works on the board (owner, 2026-12-31).
+
+- **Joysticks:** the MiSTer's first two controllers as a Cromemco D+7A with two JS-1 consoles, `$18`-`$1C`
+  (`Components/JOYSTICK/cromemco_d7a.vhd`), chosen over the MSX's because CP/M software for it exists and it is analog. The consoles'
+  loudspeakers are left out. `CONF_STR` has `J` and not `J1`, which would take the keyboard for the joystick.
+- **Floating point unit** (`Components/FPP`): the owner's `fpu_port`, IEEE single precision and the North Star FPB-A's decimal arithmetic, behind
+  ports `$DA`/`$DB` (`fpp_io.vhd`) and not memory-mapped as on the original. The arithmetic needed no change: 6.7 million operations agree
+  with the host's floating point hardware, and Quartus's own netlist with the model for 540,896.
+- **The first test program of the unit failed at 25 MHz only, because of its bench:** the machine makes every I/O strobe 5 clocks long at any CPU speed, and
+  the bench did not.
+- **CamelFORTH:** `fp` (blocks 160-167) and `lander` (blocks 168-215). The game's flight is calculated in single precision from the time the millisecond
+  counter shows. The kernels and the RomWBW ROM are unchanged.
+- **`tools/gamedev.py`:** models of the TMS9918A, the joysticks, the floating point unit and the first PSG for all three emulators.
+- **Two tests counted on these ports being free:** `sim/tb_bitmap.asm` read `$DB` as one with nothing there, now `$E0`, and
+  `sim/sim_unused_io.asm` has the new ports in its table.
+
+FPGA: 29,631 ALMs, 513 of 553 memory blocks, 53 DSP blocks; before, 25,411, 513 and 51. Timing is met: smallest slack of any kind 0.053 ns
+(hold).

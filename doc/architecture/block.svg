@@ -45,8 +45,8 @@
 <path fill="#dbe9f6" stroke="#78909c" stroke-width="1.2" d="M396.8,-291.28C396.8,-291.28 183.2,-291.28 183.2,-291.28 177.2,-291.28 171.2,-285.28 171.2,-279.28 171.2,-279.28 171.2,-219.76 171.2,-219.76 171.2,-213.76 177.2,-207.76 183.2,-207.76 183.2,-207.76 396.8,-207.76 396.8,-207.76 402.8,-207.76 408.8,-213.76 408.8,-219.76 408.8,-219.76 408.8,-279.28 408.8,-279.28 408.8,-285.28 402.8,-291.28 396.8,-291.28"/>
 <text xml:space="preserve" text-anchor="middle" x="290" y="-270.72" font-family="Helvetica,sans-Serif" font-size="14.00">Z&#45;80 CPU</text>
 <text xml:space="preserve" text-anchor="middle" x="290" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">10, 16.7 or 25 MHz</text>
-<text xml:space="preserve" text-anchor="middle" x="290" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">CP/M 2.2 and 3, RomWBW,</text>
-<text xml:space="preserve" text-anchor="middle" x="290" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">CamelFORTH</text>
+<text xml:space="preserve" text-anchor="middle" x="290" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">CP/M, RomWBW, CamelFORTH</text>
+<text xml:space="preserve" text-anchor="middle" x="290" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">Floating point, $DA&#45;$DB</text>
 </g>
 <!-- ssp -->
 <g id="node3" class="node">
@@ -112,8 +112,8 @@
 <path fill="#ecdcf2" stroke="#78909c" stroke-width="1.2" d="M1696.8,-291.28C1696.8,-291.28 1483.2,-291.28 1483.2,-291.28 1477.2,-291.28 1471.2,-285.28 1471.2,-279.28 1471.2,-279.28 1471.2,-219.76 1471.2,-219.76 1471.2,-213.76 1477.2,-207.76 1483.2,-207.76 1483.2,-207.76 1696.8,-207.76 1696.8,-207.76 1702.8,-207.76 1708.8,-213.76 1708.8,-219.76 1708.8,-219.76 1708.8,-279.28 1708.8,-279.28 1708.8,-285.28 1702.8,-291.28 1696.8,-291.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1590" y="-270.72" font-family="Helvetica,sans-Serif" font-size="14.00">Sound</text>
 <text xml:space="preserve" text-anchor="middle" x="1590" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">2 × 3&#45;channel PSG,</text>
-<text xml:space="preserve" text-anchor="middle" x="1590" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">stereo mixing</text>
-<text xml:space="preserve" text-anchor="middle" x="1590" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">ports $50/$51, $68/$60</text>
+<text xml:space="preserve" text-anchor="middle" x="1590" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">ports $50/$51, $68/$60</text>
+<text xml:space="preserve" text-anchor="middle" x="1590" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">Two joysticks, $18&#45;$1F</text>
 </g>
 <!-- daz&#45;&gt;snd -->
 <!-- daz&#45;&gt;bus -->

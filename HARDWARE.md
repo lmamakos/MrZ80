@@ -24,6 +24,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | Port range       | Device                                                            |
 |------------------|-------------------------------------------------------------------|
 | `0x0E`-`0x0F`    | Cromemco "TV Dazzler" color graphics                             |
+| `0x18`-`0x1F`    | Joysticks (Cromemco D+7A with two JS-1 consoles)                   |
 | `0x50`-`0x51`    | PSG device 1 (YM2149 / AY-3-8910)                                |
 | `0x60`, `0x68`   | PSG device 2 (YM2149 / AY-3-8910; non-contiguous DATA/SELECT)    |
 | `0x70`-`0x71`    | DS12887 real-time clock                                           |
@@ -40,6 +41,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0xD0`-`0xD7`    | Interval timer (interrupt source + tick counter)                   |
 | `0xD8`           | CPU speed                                                          |
 | `0xD9`           | Performance counters                                               |
+| `0xDA`-`0xDB`    | Floating point unit                                                |
 | `0xDC`-`0xDF`    | Bitmap graphics                                                    |
 | `0xF8`-`0xFF`    | Front-panel sense ports (read) and output latches (write)          |
 
@@ -363,6 +365,7 @@ source file for each device.
 | Port(s)       | Width | Function                                                                                                  |
 |---------------|-------|-----------------------------------------------------------------------------------------------------------|
 | `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" color graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + picture base (A15..A9); `0x0F` = format (×4, 512 B/2 K, color/B&W, 4-bit word). Writes into the enabled picture window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
+| `0x18`-`0x1F` | 8     | Joysticks (`n_joyCS`, `Components/JOYSTICK/cromemco_d7a.vhd`): the MiSTer's first two controllers as a Cromemco D+7A board with two JS-1 consoles. `0x18` = buttons, `0x19`-`0x1C` = axes, `0x1D`-`0x1F` read 0. Read only. See below. |
 | `0x38`        | 1     | Unmapped. There is no boot ROM to disable, so writes are ignored.        |
 | `0x50`-`0x51` | 2     | PSG device 1, YM2149/AY-3-8910 (`n_psg1SelCS`/`n_psg1DatCS`, `Components/PSG/MrZ80_PSG.sv`). `0x50` = register SELECT, `0x51` = DATA; both read the selected register. RomWBW `AYMODE_COLECO`. Also reaches the stereo mixers. See PSG sound below. |
 | `0x60`, `0x68` | 2    | PSG device 2 (`n_psg2DatCS`/`n_psg2SelCS`). `0x68` = register SELECT, `0x60` = DATA; both read the selected register (vibetune's "EB" second card). See PSG sound below. |
@@ -380,6 +383,7 @@ source file for each device.
 | `0xD0`-`0xD7` | 8     | Interval timer and interrupt source (`n_itimerCS`, `Components/TIMER/IntervalTimer.vhd`). One of five sources driving the Z80 `INT` pin (interrupt mode 1; with the ACIAs of the terminal and the two serial ports, and the TMS9918A). `0xD4` is the tick-counter latch; `0xD5`-`0xD7` reserved. See below. |
 | `0xD8`        | 1     | CPU speed: selects 10, 16.7 or 25 MHz (`n_speedCS`; see "CPU speed" above) |
 | `0xD9`        | 1     | Performance counters: cache, T-states, instructions, I/O (`n_perfCS`, `Components/TIMER/PerfCounters.vhd`). See below. |
+| `0xDA`-`0xDB` | 2     | Floating point unit: IEEE single precision, and decimal with the commands of the North Star FPB-A (`n_fppCS`, `Components/FPP/fpp_io.vhd`). `0xDA` = bytes to and from it, `0xDB` = start and state. See below. |
 | `0xDC`-`0xDF` | 4     | Bitmap graphics page, 320×200 or 320×180 in the block RAM (`n_bitmapCS`, `Components/BITMAP/bitmap.vhd`). Unmapped while the OSD's **Graphics Device** is TMS9918A or Off. See below. |
 | `0xF8`-`0xFF` | 8     | Front-panel sense ports, **read** (`n_fpSenseCS`): `0xFF` = S31..S24 (bit 7 = S31, the panel's PHYS switch), `0xFE` = S23..S16, `0xFD` = S15..S8, `0xFC` = S7..S0, `0xFB` = the encoder cursor (8-bit, wraps), `0xF8`-`0xFA` read 0.  The debounced toggles of the panel board (`ssp/rtl/fp_capture.v`); **all read 0 while no board is present**, which is the case in today's build (`FP_LIVE` = 0, see Build configuration). |
 | `0xF8`-`0xFF` | 8     | Eight output latches, **write** (`n_fpLatchCS`): each byte appears on the front panel's capture chain, `0xF8` at positions 304-311 up to `0xFF` at 360-367, bit 7 first.  `0xFF` is also at positions 0-7, and lights the title line's indicators 0 to 7 after a reset.  A machine reset clears them all.  They cannot be read back: a read gives the sense port above. |
@@ -1329,7 +1333,7 @@ machines, so a program that uses the chip directly on one of them finds it here,
 | NABU, Duodyne | `A0`, `A1` | different: those ports are the front panel's here |
 
 Only the video chip is the same. A program that also needs the other machine's BIOS, keyboard,
-joysticks or memory layout does not run, which includes the MSX's games. RomWBW's own
+joysticks (the ones here are at other ports, see below) or memory layout does not run, which includes the MSX's games. RomWBW's own
 TMS9918A driver is not turned on; its console is the machine's 80-column terminal.
 
 | Port | R/W | Function |
@@ -1358,6 +1362,70 @@ TMS9918A driver is not turned on; its console is the machine's 80-column termina
 - **To test for it,** read `99` twice: the second value is never `FF` when it is there.
 - A machine reset, and an OSD setting that rules the device out, clear all registers.
 - Extensions of later chips (V9938, F18A) are not there, nor is the Yamaha chips' 80-column mode.
+
+### Joysticks (`0x18`-`0x1F`)
+
+The first two controllers connected to the MiSTer appear as a Cromemco D+7A I/O board with two JS-1
+joystick consoles, at the board's usual ports. Programs for that pair, most of them games for the
+Dazzler, find it there.
+
+| Port | R/W | Function |
+|------|-----|----------|
+| `18` | R | Buttons, **0 = pressed**: bits 0-3 are buttons 1-4 of console 1, bits 4-7 those of console 2 |
+| `19` | R | Console 1, X: a signed number, -127 (left) to 127 (right), 0 in the middle |
+| `1A` | R | Console 1, Y: -127 (down) to 127 (up) |
+| `1B`, `1C` | R | Console 2, X and Y |
+| `1D`-`1F` | R | 0: the other analog inputs of the D+7A |
+
+- The stick (the left one) gives all values between, and 0 within 12 of the middle, so a worn stick
+  does not drift. The direction pad gives -127, 0 or 127, and wins over the stick.
+- An axis is never -128 (`80`). Without a controller all axes read 0 and all buttons are open.
+- A value is ready at once: there is no conversion to start or to wait for.
+- Writing does nothing. On the original, ports `19` and `1B` drive the loudspeakers in the consoles;
+  that sound is not there.
+- The controllers do not type: the keyboard goes to the terminal, as always.
+
+### Floating point unit (`0xDA`-`0xDB`)
+
+`Components/FPP/` calculates with IEEE 754 single precision numbers and with decimal numbers of 2 to 14
+digits. The decimal commands, number format and error bits are those of the North Star FPB-A
+floating point board, but the board's memory-mapped interface is not there: software for the FPB-A must
+be changed to use the ports.
+
+| Port | R/W | Function |
+|------|-----|----------|
+| `DA` | W | The command, then the bytes of the operands |
+| `DA` | R | `00` until the result is ready; then once the status, bit 7 set; then the bytes of the result |
+| `DB` | W | Any value: forget everything, and expect a command |
+| `DB` | R | Bit 7: a status is waiting. Bit 0: it takes a command or operand byte. Reading changes nothing |
+
+One operation: write to `DB`; write the command and the operands to `DA`; read `DA` until bit 7 is set;
+read the result from `DA`.
+
+| Command | Operation | Bytes in | Bytes out |
+|---------|-----------|----------|-----------|
+| `01` `02` `03` `04` | single: left + - × ÷ right | right, left: 4 each | 4 |
+| `05` | compare singles: `00` equal, `01` left > right, `FF` left < right, `02` not comparable (a NaN) | right, left: 4 each | 1 |
+| `06` | 32-bit signed integer to single | 4 | 4 |
+| `07` `08` | single to integer: to the nearest, toward zero | 4 | 4 |
+| `P1` `P2` `P3` `P4` | decimal, `P` digits: left + - × ÷ right | right, left: 1+P/2 each | 1+P/2 |
+| `P5` `P6` | decimal to single, single to decimal | 1+P/2, 4 | 4, 1+P/2 |
+
+- **The right operand goes first.** `P` is `2`, `4`, `6`, `8`, `A`, `C` or `E`.
+- **Singles and integers** go lowest byte first.
+- **Decimal numbers** begin with a byte for the sign (bit 7) and the exponent (excess 64; 0 means the
+  number is zero), then come pairs of digits, the lowest pair first. The value is 0.ddd... × 10^exponent.
+- **Status:** bit 7 is always set; 4 invalid, 3 overflow, 2 underflow, 1 division by zero, 0 inexact. `AND
+  1E` leaves the errors.
+- **Singles** round to the nearest, ties to even. Numbers too small for the normal format count as zero.
+- **Time:** at most 0.8 µs for a calculation and 2.7 µs for a conversion between decimal and single.
+  At 25 MHz the Z-80 needs longer than that to send the operands, but a program must still wait
+  for bit 7: it may be interrupted, or run on a faster machine.
+- **To test for it,** write to `DB` and read it: `01`. Without the unit it reads `FF`.
+- An interrupt routine that uses the unit destroys the calculation it interrupts. Nothing in RomWBW does.
+
+CamelFORTH has words for it: [`forth/fpp/README.md`](forth/fpp/README.md). Example: 1.0 ÷ 3.0 is command
+`04`, `00 00 40 40`, `00 00 80 3F`; the answer is `81` (inexact), `AB AA AA 3E`.
 
 ### Real-time clock window detail (`0x70`-`0x71`)
 

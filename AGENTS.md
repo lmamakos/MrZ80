@@ -152,6 +152,15 @@ The bitmap page (`Components/BITMAP/`) and the TMS9918A (`Components/VDP18/`) sh
 second port, and the one turned on last is shown; `gfx_sel` (OSD **Graphics Device**) overrides
 that. After changing either, or the arbiter in `MicrocomputerZ80CPM.vhd`, run `make -C sim bitmap` and `make -C sim tms9918` (about a minute each).
 
+### Joysticks and the floating point unit
+
+After changing `Components/JOYSTICK/` or `Components/FPP/fpp_io.vhd`, or their wiring, run `make -C sim joystick`
+(seconds; the registers, then both devices in the whole computer, with a stand-in for the floating point unit). After
+changing `Components/FPP/`, run `make -C sim fpp` (about a minute): `fpu_port` against its model and against
+the host's arithmetic, then a Z-80 program that uses it through its ports.
+A new source file that `MicrocomputerZ80CPM.vhd` needs goes into every `sim/run_*.sh` that builds the whole computer.
+A new I/O port goes into the table of `sim/sim_unused_io.asm` (`sim/run_perf.sh`), which reads all the others and expects `FF`.
+
 ### OSD menu
 
 After changing `CONF_STR` in `MrZ80.sv`, run `make -C sim osd-check` (page and line
@@ -310,6 +319,12 @@ The bitmap graphics page is modelled (`f.pic`, ports DCh-DFh). `GLIFE` (blocks 1
 inner loops in `forth/life/glife.azm`; `forth/life/mkcode.py` makes blocks 145-146 from it at every
 `make -C forth/blocks`, so never edit `*-lifecode.fth`. After changing any of them, run
 `forth/life/glife_check.py` (seconds; it compares every generation with a reference).
+
+The floating point words (`fp`, blocks 160-167) come from `forth/fpp/`, and LUNAR LANDER (`lander`, blocks 168-215)
+from `forth/lander/`; both have a README. Never edit `*-fp.fth`, `*-lander.fth`, `fpcode.fth` or `lcode.fth`. After changing
+them, `forth/life/mkcode.py` or `tools/gamedev.py`, run `forth/lander/lander_check.py` (about a minute; all three
+CamelFORTH environments). `tools/gamedev.py` adds the TMS9918A, the joysticks, the floating point unit
+and the first PSG to any of the emulators; with `skip=True` a wait for the next picture takes no real time.
 
 ### RomWBW ROMs: `tools/wbwsim.py`
 

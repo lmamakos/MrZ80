@@ -964,6 +964,8 @@ want for yourself:
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
 | `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
 | `144 151 THRU` | **Life in color** on the bitmap graphics page, with 160×100 cells: `4000 1234 GLIFE!` starts it, any key stops it (§14.1). After `152 156 THRU` as well, `4000 1234 FLIFE!` is the same without machine code, and `5 GCOMPARE` times both |
+| `lander` | **LUNAR LANDER**, a game for the joystick or the keyboard: `LANDER` starts it (§14.5) |
+| `fp` | **floating point**, calculated by the hardware: `F# 1.5 F# 3 F/ F.` prints 0.5 ([`forth/fpp/README.md`](forth/fpp/README.md)) |
 | `128 LOAD` | the CPU speed: `.CPU` shows it, `0 CPU!`, `1 CPU!` and `2 CPU!` select 10, 16.7 and 25 MHz, `CPU-OSD` goes back to the menu's |
 | `perf` | words for the **performance counters**: `PERF-START` and `PERF-STOP` around a piece of code print its cache hits and misses, T-states, instructions and I/O operations; `PERF-LAP` and `.PERF-LAPS` average many runs |
 | `50 63 THRU 128 131 THRU` | the **Life benchmark** at all three speeds: `100 LIFE3` takes about two minutes and prints a table |
@@ -1080,7 +1082,8 @@ type. `bye` returns to the boot loader. The other tools
 load by name, as above, from the ROM: `see`, `disasm`, `screen`, and also `editor`
 (the line editor), `timing` (`timed`, `utimed`, `times`),
 `perf` (performance counters) and `mmu`.
-`help` shows this list. Benchmarks and `LIFE` are not in the ROM.
+`help` shows this list. Benchmarks, `LIFE`, floating point and the game (§14.5) are not in the ROM; they load
+from the RAM disk.
 
 The storage units are:
 
@@ -1662,6 +1665,55 @@ display on again: restart the program.
 32 sprites at once.
 
 Ports, memory and the differences from the original chip: [`HARDWARE.md`](HARDWARE.md), "TMS9918A".
+
+### 14.4 Joysticks
+
+Two game controllers connected to the MiSTer work as Cromemco's JS-1 joystick consoles, the ones made for the
+Dazzler, at ports `$18` to `$1C`. Each has a stick and four buttons. Both the left stick and the
+direction pad work.
+
+There is nothing to set up for a controller the MiSTer already knows: buttons 1 to 4 are its A, B, X and
+Y. To choose others, use the item for defining buttons in the MiSTer's own part of the OSD while the
+MrZ80 core runs. Programs for the original read them without a change, except that they make no sound
+through the consoles' loudspeakers. To see them from Forth, `HEX 18 PC@ .` shows the buttons (a pressed
+one is a 0 bit). Ports: [`HARDWARE.md`](HARDWARE.md), "Joysticks".
+
+### 14.5 LUNAR LANDER
+
+A game in CamelFORTH that puts the machine's parts to work: the TMS9918A draws the Moon, the stars and
+the lander, the floating point unit calculates the flight, the millisecond timer keeps it true to the
+clock, and the first sound chip roars.
+
+1. Load the block library: **8MB Disk Image** for standalone Forth and RomWBW's, or `FORTH.BLK` on the disk
+   for CP/M (§9.3).
+2. Check that **OSD → Settings → Graphics Device** is **Auto** or **TMS9918A**.
+3. At the Forth prompt type `INIT` and then `lander`, in lower case. It takes some seconds. In RomWBW's Forth
+   type `0 3 VOLUME 160 215 THRU` instead.
+4. Type `LANDER`, in capitals. The first time it draws the lander at all its angles, for about four seconds.
+
+Bring the lander down on one of the four pads, which are yellow. The number above a pad multiplies its 100
+points; the small pads are worth more. Fuel you have left counts, and so does a soft touch. You have three
+landers. Each landing leads to the next level, with less fuel and more speed at the start.
+
+| | Joystick | Keyboard |
+|---|---|---|
+| Turn left, right | stick left, right | `A` `D`, or the arrow keys |
+| Engine | stick up: the further, the more; button 1: full | `W` `S` or up and down, 10% each; space: full or off |
+| Autopilot on or off | button 2 | `P` |
+| Dots that show where you would fall | button 3 | `T` |
+| End the game, then the program | button 4 | `Q` or Esc |
+
+It is a landing when both feet are on a pad, and you come down at 3 m/s or less, move sideways at 2 m/s or
+less, and stand within one step of upright. A speed is red while it is too high. Close to
+the ground the picture changes to a larger one.
+
+The Moon pulls with 1.622 m/s², and the lander has the thrust and the fuel consumption of the Apollo one,
+so it gets lighter and livelier as it burns fuel. The lander keeps its speed until the engine
+changes it: to stop, turn the other way and burn. If nobody plays, the autopilot flies a demonstration;
+any button or key ends it.
+
+The versions of CamelFORTH that use the core's custom instructions (§9.3) draw 60 pictures a second, the others
+about 45. The flight takes the same time in both. How it works: [`forth/lander/README.md`](forth/lander/README.md).
 
 ## 15. Custom Z-80 instructions (for programmers)
 

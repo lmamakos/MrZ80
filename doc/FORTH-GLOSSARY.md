@@ -546,6 +546,38 @@ colors and picture, at a tenth to an eighth of the speed.
 After `GRUN` the prompt is behind the picture if the video terminal is the console: type
 `GOFF` without seeing it.
 
+## Floating point (`fp`)
+
+Single precision numbers, calculated by the machine's floating point unit. One takes two cells on the data
+stack, so `2DUP`, `2SWAP`, `2OVER`, `2DROP`, `2@` and `2!` work with it; `r` stands for one below.
+[`forth/fpp/README.md`](../forth/fpp/README.md) has more.
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `F#` | `"number" -- r` | The number that follows, such as `F# -1.622`; in a definition, compile it. Decimal, up to 9 digits, no exponent |
+| `F+` `F-` `F*` `F/` | `r1 r2 -- r` | Calculate |
+| `FNEGATE` `FABS` | `r -- r` | Change or remove the sign |
+| `FMIN` `FMAX` | `r1 r2 -- r` | The smaller, the larger |
+| `FSQRT` | `r -- r` | Square root of 0 or more |
+| `FSIN` `FCOS` | `r -- r` | Sine and cosine of an angle in radians |
+| `F<` `F>` | `r1 r2 -- f` | Compare; false if one is not a number |
+| `F0<` `F0=` | `r -- f` | Negative? Zero? |
+| `S>F` `D>F` | `n -- r`, `d -- r` | From an integer |
+| `F>S` `F>D` | `r -- n`, `r -- d` | To the nearest integer |
+| `FTRUNC>S` | `r -- n` | Toward zero |
+| `F.` | `r --` | Print it, with 6 digits |
+| `FVARIABLE` | `"name" --` | Two cells of memory for a number, not set |
+| `FCONSTANT` | `r "name" --` | A constant |
+| `F+!` | `r addr --` | Add to the number at `addr` |
+| `FPI` `FPI/2` `F2PI` `F1/2` | `-- r` | π, π/2, 2π, 0.5 |
+| `?FPP` | `--` | Stop with a message if the core has no floating point unit |
+
+## LUNAR LANDER (`lander`)
+
+| Word | Stack Effect | Description |
+|------|--------------|-------------|
+| `LANDER` | `--` | Play. How: [user guide](../USER.md), §14.5 |
+
 ## Performance counters (`perf`)
 
 They count what the Z-80 does: cache hits and misses, T-states, instructions, I/O

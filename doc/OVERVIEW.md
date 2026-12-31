@@ -168,6 +168,17 @@ time. `TMSDEMO` shows its colors and sprites, and `WASTENOT` is a game that play
 its display modes; [`HARDWARE.md`](../HARDWARE.md) has the registers and
 the list of compatible machines.
 
+**A joystick** was an accessory in the S-100 world, too. Cromemco sold the JS-1 console for playing games on
+the Dazzler, connected through the analog inputs of its D+7A board. Here two of the MiSTer's
+game controllers take its place, at the same ports.
+
+**Floating point** hardware existed as well: North Star's FPB-A board did decimal arithmetic for its BASIC. The unit
+here has the board's decimal format and commands, behind two I/O ports instead of in the middle of the memory,
+and adds IEEE single precision. It finishes most calculations within a few instructions of the Z-80.
+
+`LANDER` in CamelFORTH uses all of this at once. It is a lunar lander whose flight is calculated in floating
+point from the time the millisecond counter shows, so gravity is right at any number of pictures per second.
+
 ### Writing and loading your own code
 
 As a CP/M user you transfer `.COM` files the traditional way (serial, or by
