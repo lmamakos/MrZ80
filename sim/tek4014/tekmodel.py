@@ -33,6 +33,7 @@ class Tek:
         self.x, self.y, self.margin = 0, HOME, 0
         self.size, self.line, self.beam = '8', 0, 0
         self.reg = dict(hy=0, ly=0, hx=0, lx=0, ex=0)
+        self.gx, self.gy = 512, 390                 # the crosshair, in dots
         self.enter()
         self.active = False
 
@@ -48,6 +49,7 @@ class Tek:
         self.active = True
         self.mode = 'alpha'
         self.bypass = False
+        self.gin = False            # then bypass is True, and mode is 'alpha'
         self.seq = None             # the bytes since ESC, inside a sequence
 
     # ---- drawing -----------------------------------------------------------------
@@ -94,7 +96,7 @@ class Tek:
 
     def erase(self):
         self.mem = bytearray(ROWS * DOTS)
-        self.mode, self.bypass = 'alpha', False
+        self.mode, self.bypass, self.gin = 'alpha', False, False
         self.x, self.y, self.margin = 0, HOME, 0
         self.reg['ex'] = 0
 
@@ -104,11 +106,30 @@ class Tek:
         self.erase()
 
     def cursor(self, now):
-        """the dots of the cursor, as sums() wants them"""
+        """the dots of the cursor, as sums() wants them; or the place of the crosshair"""
+        if self.active and self.gin:
+            return self.gx, ROWS - 1 - self.gy
         if not self.active or self.mode != 'alpha' or now & 32:
             return None
         x, y = self.x // 4, ROWS - 1 - self.y // 4
         return (x + 1, x + 8, y - 12, y) if SIZES[self.size][2] == 'large' else (x, x + 5, y - 9, y)
+
+    # ---- graphic input (3.6) ---------------------------------------------------------------
+    def move(self, dx, dy):
+        """by cursor keys or the mouse"""
+        if self.gin:
+            self.gx = max(0, min(1023, self.gx + dx))
+            self.gy = max(0, min(779, self.gy + dy))
+
+    def key(self, b):
+        """a key that is one byte, or a mouse button"""
+        if self.gin:
+            self.out += bytes([b]) + self.place(self.gx, self.gy)
+            self.gin = False
+
+    @staticmethod
+    def place(x, y):
+        return bytes([32 + x // 32, 32 + x % 32, 32 + y // 32, 32 + y % 32, 13])
 
     # ---- bytes ------------------------------------------------------------------------
     def feed(self, data):
@@ -139,7 +160,7 @@ class Tek:
             elif b < 64:
                 self.seq = s + c
             elif c == 'l' and re.fullmatch(r'\[\?[0-9;]*', s) and 38 in [int(n or 0) for n in s[2:].split(';')]:
-                self.active = False
+                self.active = self.gin = False
         else:                                               # a string
             if s[-1] == '\x1b':
                 if c != '\\':
@@ -151,21 +172,26 @@ class Tek:
                 self.plain(b, c)
 
     def escape(self, b, c):
-        if b == 5:
-            x, y = self.x // 4, self.y // 4
+        if b == 5 and self.gin:
+            self.out += self.place(self.gx, self.gy)
+            self.gin = False
+        elif b == 5:
             status = (0x35 if self.mode == 'alpha' else 0x39) + 2 * self.margin
-            self.out += bytes([status, 32 + x // 32, 32 + x % 32, 32 + y // 32, 32 + y % 32, 13])
+            self.out += bytes([status]) + self.place(self.x // 4, self.y // 4)
             self.bypass = True
+        elif b == 26:
+            self.mode, self.gin, self.bypass = 'alpha', True, True
         elif b == 12:
             self.erase()
         elif b == 24:
             self.bypass = True
         elif b == 23:
-            self.bypass = False
+            self.bypass = self.gin
         elif b == 3:
-            self.active = False
+            self.active = self.gin = False
         elif b == 28:
-            self.plot('special')
+            if not self.gin:
+                self.plot('special')
         elif c in SIZES:
             self.size = c
         elif 0x60 <= b <= 0x77:
@@ -189,19 +215,20 @@ class Tek:
             self.seq = ''
         elif b == 7:
             self.bells += 1
-            self.bypass = self.dark = False
+            self.bypass, self.dark = self.gin, False
         elif b in (28, 29, 30):
-            self.plot({28: 'point', 29: 'graph', 30: 'step'}[b])
+            if not self.gin:
+                self.plot({28: 'point', 29: 'graph', 30: 'step'}[b])
         elif b == 31:
-            self.mode, self.bypass = 'alpha', False
+            self.mode, self.bypass = 'alpha', self.gin
         elif b == 13:
-            self.bypass = False
+            self.bypass = self.gin = False
             self.reg['ex'] = 0
             if alpha or self.executed:
                 self.x = self.left()
             self.mode = 'alpha'
         elif b == 10:
-            self.bypass = False
+            self.bypass = self.gin
             if alpha:
                 self.down()
         elif alpha and not self.bypass and b != 127:
@@ -270,7 +297,7 @@ def stored(mem):
 
 # ---- the screen (4.3) -----------------------------------------------------------------
 
-PEAK, REST, CURSOR = 63, 35, 24
+PEAK, REST, CURSOR, CROSS = 63, 35, 24, 44
 
 
 def color(s):
@@ -297,7 +324,8 @@ def bright(v, now):
 
 
 def sums(mem, now, cursor=None):
-    """the brightness of 520 lines of 694 pixels; cursor: its first and last column and row"""
+    """the brightness of 520 lines of 694 pixels
+    cursor: its first and last column and row, or the crosshair's column and row"""
     table = bytes(bright(v, now) for v in range(256))
     if not cursor and not any(mem):
         return [[0] * 694] * 520
@@ -307,7 +335,10 @@ def sums(mem, now, cursor=None):
         pair = []
         for r in (base, base + 1) if v % 2 == 0 else (base + 2, base + 1):
             row = bytearray(mem[r * DOTS:(r + 1) * DOTS].translate(table) + bytes(2))
-            if cursor and cursor[2] <= r <= cursor[3]:
+            if cursor and len(cursor) == 2:
+                for x in range(len(row)) if r == cursor[1] else cursor[:1]:
+                    row[x] = max(row[x], CROSS)
+            elif cursor and cursor[2] <= r <= cursor[3]:
                 for x in range(cursor[0], cursor[1] + 1):
                     row[x] = max(row[x], CURSOR)
             pair.append(row)

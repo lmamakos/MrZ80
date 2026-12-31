@@ -1179,6 +1179,9 @@ Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 | `diags/tmsdemo.bin` | TMS9918A demo (§14.3): all its colors, single pixels and sprites. Any key ends it. `TMSDEMO` on the utilities disk is the same |
 | `diags/wastenot.bin` | `WASTENOT`, the game that plays itself (§9.2), as a boot image |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
+| `diags/tektest.bin` | shows a plot on the video terminal's Tektronix 4014 screen, then echoes what you type. Shift-Home switches between text and plot |
+| `diags/tekgin.bin` | a sketch pad on the 4014 screen: the mouse or the cursor keys move the crosshair, mouse buttons draw and erase, Enter writes the position |
+| `diags/galactica.bin` | battle computer pictures on the 4014 screen. Any key shows the next one; while one is being drawn, it switches to full speed and back |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
 | `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |

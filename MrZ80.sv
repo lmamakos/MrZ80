@@ -493,6 +493,7 @@ wire  [1:0] buttons;
 wire [127:0] status;
 
 wire [10:0] ps2_key;    // decoded key event: toggle, pressed, extended, scan code
+wire [24:0] ps2_mouse;  // toggle, dy, dx, their signs and the buttons (Components/TEK4014/tek_gin.vhd)
 
 wire forced_scandoubler;
 
@@ -543,6 +544,7 @@ hps_io #(
 	.forced_scandoubler(forced_scandoubler),
 
 	.ps2_key(ps2_key),
+	.ps2_mouse(ps2_mouse),
 
 	.sd_lba(sd_lba),
 	.sd_rd(sd_rd),
@@ -1366,6 +1368,9 @@ wire        tek_ok, tek_enter, tek_active, tek_used, tek_wanted, tek_home, tek_p
 wire        tek_valid, tek_ready, tek_req, tek_take;
 wire  [7:0] tek_data;
 wire [47:0] tek_reply;
+wire        tek_short, tek_gin, tek_key;
+wire  [4:0] tek_move;
+wire  [2:0] tek_click;
 wire        tek_show;
 wire  [7:0] tek_r, tek_g, tek_b;
 wire  [3:0] fp_ind_sel;
@@ -1412,6 +1417,11 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .tek_req    (tek_req),
     .tek_reply  (tek_reply),
     .tek_take   (tek_take),
+    .tek_short  (tek_short),
+    .tek_gin    (tek_gin),
+    .tek_key    (tek_key),
+    .tek_move   (tek_move),
+    .tek_click  (tek_click),
     .vt_hpos (vt_hpos),
     .vt_vpos (vt_vpos),
 	.sdCS		(sdss),
@@ -1745,7 +1755,13 @@ tek4014 tek4014
     .b_ready        (tek_ready),
     .q_req          (tek_req),
     .q_data         (tek_reply),
+    .q_short        (tek_short),
     .q_take         (tek_take),
+    .gin            (tek_gin),
+    .key            (tek_key),
+    .move           (tek_move),
+    .click          (tek_click),
+    .mouse          (ps2_mouse),
     .bell           (tek_bell),
     .covered        (ssp_vdu_show | bm_show | dz_show),
     .title          (vt_title_on),

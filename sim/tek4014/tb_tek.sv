@@ -10,6 +10,7 @@ module tb_tek (
 	input   [7:0] din,
 	output  [7:0] dout,
 	input  [16:0] key,             // see MicrocomputerZ80CPM.vhd
+	input  [24:0] mouse,           // see tek_gin.vhd
 	input         title,
 	input         dz_show,
 	input         fast,            // the OSD's items, see tek4014.vhd
@@ -40,6 +41,9 @@ wire        tv, tr, rv, rt, rf, text_ready, tek_ready;
 wire  [7:0] td, rd;
 wire        enter, home, page, q_req, q_take, vt_bell, tek_bell;
 wire [47:0] q_data;
+wire        q_short, gin, gin_key;
+wire  [4:0] move;
+wire  [2:0] click;
 assign bell = vt_bell | tek_bell;
 assign tr = active ? tek_ready : text_ready;
 assign text_busy = tv | ~text_ready;
@@ -63,7 +67,7 @@ wire [17:0] names;
 reg [6:0] awake = 7'd100;
 reg       text_on = 1;
 wire      text_use = ~n_reset | ~active | ~show | tv & ~active | ~text_ready | key[16] | q_req | q_take
-                     | enter | home | page | rt | rf;
+                     | enter | home | page | rt | rf | |click | gin_key;
 always @(posedge clk) awake <= text_use ? 7'd100 : awake ? awake - 7'd1 : awake;
 always @(negedge clk) text_on <= awake != 0 | text_use;
 wire      text_clk = clk & text_on;
@@ -77,7 +81,8 @@ vt_core text (.clk(text_clk), .n_reset(n_reset), .cfg_wide(1'b0), .cfg_rows(2'b0
 	.d_wide(d_wide), .d_rows(d_rows), .d_cx(d_cx), .d_cy(d_cy), .d_cursor(d_cursor), .d_blink(d_blink),
 	.d_shape(d_shape), .d_reverse(d_reverse), .d_view(d_view), .title(names),
 	.tek_ok(ok), .tek_enter(enter), .tek_used(used), .tek_shown(wanted), .tek_home(home),
-	.tek_page(page), .tek_req(q_req), .tek_reply(q_data), .tek_take(q_take));
+	.tek_page(page), .tek_req(q_req), .tek_reply(q_data), .tek_take(q_take), .tek_short(q_short),
+	.tek_gin(gin), .tek_key(gin_key), .tek_move(move), .tek_click(click));
 
 wire  [7:0] kr, kg, kb;
 wire        busy, m_rd, m_we, rvalid;
@@ -87,7 +92,8 @@ wire [63:0] wdata, rdata;
 tek4014 tek (.clk(clk), .reset(reset_core[1]), .n_reset(n_reset), .fast(fast), .flash(flash), .ok(ok), .enter(enter),
 	.active(active), .used(used), .wanted(wanted), .home(home), .page(page),
 	.b_valid(tv & active), .b_data(td), .b_ready(tek_ready),
-	.q_req(q_req), .q_data(q_data), .q_take(q_take), .bell(tek_bell), .covered(dz_show),
+	.q_req(q_req), .q_data(q_data), .q_take(q_take), .q_short(q_short), .gin(gin), .key(gin_key),
+	.move(move), .click(click), .mouse(mouse), .bell(tek_bell), .covered(dz_show),
 	.title(title), .hpos(hpos), .vpos(vpos), .show(show), .r(kr), .g(kg), .b(kb), .late(late),
 	.ddr_busy(busy), .ddr_burstcnt(burst), .ddr_addr(addr), .ddr_dout(rdata),
 	.ddr_dout_ready(rvalid), .ddr_rd(m_rd), .ddr_din(wdata), .ddr_be(be), .ddr_we(m_we));

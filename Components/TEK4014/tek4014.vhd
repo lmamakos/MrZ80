@@ -5,6 +5,8 @@
 --
 --   vt_core -> enter       CSI ? 38 h: the host's bytes come here while "active" is high
 --              home, page  the keys that show the other picture, and erase this one
+--              gin, key, move, click   GIN mode: see vt_core and tek_gin
+--   mouse                  hps_io's ps2_mouse
 --   show                   this picture is on the screen: "wanted", and "covered" is low
 --   r, g, b                follow hpos and vpos by 9 clocks, as vt_display expects
 --   fast, flash            the OSD's Tektronix Speed (1 = Full) and Erase Flash (0 = Tube,
@@ -43,7 +45,13 @@ entity tek4014 is
         b_ready : out std_logic;
         q_req   : out std_logic;                    -- a reply, see tek_parse
         q_data  : out std_logic_vector(47 downto 0);
+        q_short : out std_logic;
         q_take  : in  std_logic;
+        gin     : out std_logic;                    -- the crosshair is on the screen
+        key     : in  std_logic;
+        move    : in  std_logic_vector(4 downto 0);
+        click   : out std_logic_vector(2 downto 0);
+        mouse   : in  std_logic_vector(24 downto 0);
         bell    : out std_logic;
         -- picture
         covered : in  std_logic;                    -- another page is shown
@@ -91,8 +99,9 @@ architecture rtl of tek4014 is
     signal m_word   : unsigned(7 downto 0);
     signal m_be     : std_logic_vector(7 downto 0);
 
-    signal alpha, c_on, small : std_logic;
-    signal c_x, c_y : unsigned(9 downto 0);
+    signal alpha, small : std_logic;
+    signal c_on, gin_on, gin_i : std_logic;
+    signal beam_x, beam_y, gin_x, gin_y, c_x, c_y : unsigned(9 downto 0);
     signal light    : unsigned(8 downto 0);
     signal hide     : std_logic;
     signal top      : unsigned(9 downto 0);
@@ -154,11 +163,22 @@ begin
     parse : entity work.tek_parse
         port map (clk => clk, n_reset => n_reset, enter => enter, active => active_i,
                   page_key => erase_key, b_valid => b_valid, b_data => b_data, b_ready => b_ready,
-                  bell => bell, q_req => q_req, q_data => q_data, q_take => q_take,
+                  bell => bell, q_req => q_req, q_data => q_data, q_short => q_short, q_take => q_take,
+                  gin => gin_on, key => key, gin_x => gin_x, gin_y => gin_y,
                   op_valid => op_valid, op_ready => op_ready, op => op, op_x0 => op_x0, op_y0 => op_y0,
                   op_x1 => op_x1, op_y1 => op_y1, op_line => op_line, op_char => op_char,
-                  op_small => op_small, alpha => alpha, x_dot => c_x, y_dot => c_y, small => small);
-    c_on <= alpha and not e_req and not now(5);
+                  op_small => op_small, alpha => alpha, x_dot => beam_x, y_dot => beam_y,
+                  small => small);
+    gin_i <= gin_on and vis;
+    gin   <= gin_i;
+
+    hair : entity work.tek_gin
+        port map (clk => clk, n_reset => n_reset, active => gin_i, move => move, mouse => mouse,
+                  click => click, x => gin_x, y => gin_y);
+
+    c_on <= gin_on or (alpha and not e_req and not now(5));
+    c_x  <= gin_x when gin_on = '1' else beam_x;
+    c_y  <= gin_y when gin_on = '1' else beam_y;
 
     draw : entity work.tek_draw
         port map (clk => clk, n_reset => n_reset, fast => fast, op_valid => op_valid,
@@ -185,7 +205,7 @@ begin
                   vpos => unsigned(vpos), ready => live, req => r_req(0), row => s_row,
                   take => r_take(0), valid => r_valid(0), last => r_last, word => r_word,
                   data => r_data, busy => open, late => late, c_on => c_on, c_x => c_x, c_y => c_y,
-                  c_small => small, light => light, hide => hide, top => top, show => open, r => r, g => g, b => b);
+                  c_small => small, c_cross => gin_on, light => light, hide => hide, top => top, show => open, r => r, g => g, b => b);
     r_addr(24 downto 0) <= "0000000" & std_logic_vector(s_row) & x"00";
     r_len(7 downto 0)   <= x"82";
 

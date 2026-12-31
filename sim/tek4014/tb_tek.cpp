@@ -4,6 +4,10 @@
 //   i [N]         until nothing has moved for N clocks (1500)
 //   o F K         the OSD: 1 = Full speed; erase flash 0 = Tube, 1 = Explosion, 2 = Off (at first: 1 2)
 //   k KEY         a key event, 17 bits in hexadecimal
+//   c BYTE D KEY  the Z-80 writes BYTE after 20 clocks, and the key event comes after D;
+//                 KEY -1: the left mouse button is pressed then
+//   u DX DY B     the mouse: movement to the right and upwards, and the buttons (hps_io's ps2_mouse)
+//   q N           1: the Z-80 does not read what it receives
 //   r / R         reset of the machine / of the framework, which is one of the machine too
 //   t N / z N     title line / Dazzler shown or not
 //   w A B C D     memory: waits of A to B clocks, C percent busy, D percent gaps
@@ -17,7 +21,7 @@
 //   g X Y         watch the pixel at (X, Y)
 //   s             one line with the state, and what has been received and counted since the last
 //                 one; "green" is that of the pixel in each frame
-// Bytes for the Z-80 are read all the time.  Ends with an error if a rule of the port is broken.
+// Bytes for the Z-80 are read all the time, but for "q".  Ends with an error if a rule of the port is broken.
 #include "Vtb_tek.h"
 #include "verilated.h"
 #include "ddr3.h"
@@ -38,6 +42,7 @@ struct Bench {
     uint8_t now = 0;
     std::string got, green;
     int watch = 0;
+    bool deaf = false;
 
     Bench() : ram(size_t(ROWS) * 256, 1), px(W * H * 3), frame(W * H * 3) {
         for (int i = 0; i < 9; i++) vd[i] = 600;
@@ -89,7 +94,7 @@ struct Bench {
     }
     int status() { t.reg_sel = 0; run(2); return t.dout; }
     void receive() {
-        while (status() & 1) {
+        while (!deaf && (status() & 1)) {
             t.reg_sel = 1; t.n_rd = 0; run(4);
             char b[3];
             snprintf(b, sizeof b, "%02x", t.dout);
@@ -135,6 +140,21 @@ int main(int argc, char **argv) {
         else if (c == "g") b.watch = n[1] * W + n[0];
         else if (c == "v") { do b.clock(); while (b.t.vpos != n[0] || b.t.hpos); }
         else if (c == "k") { b.t.key = n[0] | 0x10000; b.clock(); b.t.key = 0; b.run(200); }
+        else if (c == "c") {
+            for (int i = 0; i < 200; i++) {
+                b.t.reg_sel = 1; b.t.din = n[0];
+                b.t.n_wr = !(i == 20 || i == 21);
+                b.t.key = i == n[1] && n[2] >= 0 ? n[2] | 0x10000 : 0;
+                if (i == n[1] && n[2] < 0) b.t.mouse = (~b.t.mouse & 0x1000000) | 9;
+                b.clock();
+            }
+        }
+        else if (c == "u") {
+            b.t.mouse = ((~b.t.mouse >> 24 & 1) << 24) | (n[1] & 255) << 16 | (n[0] & 255) << 8
+                        | (n[1] < 0) << 5 | (n[0] < 0) << 4 | 8 | n[2];
+            b.run(200);
+        }
+        else if (c == "q") b.deaf = n[0];
         else if (c == "r") b.reset(false);
         else if (c == "R") b.reset(true);
         else if (c == "t") b.t.title = n[0];

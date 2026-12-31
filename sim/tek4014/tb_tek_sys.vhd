@@ -31,6 +31,11 @@ architecture sim of tb_tek_sys is
     signal ok, enter, active, used, wanted, home, page, valid, ready, req, take : std_logic;
     signal data  : std_logic_vector(7 downto 0);
     signal reply : std_logic_vector(47 downto 0);
+    signal short, gin, gin_key : std_logic;
+    signal move  : std_logic_vector(4 downto 0);
+    signal click : std_logic_vector(2 downto 0);
+    signal key   : std_logic_vector(16 downto 0) := (others => '0');
+    signal mouse : std_logic_vector(24 downto 0) := (others => '0');
 
     signal busy, rd, we, rvalid : std_logic := '0';
     signal burst, be : std_logic_vector(7 downto 0);
@@ -65,7 +70,8 @@ begin
             cpu_speed => "10", vt_disp => vt_disp,
             tek_ok => ok, tek_enter => enter, tek_active => active, tek_used => used, tek_shown => wanted,
             tek_home => home, tek_page => page, tek_valid => valid, tek_data => data, tek_ready => ready,
-            tek_req => req, tek_reply => reply, tek_take => take,
+            tek_req => req, tek_reply => reply, tek_take => take, tek_short => short, tek_gin => gin,
+            tek_key => gin_key, tek_move => move, tek_click => click, vt_key => key,
             sdram_addr => sdram_addr, sdram_din => sdram_din, sdram_we => sdram_we, sdram_rd => sdram_rd,
             sdram_dout => sdram_dout, sdram_ready => sdram_ready,
             bin_loaded => '1', boot_to_blockram => '1',
@@ -81,11 +87,37 @@ begin
         port map (clk => clk_sys, reset => reset, n_reset => n_reset, fast => '1', flash => "10", ok => ok, enter => enter,
                   active => active, used => used, wanted => wanted, home => home, page => page,
                   b_valid => valid, b_data => data, b_ready => ready, q_req => req, q_data => reply,
-                  q_take => take, bell => open, covered => '0', title => '1',
+                  q_short => short, q_take => take, gin => gin, key => gin_key, move => move,
+                  click => click, mouse => mouse, bell => open, covered => '0', title => '1',
                   hpos => std_logic_vector(hpos), vpos => std_logic_vector(vpos), show => open,
                   r => open, g => open, b => open, late => open,
                   ddr_busy => busy, ddr_burstcnt => burst, ddr_addr => addr, ddr_dout => rdata,
                   ddr_dout_ready => rvalid, ddr_rd => rd, ddr_din => wdata, ddr_be => be, ddr_we => we);
+
+    -- The user: in GIN mode Shift and cursor right, then the mouse moves and its left button is
+    -- pressed; the next time a cursor key up, and Q
+    user : process
+        procedure press(k : std_logic_vector(16 downto 0)) is
+        begin
+            wait until rising_edge(clk_sys);
+            key <= k;
+            wait until rising_edge(clk_sys);
+            key <= (others => '0');
+            wait for 2 us;
+        end procedure;
+    begin
+        wait until gin = '1';
+        wait for 1 us;
+        press('1' & "100" & x"43" & "10000");
+        wait until rising_edge(clk_sys);
+        mouse <= '1' & x"FB" & x"14" & "00101001";      -- 5 down, 20 to the right
+        wait until gin = '0';
+        wait until gin = '1';
+        wait for 1 us;
+        press('1' & "100" & x"41" & "00000");
+        press('1' & "000" & x"51" & "00000");
+        wait;
+    end process;
 
     raster : process (clk_sys)
     begin

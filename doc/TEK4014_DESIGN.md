@@ -1,8 +1,7 @@
 # Tektronix 4010/4014 graphics on the video terminal: design
 
-Status: **M1, the DDR3 test, and M2, the switch, text and lines, work on the board. M3, glow, aging,
-Original speed, the flash and the cursor, is built and passes in simulation; it has not run on the
-board, and its values are not tuned yet (§7.4).**
+Status: **M1 to M4 work on the board: the DDR3 test; the switch, text and lines; glow, aging, Original
+speed, the flash and the cursor; graphic input with the crosshair. M5 and M6 are left (§7).**
 Figures marked *(est.)* are estimates; §9 says what was checked and how.
 
 The video terminal at `$80`/`$81` gets a second face: a Tektronix 4014 storage-tube terminal,
@@ -124,7 +123,7 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 |---|---|
 | ENQ | status and position (§3.6) |
 | FF | erase: Alpha mode, home (0, 3071), left margin; ends Bypass and GIN. Size and line type stay |
-| SUB | GIN mode: shows the crosshair (§3.6) |
+| SUB | GIN mode: shows the crosshair (§3.6); Alpha mode |
 | CAN | Bypass: characters are not shown until BEL, LF, CR, US, `ESC FF`, `ESC ETB` or a vector |
 | FS | Special Point Plot |
 | `8` `9` `:` `;` | character size (§3.4) |
@@ -200,14 +199,17 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 
 ### 3.6 Graphic input and status
 
-**GIN mode** (`ESC SUB`) shows a crosshair over the whole picture and sets Bypass.
+**GIN mode** (`ESC SUB`) shows a crosshair over the whole picture, one dot wide, and sets Bypass and
+Alpha mode.
 
 | Input | Effect |
 |---|---|
-| Cursor keys | move the crosshair 1 dot, with Shift 10 |
-| Mouse | moves it |
-| Mouse buttons | the same as the keys `l`, `m`, `r` |
-| Any other key that sends one byte | sends the reply and ends GIN mode |
+| Cursor keys, also those of the keypad without Num Lock | move the crosshair 1 dot, with Shift 10 |
+| Mouse | moves it 1 dot for each count |
+| Mouse buttons left, middle, right | the same as the keys `l`, `m`, `r` |
+| Any other key that sends one byte | sends the reply and ends GIN mode. Enter sends CR alone |
+| Keys that send more than one byte, or with Alt | nothing |
+| Shift-Home, Shift-Page Down | as always (§2.2). PAGE ends GIN mode |
 
 | Reply | Bytes |
 |---|---|
@@ -215,12 +217,21 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 | to `ESC ENQ` in GIN mode | High X, Low X, High Y, Low Y, CR; ends GIN mode |
 | to `ESC ENQ` otherwise | status, High X, Low X, High Y, Low Y, CR; sets Bypass |
 
+- The crosshair stops at the edges, 0 to 1023 and 0 to 779. It stays where it was for the next time,
+  and is in the middle, (512, 390), after a reset.
+- After a reply the terminal is in Alpha mode, and Bypass is still on, so that an echo of the reply is
+  not shown. The CR at its end switches it off.
+- **From the host,** CR and `ESC FF` end GIN mode without a reply, and so does leaving the 4014. GS, FS,
+  RS and `ESC FS` do nothing in GIN mode, and Bypass cannot be ended. Everything else has its usual
+  effect.
+- **While the 4014 is not on the screen** (Shift-Home, another page), keys are sent as usual, and the
+  mouse does nothing. GIN mode goes on.
 - Each of the four address bytes is `$20` plus five bits, in 10-bit coordinates.
 - Status: `$35` in Alpha mode, `$39` in Graph and the plot modes; plus 2 while the margin is in
   the middle. It says that there is no hard copy unit and no auxiliary device.
-- A reply enters the receive buffer whole or not at all, like every other (`TERMINAL_DESIGN.md` §4).
+- A reply enters the receive buffer whole or not at all, like every other (`TERMINAL_DESIGN.md` §4). If
+  there is no room for the reply to a key, the key is lost and GIN mode goes on.
 - Outside GIN mode the keyboard works as on the VT220.
-- The host can still send control characters in GIN mode; `ESC FF` and CR end it without a reply.
 
 ### 3.7 Speed
 
@@ -289,8 +300,8 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 For a stored dot of age *a* frames, `rest + (peak − rest) × e^(−a/8)`: half of the glow is gone
 after 0.09 s and all of it after half a second. A write-through dot is at `peak` for 3 frames, so that
 a program that redraws it 30 times a second gets a steady image, and then fades quickly, with
-`peak × e^(−(a−2)/2)`. The cursor makes a dark dot 24, and leaves brighter ones alone.
-Start values, of 63: `peak` 63, `rest` 35. **These are to be tuned on the board** (§7.4).
+`peak × e^(−(a−2)/2)`. The cursor makes a dark dot 24, and the crosshair every dot below it 44;
+brighter ones stay as they are. The values, of 63: `peak` 63, `rest` 35.
 
 **From 3 dots to 2 pixels,** across and down: pixels 0 and 1 are `(2a + b)/3` and `(b + 2c)/3`.
 So each pixel adds four dots, weighted 4, 2, 2 and 1. The sum goes through a table to the color: a
@@ -301,7 +312,7 @@ use the last one.
 
 **Place:** x 133–826; y 20–539 with the title line, 10–529 without. The rest is black.
 
-The crosshair (M4) and the cursor are added as dots before the filter.
+The crosshair and the cursor are added as dots before the filter.
 
 ### 4.4 The flash
 
@@ -344,8 +355,6 @@ passes the corners after 21 frames (0.35 s).
 A new flash begins only if the last one began at least 30 frames, 0.5 s, before it. Otherwise the
 picture is just erased. Accessibility rules (WCAG 2.3.1) allow three flashes a second.
 
-The numbers above are start values, to be tuned on the board (§7.4).
-
 ## 5. Hardware
 
 ```
@@ -367,7 +376,8 @@ inside the ARM side's hard memory controller.
 |---|---|
 | `ddr3_port.vhd` (in `DDR3/`) | the port, shared by readers and writers in a fixed order; the rules of §5.3 |
 | `tek4014.vhd` | the parts, wired up; which picture is shown; local keys |
-| `tek_parse.vhd` | bytes to operations: modes, addresses, replies, GIN |
+| `tek_parse.vhd` | bytes to operations: modes, addresses, replies, GIN mode |
+| `tek_gin.vhd` | the crosshair's place, moved by cursor keys and mouse; mouse buttons |
 | `tek_draw.vhd` | vectors, line types, characters, 2×2 dots, pacing; gathers dots into 8-byte words |
 | `tek_mem.vhd` | erase, aging and drawing in the picture's memory: a reader and a writer of `ddr3_port` |
 | `tek_flash.vhd` | the course of an erase: its time, when the memory is erased, and the light of each pixel |
@@ -382,7 +392,7 @@ need no new file.
 
 | File | Change |
 |---|---|
-| `Components/VT220/vt_core.vhd` | mode 38 gives a pulse `tek_enter`, if the input `tek_ok` is 1; an input for finished replies, which uses the path of its own; Shift-Home and Shift-Page Down give pulses instead of bytes |
+| `Components/VT220/vt_core.vhd` | mode 38 gives a pulse `tek_enter`, if the input `tek_ok` is 1; an input for finished replies, which uses the path of its own; Shift-Home and Shift-Page Down give pulses instead of bytes; in GIN mode cursor keys do, too, and other keys and the mouse buttons are sent with the crosshair's place |
 | `MicrocomputerZ80CPM.vhd` and its copy in `sim/` | the switch: while the mode is on, bytes go out to `tek4014` and `vt_core` sees none |
 | `Components/VT220/vt_display.vhd` | the 4014's picture as another source, in the terminal's place |
 | `Components/VT220/vt_title.vhd` | a page name |
@@ -539,12 +549,18 @@ Each one leaves a core that works and can stay as it is.
 | **M1** | `ddr3_port`, and `tek_show` with its row buffer, filter and colors, but no aging. A test page, `tek_test`, that writes a picture once, or over and over as drawing at Full speed would, reads rows with one read or with two, and compares every word it reads. Its figures are on the screen: the longest wait for a read, how many reads waited 1, 2, 4 and 8 µs, late raster lines, wrong words, and the time to write the picture. The OSD item **DDR3 Test** turns it on, and is removed again with the page | full build with no negative slack; on the board, no late line and no wrong word in one hour at 1080p with constant writing, files being copied over the network and the OSD in use; the port still works after another core was loaded in the middle of it 20 times; the figures are recorded here, and one or two reads and 4 or 8 rows decided |
 | **M2** | Switch, Alpha and Graph modes, sizes, line types, erase without flash, Shift-Home and Shift-Page Down, title, `ESC ENQ` and Bypass, the three plot modes. Full speed only, and strokes do not glow yet | the tests of §8 for these pass; gnuplot from a Linux host draws its demos; the text screen comes back unchanged |
 | **M3** | The tube: glow, aging, Original speed, flash, cursor, the two OSD items | the aging tests pass; the owner has set `peak`, `rest`, the fade and both kinds of flash on the board, and the values are in §4 |
-| **M4** | GIN mode, crosshair, cursor keys and mouse | the tests pass; a CP/M program reads positions |
+| **M4** | GIN mode, crosshair, cursor keys and mouse | the tests pass; a Z-80 program reads positions, in simulation and on the board (§7.5) |
 | **M5** | Write-through and defocused strokes | the tests pass; `vttest`'s 4014 screens are right |
-| **M6** | Demo program `TEKDEMO.COM` in user area 5 of the utilities disk, documents | the owner has confirmed it on the board |
+| **M6** | Demo program `TEKDEMO.COM` in user area 5 of the utilities disk, which also reads positions; documents | the owner has confirmed it on the board |
 
 **M2 on the board:** the owner has confirmed it (2026-12-31). Which of the steps of §7.3 were done was not
 noted.
+
+**M3 on the board:** the owner has confirmed it (2026-12-31), with the start values of brightness and
+flash.
+
+**M4 on the board:** the owner has confirmed it with `tekgin.bin` (2026-12-31). The mouse's speed, 1 dot for
+each count, and the crosshair's brightness stay as they are.
 
 **M1 has decided:** the port is fast enough, so the work can go on (§7.2). The test page is the only
 throwaway work, and was removed when M2 began. It is in the git history, with the core of M1.
@@ -611,7 +627,8 @@ and over on both of its processors. Files were copied to the MiSTer over the net
 ### 7.4 The board test of M3
 
 1. OSD **Terminal**: **Tektronix Speed** `Original`, **Erase Flash** `Tube`.
-2. OSD **Boot Rom Image**: a program that draws, such as `termlink.bin` with gnuplot (§7.3).
+2. OSD **Boot Rom Image**: a program that draws, such as `tektest.bin` or `galactica.bin` (`testing/`), or
+   `termlink.bin` with gnuplot (§7.3).
 3. **Glow:** new strokes are bright and settle within half a second. Values: `PEAK`, `REST`, `GLOW` and
    the function `colors` in `tek_show.vhd`.
 4. **Speed:** a plot grows in front of the eyes, and text comes at 1,000 characters a second.
@@ -621,6 +638,20 @@ and over on both of its processors. Files were copied to the MiSTer over the net
 7. **Aging:** a picture that is left alone for some minutes stays as it is. No dot lights up again.
 
 The model in `sim/tek4014/tekmodel.py` has the same values, and must be changed with them.
+
+### 7.5 The board test of M4
+
+`tekgin.bin` (`testing/`) is a sketch pad, made for this test; its parts go into `TEKDEMO.COM` in M6. It is
+loaded with OSD **Boot Rom Image**.
+
+1. **Mouse:** the crosshair follows it in the right directions, stops at all four edges, and is neither too
+   slow nor too fast.
+2. **Buttons:** the left one draws a line from the last point, the middle one begins a new line, the right
+   one erases.
+3. **Cursor keys,** with and without Shift, held down as well.
+4. **Enter** writes the position: 0 to 1023 and 0 to 779.
+5. **Shift-Home** and back: the crosshair is still there.
+6. The crosshair can be told from the lines of the drawing. Its brightness is `CROSS` in `tek_show.vhd`.
 
 **Documents in M6:** `USER.md` (Terminal, OSD table), `HARDWARE.md` (terminal section),
 `TERMINAL_DESIGN.md` (§1.2 names other graphics as needing DDR3; §6.6 gets mode 38; §8 the keys; §16.2
@@ -653,9 +684,9 @@ It has two models:
 | Pace | times of §3.7; no byte lost with a full display buffer; a change to Full in the middle of an erase | M3 |
 | Flash | every frame of both kinds at Original speed, and some at Full speed with new drawing under the light, against §4.4 with exact distances; reset, leaving, another page and a change of speed in the middle of an explosion; 45 erases at random: never two flashes within 30 frames; none when Off | M3 |
 | No answer | a DDR3 that stops answering: the Z-80's bytes go on being taken; the text comes back, and after a reset the 4014 | M2 |
-| GIN | crosshair at the edges; replies whole, or not at all with a full buffer; Bypass | M4 |
+| GIN | every kind of key, mouse movements and buttons; the edges; all ways to end it; keys and mouse while another picture is shown; 3,600 actions at random against the model; replies whole or not at all with a full buffer; a key or a click at the moment of an ENQ, in 50 positions; whole frames with the crosshair | M4 |
 | Write-through | over dark and over stored dots; stored ones stay | M5 |
-| Whole computer | a Z-80 program that switches, draws, asks for the position and switches back, through `$80` and `$81` | M2 |
+| Whole computer | a Z-80 program that switches, draws, asks for the position and switches back, through `$80` and `$81`; two positions of the crosshair, moved by keys and mouse | M2, M4 |
 
 The parts of the lane: `port`; `age`, for the aging, with `tek4014` alone and frames cut short to save
 time; `tek`, where `test_tek.py` writes to the registers at `$81` of
@@ -701,12 +732,10 @@ picture is shown; the text screen and scrollback before and after.
 
 - How the memory controller ranks the requests of the scaler, Linux and this port. M1 measured only
   what comes of it.
-- Logic and timing beyond M3. M3's build has no negative slack: 0.246 ns on the HDMI clock, 0.989 ns
-  on `clk_sys`.
-- M3 on the board, and the look of glow and flash there (§7.4).
+- Logic and timing beyond M4. M4's build has no negative slack: the smallest are 0.385 ns for setup and
+  0.040 ns for hold. The core has 31,392 ALMs (75 %) and 521 M10K; `tek4014` has 1,565 of the ALMs.
 - The output of real programs, such as gnuplot, in simulation.
 - The patterns of the line types against a real 4014, or its pictures.
-- The mouse on the board.
 
 ## 10. Risks
 
@@ -727,7 +756,7 @@ picture is shown; the text screen and scrollback before and after.
 | 2 | Shift-Home for the other picture, Shift-Page Down for PAGE? | yes; M2 has it |
 | 3 | Keep the picture when the mode is entered, as xterm, or erase it, as DEC? | keep; M2 does |
 | 4 | Original speed as the default? | yes; M3 has it |
-| 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR |
+| 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR; M4 sends it |
 | 6 | "Hold", the dimming after 90 s? | leave out |
 
 M1 needs only the answer to question 1.

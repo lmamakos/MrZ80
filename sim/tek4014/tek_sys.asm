@@ -27,12 +27,22 @@ NEXT:   IN A,(STATUS)
 ROOM:   RRCA                    ; bit 1: there is room for one
         JR NC,NEXT
         LD A,(HL)
+        INC A                   ; 0FFh: wait until FIRST bytes have come
+        JR Z,PAUSE
+        LD A,(HL)
         OUT (DATA),A
         INC HL
         DEC BC
         LD A,B
         OR C
         JR NZ,NEXT
+        JR REST
+PAUSE:  LD A,E
+        CP LOW (REPLY+FIRST)
+        JR NZ,NEXT
+        INC HL
+        DEC BC
+        JR NEXT
 ; the other answers: EXPECT bytes in all, and no more for about 1 ms
 REST:   LD HL,REPLY+EXPECT
         OR A

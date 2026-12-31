@@ -49,6 +49,7 @@ entity tek_show is
         c_x     : in  unsigned(9 downto 0);
         c_y     : in  unsigned(9 downto 0);
         c_small : in  std_logic;
+        c_cross : in  std_logic;                -- not the cursor, but the crosshair
         -- tek_flash
         light  : in  unsigned(8 downto 0);
         hide   : in  std_logic;
@@ -118,6 +119,7 @@ architecture rtl of tek_show is
     constant PEAK   : natural := 63;
     constant REST   : natural := 35;
     constant CURSOR : natural := 24;                                -- where there is nothing else
+    constant CROSS  : natural := 44;                                -- the crosshair
     type glow_t is array (0 to 63) of natural range 0 to PEAK - REST;
     constant GLOW : glow_t := (
         28, 25, 22, 19, 17, 15, 13, 12, 10, 9, 8, 7, 6, 6, 5, 4,
@@ -126,8 +128,8 @@ architecture rtl of tek_show is
     type gone_t is array (0 to 15) of natural range 0 to PEAK;
     constant GONE : gone_t := (63, 63, 63, 38, 23, 14, 9, 5, 3, 2, 1, 1, others => 0);
 
-    function bright(d : std_logic_vector(7 downto 0); t : unsigned(6 downto 0); cur : std_logic)
-            return unsigned is
+    function bright(d : std_logic_vector(7 downto 0); t : unsigned(6 downto 0);
+                    cur, cross_on : std_logic) return unsigned is
         variable age : unsigned(6 downto 0);
         variable v   : unsigned(5 downto 0);
     begin
@@ -141,12 +143,18 @@ architecture rtl of tek_show is
         elsif d(0) = '1' then
             v := to_unsigned(REST, 6);
         end if;
-        if cur = '1' and v < CURSOR then v := to_unsigned(CURSOR, 6); end if;
+        if cur = '1' and cross_on = '1' then
+            if v < CROSS then v := to_unsigned(CROSS, 6); end if;
+        elsif cur = '1' then
+            if v < CURSOR then v := to_unsigned(CURSOR, 6); end if;
+        end if;
         return v;
     end function;
 
-    -- the cursor: 8x13 dots at 1 dot from the beam or, for the small font, 6x10 at the beam
+    -- the cursor: 8x13 dots at 1 dot from the beam or, for the small font, 6x10 at the beam;
+    -- the crosshair: one column of dots, and one row
     signal cur_on   : std_logic := '0';
+    signal cross_r  : std_logic := '0';
     signal cur_x    : unsigned(10 downto 0) := (others => '0');
     signal cur_y    : unsigned(9 downto 0) := (others => '0');      -- its last row
     signal cur_w    : unsigned(3 downto 0) := "1000";
@@ -270,7 +278,7 @@ begin
         variable wide_a, wide_b : std_logic_vector(127 downto 0);
         variable k : natural range 0 to 15;
         variable s : unsigned(9 downto 0);
-        variable c : std_logic;
+        variable c, ca, cb : std_logic;
     begin
         if rising_edge(clk) then
             if hpos = 1100 then                         -- prepare the next one
@@ -298,6 +306,12 @@ begin
                     cur_x <= '0' & c_x;
                     cur_w <= to_unsigned(6, 4);
                     cur_h <= to_unsigned(10, 4);
+                end if;
+                cross_r <= c_cross;
+                if c_cross = '1' then
+                    cur_x <= '0' & c_x;
+                    cur_w <= to_unsigned(1, 4);
+                    cur_h <= to_unsigned(1, 4);
                 end if;
                 if c_y > ROWS - 1 then cur_on <= '0'; end if;      -- above the picture
             end if;
@@ -354,8 +368,14 @@ begin
                 for i in 0 to 2 loop
                     k := to_integer('0' & at) + i;
                     c := within(ahead + i, cur_w);
-                    da(i) <= bright(wide_a(8*k+7 downto 8*k), now, c and cur_a);
-                    db(i) <= bright(wide_b(8*k+7 downto 8*k), now, c and cur_b);
+                    ca := c and cur_a;
+                    cb := c and cur_b;
+                    if cross_r = '1' then
+                        ca := (c and cur_on) or cur_a;
+                        cb := (c and cur_on) or cur_b;
+                    end if;
+                    da(i) <= bright(wide_a(8*k+7 downto 8*k), now, ca, cross_r);
+                    db(i) <= bright(wide_b(8*k+7 downto 8*k), now, cb, cross_r);
                 end loop;
             end if;
             on_pic <= drawing & on_pic(5 to 7);

@@ -23,6 +23,15 @@ ERASE, ENQ = b'\x1b\x0c', b'\x1b\x05'
 GS, FS, RS, US, SPECIAL = b'\x1d', b'\x1c', b'\x1e', b'\x1f', b'\x1b\x1c'
 SHIFT_HOME, SHIFT_PGDN, SHIFT_PGUP = 0b100 << 13 | 0x48 << 5 | 16, 0b101 << 13 | 6 << 5 | 16, 0b101 << 13 | 5 << 5 | 16
 REPEAT = 1
+GIN = b'\x1b\x1a'
+
+
+def key(code, kind=0, shift=0, alt=0, num=1, repeat=0):
+    """a key event for the script; kind and code as in vt_core"""
+    return 'k %x' % (kind << 13 | code << 5 | shift << 4 | alt << 3 | num << 1 | repeat)
+
+
+ARROWS = {(0, 1): ord('A'), (0, -1): ord('B'), (1, 0): ord('C'), (-1, 0): ord('D')}
 
 
 class Failed(Exception):
@@ -213,6 +222,14 @@ CASES = [
     ('erase', b'\n' * 35 + TEXT + star(2000, 1500, 900) + ERASE, b'5  7?\r'),
     ('ENQ in Graph mode', GS + addr(1000, 2000), b"9':/4\r"),      # 250 = 7 * 32 + 26, 500 = 15 * 32 + 20
     ('ENQ in the middle', b'\n' * 35 + GS + addr(1000, 2000), b";':/4\r"),
+    # ---- GIN mode: 512 = 16 * 32, 390 = 12 * 32 + 6
+    ('GIN, ENQ', b'ab' + GIN + b'cd' + ENQ + b'e\rf', None),
+    ('GIN from Graph mode', GS + A + B + GIN + C + ENQ + b'e' + GS + A + C + US + b'f', None),
+    ('GIN, no other mode', b'ab' + GIN + GS + A + B + FS + A + RS + b'PDDDD' + SPECIAL + b'\x7f' + A + ENQ + b'\x07c', None),
+    ('GIN, Bypass stays', b'ab' + GIN + b'\x07c\nd\x1fe\x1b\x17f\x1b9\x1ba' + ENQ + b'g\x1fh' + GS + A + B, None),
+    ('GIN ends with CR', b'ab\n' + GIN + b'c\rd' + GS + A + B, None),
+    ('GIN ends with ESC FF', b'ab' + GIN + b'c' + ERASE + b'd', b'5 .7?\r'),
+    ('GIN again', b'ab' + GIN + GIN + ENQ + GIN + b'\x1b[2Jx\x1b]zz\x07y' + ENQ + b'\rd', None),
 ] + [('short %d' % i, GS + A + b'\x25\x64\x6e\x31\x51' + s + b'\x4d', None) for i, s in enumerate(SHORT)]
 
 
@@ -237,7 +254,7 @@ def noise(rnd):
         elif k < 17:
             out += rnd.choice((b'\x1b[', b'\x1b[?', b'\x1b]')) + bytes(rnd.choice(b'0123;?8lhm$ \x07\x1b\\') for _ in range(rnd.randrange(9)))
         elif k < 18:
-            out += ENQ
+            out += rnd.choice((ENQ, GIN))
         elif k < 19:
             out += bytes(rnd.randrange(256) for _ in range(rnd.randrange(12)))
         else:
@@ -387,6 +404,261 @@ def keys(work, name):
     for file, mem, what in dots:
         same_dots(file, type('', (), {'mem': mem}), what)
     return '%d states' % len(checks)
+
+
+# ---- graphic input -----------------------------------------------------------------------------
+
+class Both(Run):
+    """what happens to the terminal and to the model.  "plain" are bytes that keys send outside GIN mode"""
+
+    def __init__(self, work, name):
+        super().__init__(work, name)
+        self.m, self.want, self.held = Tek.new(), [], 0
+        self.send(ENTER)
+
+    def host(self, data):
+        self.send(data)
+        self.m.feed(data)
+        self('i 300')
+
+    def arrow(self, dx, dy, far=0, **more):
+        self(key(ARROWS[dx, dy], 4, far, **more))
+        self.m.move(dx * (10 if far else 1), dy * (10 if far else 1))
+
+    def mouse(self, dx, dy, buttons=0):
+        self('u %d %d %d' % (dx, dy, buttons))
+        self.m.move(dx, dy)
+        new, self.held = buttons & ~self.held, buttons
+        if new:
+            self.m.key(ord({1: 'l', 2: 'r', 4: 'm'}[new]))
+
+    def char(self, c, sent=None, kind=0, **more):
+        if not self.m.gin:
+            self.m.out += c if sent is None else sent
+        self(key(c[0], kind, **more))
+        self.m.key(c[0])
+
+    def nothing(self, *keys):
+        self(*keys)
+
+    def look_back(self, what):
+        """what the host has received since the last time"""
+        self('i 300', 's')
+        self.want.append((what, bytes(self.m.out)))
+        self.m.out = bytearray()
+
+    def compare(self):
+        states = self.go()
+        for s, (what, want) in zip(states, self.want):
+            check(s['got'] == want, '%s: received %r, expected %r' % (what, s['got'], want))
+        return states
+
+
+def gin(work, name):
+    """every kind of key, the mouse, and what ends GIN mode"""
+    r = Both(work, name)
+    r.host(b'\x1b[?38l\x1b[20h' + ENTER)                    # Enter sends CR LF now
+    r.m.enter()
+    r.host(GS + addr(1000, 2000) + US)
+    r.host(GIN)
+    r.char(b'A')
+    r.look_back('in the middle')
+    check(r.want[-1][1] == b'A0 ,&\r', 'the model')
+    r.char(b'B')
+    r.host(b'C\rD' + ENQ)
+    r.look_back('after it')
+    for dx, dy in ARROWS:
+        r.host(GIN)
+        r.arrow(dx, dy)
+        r.arrow(dx, dy, 1)
+        r.arrow(dx, dy, repeat=1)
+        r.char(b' ')
+        r.look_back('cursor key %d %d' % (dx, dy))
+    r.host(GIN)
+    for legend, (dx, dy) in (b'8', (0, 1)), (b'2', (0, -1)), (b'6', (1, 0)), (b'4', (-1, 0)), (b'6', (1, 0)), (b'8', (0, 1)):
+        r(key(legend[0], 7, num=0))                         # the keypad without Num Lock
+        r.m.move(dx, dy)
+    r(key(ord('5'), 7, num=0))
+    r.char(b'7', kind=7)
+    r.look_back('keypad')
+    r.host(GIN)
+    r.nothing(key(15, 5), key(ord('F'), 4), key(ord('H'), 4), key(ord('P'), 6), key(ord('a'), alt=1), key(0, 2, shift=1),
+              key(5, 5), key(6, 5), key(2, 5), key(5, 5, shift=1), key(ord('E'), 4))
+    r.look_back('keys that are more than one byte')
+    for kind, byte in ((1, b'\r'), (2, b'\t'), (3, b'\b')):
+        r.host(GIN)
+        r(key(0, kind))
+        r.m.key(byte[0])
+        r.look_back('kind %d' % kind)
+    r(key(0, 1))
+    r.m.out += b'\r\n'
+    r.look_back('Enter outside GIN mode')
+    # ---- the mouse
+    r.mouse(100, 50, 1)
+    r.mouse(100, 50, 0)
+    r.look_back('the mouse outside GIN mode')
+    for button in (1, 2, 4):
+        r.host(GIN)
+        r.mouse(-30, 20)
+        r.mouse(7, -9, button)                              # it moves and is clicked at once
+        r.look_back('button %d' % button)
+        r.host(GIN)
+        r.mouse(1, 1, button)                               # still held
+        r.mouse(1, 1, 0)
+        r.look_back('button %d is let go' % button)
+        r.host(b'\r')
+    for dx, dy in ((255, 255), (-256, -256), (255, -256), (-256, 255)):
+        r.host(GIN)
+        for _ in range(6):
+            r.mouse(dx, dy)
+        r.arrow(1 if dx > 0 else -1, 0, 1)
+        r.arrow(0, 1 if dy > 0 else -1)
+        r.char(b'c')
+        r.look_back('corner %d %d' % (dx, dy))
+        check(r.want[-1][1][1:5] in (b'?\x3f8+', b'    ', b'??  ', b'  8+'), 'the model: %r' % r.want[-1][1])
+    # ---- not on the screen, and other ends
+    r.host(GIN)
+    for there, back in (key(ord('H'), 4, shift=1),) * 2, ('z 1', 'z 0'):
+        r(there, 'n 5', key(ord('x')), key(ord('A'), 4), 'u 50 50 1', 'u 0 0 0')
+        r.m.out += b'x\x1b[A'
+        r(back, 'n 5')
+        r.look_back('not on the screen')
+    r.char(b'y')
+    r.look_back('back on the screen')
+    r.host(GIN + b'q')
+    r('k %x' % SHIFT_PGDN, 'i')
+    r.m.page()
+    r.char(b'z')
+    r.look_back('PAGE')
+    for leave in (LEAVE, LEAVE2):
+        r.host(GIN + leave)
+        r.char(b'1')
+        r.host(ENTER)
+        r.m.enter()
+        r.char(b'2')
+        r.look_back('left')
+    r.host(GIN)
+    r.mouse(50, 50)
+    r('r')
+    r.host(ENTER)
+    r.m = Tek.new()
+    r.char(b'3')
+    r.host(GIN)
+    r.char(b'4')
+    r.look_back('reset')
+    r.compare()
+    return '%d replies' % len(r.want)
+
+
+def gin_full(work, name):
+    """the receive buffer holds 63 bytes: a reply enters it whole or not at all"""
+    r = Both(work, name)
+    for plain, fits in ((3, True), (4, False), (8, False)):
+        r('q 1')
+        for i in range(9):                                  # 54 bytes
+            r.host(GIN)
+            r.char(b'a')
+        for i in range(plain):
+            r.char(b'-')
+        r.host(GIN)
+        if fits:
+            r.char(b'b')
+        else:
+            r(key(ord('b')), 'u 0 0 1', 'u 0 0 0')          # lost, and GIN mode goes on
+        r('q 0')
+        r.look_back('%d bytes' % (54 + plain))
+        if fits:
+            r.host(GIN)
+        r.arrow(1, 0)
+        r.char(b'c')
+        r.look_back('after %d bytes' % (54 + plain))
+    r('q 1')
+    for i in range(10):
+        r.host(GIN)
+        r.char(b'a')
+    r.host(GIN)
+    r.send(ENQ)
+    r.m.gin = False                                         # the reply is lost
+    r('i 300', 'q 0')
+    r.char(b'd')
+    r.look_back('ENQ with a full buffer')
+    r.compare()
+    return '%d times' % len(r.want)
+
+
+def gin_race(work, name, click):
+    """a key at the moment of an ENQ: one of the two ends GIN mode, and the other is not lost.  But a mouse
+    button that comes too late is"""
+    run, seen = Run(work, name), []
+    run.send(ENTER)
+    n = 50
+    for d in range(n):
+        run.send(GIN)
+        run('i 300')
+        run.send(b'\x1b')
+        run('i 300')
+        run('c 5 %d %d' % (d, -1 if click else ord('A') << 5), 'i 300', 's', 'u 0 0 0')
+    place, beam = Tek.place(512, 390), b'5' + Tek.place(0, 3071 // 4)
+    for d, s in enumerate(run.go()):
+        kinds = {b'l' + place + beam: 'key', place: 'ENQ'} if click else {b'A' + place + beam: 'key', place + b'A': 'ENQ'}
+        check(s['got'] in kinds, 'after %d clocks: %r' % (d, s['got']))
+        seen.append(kinds[s['got']])
+    check(set(seen) == {'key', 'ENQ'}, 'only one order: %s' % seen)
+    return 'the key was first %d times of %d' % (seen.count('key'), n)
+
+
+def gin_random(work, name, seed):
+    r, rnd = Both(work, name), random.Random(seed)
+    for i in range(1200):
+        k = rnd.randrange(100)
+        if k < 35 and r.m.gin:
+            r.arrow(*rnd.choice(list(ARROWS)), rnd.randrange(2))
+        elif k < 55:
+            r.mouse(rnd.randrange(-256, 256), rnd.randrange(-256, 256), rnd.choice((0, 0, 0, 1, 2, 4)) if not r.held else 0)
+        elif k < 65:
+            r.char(bytes([rnd.randrange(128)]))
+        elif k < 85:
+            r.host(GIN)
+        elif k < 88:
+            r.host(ENQ)
+        elif k < 97:
+            r.host(rnd.choice((b'\x07', b'\n', US, b'text', GS + A, b'\x1b9', b'\x1b\x17', FS + B, b'\x1b\x18', b'\x00')))
+        elif k < 99:
+            r.host(b'\r')
+        else:
+            r.host(ERASE)
+        if i % 40 == 39:
+            r.look_back('up to %d' % i)
+    end = r.file('m')
+    r.compare()
+    same_dots(end, r.m, 'at the end')
+    return '%d actions' % 1200
+
+
+def cross(work, name, title):
+    """the crosshair in the picture: over dots, in the corners, and gone"""
+    r, looks = Both(work, name), []
+    r('t %d' % title, 'n 1000')
+
+    def look(what):
+        r('i')
+        looks.append((what, r.look(), r.m.cursor))
+        r.m = copy.copy(r.m)
+    r.host(show_data() + GIN)
+    look('in the middle')
+    r.mouse(200, -100)
+    r.arrow(1, 0)
+    look('moved')
+    for dx, dy in ((255, 255), (-256, -256)):
+        for _ in range(5):
+            r.mouse(dx, dy)
+        look('in a corner')
+    r.char(b'x')
+    look('after a key')
+    r.go()
+    for what, files, c in looks:
+        same_look(files, what, title, c, 20 if title else 0)
+    return '%d pictures' % len(looks)
 
 
 def show_data():
@@ -791,6 +1063,8 @@ def main():
     jobs += [('cursor', cursor, ()), ('glow', glow, ()), ('pace', pace, ()),
              ('light0', light, (0, True)), ('light1', light, (1, False)),
              ('fast0', light_fast, (0,)), ('fast1', light_fast, (1,)), ('apart0', apart, (0,)), ('apart1', apart, (1,))]
+    jobs += [('gin', gin, ()), ('gin_full', gin_full, ()), ('gin_race0', gin_race, (False,)), ('gin_race1', gin_race, (True,)), ('cross1', cross, (True,)),
+             ('cross0', cross, (False,))] + [('gin_random%d' % i, gin_random, (i,)) for i in range(3)]
     jobs += [('off_' + how, broken_off, (how,)) for how in ('page', 'leave', 'reset', 'speed')]
     jobs += [('visit%d' % i, visit, (v,)) for i, v in enumerate(VISITS)]
     jobs = [j for j in jobs if only in j[0]]

@@ -79,6 +79,11 @@ entity MicrocomputerZ80CPM is
 		tek_req			: in std_logic := '0';
 		tek_reply		: in std_logic_vector(47 downto 0) := (others => '0');
 		tek_take		: out std_logic;
+		tek_short		: in std_logic := '0';
+		tek_gin			: in std_logic := '0';
+		tek_key			: out std_logic;
+		tek_move		: out std_logic_vector(4 downto 0);
+		tek_click		: in std_logic_vector(2 downto 0) := "000";
 		fp_ind_sel		: in std_logic_vector(3 downto 0) := (others => '0');
 		fp_ind_level	: out std_logic_vector(7 downto 0);
 		fp_ind_used		: out std_logic;
@@ -1015,6 +1020,11 @@ port map (
 	tek_req => tek_req,
 	tek_reply => tek_reply,
 	tek_take => tek_take,
+	tek_short => tek_short,
+	tek_gin => tek_gin,
+	tek_key => tek_key,
+	tek_move => tek_move,
+	tek_click => tek_click,
 	tx_valid => text_valid,
 	tx_data => term_tx_data,
 	tx_ready => text_ready,

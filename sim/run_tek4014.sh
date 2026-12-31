@@ -44,7 +44,7 @@ port() {
     [ "$(cat ?.log | grep -c ^PASS)" = 4 ]
 }
 
-PICTURE=("$C/DDR3/ddr3_port.vhd" "$C"/TEK4014/tek_{font_pkg,parse,draw,mem,flash,show}.vhd "$C/TEK4014/tek4014.vhd")
+PICTURE=("$C/DDR3/ddr3_port.vhd" "$C"/TEK4014/tek_{font_pkg,parse,draw,mem,flash,gin,show}.vhd "$C/TEK4014/tek4014.vhd")
 
 age() {
     cd "$WORKDIR/age"

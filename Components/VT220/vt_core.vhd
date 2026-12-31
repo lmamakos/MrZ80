@@ -95,7 +95,13 @@ entity vt_core is
         tek_page  : out std_logic;                      -- ... erase the 4014's
         tek_req   : in  std_logic := '0';               -- a reply, the first byte in the low
         tek_reply : in  std_logic_vector(47 downto 0) := (others => '0');   -- bits; it stays
-        tek_take  : out std_logic                       -- until tek_take
+        tek_take  : out std_logic;                      -- until tek_take
+        tek_short : in  std_logic := '0';               -- ... without its first byte
+        tek_gin   : in  std_logic := '0';               -- the crosshair is shown.  A key is sent as
+        tek_key   : out std_logic;                      -- the first byte of tek_reply, and tek_key
+                                                        -- is high, if there is room for all of it
+        tek_move  : out std_logic_vector(4 downto 0);   -- cursor keys then, see tek_gin.vhd
+        tek_click : in  std_logic_vector(2 downto 0) := "000"   -- mouse buttons: as the keys l, m, r
     );
 end entity vt_core;
 
@@ -362,7 +368,9 @@ architecture rtl of vt_core is
     signal kp_mod   : unsigned(2 downto 0) := "000";    -- ctrl, alt, shift
     signal kp_num   : std_logic := '0';
     signal kp_rep   : std_logic := '0';
-    type out_t is (O_IDLE, O_ESC, O_RUN, O_SECOND, O_TEK, O_END);
+    signal kp_click : std_logic := '0';                 -- it is a mouse button
+    signal room     : std_logic;                        -- for 6 bytes
+    type out_t is (O_IDLE, O_ESC, O_RUN, O_SECOND, O_GIN, O_TEK, O_END);
     signal o_st     : out_t := O_IDLE;
     signal o_text   : natural range 0 to 14 := 0;
     signal o_pos    : natural range 1 to 14 := 1;
@@ -511,6 +519,8 @@ begin
     d_reverse <= m_rev;
     rx_valid  <= '1' when rx_rp /= rx_wp else '0';
     rx_data   <= rxm(to_integer(rx_rp));
+    room      <= '1' when rx_rp - rx_wp - 1 >= 6 else '0';
+    tek_key   <= tek_gin and room when o_st = O_GIN and not FIXED_SIZE else '0';
 
     -- ========================================================================
     main : process (clk)
@@ -518,6 +528,7 @@ begin
         variable c1     : std_logic;
         variable n      : unsigned(13 downto 0);
         variable np     : natural range 0 to 16;
+        variable none   : boolean;                  -- the key has no meaning
         variable v      : unsigned(13 downto 0);
         variable mul    : unsigned(17 downto 0);
         variable r, lim : integer range -32 to 63;
@@ -799,6 +810,7 @@ begin
             bell  <= '0';
             title <= (others => '0');
             tek_enter <= '0'; tek_home <= '0'; tek_page <= '0'; tek_take <= '0';
+            tek_move  <= "00000";
             we    <= '0';
             h_we  <= '0';
             vw    := view;
@@ -1786,6 +1798,12 @@ begin
                 kp_kind <= k_kind; kp_code <= k_code; kp_num <= k_num;
                 kp_rep <= k_repeat;
                 kp_mod <= k_ctrl & k_alt & k_shift;
+                kp_click <= '0';
+            elsif tek_click /= "000" and not FIXED_SIZE then
+                kp <= '1';
+                kp_kind <= K_CHAR; kp_code <= chr('l'); kp_mod <= "000"; kp_click <= '1';
+                if tek_click(1) = '1' then kp_code <= chr('m'); end if;
+                if tek_click(2) = '1' then kp_code <= chr('r'); end if;
             end if;
 
             case o_st is
@@ -1800,12 +1818,17 @@ begin
                     tek_take <= '1';
                     o_bytes <= tek_reply;
                     o_left <= 5;
+                    if tek_short = '1' then
+                        o_bytes <= x"00" & tek_reply(47 downto 8);
+                        o_left  <= 4;
+                    end if;
                     o_st   <= O_TEK;
                 elsif kp = '1' then
                     kp <= '0';
                     o_st <= O_RUN;
                     kk := kp_kind;
                     kc := kp_code;
+                    none := false;
                     if kk = K_PAD and m_kpam = '0' then
                         kk := K_CHAR;
                         if kc = x"0D" then
@@ -1825,7 +1848,10 @@ begin
                                 when x"2E" => kk := K_CHAR; kc := x"7F";    -- . Delete
                                 when others => kk := K_CHAR;
                             end case;
-                            if kp_code = x"35" then o_st <= O_IDLE; end if; -- 5 has none
+                            if kp_code = x"35" then     -- 5 has none
+                                o_st <= O_IDLE;
+                                none := true;
+                            end if;
                         end if;
                     end if;
                     o_fin <= kc;
@@ -1859,14 +1885,18 @@ begin
                         when others => null;
                     end case;
                     -- Alt sends ESC first, unless the sequence carries the modifiers
-                    if kp_mod(1) = '1' and (kk = K_CHAR or kk = K_ENTER or kk = K_BS
-                                            or kk = K_TAB) and not (kp_code = x"35"
-                                            and kp_kind = K_PAD and kp_num = '0') then
+                    if kp_mod(1) = '1' and not none and (kk = K_CHAR or kk = K_ENTER or kk = K_BS
+                                                         or kk = K_TAB) then
                         o_st <= O_ESC;
                     end if;
                     if kp_mod = "001" and tek_used = '1' and kk = K_CURSOR and kc = x"48" then
                         o_st <= O_IDLE;                 -- Shift-Home
                         tek_home <= not kp_rep;
+                    elsif tek_gin = '1' and kk = K_CURSOR and kc(7 downto 3) = "01000"
+                            and kc(2 downto 0) >= "001" and kc(2 downto 0) <= "100" then
+                        o_st <= O_IDLE;                 -- the crosshair: A up, B down, C right, D left
+                        tek_move(4) <= kp_mod(0);
+                        tek_move(to_integer(unsigned(kc(2 downto 0))) - 1) <= '1';
                     -- the view: half a screen or a line, not sent; other keys end it
                     elsif kp_mod = "001" and ((kk = K_TILDE and (kc = x"05" or kc = x"06"))
                                            or (kk = K_CURSOR and (kc = x"41" or kc = x"42"))) then
@@ -1884,7 +1914,26 @@ begin
                         end if;
                     else
                         vw := (others => '0');
+                        if tek_gin = '1' then           -- only keys that are one byte
+                            o_st <= O_IDLE;
+                            if kp_mod(1) = '0' and not none and (kk = K_CHAR or kk = K_ENTER or kk = K_BS
+                                                                 or (kk = K_TAB and kp_mod(0) = '0')) then
+                                o_st <= O_GIN;
+                            end if;
+                        elsif kp_click = '1' then       -- the crosshair has gone in the meantime
+                            o_st <= O_IDLE;
+                        end if;
                     end if;
+                end if;
+
+            when O_GIN =>
+                o_bytes <= tek_reply(47 downto 8) & o_fin;
+                o_left  <= 5;
+                o_st    <= O_IDLE;
+                if tek_gin = '0' then               -- the host has just ended GIN mode: the key
+                    kp <= '1';                      -- comes after the reply, as any other
+                elsif room = '1' then
+                    o_st <= O_TEK;
                 end if;
 
             when O_ESC =>

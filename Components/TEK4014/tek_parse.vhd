@@ -17,7 +17,13 @@
 -- The first operation after a reset is always OP_CLEAR, because the picture's memory
 -- holds anything then.
 --
--- Reply: 6 bytes, the first in the low bits, while q_req is high and until q_take.
+-- Reply: 6 bytes, the first in the low bits, while q_req is high and until q_take.  With
+-- q_short the first one is not sent.
+--
+-- "gin" is high in GIN mode.  Then q_data always has the crosshair's place (gin_x, gin_y) as a
+-- reply, and "key" says that vt_core has sent it, behind a key.  The host's bytes are taken as
+-- before, but GIN mode is Alpha mode with a Bypass that cannot be ended without it, and no other
+-- mode can be chosen.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -38,7 +44,12 @@ entity tek_parse is
         -- to the host
         q_req    : out std_logic;
         q_data   : out std_logic_vector(47 downto 0);
+        q_short  : out std_logic;
         q_take   : in  std_logic;
+        gin      : out std_logic;
+        key      : in  std_logic;
+        gin_x    : in  unsigned(9 downto 0);
+        gin_y    : in  unsigned(9 downto 0);
         -- to tek_draw
         op_valid : out std_logic;
         op_ready : in  std_logic;
@@ -77,6 +88,7 @@ architecture rtl of tek_parse is
     constant CR  : code_t := "0001101";
     constant ETB : code_t := "0010111";
     constant CAN : code_t := "0011000";
+    constant SUB : code_t := "0011010";
     constant ESC : code_t := "0011011";
     constant FS  : code_t := "0011100";
     constant GS  : code_t := "0011101";
@@ -120,6 +132,7 @@ architecture rtl of tek_parse is
     signal line   : std_logic_vector(2 downto 0) := "000";
     signal beam   : std_logic_vector(1 downto 0) := "00";       -- 2 = write-through
     signal bypass : std_logic := '0';
+    signal gin_r  : std_logic := '0';
 
     -- the address
     signal hy, ly, hx, lo_x : unsigned(4 downto 0) := (others => '0');
@@ -132,6 +145,14 @@ architecture rtl of tek_parse is
     signal pen    : std_logic := '0';
 
     signal valid_r, q_r : std_logic := '0';
+    signal answer : std_logic_vector(39 downto 0) := (others => '0');       -- without the CR
+
+    -- a place, in dots, as the low bits of a reply
+    function place(px, py : unsigned(9 downto 0)) return std_logic_vector is
+    begin
+        return "001" & std_logic_vector(py(4 downto 0)) & "001" & std_logic_vector(py(9 downto 5))
+             & "001" & std_logic_vector(px(4 downto 0)) & "001" & std_logic_vector(px(9 downto 5));
+    end function;
 
     function space_of(s : std_logic_vector(1 downto 0)) return natural is
     begin
@@ -156,6 +177,8 @@ begin
     b_ready  <= '1' when st = P_READY and on_r = '1' and enter_req = '0' and page_req = '0' else '0';
     op_valid <= valid_r;
     q_req    <= q_r;
+    q_data   <= x"0D" & place(gin_x, gin_y) & x"00" when gin_r = '1' else x"0D" & answer;
+    gin      <= gin_r;
     alpha    <= on_r when mode = M_ALPHA else '0';
     x_dot    <= x(11 downto 2);
     y_dot    <= y(11 downto 2);
@@ -187,6 +210,7 @@ begin
             x <= (others => '0'); y <= HOME_Y;
             margin   <= '0';
             bypass   <= '0';
+            gin_r    <= '0';
             ex       <= (others => '0');
             op       <= OP_ERASE;
             valid_r  <= '1';
@@ -217,6 +241,7 @@ begin
             if margin = '1' then left := to_unsigned(2048, 12); else left := (others => '0'); end if;
             nx := hx & lo_x & ex(1 downto 0);
             ny := hy & ly & ex(3 downto 2);
+            if key = '1' then gin_r <= '0'; end if;
 
             case st is
             when P_READY =>
@@ -225,6 +250,7 @@ begin
                     lx <= L_GROUND;
                     to_alpha;
                     bypass <= '0';
+                    gin_r  <= '0';
                     fresh  <= '0';
                     if fresh = '1' then
                         erase;
@@ -278,7 +304,8 @@ begin
                     elsif b /= DEL then                         -- the final byte
                         lx <= L_GROUND;
                         if b = chr('l') and priv = '1' and bad = '0' and (hit = '1' or num = 38) then
-                            on_r <= '0';
+                            on_r  <= '0';
+                            gin_r <= '0';
                         end if;
                     end if;
 
@@ -287,22 +314,28 @@ begin
                     case b is
                         when NUL | LF | CR | DEL | ESC => lx <= L_ESC;
                         when ENQ =>
-                            q_data(7 downto 0) <= x"35";
-                            if mode /= M_ALPHA then q_data(3 downto 2) <= "10"; q_data(0) <= '1'; end if;
-                            q_data(1)            <= margin;
-                            q_data(15 downto 8)  <= "001" & std_logic_vector(x(11 downto 7));
-                            q_data(23 downto 16) <= "001" & std_logic_vector(x(6 downto 2));
-                            q_data(31 downto 24) <= "001" & std_logic_vector(y(11 downto 7));
-                            q_data(39 downto 32) <= "001" & std_logic_vector(y(6 downto 2));
-                            q_data(47 downto 40) <= x"0D";
+                            answer  <= place(x(11 downto 2), y(11 downto 2)) & x"35";
+                            if mode /= M_ALPHA then answer(3 downto 2) <= "10"; end if;
+                            answer(1) <= margin;
+                            q_short   <= '0';
+                            if gin_r = '1' and key = '0' then
+                                answer  <= place(gin_x, gin_y) & x"00";
+                                q_short <= '1';
+                            end if;
+                            gin_r  <= '0';
                             q_r    <= '1';
                             bypass <= '1';
                             st     <= P_REPLY;
                         when FF  => erase;
                         when CAN => bypass <= '1';
-                        when ETB => bypass <= '0';
-                        when ETX => on_r <= '0';
-                        when FS  => to_plot(M_SPECIAL);
+                        when ETB => bypass <= gin_r;
+                        when ETX => on_r <= '0'; gin_r <= '0';
+                        when SUB =>
+                            to_alpha;
+                            gin_r  <= '1';
+                            bypass <= '1';
+                        when FS  =>
+                            if gin_r = '0' then to_plot(M_SPECIAL); end if;
                         when others =>
                             if b = chr('?') then                -- stands for DEL
                                 b  <= DEL;
@@ -328,7 +361,7 @@ begin
                             when ESC => lx <= L_ESC;
                             when BEL =>
                                 bell   <= '1';
-                                bypass <= '0';
+                                bypass <= gin_r;
                                 dark   <= '0';
                             when BS =>
                                 if mode = M_ALPHA and bypass = '0' then
@@ -341,7 +374,7 @@ begin
                             when HT =>
                                 if mode = M_ALPHA and bypass = '0' then st <= P_ADVANCE; end if;
                             when LF =>
-                                bypass <= '0';
+                                bypass <= gin_r;
                                 if mode = M_ALPHA then st <= P_LINEFEED; end if;
                             when VT =>
                                 if mode = M_ALPHA and bypass = '0' then
@@ -353,14 +386,15 @@ begin
                                 end if;
                             when CR =>
                                 bypass <= '0';
+                                gin_r  <= '0';
                                 ex     <= (others => '0');
                                 if mode = M_ALPHA or moved = '1' then x <= left; end if;
                                 to_alpha;
-                            when FS => to_plot(M_POINT);
-                            when GS => to_plot(M_GRAPH);
-                            when RS => to_plot(M_STEP);
+                            when FS => if gin_r = '0' then to_plot(M_POINT); end if;
+                            when GS => if gin_r = '0' then to_plot(M_GRAPH); end if;
+                            when RS => if gin_r = '0' then to_plot(M_STEP);  end if;
                             when US =>
-                                bypass <= '0';
+                                bypass <= gin_r;
                                 to_alpha;
                             when others => null;
                         end case;
@@ -479,7 +513,7 @@ begin
                 x      <= (others => '0'); y <= HOME_Y;
                 margin <= '0';
                 size   <= "00"; line <= "000"; beam <= "00";
-                bypass <= '0';
+                bypass <= '0'; gin_r <= '0';
                 hy <= (others => '0'); ly <= (others => '0');
                 hx <= (others => '0'); lo_x <= (others => '0');
                 ex <= (others => '0');

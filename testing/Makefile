@@ -1,4 +1,4 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  tektest.bin  tekgin.bin  galactica.bin
 # CP/M programs: for user area 5 of the utilities disk (../utils/Makefile), not for the MiSTer's folders
 CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
@@ -15,6 +15,14 @@ install:
 %.rel:	%.azm
 	um80 $< -g -o $*.rel -l $*.prn
 
+# Pictures for the Tektronix 4014.  galactica/ is not in the repository: see tekpics.py
+tektest.rel:	tektest.inc
+galactica.rel:	galactica.inc
+tektest.inc:	tekpics.py
+	python3 tekpics.py tektest > $@.new && mv $@.new $@
+galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
+	python3 tekpics.py galactica > $@.new && mv $@.new $@
+
 # CP/M programs (origin 100h), e.g. bnktest; gfxdemo.rel, tmsdemo.rel and wastenot.rel make both a .com and a .bin
 %.com:	%.rel
 	ul80 -p 100 --sym -o $@ $<
@@ -26,4 +34,5 @@ install:
 clean:
 	rm ${PROGS}
 	rm  *.prn  *.lst  *.rel  *.sym  *.hex  *.com
+	rm  -f tektest.inc  galactica.inc
 	rm *~

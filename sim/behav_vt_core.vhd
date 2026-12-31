@@ -40,9 +40,11 @@ entity vt_core is
         d_view    : out unsigned(5 downto 0);
         cfg_title : in  std_logic := '0';
         title     : out std_logic_vector(17 downto 0);
-        tek_ok, tek_used, tek_shown, tek_req : in std_logic := '0';
+        tek_ok, tek_used, tek_shown, tek_req, tek_short, tek_gin : in std_logic := '0';
+        tek_click : in  std_logic_vector(2 downto 0) := "000";
+        tek_move  : out std_logic_vector(4 downto 0) := "00000";
         tek_reply : in  std_logic_vector(47 downto 0) := (others => '0');
-        tek_enter, tek_home, tek_page, tek_take : out std_logic := '0'
+        tek_enter, tek_home, tek_page, tek_take, tek_key : out std_logic := '0'
     );
 end entity vt_core;
 
