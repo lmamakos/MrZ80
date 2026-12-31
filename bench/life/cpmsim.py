@@ -247,6 +247,20 @@ class CPM:
         """Queue console input; newlines become CR."""
         self.inq += text.replace('\n', '\r').encode('latin1')
 
+    def step(self):
+        """Run to the next system call, or for 100,000 T-states."""
+        self.m.ticks_to_stop = 100000
+        self.m.run()
+        pc = self.m.pc
+        if pc == BDOS:
+            self._bdos()
+        elif STUB <= pc < STUB + ENTRIES:
+            self._bios(pc - STUB)
+        elif pc == 0:
+            self.exited = True
+        elif pc == 8 and self.hbios:
+            self._hbios()
+
     def run(self, until=None, limit=10**12):
         """Run until `until` (text) appears in new output, the program exits,
         or (with until=None) it is idle waiting for input.  Returns the new
@@ -255,17 +269,7 @@ class CPM:
         want = until.encode() if until else None
         self.idle = 0
         while not self.exited:
-            self.m.ticks_to_stop = 100000
-            self.m.run()
-            pc = self.m.pc
-            if pc == BDOS:
-                self._bdos()
-            elif STUB <= pc < STUB + ENTRIES:
-                self._bios(pc - STUB)
-            elif pc == 0:
-                self.exited = True
-            elif pc == 8 and self.hbios:
-                self._hbios()
+            self.step()
             if want and self.out.find(want, first) >= 0:
                 break
             if not want and not self.inq and self.idle > 200:

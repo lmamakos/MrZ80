@@ -2,9 +2,12 @@
 """Assemble glife.azm and write its routines as Forth blocks of hex.
 
     mkcode.py SOURCE.azm OUTDIR FIRSTBLOCK LASTBLOCK
+    mkcode.py --sections SOURCE.azm OUT.fth TITLE NAME...
 
 Writes OUTDIR/NNN-lifecode.fth, rewritten only if the content changes.  The routines
 are MCODE definitions; block FIRSTBLOCK - 1 explains them and defines MCODE, X, and ;MC.
+The second form writes any source's routines, called NAME..., as sections with that title for
+an @include of ../disasm/mkblocks.py.
 Exits 1 if they do not fit, or if one contains anything but relative jumps.
 """
 import os
@@ -40,17 +43,41 @@ def assemble(src, org):
     return parts
 
 
-def main():
-    src, outdir, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+def definitions(src, names):
+    """The lines of the MCODE definitions, one list for each routine."""
     parts = assemble(src, 0)
-    if len(parts) != len(NAMES) or parts != assemble(src, 0x4321):
+    if len(parts) != len(names) or parts != assemble(src, 0x4321):
         sys.exit('mkcode.py: the routines are not what NAMES says, or not relocatable')
-    lines = []
-    for name, code in zip(NAMES, parts):
-        lines.append('MCODE %s   \\ %d bytes' % (name, len(code)))
+    out = []
+    for name, code in zip(names, parts):
         text = code.hex().upper()
-        lines += ['X, ' + text[i:i + 60] for i in range(0, len(text), 60)]
-        lines.append(';MC')
+        out.append(['MCODE %s   \\ %d bytes' % (name, len(code))]
+                   + ['X, ' + text[i:i + 60] for i in range(0, len(text), 60)] + [';MC'])
+    return out
+
+
+def rewrite(path, text):
+    if not os.path.exists(path) or open(path).read() != text:
+        with open(path, 'w') as f:
+            f.write(text)
+
+
+def sections(src, out, title, names):
+    text, room = '', 0
+    for d in definitions(src, names):
+        if len(d) > room:                       # a routine stays in one block
+            text += '\\ ==== %s\n' % title
+            room = 15
+        text += '\n'.join(d) + '\n'
+        room -= len(d)
+    rewrite(out, text)
+
+
+def main():
+    if sys.argv[1] == '--sections':
+        return sections(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+    src, outdir, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    lines = sum(definitions(src, NAMES), [])
     head = '( %d GLIFE - machine code, made from forth/life/glife.azm )'
     n = first
     while lines:
@@ -58,10 +85,7 @@ def main():
             sys.exit('mkcode.py: the code does not fit in blocks %d to %d' % (first, last))
         text = '\n'.join([head % n] + lines[:15]) + '\n'
         lines = lines[15:]
-        path = os.path.join(outdir, '%d-lifecode.fth' % n)
-        if not os.path.exists(path) or open(path).read() != text:
-            with open(path, 'w') as f:
-                f.write(text)
+        rewrite(os.path.join(outdir, '%d-lifecode.fth' % n), text)
         n += 1
     if n <= last:
         sys.exit('mkcode.py: block %d is not needed; change LASTBLOCK' % n)

@@ -45,6 +45,20 @@ GLIFE    = 144-glife.blk 145-lifecode.blk 146-lifecode.blk 147-glife.blk 148-gli
            149-glife.blk 150-glife.blk 151-glife.blk \
            152-flife.blk 153-flife.blk 154-flife.blk 155-flife.blk 156-flife.blk
 
+# Floating point, from ../fpp, into blocks 160-167; its machine code is fpcode.azm.
+FPGEN := $(shell { python3 ../life/mkcode.py --sections ../fpp/fpcode.azm ../fpp/fpcode.fth \
+                 "fp: machine code, from forth/fpp/fpcode.azm" F2 F1 FCMP && \
+                 python3 ../disasm/mkblocks.py ../fpp/fp.fth - . 160 fp 167; } 2>&1 >/dev/null || echo FAIL)
+$(if $(FPGEN),$(error ../fpp: $(FPGEN)))
+FP       = $(patsubst %.fth,%.blk,$(sort $(wildcard 16?-fp.fth)))
+
+# LANDER, from ../lander, into blocks 168-215; its machine code is lcode.azm.
+LANDGEN := $(shell { python3 ../life/mkcode.py --sections ../lander/lcode.azm ../lander/lcode.fth \
+                 "lander: machine code, from forth/lander/lcode.azm" VMOVE VFILL SCANOR && \
+                 python3 ../disasm/mkblocks.py ../lander/lander.fth - . 168 lander 215; } 2>&1 >/dev/null || echo FAIL)
+$(if $(LANDGEN),$(error ../lander: $(LANDGEN)))
+LANDER   = $(patsubst %.fth,%.blk,$(sort $(wildcard ???-lander.fth)))
+
 blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            ${LINEEDIT} 08-case.blk  ${EDITOR} ${SEE} 25-mmu.blk 26-fpledtest.blk 27-bench.blk \
            28-defertest.blk 29-triangle.blk ${DISASM} \
@@ -52,7 +66,7 @@ blks=      00-start.blk 01-utils.blk 02-loaders.blk 03-free.blk 04-free.blk \
            56-life.blk 57-life.blk 58-life.blk 59-life.blk 60-life.blk 61-life.blk \
            62-life.blk 63-life.blk ${STORAGE}
 # from block 128 on; the blocks between are empty, for STORAGE to grow
-HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk ${PERF} @144 ${GLIFE}
+HIBLKS=    128-speed.blk 129-life3.blk 130-life3.blk 131-life3.blk ${PERF} @144 ${GLIFE} @160 ${FP} @168 ${LANDER}
 
 forth.blk: blank.blk $(blks) $(filter-out @%,$(HIBLKS)) Makefile fill.py
 	python3 fill.py $@ $(blks) @128 $(HIBLKS) @256

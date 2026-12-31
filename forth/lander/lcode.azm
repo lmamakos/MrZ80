@@ -1,0 +1,68 @@
+; lcode.azm - the machine code of LANDER (lander.fth): everything else is Forth.
+; ../life/mkcode.py makes MCODE definitions of it; the rules are in ../fpp/fpcode.azm.
+
+        .z80
+VDATA   equ     98h             ; TMS9918A: video memory
+VCTL    equ     99h             ; its address, low byte first; + 40h to write
+
+; ---- VMOVE ( a n v -- )  copy n bytes to video memory v ------------------------------------
+        dw      MOVEE-MOVE
+MOVE:   ld      a,c
+        out     (VCTL),a
+        ld      a,b
+        or      40h
+        out     (VCTL),a
+        exx
+        pop     de              ; n
+        pop     hl
+        ld      c,VDATA
+        ld      a,e
+        or      a
+        jr      z,MO1
+        ld      b,e
+        otir
+MO1:    ld      a,d
+        or      a
+        jr      z,MO3
+        ld      b,0
+MO2:    otir
+        dec     d
+        jr      nz,MO2
+MO3:    exx
+MOVEE:
+
+; ---- VFILL ( v n c -- )  fill n bytes of video memory --------------------------------------
+        dw      FILLE-FILL
+FILL:   ld      a,c
+        exx
+        pop     de              ; n
+        pop     hl
+        ld      c,VCTL
+        out     (c),l
+        set     6,h
+        out     (c),h
+        ld      b,e
+        dec     de
+        inc     d
+FI1:    out     (VDATA),a
+        djnz    FI1
+        dec     d
+        jr      nz,FI1
+        exx
+FILLE:
+
+; ---- SCANOR ( a n -- )  each byte takes over the bits of those before it ---------------------
+        dw      SCANE-SCAN
+SCAN:   pop     hl
+        ld      a,b
+        or      c
+        jr      z,SCANE
+        xor     a
+SC1:    or      (hl)
+        ld      (hl),a
+        inc     hl
+        dec     c               ; n is 255 at most
+        jr      nz,SC1
+SCANE:
+        dw      0
+        end

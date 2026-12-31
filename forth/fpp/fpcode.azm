@@ -1,0 +1,102 @@
+; fpcode.azm - the machine code of the floating point words (fp.fth).
+;
+; ../life/mkcode.py makes MCODE definitions of it (fpcode.fth), as for ../life/glife.azm, whose
+; comments give the rules: each routine is preceded by its length, has only relative jumps, and
+; runs into a JP to DROP, which takes the next parameter from the stack into BC.
+; Registers of CamelFORTH: BC = top of stack, SP = the others; DE, IX and IY must not change.
+; The other register set is free.
+;
+; A single precision number takes two cells, like a double: the high half on top.
+
+        .z80
+FPD     equ     0DAh            ; bytes to and from the floating point unit
+FPS     equ     0DBh            ; a write starts an operation
+
+; ---- F2 ( a b command -- r )  r = a op b.  The unit wants b first, low byte first -----------
+        dw      F2E-F2
+F2:     ld      a,c
+        out     (FPS),a
+        out     (FPD),a
+        exx
+        ld      c,FPD
+        pop     de              ; b
+        pop     hl
+        out     (c),l
+        out     (c),h
+        out     (c),e
+        out     (c),d
+        pop     de              ; a
+        pop     hl
+        out     (c),l
+        out     (c),h
+        out     (c),e
+        out     (c),d
+F2W:    in      a,(FPD)         ; 00 until it has finished.  FF, no unit, ends this, too
+        rla
+        jr      nc,F2W
+        in      l,(c)
+        in      h,(c)
+        in      e,(c)
+        in      d,(c)
+        push    hl
+        push    de
+        exx
+F2E:
+
+; ---- F1 ( a command -- r )  r = op a -----------------------------------------------------
+        dw      F1E-F1
+F1:     ld      a,c
+        out     (FPS),a
+        out     (FPD),a
+        exx
+        ld      c,FPD
+        pop     de
+        pop     hl
+        out     (c),l
+        out     (c),h
+        out     (c),e
+        out     (c),d
+F1W:    in      a,(FPD)
+        rla
+        jr      nc,F1W
+        in      l,(c)
+        in      h,(c)
+        in      e,(c)
+        in      d,(c)
+        push    hl
+        push    de
+        exx
+F1E:
+
+; ---- FCMP ( a b command -- n )  the unit's one byte as a signed number -----------------------
+        dw      FCE-FC1
+FC1:    ld      a,c
+        out     (FPS),a
+        out     (FPD),a
+        exx
+        ld      c,FPD
+        pop     de
+        pop     hl
+        out     (c),l
+        out     (c),h
+        out     (c),e
+        out     (c),d
+        pop     de
+        pop     hl
+        out     (c),l
+        out     (c),h
+        out     (c),e
+        out     (c),d
+FCW:    in      a,(FPD)
+        rla
+        jr      nc,FCW
+        in      a,(FPD)
+        ld      l,a
+        rla
+        sbc     a,a
+        ld      h,a
+        push    hl
+        exx
+FCE:
+        dw      0
+        end

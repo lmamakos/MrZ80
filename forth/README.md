@@ -113,6 +113,14 @@ the disk layout and the source: `storage/README.md`.  They become blocks
 edit the generated block files; see `perf/README.md`.
 
 
+## Floating point, and LUNAR LANDER
+
+`fp` loads words for single precision numbers, which the core's floating point unit calculates
+(blocks 160-167, [`fpp/README.md`](fpp/README.md)). `lander` loads them and the game that uses them, the
+TMS9918A and the joystick (blocks 168-215, [`lander/README.md`](lander/README.md)). Do not edit the
+generated block files.
+
+
 ## Shared Z-80 disassembler
 
 `DISASM` (blocks 30-49) is generated from `disasm/z80dis.fth`, the same source

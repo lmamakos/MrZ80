@@ -8,3 +8,5 @@
 : see ( -- )     ." SEE.. " 21 24 LIB-THRU ;
 : disasm ( -- )  ." DISASM.. " 30 49 LIB-THRU ;
 : perf ( -- )    ." perf.. " 132 142 LIB-THRU ;
+: fp ( -- )      ." floating point.. " 160 167 LIB-THRU ;
+: lander ( -- )  ." lander.. " 160 215 LIB-THRU ;

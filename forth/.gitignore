@@ -18,6 +18,12 @@ blocks/*-storage.fth
 blocks/*-perf.fth
 # generated from the machine code of GLIFE (forth/life/glife.azm)
 blocks/*-lifecode.fth
+# generated from the floating point words (forth/fpp)
+blocks/*-fp.fth
+fpp/fpcode.fth
+# generated from the game (forth/lander)
+blocks/*-lander.fth
+lander/lcode.fth
 # made by romwbw/mklib.py
 romwbw/FORTH.LIB
 romwbw/FORTHGEN.LIB
