@@ -895,6 +895,7 @@ If you want to know how the port is put together, or change it, see
 | [`doc/SSP_REGS.md`](SSP_REGS.md) | SSP bridge register map (generated from `ssp/regs/ssp_regs.csv`) |
 | [`doc/GRAPHICS.md`](GRAPHICS.md) | Bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler color graphics |
+| [`doc/FLOATING_POINT.md`](FLOATING_POINT.md) | The floating point unit: commands, number formats, rounding, and its hardware |
 | [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
 | [`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md) | For developers: how RomWBW is fitted to this machine |
 | [`doc/README.md`](README.md) | Index of everything in `doc/`, including the design documents |

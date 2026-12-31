@@ -10,8 +10,8 @@
 //   4. read until bit 7 is 1: that byte is the status  {RD,0,0,0,OF,UF,DZ,0}
 //   5. read N result bytes, in the same order as an operand
 //
-// The result is left OP right.  Requirement IDs (IF-n, AR-n, UN-n) refer to
-// the requirements and specification document.
+// The result is left OP right.  The rules IF-n, AR-n and UN-n are in
+// doc/FLOATING_POINT.md.
 //
 // Latency, last operand byte to status available, for P digits:
 //   add/subtract 6 clocks, multiply P+4, divide 2P+8 (36 at most).

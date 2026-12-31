@@ -161,6 +161,8 @@ on-FPGA block RAM. Peripherals:
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
 | TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown; see `HARDWARE.md` |
+| Joysticks | `$18`–`$1F` | Two MiSTer game controllers as a Cromemco D+7A with JS-1 consoles; see `HARDWARE.md` |
+| Floating point unit | `$DA`–`$DB` | IEEE single precision, and decimal in the format of the North Star FPB-A; see `doc/FLOATING_POINT.md` |
 | SPI SD-card controller | `$88`–`$8F` | Physical SD socket |
 | HPS image block device | `$90`–`$97` | Disk image mounted from the OSD; usable alongside the SD socket |
 | Front-panel subsystem | `$A0`–`$A7` | The blinkenlights panel (see below) |
@@ -407,6 +409,7 @@ For people using the machine:
 | [`doc/SIGNAL-CAPTURES.md`](doc/SIGNAL-CAPTURES.md) | Which front-panel LED shows which signal |
 | [`doc/GRAPHICS.md`](doc/GRAPHICS.md) | Bitmap graphics: 320×200 with 256 colors |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | The Cromemco Dazzler color-graphics page |
+| [`doc/FLOATING_POINT.md`](doc/FLOATING_POINT.md) | The floating point unit: commands, number formats, rounding, examples, and its hardware |
 | [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth blocks, text files, slices, volumes and partitions, for both Forths |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | The extra Z-80 instructions and what they do for Forth |

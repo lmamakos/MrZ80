@@ -1424,7 +1424,8 @@ read the result from `DA`.
 - **To test for it,** write to `DB` and read it: `01`. Without the unit it reads `FF`.
 - An interrupt routine that uses the unit destroys the calculation it interrupts. Nothing in RomWBW does.
 
-CamelFORTH has words for it: [`forth/fpp/README.md`](forth/fpp/README.md). Example: 1.0 ÷ 3.0 is command
+The formats, all rules, and more examples: [`doc/FLOATING_POINT.md`](doc/FLOATING_POINT.md). CamelFORTH has words
+for the unit: [`forth/fpp/README.md`](forth/fpp/README.md). Example: 1.0 ÷ 3.0 is command
 `04`, `00 00 40 40`, `00 00 80 3F`; the answer is `81` (inexact), `AB AA AA 3E`.
 
 ### Real-time clock window detail (`0x70`-`0x71`)

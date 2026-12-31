@@ -1890,4 +1890,5 @@ must be made available free of charge.
 | [`doc/BASIC.md`](doc/BASIC.md) | legacy BASIC keyword reference and example programs |
 | [`doc/GRAPHICS.md`](doc/GRAPHICS.md) | bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | the Cromemco Dazzler page: ports, element coding, page model |
+| [`doc/FLOATING_POINT.md`](doc/FLOATING_POINT.md) | the floating point unit: commands, number formats, examples |
 | [`doc/BUILDING.md`](doc/BUILDING.md) | building the distribution from source and copying it to a MiSTer |

@@ -16,6 +16,7 @@ to a running machine.
 | [`custom-forth-instructions.md`](custom-forth-instructions.md) | The extra Z-80 instructions, and what they do for Forth |
 | [`GRAPHICS.md`](GRAPHICS.md) | Programming the bitmap graphics: 320×200 with 256 colors |
 | [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler color graphics |
+| [`FLOATING_POINT.md`](FLOATING_POINT.md) | The floating point unit: programming it, its exact rules, its source files and tests |
 | [`BASIC.md`](BASIC.md) | BASIC keywords and example programs |
 | [Front panel](../Components/FRONTPANEL/README.md) | The LED panel: registers, lamp models, profiles |
 | [`fpprofile.md`](../Components/FRONTPANEL/tools/fpprofile.md) | Writing your own LED profiles |

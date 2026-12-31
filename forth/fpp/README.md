@@ -1,7 +1,7 @@
 # Floating point for CamelFORTH
 
 `fp.fth` has words for IEEE single precision numbers, which the MrZ80's floating point unit calculates
-(ports `$DA` and `$DB`; [`HARDWARE.md`](../../HARDWARE.md), "Floating point unit"). After `INIT`, load it with
+(ports `$DA` and `$DB`; [`doc/FLOATING_POINT.md`](../../doc/FLOATING_POINT.md)). After `INIT`, load it with
 `fp`; it takes 1.9 KB. Under RomWBW, from the RAM disk: `0 3 VOLUME 160 167 THRU`. All the words are in
 [`doc/FORTH-GLOSSARY.md`](../../doc/FORTH-GLOSSARY.md).
 
