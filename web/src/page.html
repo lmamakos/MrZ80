@@ -356,7 +356,7 @@ BREAK 0 X @0270100 PC=0100
 <section class="band paint" id="toomuch">
   <div class="wrap">
     <h2>Too Much Is Never Enough</h2>
-    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a VT-220 screen, three kinds of color graphics, two serial ports, a clock, five timers, a profiler and a set of counters on the memory.</p>
+    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a VT-220 screen, three kinds of color graphics, two serial ports, two kinds of floating point, a clock, five timers, a profiler and a set of counters on the memory.</p>
     <div class="two even gap">
       <div>
         <h3>Three consoles, all at once</h3>
@@ -441,13 +441,35 @@ ok</pre></div>
         </ul>
       </div>
     </div>
+    <div class="two even gap" id="float">
+      <div>
+        <h3>Floating point, and then floating point again</h3>
+        <p>Those gates going to waste? Somebody suggested floating point. One kind would have been plenty, so there are two.</p>
+        <p>The first is IEEE 754 single precision, which the whole world agreed on in 1985. It flies a lunar lander, written in Forth, so it even has a job.</p>
+        <p>The second is the wonderfully wacky decimal format of North Star’s 1977 floating point board: up to 14 digits, packed two to a byte, last ones first, with the exponent out in front. The same commands, the same rounding, all to speed up North Star BASIC.</p>
+        <p>We do not have North Star BASIC. There are two other BASICs in the ROM, and neither has the faintest idea that any of this is here.</p>
+        <p class="fine">I blame <a href="#story">a certain walnut cabinet</a>.</p>
+      </div>
+      <div>
+        <div class="crt solo"><pre tabindex="0" aria-label="One tenth in both number formats">One tenth, please.
+
+<u>IEEE 754</u>
+  bytes   CD CC CC 3D
+  value   0.100000001490116...
+
+<u>North Star</u>
+  bytes   40 00 00 00 10
+  value   0.1</pre></div>
+        <p class="fine">Yes, the wacky one is right. It multiplies in under a microsecond, too, and then waits for a BASIC that never calls.</p>
+      </div>
+    </div>
   </div>
 </section>
 
 <section class="band ink" id="inside">
   <div class="wrap">
-    <h2>A whole computer, in three-fifths of a chip</h2>
-    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 60 percent of the chip’s capacity, so there is room for more.</p>
+    <h2>A whole computer, in seven-tenths of a chip</h2>
+    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 70 percent of the chip’s capacity, so there is still room for more.</p>
     <div class="die">
       <ul class="chip">
         <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
@@ -456,18 +478,21 @@ ok</pre></div>
         <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints, instruction history and profiler</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
         <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
-        <li><b>Graphics</b>A Dazzler, 320 × 200 dots in 256 colors, and a TMS9918A with sprites</li>
+        <li><b>Dazzler</b>Graphics from 1976: up to 128 × 128 squares, or 16 colors</li>
+        <li><b>Bitmap display</b>More graphics: 320 × 200 dots, each in any of 256 colors</li>
+        <li><b>TMS9918A</b>Still more graphics: 256 × 192 dots, 15 colors and 32 sprites</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
-        <li class="w2"><b>Clock and timers</b>Time of day, and single microseconds</li>
+        <li class="w2"><b>So many clocks and timers</b>Time of day, a programmable tick, two that count milliseconds, and two more for microseconds</li>
         <li><b>Two serial ports</b>Both 6850s, as CP/M expects</li>
         <li><b>Counters</b>Twelve, for cache, cycles, instructions and more</li>
+        <li class="w2"><b>Floating point</b>IEEE, and North Star decimal for a BASIC that isn’t here</li>
       </ul>
       <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
     </div>
     <div class="gap">
       <h3>Feature solutions searching for problems</h3>
-      <p>Did WordStar need 128 megabytes, 256 colors, a third console, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
+      <p>Did WordStar need 128 megabytes, 256 colors, a third console, two kinds of floating point, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
     </div>
     <div class="two even gap">
       <div><h3>Working today</h3><p>Everything described on this page: the lamps, CP/M and RomWBW, Forth, the monitor, sound, graphics and disks. If you have a MiSTer, you can build it from the source and run it now, with or without the lamps.</p></div>
