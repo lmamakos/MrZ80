@@ -5907,3 +5907,12 @@ Tested in simulation and in the emulators. LUNAR LANDER works on the board (owne
 
 FPGA: 29,631 ALMs, 513 of 553 memory blocks, 53 DSP blocks; before, 25,411, 513 and 51. Timing is met: smallest slack of any kind 0.053 ns
 (hold).
+
+## North Star BASIC and FPBASIC for CP/M (2026-12-31)
+
+`nsbasic/`: release 5.5, from the disk "DOS/BASIC 2.1.1", on a stand-in for North Star DOS (`nsdos.azm`). A North Star disk is a CP/M
+file. The FP versions use the floating point unit's ports instead of North Star's board in memory. The programs belong to North Star:
+the repository has only what makes them from a copy of the disk. `disasm.py` and `fpbasic.ann` make a commented source of the 8-digit
+FPBASIC, which assembles to both copies on the disk byte for byte, and with `PORTS=1` to a version for the ports. That routine did 1,500
+operations right on the simulated Z-80 and unit. No version for the boot loader's menu: ROM bank 3 has 2.8 KB free, and it needs 16.
+Tried in the emulators only.

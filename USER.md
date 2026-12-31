@@ -686,6 +686,7 @@ programs written for (or tuned to) this machine. The highlights:
   can do;
 - **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
+- **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
@@ -891,6 +892,39 @@ the scenes moves more slowly, and so does its music.
 
 `BNKTEST` tests how RomWBW copies, reads and writes memory in other banks, and measures the time. It
 overwrites the first two of RomWBW's application banks.
+
+#### `FPBASIC` and `NSBASIC`: North Star BASIC
+
+North Star's own BASIC, release 5.5, calculates in decimal: `.1+.2` is `.3`. The FP versions use the machine's
+[floating point unit](doc/FLOATING_POINT.md), and are 3 to 15 times faster in calculations.
+
+| Digits | With the floating point unit | Without |
+|---|---|---|
+| 8 | `FPBASIC` | `NSBASIC` |
+| 10 | `FPBAS10` | `NSBAS10` |
+| 12 | `FPBAS12` | `NSBAS12` |
+| 14 | `FPBAS14` | `NSBAS14` |
+
+These programs belong to North Star, and are not distributed with the MrZ80. They are on the disk only if it was built
+with a copy of North Star's system disk ([`nsbasic/README.md`](nsbasic/README.md)).
+
+BASIC keeps its files on a North Star disk, and that is one file of CP/M: `NSBASIC.NSI`. The first time, answer `Y` to have
+it made; it takes 350 KB. Other disks go on the command line, and images of original disks work, too:
+
+```
+D>FPBASIC GAMES WORK           GAMES.NSI is drive 1, WORK.NSI is drive 2
+```
+
+| Command | |
+|---|---|
+| `CAT`, `CAT 2` | the files on drive 1, on drive 2 |
+| `NSAVE NAME`, `SAVE NAME` | save the program: as a new file, over an old one |
+| `LOAD NAME`, `LOAD NAME,2` | load it, from drive 1 or 2 |
+| `SCR` | clear the program |
+| Control C | stop a program |
+| `BYE` | back to CP/M |
+
+If a condition is false, `IF` skips the rest of the line, also what comes after `\`.
 
 #### VibeTune and `TUNE.COM`: chip music
 

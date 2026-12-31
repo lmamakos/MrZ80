@@ -40,7 +40,21 @@ testing:
 forth:
 	$(MAKE) -C ../forth camelf.com blocks
 
-install: $(PROGS) testing forth
+# North Star BASIC, if the North Star disk is there to make it from (nsbasic/README.md).  It is not
+# ours to give away, so it is not in hd_mrz80.txt, where every file must exist: whatever is in
+# d_mrz80/u5 goes on the disk.
+NSIMAGE = ../nsbasic/D01B02.NSI
+NSPROGS = nsbasic nsbas10 nsbas12 nsbas14 fpbasic fpbas10 fpbas12 fpbas14
+NSDEST  = $(ROMWBW)/Source/Images/d_mrz80/u5
+
+nsbasic:
+	@if [ -f $(NSIMAGE) ]; then $(MAKE) -C ../nsbasic || exit 1; \
+	  for f in $(NSPROGS); do cp ../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM $(NSDEST)/$$f.com || exit 1; done; \
+	elif [ -f $(NSDEST)/fpbasic.com ]; then \
+	  echo "warning: no $(NSIMAGE), but $(NSDEST) has North Star BASIC from before; it goes on the disk" >&2; \
+	else echo "no $(NSIMAGE): the utilities disk gets no North Star BASIC (nsbasic/README.md)"; fi
+
+install: $(PROGS) testing forth nsbasic
 	cp $(PROGS) $(addprefix ../testing/,$(TESTPROGS)) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
 	cp splash/cpm/*.png $(ROMWBW)/Source/Images/d_mrz80/u5/
 
@@ -49,4 +63,4 @@ slice: install
 	$(MAKE) -C $(ROMWBW)/Source/Images hd1k_mrz80.img hd1k_all.img hd1k_combo.img
 	cd $(ROMWBW)/Source/Images && cp hd1k_prefix.dat hd1k_mrz80.img hd1k_all.img hd1k_combo.img ../../Binary/
 
-.PHONY: all clean install slice forth testing
+.PHONY: all clean install slice forth testing nsbasic

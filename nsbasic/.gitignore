@@ -1,0 +1,4 @@
+# North Star's programs are not ours to publish: neither the disk image nor what is made from it
+build/
+*.NSI
+*.nsi

@@ -26,6 +26,7 @@ From the top of the tree:
 | `make -C forth portable` | CamelFORTH for other machines, without the words for the MrZ80's hardware and without its custom instructions: `forth/camelgen.com` for CP/M; `forth/camelgenwbw.bin` and `forth/romwbw/FORTHGEN.LIB` for a RomWBW ROM ([`forth/README.md`](../forth/README.md), "Other machines"). Not part of `make` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | the CP/M programs `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
+| `make -C nsbasic` | North Star BASIC for CP/M, from your copy of a North Star disk, `nsbasic/D01B02.NSI` ([`nsbasic/README.md`](../nsbasic/README.md)). Not part of `make`, but `make romwbw` runs it and puts the programs on the utilities disk if the copy is there. They belong to North Star: see the README before you build something for others |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |
