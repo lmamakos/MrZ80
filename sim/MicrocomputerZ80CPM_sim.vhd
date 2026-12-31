@@ -145,6 +145,13 @@ entity MicrocomputerZ80CPM is
 		-- feeds the DS12887 RTC at I/O ports $70/$71.
 		hps_rtc			: in  std_logic_vector(64 downto 0) := (others => '0');
 
+		-- Game controllers, as hps_io gives them (joystick_N(7:0) and
+		-- joystick_l_analog_N), for the Cromemco D+7A at I/O ports $18-$1F.
+		joy0			: in  std_logic_vector(7 downto 0) := (others => '0');
+		joy1			: in  std_logic_vector(7 downto 0) := (others => '0');
+		joy0_ana		: in  std_logic_vector(15 downto 0) := (others => '0');
+		joy1_ana		: in  std_logic_vector(15 downto 0) := (others => '0');
+
 		-- Dual YM2149 PSG at I/O ports $50/$51 and $68/$60 (MrZ80_PSG):
 		-- signed 16-bit stereo for the MiSTer audio path, and the OSD
 		-- "PSG Stereo" choice (0 = Mono, 1 = ABC, 2 = ACB).
@@ -429,6 +436,10 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_fpIndCS				: std_logic :='1';   -- its second window at 0xA8..0xAF: title line indicators
 	signal n_dazzlerCS				: std_logic :='1';   -- Cromemco Dazzler pair at 0x0E/0x0F (R48)
 	signal dazzlerDataOut			: std_logic_vector(7 downto 0);
+	signal n_joyCS					: std_logic :='1';   -- Cromemco D+7A (joysticks) at 0x18..0x1F
+	signal joyDataOut				: std_logic_vector(7 downto 0);
+	signal n_fppCS					: std_logic :='1';   -- floating point unit at 0xDA/0xDB
+	signal fppDataOut				: std_logic_vector(7 downto 0);
 	signal dz_mem_wr				: std_logic := '1';    -- raw CPU memory-write strobe (active high)
 	signal n_psg1SelCS				: std_logic :='1';   -- PSG device 1 SELECT at 0x50
 	signal n_psg1DatCS				: std_logic :='1';   -- PSG device 1 DATA at 0x51
@@ -1029,6 +1040,32 @@ port map (
 	g => dz_g,
 	b => dz_b,
 	title => vt_title_on
+);
+
+-- Cromemco D+7A with two JS-1 joysticks, the Dazzler's game controls. Ports $18-$1F, reads
+-- only: writes go to the board's analog outputs, which do nothing here.
+joystick1 : entity work.cromemco_d7a
+port map (
+	clk => clk,
+	reg => cpuAddress(2 downto 0),
+	rdata => joyDataOut,
+	joy0 => joy0,
+	joy1 => joy1,
+	ana0 => joy0_ana,
+	ana1 => joy1_ana
+);
+
+-- Floating point unit (Components/FPP): decimal like North Star's FPB-A, and IEEE single
+-- precision. Ports $DA (bytes in and out) and $DB (start, status).
+fpp1 : entity work.fpp_io
+port map (
+	clk => clk,
+	n_reset => reset_n_internal,
+	cs => not n_fppCS,
+	n_wr => n_ioWR,
+	a0 => cpuAddress(0),
+	wdata => cpuDataOut,
+	rdata => fppDataOut
 );
 
 -- The bitmap graphics page (doc/GRAPHICS_DESIGN.md): shows the block RAM, which the
@@ -1784,6 +1821,9 @@ n_rtcCS <= '0' when cpuAddress(7 downto 1) = "0111000" and (n_ioWR='0' or n_ioRD
 -- decode of $0E/$0F only, so no other port aliases onto it.
 n_dazzlerCS <= '0' when cpuAddress(7 downto 1) = "0000111" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $0E-$0F (Dazzler)
 
+n_joyCS <= '0' when cpuAddress(7 downto 3) = "00011" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 8 Bytes $18-$1F (Cromemco D+7A, joysticks)
+n_fppCS <= '0' when cpuAddress(7 downto 1) = "1101101" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 2 Bytes $DA-$DB (floating point unit)
+
 n_psg1SelCS <= '0' when cpuAddress(7 downto 0) = x"50" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $50 (PSG 1 SELECT)
 n_psg1DatCS <= '0' when cpuAddress(7 downto 0) = x"51" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $51 (PSG 1 DATA)
 n_psg2SelCS <= '0' when cpuAddress(7 downto 0) = x"68" and (n_ioWR='0' or n_ioRD = '0') else '1'; -- 1 Byte $68 (PSG 2 SELECT)
@@ -1827,6 +1867,8 @@ n_internalRam1CS <= '0' when phys_in_blockram = '1' else '1';
                  psgDataOut          when (n_psg1SelCS = '0' or n_psg1DatCS = '0' or
                                            n_psg2SelCS = '0' or n_psg2DatCS = '0') else
                  dazzlerDataOut      when (n_dazzlerCS = '0') else
+                 joyDataOut          when (n_joyCS = '0') else
+                 fppDataOut          when (n_fppCS = '0') else
                  bitmapDataOut       when (n_bitmapCS = '0') else
                  tmsDataOut          when (n_tmsCS = '0') else
                  mmu_dataOut         when (mmu_io_cs = '1' and cpuAddress(3 downto 0) /= "1100") else

@@ -458,6 +458,11 @@ parameter CONF_STR = {
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
+	// Not a line of the menu: the names in the MiSTer's "Define joystick buttons", for bits
+	// 4 to 7 of joystick_N, and which buttons of a known gamepad they are at first.
+	// "J", not "J1": that would take the keyboard for a joystick.
+	"J,Button 1,Button 2,Button 3,Button 4;",
+	"jn,A,B,X,Y;",
 	"V,v",`BUILD_DATE
 };
 
@@ -518,6 +523,10 @@ wire        ioctl_wait;
 // HPS at core load and once a minute; synchronised inside the RTC model.
 wire [64:0] hps_rtc;
 
+// Game controllers 1 and 2, for the Cromemco D+7A joystick ports $18-$1F.
+wire [31:0] joystick_0, joystick_1;
+wire [15:0] joystick_l_analog_0, joystick_l_analog_1;
+
 hps_io #(
 	.CONF_STR(CONF_STR)
 	) hps_io
@@ -552,6 +561,11 @@ hps_io #(
 	.ioctl_addr(ioctl_addr),
 	.ioctl_dout(ioctl_dout),
 	.ioctl_wait(ioctl_wait),
+
+	.joystick_0(joystick_0),
+	.joystick_1(joystick_1),
+	.joystick_l_analog_0(joystick_l_analog_0),
+	.joystick_l_analog_1(joystick_l_analog_1),
 
 	.RTC(hps_rtc)
 );
@@ -1417,6 +1431,10 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .audio_l     (psg_audio_l),
     .audio_r     (psg_audio_r),
     .psg_stereo  (status[26:25]),
+    .joy0        (joystick_0[7:0]),
+    .joy1        (joystick_1[7:0]),
+    .joy0_ana    (joystick_l_analog_0),
+    .joy1_ana    (joystick_l_analog_1),
 
     // HPS image-backed block device ($90-$97)
     .bd_lba          (bd_lba),

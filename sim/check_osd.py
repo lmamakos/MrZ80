@@ -22,7 +22,7 @@ def conf_items():
     body = body[:body.index('`BUILD_DATE')]
     # strings, or comments (which may hold quotes) to skip
     strings = re.findall(r'"([^"]*)"|//[^\n]*', body)
-    return [i for i in ''.join(strings).split(';')[2:] if i and not i.startswith('V,')]
+    return [i for i in ''.join(strings).split(';')[2:] if i and not i.startswith(('V,', 'J,', 'jn,'))]   # version, joystick buttons
 
 
 pages, titles, bits, files = {0: 0}, {}, {}, {}

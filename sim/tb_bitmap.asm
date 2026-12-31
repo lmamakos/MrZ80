@@ -77,7 +77,7 @@ START:  LD SP,0A00h
         IN A,(FIRST)
         LD BC,6406h             ; 100
         CALL CHK
-        IN A,(0DBh)             ; nothing there
+        IN A,(0E0h)             ; nothing there
         LD BC,0FF07h
         CALL CHK
 

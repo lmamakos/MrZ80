@@ -323,6 +323,12 @@ set_global_assignment -name VHDL_FILE Components/FRONTPANEL/FrontPanel_Subsystem
 set_global_assignment -name VHDL_FILE Components/MMU/MMU.vhd
 set_global_assignment -name VHDL_FILE Components/CACHE/sdram_cache.vhd
 set_global_assignment -name VHDL_FILE Components/DAZZLER/dazzler.vhd
+set_global_assignment -name VHDL_FILE Components/JOYSTICK/cromemco_d7a.vhd
+set_global_assignment -name VHDL_FILE Components/FPP/fpp_io.vhd
+set_global_assignment -name SYSTEMVERILOG_FILE Components/FPP/fpu_port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE Components/FPP/fpb_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE Components/FPP/fp32_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE Components/FPP/fp32_bcd_conv.sv
 set_global_assignment -name VHDL_FILE Components/BITMAP/bitmap.vhd
 set_global_assignment -name VHDL_FILE Components/VDP18/vdp18_pack-p.vhd
 set_global_assignment -name VHDL_FILE Components/VDP18/vdp18_ctrl.vhd

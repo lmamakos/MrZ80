@@ -15,9 +15,9 @@
 ;      counts the reads that do not return 0FFh,
 ;   3. stores the error count at RESULT (expect 0) and 0AAh at DONE_FLAG.
 ;
-; Decoded ports skipped: 0E-0F Dazzler (R48), 50-51 PSG 1, 60 and 68 PSG 2,
+; Decoded ports skipped: 0E-0F Dazzler (R48), 18-1F joysticks, 50-51 PSG 1, 60 and 68 PSG 2,
 ; 70-71 RTC, 80-85 terminal and serial ports, 88-8F SD, 90-97 HPS block device, A0-A7 front panel,
-; A8-AF title line indicators, B0-BF MMU, C0-CF benchmark timers, D0-D7 interval timer, D8 CPU speed, D9 performance counters, DC-DF bitmap graphics, F8-FF front-panel
+; A8-AF title line indicators, B0-BF MMU, C0-CF benchmark timers, D0-D7 interval timer, D8 CPU speed, D9 performance counters, DA-DB floating point unit, DC-DF bitmap graphics, F8-FF front-panel
 ; sense ports (R50: reads; FF is also the latch, write-only).
 ;
 ; Build: tools/z80asm.sh -o /tmp/sim_unused_io sim/sim_unused_io.asm
@@ -56,8 +56,12 @@ nextc:          ld      a,c
                 jr      c,test          ; 00-0D
                 cp      10h
                 jr      c,skip          ; 0E-0F Dazzler
+                cp      18h
+                jr      c,test          ; 10-17
+                cp      20h
+                jr      c,skip          ; 18-1F joysticks
                 cp      50h
-                jr      c,test          ; 10-4F
+                jr      c,test          ; 20-4F
                 cp      52h
                 jr      c,skip          ; 50-51 PSG 1
                 cp      60h
@@ -82,12 +86,9 @@ nextc:          ld      a,c
                 jr      c,test          ; 9A-9F
                 cp      0D0h
                 jr      c,skip          ; A0-CF
-                cp      0DAh
-                jr      c,skip          ; D0-D7 interval timer + tick latch, D8 CPU speed, D9 counters
-                cp      0DCh
-                jr      c,test          ; DA-DB
                 cp      0E0h
-                jr      c,skip          ; DC-DF bitmap graphics
+                jr      c,skip          ; D0-D7 interval timer + tick latch, D8 CPU speed, D9 counters,
+                                        ; DA-DB floating point unit, DC-DF bitmap graphics
                 cp      0F8h
                 jr      nc,skip         ; F8-FF panel sense ports (R50)
 test:           in      a,(c)
