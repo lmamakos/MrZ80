@@ -1,7 +1,8 @@
 # Tektronix 4010/4014 graphics on the video terminal: design
 
 Status: **M1, the DDR3 test, has passed on the board: one read for a row and 4 rows are enough (§7.2).
-M2 is not started.** Figures marked *(est.)* are estimates; §9 says what was checked and how.
+M2, the switch, text and lines, is built and passes in simulation; it has not run on the board.**
+Figures marked *(est.)* are estimates; §9 says what was checked and how.
 
 The video terminal at `$80`/`$81` gets a second face: a Tektronix 4014 storage-tube terminal,
 which draws lines on a 1024×780 grid. An escape sequence switches between the two. New strokes
@@ -101,9 +102,9 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 
 | Code | Alpha mode | Graph and the plot modes |
 |---|---|---|
-| BEL | bell | bell; directly after GS, the first vector is drawn, not dark |
-| BS, HT | one space left, right | ignored |
-| LF, VT | one line down, up | ignored |
+| BEL | bell | bell; after GS and before the first address, the first vector is drawn, not dark |
+| BS, HT | one space left, as far as the left edge; one space right, like a space character | ignored |
+| LF, VT | one line down; up, as far as the top line | ignored |
 | CR | to the margin | Alpha mode; to the margin if a vector was executed |
 | FS, GS, RS | Point Plot, Graph, Incremental Plot | the same |
 | US | ends Bypass | Alpha mode, at the present position |
@@ -111,6 +112,7 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 | others, DEL | ignored | ignored, but DEL is a Low Y byte |
 
 - The terminal's own bell is used.
+- In Bypass BS, HT and VT do nothing.
 - `FF` alone does nothing.
 
 ### 3.2 Escape sequences
@@ -126,8 +128,8 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 | `` ` `` to `w` | beam and line type (§3.5) |
 | `?` | the same as DEL, a Low Y byte |
 | ETX | leaves the mode |
-| `[` … | read up to the final byte. `CSI ? 38 l` leaves the mode; anything else is discarded |
-| `]` … | read up to BEL or ST and discarded |
+| `[` … | read up to the final byte. `CSI ? 38 l` leaves the mode; anything else is discarded. A control character other than NUL ends it, and has its own effect |
+| `]` … | read up to BEL or ST and discarded. Any other control character but NUL ends it, too, and has its own effect: a lost BEL must not swallow the plot |
 | NUL, LF, CR, DEL, ESC | the ESC stays in force |
 | ETB, SO, SI, others | ignored |
 
@@ -143,6 +145,9 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 
 - A byte with `01` is High X if a Low Y came before it in the same address, otherwise High Y.
 - Of two bytes with `11` in a row, the first was the Extra byte.
+- Control characters and escape sequences between the bytes of an address do not disturb it.
+- The two lowest bits are kept in the position, but a dot is drawn at the coordinates divided by 4
+  and rounded down, so that 3119, the highest Y of a 4014, is still on the screen.
 - Bytes that do not change need not be sent. They are remembered, in the other modes too, except
   that CR and `ESC FF` set the Extra byte to 0.
 - **Graph:** the first address after GS moves the beam; each one after it draws a vector. The
@@ -150,7 +155,7 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 - **Point Plot:** each address draws one dot.
 - **Special Point Plot:** an intensity byte comes before each address. It is read and not used.
 - **Incremental Plot:** `P` puts the pen down, space lifts it; `D E A I H J B F` move one unit
-  N, NE, E, SE, S, SW, W, NW.
+  N, NE, E, SE, S, SW, W, NW. With the pen down each move draws the dot it ends at.
 
 ### 3.4 Characters
 
@@ -164,11 +169,12 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 - Spacing is in units, a quarter of a dot, and the position keeps the fractions.
 - The fonts are the terminal's own public-domain ones. A glyph's left end and baseline are at the
   position; only its dots are drawn, so characters overstrike.
-- **Right edge:** a character may start up to dot 1023. The next one goes to the margin of the
-  next line. Rows are 1,040 dots long in memory and on the screen, so that the last character of
+- **Right edge:** a character may start up to dot 1023. When there is no room for one more, the
+  position goes at once to the margin of the next line. Rows are 1,040 dots long in memory and on the screen, so that the last character of
   a full line is visible, as on the original and on the VT330.
 - **Bottom:** a line feed below the last line goes to the top line and changes the margin, from
-  the left edge to the middle (2048) or back. The page is not erased.
+  the left edge to the middle (2048) or back. The position moves sideways by as much. The page is
+  not erased.
 - **Cursor:** a blinking block at the position, in Alpha mode only. It is not stored.
 
 ### 3.5 Beam and line type
@@ -182,6 +188,7 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 - `e f g`, `m n o` and `u v w` are solid lines with that row's beam.
 - **Defocused:** each dot becomes 2×2 dots. Characters too.
 - **Write-through:** the stroke glows and is gone; what is stored under it stays (§4.2).
+- Until M5 defocused strokes look like normal ones, and write-through draws nothing.
 - A pattern starts with its longest dash at the beginning of every vector.
 - Patterns in dots, on-off *(proposed; the manual only shows pictures)*: dotted 1-3, dot-dashed
   8-3-1-3, short 4-4, long 12-6.
@@ -352,8 +359,8 @@ need no new file.
 
 | File | Change |
 |---|---|
-| `Components/VT220/vt_core.vhd` | mode 38 gives a pulse `tek_on`, if the input `tek_ok` is 1; an input for finished replies, which uses the path of its own |
-| `MicrocomputerZ80CPM.vhd` and its copy in `sim/` | the switch: while the mode is on, bytes go out to `tek4014` and `vt_core` sees none; keys that `tek4014` takes are kept from `vt_core` |
+| `Components/VT220/vt_core.vhd` | mode 38 gives a pulse `tek_enter`, if the input `tek_ok` is 1; an input for finished replies, which uses the path of its own; Shift-Home and Shift-Page Down give pulses instead of bytes |
+| `MicrocomputerZ80CPM.vhd` and its copy in `sim/` | the switch: while the mode is on, bytes go out to `tek4014` and `vt_core` sees none |
 | `Components/VT220/vt_display.vhd` | the 4014's picture as another source, in the terminal's place |
 | `Components/VT220/vt_title.vhd` | a page name |
 | `MrZ80.sv` | instance, DDR3 port in place of the zeros, `ps2_mouse` from `hps_io`, two OSD items |
@@ -401,8 +408,8 @@ drawing.
 - There is no traffic before the mode is first used after a reset (K6). The erase that a reset
   calls for is therefore done then, without a flash. While another page is shown, only aging and
   drawing go on.
-- **No answer for 100 ms:** `tek4014` starts nothing more on the port, and takes and discards bytes
-  until a reset (K7). The command that waits stays on the port. After the reset the mode is
+- **No answer for 100 ms:** `tek4014` starts nothing more on the port and shows the text again until
+  a reset (K7). It goes on taking bytes, and understands them, but draws nothing. The command that waits stays on the port. After the reset the mode is
   available again only once that command has been answered.
 
 ### 5.4 Rows for the display
@@ -433,8 +440,10 @@ A raster line needs two rows; two raster lines need three. A row is 130 words.
 ### 5.5 Drawing
 
 - Bresenham's algorithm between the rounded end points, one dot per clock.
+- Dot *i* of a vector with *n* steps along its longer axis and *m* along the other is
+  `floor((floor(n / 2) + i m) / n)` away from the start along the other one.
 - Dots in the same 8-byte word become one write: 51 for a level line of 401 dots, 401 for an
-  upright one.
+  upright one. A word takes two clocks at least, so an upright line gets half a dot per clock.
 - The fastest Z-80 program sends a byte every 6 µs, 300 clocks. If its vectors are long enough to
   take more, the display buffer fills and the program waits.
 
@@ -454,6 +463,10 @@ A raster line needs two rows; two raster lines need three. A row is 130 words.
 **Measured in the build of M1** (2026-12-31): `ddr3_port` 86 ALMs; `tek_show` without aging, cursor,
 crosshair and flash 298 ALMs and 5 M10K. The core with the whole test page has 30,976 ALMs and 524
 M10K, 6 of them for the font of its figures.
+
+**Measured in the build of M2** (2026-12-31): `tek4014` 873 ALMs, 8 M10K and one DSP block:
+`tek_parse` 289 ALMs, `tek_draw` 230 with the font's 3 M10K, `tek_show` 283 with 5 M10K, `ddr3_port`
+55, `tek_mem` 14. The whole core has 30,657 ALMs and 521 M10K, 94 %.
 
 **Conflict:** doubling the SSP's RAM to 128 KB (`SSP_STATUS.md`, "More RAM later") takes 32 M10K.
 Both together would use all 553, which is not a build to count on. In practice it is one or the
@@ -497,14 +510,14 @@ Each one leaves a core that works and can stay as it is.
 | # | Contents | Done when |
 |---|---|---|
 | **M1** | `ddr3_port`, and `tek_show` with its row buffer, filter and colors, but no aging. A test page, `tek_test`, that writes a picture once, or over and over as drawing at Full speed would, reads rows with one read or with two, and compares every word it reads. Its figures are on the screen: the longest wait for a read, how many reads waited 1, 2, 4 and 8 µs, late raster lines, wrong words, and the time to write the picture. The OSD item **DDR3 Test** turns it on, and is removed again with the page | full build with no negative slack; on the board, no late line and no wrong word in one hour at 1080p with constant writing, files being copied over the network and the OSD in use; the port still works after another core was loaded in the middle of it 20 times; the figures are recorded here, and one or two reads and 4 or 8 rows decided |
-| **M2** | Switch, Alpha and Graph modes, sizes, line types, erase without flash, Shift-Home, title, `ESC ENQ` | the tests of §8 for these pass; gnuplot from a Linux host draws its demos; the text screen comes back unchanged |
+| **M2** | Switch, Alpha and Graph modes, sizes, line types, erase without flash, Shift-Home and Shift-Page Down, title, `ESC ENQ` and Bypass, the three plot modes. Full speed only, and strokes do not glow yet | the tests of §8 for these pass; gnuplot from a Linux host draws its demos; the text screen comes back unchanged |
 | **M3** | The tube: glow, aging, Original speed, flash, cursor, the two OSD items | the aging tests pass; the owner has set `peak`, `rest`, the fade and both kinds of flash on the board, and the values are in §4 |
-| **M4** | GIN mode, crosshair, cursor keys and mouse, Bypass | the tests pass; a CP/M program reads positions |
-| **M5** | Write-through, defocused, Point, Special Point and Incremental Plot | the tests pass; `vttest`'s 4014 screens are right |
+| **M4** | GIN mode, crosshair, cursor keys and mouse | the tests pass; a CP/M program reads positions |
+| **M5** | Write-through and defocused strokes | the tests pass; `vttest`'s 4014 screens are right |
 | **M6** | Demo program `TEKDEMO.COM` in user area 5 of the utilities disk, documents | the owner has confirmed it on the board |
 
 **M1 has decided:** the port is fast enough, so the work can go on (§7.2). The test page is the only
-throwaway work; it goes when M2 begins.
+throwaway work, and was removed when M2 began. It is in the git history, with the core of M1.
 
 ### 7.1 M1 on the board
 
@@ -554,6 +567,17 @@ and over on both of its processors. Files were copied to the MiSTer over the net
 - **20 core loads** in the middle of the traffic (step 5): the page came up each time, and **No
   answer** was 0 each time. The owner read this from the screen; the other figures were not noted.
 
+### 7.3 The board test of M2
+
+1. OSD **Boot Rom Image**: `termlink.bin` (`testing/`). It connects the video terminal to the serial
+   port; a Linux host logs in there.
+2. On the host: `printf '\033[?38h'; gnuplot -e "set terminal tek40xx; plot sin(x)/x"; printf '\033[?38l'`.
+   The plot appears under the title `Tektronix 4014`.
+3. gnuplot's demos, with the same terminal. Late lines or wrong dots show as gaps or stray lines.
+4. **Shift-Home** shows the text and the plot in turn. The text and what is scrolled back are as they
+   were. **Shift-Page Down** erases the plot while it is shown.
+5. `vttest`, menu *Non-VT100*, Tektronix screens.
+
 **Documents in M6:** `USER.md` (Terminal, OSD table), `HARDWARE.md` (terminal section),
 `TERMINAL_DESIGN.md` (§1.2 names other graphics as needing DDR3; §6.6 gets mode 38; §8 the keys; §16.2
 the title), `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md` (the new lane), and the
@@ -566,7 +590,8 @@ Verilog and Verilator runs it, so that the framework's own `f2sdram_safe_termina
 It has two models:
 
 - **`sim/tek4014/tekmodel.py`:** a 4014 in Python, written from §3 and not from the VHDL. From a
-  stream of bytes it gives the dots in memory, the replies and the state.
+  stream of bytes it gives the dots in memory, the replies and the state, and from the dots the
+  whole frame.
 - **`sim/tek4014/ddr3.h`:** the memory controller behind the terminator. `BUSY` and the time to
   answer are random, up to limits the test sets. It stops the simulation if a rule of §5.3 is
   broken.
@@ -575,7 +600,6 @@ It has two models:
 |---|---|---|
 | Memory | two readers and two writers at random, under random waits; the order of service; no rule broken; the framework's `RESET` at any moment, and correct reads after it; a memory that stops answering for a while | M1 |
 | Late rows | none with waits up to the limits of §5.4; beyond them they are counted, and the picture recovers in the next frame | M1 |
-| Test page | whole frames against a second filter, with and without the title line; its figures, read back from the picture; no access while it is off | M1 |
 | Streams | every row of the tables in §3; all shortened addresses; vectors in all octants, off the top, of length 0; page overflow and margins; the last character of a line. Memory equals the model's | M2 |
 | Random streams | long and cut off at random: always returns to a known state, no simulator range error, memory equals the model's | M2 |
 | Switch | bytes sent without a pause around both sequences go to the right terminal; the cells, cursor, modes and scrollback of `vt_core` are the same after a visit; the SSP screen ignores the sequence | M2 |
@@ -583,10 +607,14 @@ It has two models:
 | Aging | dots struck in all 128 phases, watched for 400 frames: brightness follows the formula once and never rises again. The same for write-through | M3 |
 | Pace | times of §3.7, and no byte lost with a full display buffer | M3 |
 | Flash | the course of both kinds, the explosion's distances against exact ones; the old picture outside the ring; when the memory is erased, at both speeds; reset, leaving and another page in the middle of an explosion; never more than two a second; none when Off; no old dot after it | M3 |
-| No answer | a DDR3 that stops answering: the Z-80's bytes go on being taken; a reset brings the text back | M3 |
+| No answer | a DDR3 that stops answering: the Z-80's bytes go on being taken; the text comes back, and after a reset the 4014 | M2 |
 | GIN | crosshair at the edges; replies whole, or not at all with a full buffer; Bypass | M4 |
 | Write-through | over dark and over stored dots; stored ones stay | M5 |
 | Whole computer | a Z-80 program that switches, draws, asks for the position and switches back, through `$80` and `$81` | M2 |
+
+The parts of the lane: `port`; `tek`, where `test_tek.py` writes to the registers at `$81` of
+`tb_tek.sv`, which has the real `vt_acia`, `vt_core`, `tek4014` and `vt_display`; and `sys`, the
+whole computer. `sim/vt220/test_picture.py` checks the title.
 
 Also to pass: `vt220`, `terminal`, `vdu`, `bitmap`, `tms9918`, `dazzler`, `indicators` and `osd-check`,
 and `sim/check_sync.sh`.
@@ -626,8 +654,9 @@ picture is shown; the text screen and scrollback before and after.
 
 - How the memory controller ranks the requests of the scaler, Linux and this port. M1 measured only
   what comes of it.
-- Logic and timing beyond M1. M1's build has no negative slack: 0.492 ns on the HDMI clock, 1.168 ns
+- Logic and timing beyond M2. M2's build has no negative slack: 0.405 ns on the HDMI clock, 1.158 ns
   on `clk_sys`.
+- M2 on the board, and with the output of real programs, such as gnuplot (§7.3).
 - The patterns of the line types against a real 4014, or its pictures.
 - The mouse on the board.
 
@@ -647,8 +676,8 @@ picture is shown; the text screen and scrollback before and after.
 | # | Question | Proposed |
 |---|---|---|
 | 1 | This page in DDR3, the text terminal not (K5)? | yes |
-| 2 | Shift-Home for the other picture, Shift-Page Down for PAGE? | yes |
-| 3 | Keep the picture when the mode is entered, as xterm, or erase it, as DEC? | keep |
+| 2 | Shift-Home for the other picture, Shift-Page Down for PAGE? | yes; M2 has it |
+| 3 | Keep the picture when the mode is entered, as xterm, or erase it, as DEC? | keep; M2 does |
 | 4 | Original speed as the default? | yes |
 | 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR |
 | 6 | "Hold", the dimming after 90 s? | leave out |

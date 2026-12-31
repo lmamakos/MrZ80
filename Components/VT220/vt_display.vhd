@@ -5,8 +5,8 @@
 -- (doc/GRAPHICS_DESIGN.md) and the Dazzler's page (doc/TERMINAL_DESIGN.md 2.2, 10).
 --
 -- Shown, in this order: the SSP monitor while ssp_show is high, the bitmap while bm_show
--- is high, the Dazzler while dz_show is high, the Z-80's terminal.  The choice is made
--- between frames.
+-- is high, the Dazzler while dz_show is high, the Z-80's terminal, or while tk_show is
+-- high the 4014 (doc/TEK4014_DESIGN.md) in its place.  The choice is made between frames.
 --
 -- The two terminals connect through the r_* ports of their vt_core and "disp",
 -- its d_* outputs packed as:
@@ -16,8 +16,8 @@
 -- With "title" high, the top 20 lines show the title of the page and the indicators,
 -- whatever the page (16), except a bitmap with bm_full high, which needs that place.
 -- z80_title and ssp_title are the cores' "title" outputs.
--- The Dazzler and the bitmap draw from hpos and vpos and must deliver their colours 9
--- clocks after the position they belong to, as vt_render does.
+-- The Dazzler, the bitmap and the 4014 draw from hpos and vpos and must deliver their
+-- colors 9 clocks after the position they belong to, as vt_render does.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -63,6 +63,11 @@ entity vt_display is
         bm_r     : in  std_logic_vector(7 downto 0);
         bm_g     : in  std_logic_vector(7 downto 0);
         bm_b     : in  std_logic_vector(7 downto 0);
+        -- Tektronix 4014
+        tk_show  : in  std_logic := '0';
+        tk_r     : in  std_logic_vector(7 downto 0) := (others => '0');
+        tk_g     : in  std_logic_vector(7 downto 0) := (others => '0');
+        tk_b     : in  std_logic_vector(7 downto 0) := (others => '0');
         -- picture
         r        : out std_logic_vector(7 downto 0);
         g        : out std_logic_vector(7 downto 0);
@@ -81,7 +86,7 @@ architecture rtl of vt_display is
     signal h : unsigned(10 downto 0);
     signal v : unsigned(9 downto 0);
     signal hs, vs, hb, vb, frame : std_logic;
-    signal show_ssp, show_bm, show_dz : std_logic := '0';
+    signal show_ssp, show_bm, show_dz, show_tk : std_logic := '0';
     signal req     : std_logic;
     signal cell    : std_logic_vector(39 downto 0);
     signal base    : std_logic_vector(14 downto 0);
@@ -114,6 +119,7 @@ begin
                 show_ssp <= ssp_show;
                 show_bm  <= bm_show and not ssp_show;
                 show_dz  <= dz_show and not bm_show and not ssp_show;
+                show_tk  <= tk_show and not dz_show and not bm_show and not ssp_show;
                 titled   <= title and (ssp_show or not (bm_show and bm_full));
             end if;
             -- changes during horizontal blanking, after the last pixel has left
@@ -148,20 +154,21 @@ begin
             r => tr, g => tg, b => tb,
             hsync_o => hsync, vsync_o => vsync, hblank_o => hblank, vblank_o => vblank);
 
-    page <= 2 when show_ssp = '1' else 3 when show_bm = '1' else 1 when show_dz = '1' else 0;
+    page <= 2 when show_ssp = '1' else 3 when show_bm = '1' or show_tk = '1' else
+            1 when show_dz = '1' else 0;
     back <= (others => '0') when page = 1 or page = 3 else unsigned(disp(29 downto 24));
     titles : entity work.vt_title
         port map (clk => clk, z80 => z80_title, ssp => ssp_title,
-                  page => page, tms => bm_tms, back => back, col => t_col, glyph => t_glyph);
+                  page => page, tms => bm_tms and show_bm, tek => show_tk, back => back, col => t_col, glyph => t_glyph);
 
     lamps : entity work.vt_lamps
         port map (clk => clk, hpos => h, vpos => v, sel => ind_sel, level => ind_level,
                   used => ind_used, on_o => lamp, r => lr, g => lg, b => lb);
 
     r <= lr   when on_line = '1' and lamp = '1' else tr when on_line = '1' else
-         bm_r when show_bm = '1' else dz_r when show_dz = '1' else tr;
+         bm_r when show_bm = '1' else dz_r when show_dz = '1' else tk_r when show_tk = '1' else tr;
     g <= lg   when on_line = '1' and lamp = '1' else tg when on_line = '1' else
-         bm_g when show_bm = '1' else dz_g when show_dz = '1' else tg;
+         bm_g when show_bm = '1' else dz_g when show_dz = '1' else tk_g when show_tk = '1' else tg;
     b <= lb   when on_line = '1' and lamp = '1' else tb when on_line = '1' else
-         bm_b when show_bm = '1' else dz_b when show_dz = '1' else tb;
+         bm_b when show_bm = '1' else dz_b when show_dz = '1' else tk_b when show_tk = '1' else tb;
 end architecture rtl;

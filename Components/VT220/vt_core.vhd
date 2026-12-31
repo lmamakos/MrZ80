@@ -85,7 +85,17 @@ entity vt_core is
         d_reverse : out std_logic;                      -- DECSCNM
         d_view    : out unsigned(5 downto 0);           -- scrolled back by so many lines
         -- titles, to vt_title (which describes the format)
-        title     : out std_logic_vector(17 downto 0)
+        title     : out std_logic_vector(17 downto 0);
+        -- the Tektronix 4014 (Components/TEK4014)
+        tek_ok    : in  std_logic := '0';               -- it can be entered
+        tek_enter : out std_logic;                      -- CSI ? 38 h.  The next byte is its own
+        tek_used  : in  std_logic := '0';               -- since the last reset
+        tek_shown : in  std_logic := '0';               -- in this terminal's place
+        tek_home  : out std_logic;                      -- keys: show the other picture, ...
+        tek_page  : out std_logic;                      -- ... erase the 4014's
+        tek_req   : in  std_logic := '0';               -- a reply, the first byte in the low
+        tek_reply : in  std_logic_vector(47 downto 0) := (others => '0');   -- bits; it stays
+        tek_take  : out std_logic                       -- until tek_take
     );
 end entity vt_core;
 
@@ -351,7 +361,8 @@ architecture rtl of vt_core is
     signal kp_code  : std_logic_vector(7 downto 0) := x"00";
     signal kp_mod   : unsigned(2 downto 0) := "000";    -- ctrl, alt, shift
     signal kp_num   : std_logic := '0';
-    type out_t is (O_IDLE, O_ESC, O_RUN, O_SECOND, O_END);
+    signal kp_rep   : std_logic := '0';
+    type out_t is (O_IDLE, O_ESC, O_RUN, O_SECOND, O_TEK, O_END);
     signal o_st     : out_t := O_IDLE;
     signal o_text   : natural range 0 to 14 := 0;
     signal o_pos    : natural range 1 to 14 := 1;
@@ -359,6 +370,8 @@ architecture rtl of vt_core is
     signal o_fin    : std_logic_vector(7 downto 0) := x"00";
     signal o_2nd    : std_logic_vector(7 downto 0) := x"00";
     signal o_dig    : natural range 0 to 2 := 0;
+    signal o_bytes  : std_logic_vector(47 downto 0) := (others => '0');
+    signal o_left   : natural range 0 to 5 := 0;        -- of its bytes, after the next one
 
     signal rst_q    : std_logic_vector(1 downto 0) := "00";
 
@@ -785,6 +798,7 @@ begin
             rst_q <= rst_q(0) & n_reset;
             bell  <= '0';
             title <= (others => '0');
+            tek_enter <= '0'; tek_home <= '0'; tek_page <= '0'; tek_take <= '0';
             we    <= '0';
             h_we  <= '0';
             vw    := view;
@@ -1617,6 +1631,8 @@ begin
                             when 8  => m_arm <= setting;
                             when 12 => m_cblink <= setting;
                             when 25 => m_cshow <= setting;
+                            when 38 =>
+                                if not FIXED_SIZE then tek_enter <= setting and tek_ok; end if;
                             when 40 => m_allow <= setting;
                             when 66 => m_kpam <= setting;
                             when 67 => m_bkm <= not setting;
@@ -1768,6 +1784,7 @@ begin
             if k_valid = '1' and (k_repeat = '0' or m_arm = '1') then
                 kp <= '1';
                 kp_kind <= k_kind; kp_code <= k_code; kp_num <= k_num;
+                kp_rep <= k_repeat;
                 kp_mod <= k_ctrl & k_alt & k_shift;
             end if;
 
@@ -1779,6 +1796,11 @@ begin
                     q_req <= '0';
                     o_text <= q_text; o_a <= q_a; o_b <= q_b;
                     o_st <= O_RUN;
+                elsif tek_req = '1' and not FIXED_SIZE then
+                    tek_take <= '1';
+                    o_bytes <= tek_reply;
+                    o_left <= 5;
+                    o_st   <= O_TEK;
                 elsif kp = '1' then
                     kp <= '0';
                     o_st <= O_RUN;
@@ -1842,13 +1864,18 @@ begin
                                             and kp_kind = K_PAD and kp_num = '0') then
                         o_st <= O_ESC;
                     end if;
+                    if kp_mod = "001" and tek_used = '1' and kk = K_CURSOR and kc = x"48" then
+                        o_st <= O_IDLE;                 -- Shift-Home
+                        tek_home <= not kp_rep;
                     -- the view: half a screen or a line, not sent; other keys end it
-                    if kp_mod = "001" and ((kk = K_TILDE and (kc = x"05" or kc = x"06"))
+                    elsif kp_mod = "001" and ((kk = K_TILDE and (kc = x"05" or kc = x"06"))
                                            or (kk = K_CURSOR and (kc = x"41" or kc = x"42"))) then
                         o_st <= O_IDLE;
                         step := to_unsigned(1, 6);
                         if kk = K_TILDE then step := to_unsigned((last_r + 1) / 2, 6); end if;
-                        if kc = x"05" or kc = x"41" then
+                        if tek_shown = '1' then         -- the 4014's PAGE key, or nothing
+                            if kc = x"06" then tek_page <= not kp_rep; end if;
+                        elsif kc = x"05" or kc = x"41" then
                             if h_count - view < step then vw := h_count; else vw := vw + step; end if;
                         elsif vw < step then
                             vw := (others => '0');
@@ -1901,6 +1928,11 @@ begin
             when O_SECOND =>
                 send(o_2nd);
                 o_st <= O_RUN;
+
+            when O_TEK =>
+                send(o_bytes(7 downto 0));
+                o_bytes <= x"00" & o_bytes(47 downto 8);
+                if o_left = 0 then o_st <= O_END; else o_left <= o_left - 1; end if;
 
             when O_END =>
                 if rx_over = '0' then rx_wp <= rx_wt; end if;

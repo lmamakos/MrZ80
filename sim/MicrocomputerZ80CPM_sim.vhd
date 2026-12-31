@@ -63,6 +63,22 @@ entity MicrocomputerZ80CPM is
 		vt_bell			: out std_logic;
 		vt_title_on		: in std_logic := '0';
 		vt_title		: out std_logic_vector(17 downto 0);
+		-- Tektronix 4014 (Components/TEK4014), beside the terminal: while
+		-- tek_active is high it takes the bytes the Z-80 writes to $81.  The
+		-- others are described in vt_core.
+		tek_ok			: in std_logic := '0';
+		tek_enter		: out std_logic;
+		tek_active		: in std_logic := '0';
+		tek_used		: in std_logic := '0';
+		tek_shown		: in std_logic := '0';
+		tek_home		: out std_logic;
+		tek_page		: out std_logic;
+		tek_valid		: out std_logic;
+		tek_data		: out std_logic_vector(7 downto 0);
+		tek_ready		: in std_logic := '1';
+		tek_req			: in std_logic := '0';
+		tek_reply		: in std_logic_vector(47 downto 0) := (others => '0');
+		tek_take		: out std_logic;
 		fp_ind_sel		: in std_logic_vector(3 downto 0) := (others => '0');
 		fp_ind_level	: out std_logic_vector(7 downto 0);
 		fp_ind_used		: out std_logic;
@@ -415,6 +431,7 @@ architecture struct of MicrocomputerZ80CPM is
 	signal n_interface1CS			: std_logic :='1';
 	signal term_key_valid			: std_logic;	-- key for this terminal, not the SSP's
 	signal term_tx_valid, term_tx_ready	: std_logic;
+	signal text_valid, text_ready	: std_logic;	-- the same, for vt_core
 	signal term_rx_valid, term_rx_take	: std_logic;
 	signal term_rx_flush			: std_logic;
 	signal term_tx_data, term_rx_data	: std_logic_vector(7 downto 0);
@@ -954,6 +971,11 @@ port map
 -- Video terminal: 6850 registers, and the terminal behind them.  While the SSP
 -- monitor's screen is up, the keys go there.
 term_key_valid <= vt_key(16) and not ssp_vdu_own;
+-- Bytes for the terminal go to its 4014 while that is active.
+text_valid    <= term_tx_valid and not tek_active;
+tek_valid     <= term_tx_valid and tek_active;
+tek_data      <= term_tx_data;
+term_tx_ready <= tek_ready when tek_active = '1' else text_ready;
 
 io1 : entity work.vt_acia
 port map (
@@ -984,9 +1006,18 @@ port map (
 	cfg_bsdel => vt_cfg(0),
 	cfg_title => vt_title_on,
 	title => vt_title,
-	tx_valid => term_tx_valid,
+	tek_ok => tek_ok,
+	tek_enter => tek_enter,
+	tek_used => tek_used,
+	tek_shown => tek_shown,
+	tek_home => tek_home,
+	tek_page => tek_page,
+	tek_req => tek_req,
+	tek_reply => tek_reply,
+	tek_take => tek_take,
+	tx_valid => text_valid,
 	tx_data => term_tx_data,
-	tx_ready => term_tx_ready,
+	tx_ready => text_ready,
 	rx_valid => term_rx_valid,
 	rx_data => term_rx_data,
 	rx_take => term_rx_take,

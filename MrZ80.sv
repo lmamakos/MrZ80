@@ -371,7 +371,7 @@ sdram_32r8w sdram_inst
 	.sdram_busy      (sdram_busy)
 );
 
-assign DDRAM_CLK = clk_sys;             // the rest of DDRAM_*: tek_test
+assign DDRAM_CLK = clk_sys;             // the rest of DDRAM_*: tek4014
 
 //assign UART_RTS = UART_CTS;
 assign UART_DTR = UART_DSR;
@@ -393,12 +393,12 @@ assign AUDIO_S = 1;
 assign AUDIO_MIX = 0;
 
 // The bell of the two video terminals is added to it (OSD "Terminal Bell").
-wire z80_vt_bell, ssp_vt_bell;
+wire z80_vt_bell, ssp_vt_bell, tek_bell;
 vt_bell vt_bell
 (
     .clk    (clk_sys),
     .enable (~status[6]),
-    .ring   (z80_vt_bell | ssp_vt_bell),
+    .ring   (z80_vt_bell | ssp_vt_bell | tek_bell),
     .in_l   (psg_audio_l),
     .in_r   (psg_audio_r),
     .out_l  (AUDIO_L),
@@ -458,7 +458,6 @@ parameter CONF_STR = {
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
-	"P3o8A,DDR3 Test,Off,1 Read,1 Read+Write,2 Reads,2 Reads+Write;", // status[42:40]: temporary (doc/TEK4014_DESIGN.md 7, M1)
 	// Not a line of the menu: the names in the MiSTer's "Define joystick buttons", for bits
 	// 4 to 7 of joystick_N, and which buttons of a known gamepad they are at first.
 	// "J", not "J1": that would take the keyboard for a joystick.
@@ -484,7 +483,6 @@ parameter CONF_STR = {
 // bit 27 = ESP Link ("OR")
 // bits 28-29 = Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
 // bits 32-33 = CPU Speed ("o01"), bits 34-35 = Graphics Device ("o23"): 0 = Auto, 1 = Bitmap, 2 = TMS9918A, 3 = Off
-// bits 40-42 = DDR3 Test ("o8A"), temporary: 0 = Off, 1 = one read a row, 2 = with constant writing, 3 = two reads, 4 = with writing
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -1359,6 +1357,13 @@ wire  [7:0] bm_r, bm_g, bm_b;
 wire        bm_tms;                         // bm_* is the TMS9918A's picture (doc/TMS9918_DESIGN.md)
 wire        vt_title_on = ~status[7];
 wire [17:0] z80_vt_title, ssp_vt_title;
+// The Tektronix 4014, beside the Z-80's terminal (doc/TEK4014_DESIGN.md)
+wire        tek_ok, tek_enter, tek_active, tek_used, tek_wanted, tek_home, tek_page;
+wire        tek_valid, tek_ready, tek_req, tek_take;
+wire  [7:0] tek_data;
+wire [47:0] tek_reply;
+wire        tek_show;
+wire  [7:0] tek_r, tek_g, tek_b;
 wire  [3:0] fp_ind_sel;
 wire  [7:0] fp_ind_level;
 wire        fp_ind_used;
@@ -1390,6 +1395,19 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .vt_base (z80_vt_base),
     .vt_disp (z80_vt_disp),
     .vt_bell (z80_vt_bell),
+    .tek_ok     (tek_ok),
+    .tek_enter  (tek_enter),
+    .tek_active (tek_active),
+    .tek_used   (tek_used),
+    .tek_shown  (tek_wanted),
+    .tek_home   (tek_home),
+    .tek_page   (tek_page),
+    .tek_valid  (tek_valid),
+    .tek_data   (tek_data),
+    .tek_ready  (tek_ready),
+    .tek_req    (tek_req),
+    .tek_reply  (tek_reply),
+    .tek_take   (tek_take),
     .vt_hpos (vt_hpos),
     .vt_vpos (vt_vpos),
 	.sdCS		(sdss),
@@ -1704,23 +1722,34 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .dbg_bus_errs   ()
 );
 
-// DDR3 test page (doc/TEK4014_DESIGN.md 7, M1), temporary: takes the place of the bitmap
-// page while the OSD's "DDR3 Test" is not Off.  tek_show changes when vt_display chooses the page.
-wire        tek_shown;
-wire  [7:0] tek_r, tek_g, tek_b;
-wire        tek_on = status[42:40] != 3'd0;
-tek_test tek_test
+tek4014 tek4014
 (
     .clk            (clk_sys),
-    .reset          (RESET_sync),       // the framework's, not the machine's
-    .mode           (status[42:40]),
+    .reset          (RESET_sync),       // the framework's: what the DDR3 port must know
+    .n_reset        (~reset),           // the machine's, as the terminal's
+    .ok             (tek_ok),
+    .enter          (tek_enter),
+    .active         (tek_active),
+    .used           (tek_used),
+    .wanted         (tek_wanted),
+    .home           (tek_home),
+    .page           (tek_page),
+    .b_valid        (tek_valid),
+    .b_data         (tek_data),
+    .b_ready        (tek_ready),
+    .q_req          (tek_req),
+    .q_data         (tek_reply),
+    .q_take         (tek_take),
+    .bell           (tek_bell),
+    .covered        (ssp_vdu_show | bm_show | dz_show),
     .title          (vt_title_on),
     .hpos           (vt_hpos),
     .vpos           (vt_vpos),
-    .show           (tek_shown),
+    .show           (tek_show),
     .r              (tek_r),
     .g              (tek_g),
     .b              (tek_b),
+    .late           (),
     .ddr_busy       (DDRAM_BUSY),
     .ddr_burstcnt   (DDRAM_BURSTCNT),
     .ddr_addr       (DDRAM_ADDR),
@@ -1760,12 +1789,16 @@ vt_display vt_display
     .dz_r     (dz_r),
     .dz_g     (dz_g),
     .dz_b     (dz_b),
-    .bm_show  (bm_show | tek_on),
-    .bm_full  (bm_full & ~tek_on),
-    .bm_tms   (bm_tms & ~tek_on),
-    .bm_r     (tek_shown ? tek_r : bm_r),
-    .bm_g     (tek_shown ? tek_g : bm_g),
-    .bm_b     (tek_shown ? tek_b : bm_b),
+    .bm_show  (bm_show),
+    .bm_full  (bm_full),
+    .bm_tms   (bm_tms),
+    .bm_r     (bm_r),
+    .bm_g     (bm_g),
+    .bm_b     (bm_b),
+    .tk_show  (tek_show),
+    .tk_r     (tek_r),
+    .tk_g     (tek_g),
+    .tk_b     (tek_b),
     .r        (vt_r),
     .g        (vt_g),
     .b        (vt_b),

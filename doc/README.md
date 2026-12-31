@@ -43,7 +43,7 @@ Reference material from elsewhere: *The Undocumented Z80 Documented*
 | [`DAZZLER_DESIGN.md`](DAZZLER_DESIGN.md) | How the Dazzler is built and verified |
 | [`GRAPHICS_DESIGN.md`](GRAPHICS_DESIGN.md) | How the bitmap graphics page is built and verified |
 | [`TMS9918_DESIGN.md`](TMS9918_DESIGN.md) | How the TMS9918A is built and verified, and how it shares memory with the bitmap page |
-| [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md) | A proposed Tektronix 4010/4014 graphics mode for the video terminal |
+| [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md) | Tektronix 4010/4014 graphics on the video terminal: the design, and how far it is built |
 | [`MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | A proposed serial expansion using an ESP32 |
 | [`SDRAM_REWORK_PLAN.md`](SDRAM_REWORK_PLAN.md), [`SDRAM-review-handoff.md`](SDRAM-review-handoff.md) | The memory system's design work |
 | [`SSP_RISCV_REVIEW.md`](SSP_RISCV_REVIEW.md), [`archive/`](archive/README.md) | Older documents, kept for reference |

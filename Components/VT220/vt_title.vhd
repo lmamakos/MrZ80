@@ -9,7 +9,7 @@
 --   8:0    glyph
 -- Characters go to a second copy, which takes the place of the first when the title
 -- is complete, so a title never shows half written.  The bitmap graphics page always
--- has its name for a title, or with "tms" high the TMS9918A's.
+-- has its name for a title, or with "tms" high the TMS9918A's, or with "tek" the 4014's.
 --
 -- glyph follows col, the column of the picture (0 to 79), by one clock.  The title
 -- starts in column 1; the other columns are blank.  While the shown terminal is
@@ -26,6 +26,7 @@ entity vt_title is
         ssp   : in  std_logic_vector(17 downto 0);
         page  : in  natural range 0 to 3;           -- shown: Z-80, Dazzler, SSP, bitmap
         tms   : in  std_logic := '0';
+        tek   : in  std_logic := '0';
         back  : in  unsigned(5 downto 0) := "000000";
         col   : in  unsigned(6 downto 0);
         glyph : out std_logic_vector(8 downto 0)
@@ -35,9 +36,9 @@ end entity vt_title;
 architecture rtl of vt_title is
     attribute ramstyle : string;
 
-    type names_t is array (0 to 4) of string(1 to 16);
+    type names_t is array (0 to 5) of string(1 to 16);
     constant NAMES : names_t := ("Z-80 Terminal   ", "Dazzler         ", "SSP Monitor     ",
-                                 "Graphics        ", "TMS9918A        ");
+                                 "Graphics        ", "TMS9918A        ", "Tektronix 4014  ");
 
     type z80_t is array (0 to 255) of std_logic_vector(8 downto 0);     -- page, copy, position
     type ssp_t is array (0 to 127) of std_logic_vector(8 downto 0);     -- copy, position
@@ -90,7 +91,7 @@ begin
     process (clk)
         variable n : natural range 0 to 1;
         variable tens : natural range 0 to 6;
-        variable name : natural range 0 to 4;
+        variable name : natural range 0 to 5;
     begin
         if rising_edge(clk) then
             scrolled <= '0';
@@ -134,6 +135,7 @@ begin
             end if;
             name := page;
             if page = 3 and tms = '1' then name := 4; end if;
+            if page = 3 and tek = '1' then name := 5; end if;
             name_q <= std_logic_vector(to_unsigned(
                           character'pos(NAMES(name)(to_integer(pos(3 downto 0)) + 1)), 9));
         end if;
