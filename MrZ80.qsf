@@ -377,6 +377,9 @@ set_global_assignment -name VHDL_FILE Components/VT220/vt_keys.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_title.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_lamps.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_display.vhd
+set_global_assignment -name VHDL_FILE Components/DDR3/ddr3_port.vhd
+set_global_assignment -name VHDL_FILE Components/TEK4014/tek_show.vhd
+set_global_assignment -name VHDL_FILE Components/TEK4014/tek_test.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_bell.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80s.vhd
 set_global_assignment -name VHDL_FILE Components/Z80/T80_Reg.vhd

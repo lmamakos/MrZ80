@@ -8,7 +8,7 @@
 
 ROOT := $(CURDIR)/..
 
-.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 serial-ports psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler joystick fpp bitmap tms9918 muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
+.PHONY: cpu-speed speed-port direct-port sdram-cache cache-sys bp regwrite panel strobe-chain regmap regmap-check sync fw smoke-qemu dict-qemu lint-ssp seam-check osd-check ssp-map p1a p1a-vcd dict-rtl dict-boot smoke-p1a dl-path vdu terminal mrom-install tramp tramp-p1a uart-fifo integ-park mem-client integ-mux integ-core interval-timer itimer-z80 serial-ports psg universal-chain fp-duty cycle-golden engine-golden fw-rom fw-rom-check dazzler joystick fpp bitmap tms9918 tek4014 muxlink-phy hist filedl loader boot-hold vt220 indicators perf-count perf-words ssp-profile ssp-live ssp-ram
 regmap:
 	python3 $(ROOT)/tools/ssp_regmap.py
 
@@ -260,6 +260,11 @@ bitmap:
 # and a Z-80 program on the whole machine (GHDL, about a minute)
 tms9918:
 	$(ROOT)/sim/run_tms9918.sh
+
+# The 4014's picture in DDR3 (doc/TEK4014_DESIGN.md): Components/DDR3 behind the framework's own
+# terminator, Components/TEK4014 with whole frames (GHDL and Verilator, about half a minute)
+tek4014:
+	$(ROOT)/sim/run_tek4014.sh
 
 # R-42: z80_bus_mux + real T80s + engine model (GHDL)
 integ-mux:

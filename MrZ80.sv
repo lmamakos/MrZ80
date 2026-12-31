@@ -371,7 +371,7 @@ sdram_32r8w sdram_inst
 	.sdram_busy      (sdram_busy)
 );
 
-assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = 0;
+assign DDRAM_CLK = clk_sys;             // the rest of DDRAM_*: tek_test
 
 //assign UART_RTS = UART_CTS;
 assign UART_DTR = UART_DSR;
@@ -458,6 +458,7 @@ parameter CONF_STR = {
 	"P3O4,Terminal Type,PC ANSI,VT220;",             // status[4]
 	"P3O5,Backspace Key,BS (08),DEL (7F);",          // status[5]: also for the SSP monitor's screen
 	"P3O6,Terminal Bell,On,Off;",                    // status[6]: both screens; at once
+	"P3o8A,DDR3 Test,Off,1 Read,1 Read+Write,2 Reads,2 Reads+Write;", // status[42:40]: temporary (doc/TEK4014_DESIGN.md 7, M1)
 	// Not a line of the menu: the names in the MiSTer's "Define joystick buttons", for bits
 	// 4 to 7 of joystick_N, and which buttons of a known gamepad they are at first.
 	// "J", not "J1": that would take the keyboard for a joystick.
@@ -483,6 +484,7 @@ parameter CONF_STR = {
 // bit 27 = ESP Link ("OR")
 // bits 28-29 = Panel Lamps ("OST"): 0 = Software, 1 = Snapshot, 2 = LED, 3 = Incandescent
 // bits 32-33 = CPU Speed ("o01"), bits 34-35 = Graphics Device ("o23"): 0 = Auto, 1 = Bitmap, 2 = TMS9918A, 3 = Off
+// bits 40-42 = DDR3 Test ("o8A"), temporary: 0 = Off, 1 = one read a row, 2 = with constant writing, 3 = two reads, 4 = with writing
    
 //////////////////   HPS I/O   ///////////////////
 wire  [1:0] buttons;
@@ -1702,6 +1704,34 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .dbg_bus_errs   ()
 );
 
+// DDR3 test page (doc/TEK4014_DESIGN.md 7, M1), temporary: takes the place of the bitmap
+// page while the OSD's "DDR3 Test" is not Off.  tek_show changes when vt_display chooses the page.
+wire        tek_shown;
+wire  [7:0] tek_r, tek_g, tek_b;
+wire        tek_on = status[42:40] != 3'd0;
+tek_test tek_test
+(
+    .clk            (clk_sys),
+    .reset          (RESET_sync),       // the framework's, not the machine's
+    .mode           (status[42:40]),
+    .title          (vt_title_on),
+    .hpos           (vt_hpos),
+    .vpos           (vt_vpos),
+    .show           (tek_shown),
+    .r              (tek_r),
+    .g              (tek_g),
+    .b              (tek_b),
+    .ddr_busy       (DDRAM_BUSY),
+    .ddr_burstcnt   (DDRAM_BURSTCNT),
+    .ddr_addr       (DDRAM_ADDR),
+    .ddr_dout       (DDRAM_DOUT),
+    .ddr_dout_ready (DDRAM_DOUT_READY),
+    .ddr_rd         (DDRAM_RD),
+    .ddr_din        (DDRAM_DIN),
+    .ddr_be         (DDRAM_BE),
+    .ddr_we         (DDRAM_WE)
+);
+
 wire [7:0] vt_r, vt_g, vt_b;
 
 vt_display vt_display
@@ -1730,12 +1760,12 @@ vt_display vt_display
     .dz_r     (dz_r),
     .dz_g     (dz_g),
     .dz_b     (dz_b),
-    .bm_show  (bm_show),
-    .bm_full  (bm_full),
-    .bm_tms   (bm_tms),
-    .bm_r     (bm_r),
-    .bm_g     (bm_g),
-    .bm_b     (bm_b),
+    .bm_show  (bm_show | tek_on),
+    .bm_full  (bm_full & ~tek_on),
+    .bm_tms   (bm_tms & ~tek_on),
+    .bm_r     (tek_shown ? tek_r : bm_r),
+    .bm_g     (tek_shown ? tek_g : bm_g),
+    .bm_b     (tek_shown ? tek_b : bm_b),
     .r        (vt_r),
     .g        (vt_g),
     .b        (vt_b),
