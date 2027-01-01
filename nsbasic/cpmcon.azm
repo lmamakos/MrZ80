@@ -1,0 +1,142 @@
+; cpmcon.azm - characters for North Star BASIC on CP/M.  nsdos.azm and cpmfiles.azm include it; they have
+; the variables TRIES, NQ, QUEUE, SAVESP and LDEV, and STACK.
+
+; ---- characters.  Device 0 is the console, 1 the printer, the others CP/M's auxiliary device --
+CHO:
+AOUT:   push    bc
+        push    de
+        push    hl
+        ld      c,6
+        or      a
+        jr      z,CHO1
+        ld      c,5
+        dec     a
+        jr      z,CHO1
+        ld      c,4
+CHO1:   ld      e,b
+        ld      a,e
+        cp      0FDh            ; to CP/M these are not characters
+        call    c,OS
+        pop     hl
+        pop     de
+        pop     bc
+        ld      a,b
+        ret
+
+CHI:    push    bc
+        push    de
+        push    hl
+        or      a
+        jr      nz,CHI3
+CHI1:   ld      hl,NQ           ; first what CON has kept
+        ld      a,(hl)
+        or      a
+        jr      z,CHI2
+        dec     (hl)
+        ld      hl,QUEUE
+        ld      b,(hl)
+        push    bc
+        ld      de,QUEUE
+        inc     hl
+        ld      bc,QLEN-1
+        ldir
+        pop     bc
+        ld      a,b
+        jr      CHI4
+CHI2:   call    KEY
+        jr      z,CHI2
+        jr      CHI4
+CHI3:   ld      c,3
+        call    OS
+CHI4:   and     7Fh
+        pop     hl
+        pop     de
+        pop     bc
+        ret
+
+; Z = control C.  Another key is kept for CHI: a program that prints must not lose what is
+; typed meanwhile.
+CON:    push    bc
+        push    de
+        push    hl
+        call    KEY
+        jr      z,CON2
+        and     7Fh
+        cp      3
+        jr      z,CON3
+        ld      hl,NQ
+        ld      c,(hl)
+        ld      b,0
+        ld      e,a
+        ld      a,c
+        cp      QLEN
+        jr      nc,CON2
+        inc     (hl)
+        ld      hl,QUEUE
+        add     hl,bc
+        ld      (hl),e
+CON2:   or      1
+CON3:   pop     hl
+        pop     de
+        pop     bc
+        ret
+
+KEY:    ld      hl,(TRIES)      ; how long somebody took to type is random
+        inc     hl
+        ld      (TRIES),hl
+        ld      c,6             ; Z = no key
+        ld      e,0FFh
+        call    OS
+        or      a
+        ret
+
+SEED:   ld      hl,(TRIES)
+        ld      a,r
+        xor     l
+        ld      l,a
+        ld      (TRIES),hl
+        ret
+
+; CP/M on a stack of its own: BASIC's can be nearly full
+OS:     ld      (SAVESP),sp
+        ld      sp,STACK
+        call    BDOS
+        ld      sp,(SAVESP)
+        ret
+
+; HL in 5 places.  Keeps DE
+NUMBER: push    de
+        ld      c,' '
+        ld      de,10000
+        call    DIGIT
+        ld      de,1000
+        call    DIGIT
+        ld      de,100
+        call    DIGIT
+        ld      de,10
+        call    DIGIT
+        ld      a,l
+        add     a,'0'
+        call    PUT
+        pop     de
+        ret
+DIGIT:  ld      a,'0'-1
+        or      a
+DG1:    inc     a
+        sbc     hl,de
+        jr      nc,DG1
+        add     hl,de
+        cp      '0'
+        jr      nz,DG2
+        ld      a,c
+        jr      PUT
+DG2:    ld      c,'0'
+        jr      PUT
+
+; A to device LDEV
+PUT:    push    bc
+        ld      b,a
+        ld      a,(LDEV)
+        call    CHO
+        pop     bc
+        ret

@@ -1,0 +1,1020 @@
+; cpmfiles.azm - files for North Star BASIC directly on CP/M: every program and every data file is a
+; file of CP/M.  BASIC has to be assembled with CPMFIL=1 (nsbasic.azm).
+;
+; It takes the place of nsdos.azm, which keeps North Star's files in an image of a North Star disk.
+; BASIC finds the table of North Star DOS here, too, for the characters, and behind it the entries for
+; files.  BASIC is at the address BASIC, which mkcom.py has to know, too.
+;
+;     CNSBASIC [program]        with the name of a program, it is loaded and runs
+;
+; Files.  BASIC reads and writes blocks of 256 bytes, which are two records of CP/M.  The type that a
+; file had on a North Star disk is in its name: .NSB is a program, type 2, all others are data, type 3.
+; What was never written reads as 01h, the end mark of BASIC's data, and not as what CP/M left there.
+
+        .z80
+        aseg
+BDOS    equ     5
+TAIL    equ     80h             ; the command tail, later a buffer for one record
+FCBLEN  equ     36
+QLEN    equ     32
+FPD     equ     0DAh            ; the floating point unit
+FPS     equ     0DBh
+ENDMRK  equ     01h
+        ifndef  BASIC
+BASIC   equ     0A00h           ; where BASIC begins
+        endif
+ENDBAS  equ     BASIC+06h       ; an instruction of BASIC has the address of its end here,
+BANFLG  equ     BASIC+0Fh       ;   and 0 here means: run the program in memory
+
+; what may go wrong: A, with carry
+EARG    equ     1               ; the name is wrong, there is no such file, or there is one already
+ETYPE   equ     2               ; not a program
+EFILE   equ     3               ; the file is empty, or write protected
+EFULL   equ     4               ; it does not fit into the memory
+EDISK   equ     5               ; the disk or its directory is full, or does not work
+
+        org     100h
+; ---- the table: North Star's entries, of which BASIC uses those for characters ----------------
+DSPCH:  jp      START
+        ds      7
+        jp      RSTRT           ; 0Ah CBOOT
+        jp      CHO             ; 0Dh character output: A = device, B = character
+        jp      CHI             ; 10h character input: A = device, gives A
+        ret                     ; 13h INIT
+        nop
+        nop
+        jp      CON             ; 16h Z = control C was typed
+HDERR:  jp      RSTRT           ; 19h BASIC puts its own address here
+        rept    4               ; 1Ch, 1Fh, 22h, 25h: there are no sectors
+        scf
+        ret
+        nop
+        endm
+        jp      RSTRT           ; 28h leave
+RWCHK:  db      1               ; 2Bh
+DOSER:  jp      RSTRT           ; 2Ch BASIC's address, too
+        db      0               ; 2Fh
+        db      1               ; 30h AUTOS
+        db      15h,0Dh
+PAGES:  db      24              ; 33h lines on the screen
+        db      0,0,0,0,0,0     ; 34h
+MDCB:   db      0               ; 3Ah page of the disk controller: there is none
+        db      0               ; 3Bh
+HMEM:   db      0               ; 3Ch the first page above the free memory
+ADEV:   db      0               ; 3Dh
+        jp      AOUT            ; 3Eh as CHO
+        jp      SEED            ; 41h HL = a random number, for RND
+NEEDFP: db      0               ; 44h mkcom.py puts 1 here for the versions that use the unit
+
+; ---- the entries for files, from 45h on ------------------------------------------------------
+        jp      XFIND           ; 45h look for a file, and open it
+        jp      XREAD           ; 48h read a block
+        jp      XWRIT           ; 4Bh write a block
+        jp      XBLNK           ; 4Eh write a block of end marks
+        jp      XCLOS           ; 51h bring CP/M's directory up to date
+        jp      XCREA           ; 54h make a data file
+        jp      XDEL            ; 57h delete a file that XFIND has found
+        jp      XSAVE           ; 5Ah save a program
+        jp      XLOAD           ; 5Dh load a program
+        jp      XCAT            ; 60h list the directory
+FILTAB: dw      0               ; 63h BASIC's table of files
+SYSFCB: ds      FCBLEN          ; 65h a file control block for everything but BASIC's open files
+
+        include cpmcon.azm
+
+; ==== NAMES ================================================================================
+;
+; XNAME ( HL = [d:]name[.type][,drive], ended by CR, a blank or 0; DE = FCB; A = 2 for a program )
+; Sets up the FCB, always with a drive.  A program without a type is .NSB.  A = 2 for .NSB, else 3.
+; Carry = this is not a name.  In WILD mode * and ? are allowed, and the name may be missing.
+XNAME:  ld      (NTYPE),a
+        push    hl
+        push    de
+        ld      b,FCBLEN
+        xor     a
+XNA1:   ld      (de),a
+        inc     de
+        djnz    XNA1
+        ld      c,25            ; the current drive
+        call    OS
+        inc     a
+        pop     de
+        ld      (de),a
+        pop     hl
+        inc     hl
+        ld      a,(hl)
+        dec     hl
+        cp      ':'
+        jr      nz,XNA2
+        ld      a,(hl)
+        and     5Fh
+        sub     'A'-1
+        call    DRIVE
+        ret     c
+        inc     hl
+        inc     hl
+XNA2:   push    de
+        inc     de
+        ld      b,8
+        call    FIELD
+        jr      c,XNABAD
+        ld      a,(WILD)
+        or      c               ; no characters?
+        scf
+        jr      z,XNABAD
+        ld      a,(hl)
+        sub     '.'
+        ld      (NODOT),a       ; 0 = there was a point
+        jr      nz,XNA3
+        inc     hl
+        ld      b,3
+        call    FIELD
+        jr      c,XNABAD
+        jr      XNA5
+XNA3:   push    hl              ; no type
+        ld      hl,NSBTYP
+        ld      a,(NTYPE)
+        cp      2
+        jr      z,XNA4
+        ld      hl,NOTYPE
+XNA4:   ld      bc,3
+        ldir
+        pop     hl
+XNA5:   pop     de
+        ld      a,(hl)
+        cp      ','
+        jr      nz,XNA6
+        inc     hl              ; the drive as North Star has it: 1 is the first
+        ld      a,(hl)
+        sub     '0'
+        call    DRIVE
+        ret     c
+        inc     hl
+        ld      a,(hl)
+XNA6:   call    ISEND
+        scf
+        ret     nz
+
+; A = the type of the file in the FCB at DE.  Keeps DE
+TYPE:   push    de
+        ld      hl,9
+        add     hl,de
+        ld      de,NSBTYP
+        ld      b,3
+TYPE1:  ld      a,(de)
+        xor     (hl)
+        and     7Fh             ; bit 7 has the attributes
+        jr      nz,TYPE2
+        inc     de
+        inc     hl
+        djnz    TYPE1
+        ld      a,2
+        pop     de
+        ret
+TYPE2:  ld      a,3
+        or      a
+        pop     de
+        ret
+XNABAD: pop     de
+        ret
+
+; A = 1 to 16, into the FCB.  Carry = there is no such drive
+DRIVE:  ld      (de),a
+        dec     a
+        cp      16
+        ccf
+        ret
+
+ISEND:  or      a               ; Z = the end of a name
+        ret     z
+        cp      0Dh
+        ret     z
+        cp      ' '
+        ret
+
+; B characters at HL to DE, filled up with blanks.  C = how many there were.  Carry = this is wrong
+FIELD:  ld      c,0
+FI1:    ld      a,(hl)
+        call    ISEND
+        jr      z,FI4
+        cp      '.'
+        jr      z,FI4
+        cp      ','
+        jr      z,FI4
+        inc     hl
+        cp      '*'
+        jr      z,FI5
+        cp      '?'
+        jr      z,FI2
+        cp      ' '             ; what CP/M does not want in a name
+        ret     c
+        cp      7Fh
+        ccf
+        ret     c
+        push    hl
+        push    bc
+        ld      hl,NOGOOD
+        ld      bc,NGLEN
+        cpir
+        pop     bc
+        pop     hl
+        scf
+        ret     z
+        cp      'a'
+        jr      c,FI3
+        cp      'z'+1
+        jr      nc,FI3
+        and     5Fh
+        jr      FI3
+FI2:    ld      a,(WILD)
+        or      a
+        scf
+        ret     z
+        ld      a,'?'
+FI3:    inc     c
+        dec     b
+        scf
+        ret     m               ; too long
+        ld      (de),a
+        inc     de
+        jr      FI1
+FI4:    ld      a,' '
+        jr      FI6
+FI5:    ld      a,(WILD)        ; * is question marks up to the end
+        or      a
+        scf
+        ret     z
+        inc     c
+        ld      a,(hl)
+        call    ISEND
+        jr      z,FI7
+        cp      '.'
+        scf
+        ret     nz
+FI7:    ld      a,'?'
+FI6:    or      a               ; no carry
+        inc     b
+FI8:    dec     b
+        ret     z
+        ld      (de),a
+        inc     de
+        jr      FI8
+
+NOGOOD: db      '<>=;:[]|"'
+NGLEN   equ     $-NOGOOD
+NSBTYP: db      'NSB'
+TMPTYP: db      '$$$'
+NOTYPE: db      '   '
+
+; ==== ONE FILE =============================================================================
+;
+; XFIND ( HL = name, DE = FCB )  Opens it.  A name without a type may also be that of a program.
+; HL = its length in blocks, A = its type, 2 or 3.  Carry = there is none
+XFIND:  ld      (FNAME),hl
+        ld      (FFCB),de
+        ld      a,3
+        call    XNAME
+        ret     c
+        push    af
+        ld      de,(FFCB)
+        call    XOPEN
+        pop     bc
+        ld      a,b
+        ret     nc
+        ld      a,(NODOT)
+        or      a
+        scf
+        ret     z
+        ld      hl,(FNAME)
+        ld      de,(FFCB)
+        ld      a,2
+        call    XNAME
+        ret     c
+        ld      de,(FFCB)
+        call    XOPEN
+        ld      a,2
+        ret
+
+; DE = FCB: HL = the length in blocks, 8000h at most.  Carry = there is no such file.  Keeps DE
+XOPEN:  push    de
+        ld      c,15
+        call    OS
+        pop     de
+        inc     a
+        scf
+        ret     z
+        push    de
+        ld      c,35            ; puts the number of records where the record number belongs
+        call    OS
+        pop     de
+        ld      hl,33
+        add     hl,de
+        ld      c,(hl)
+        inc     hl
+        ld      b,(hl)
+        inc     hl
+        ld      a,(hl)
+        or      a
+        ld      hl,8000h
+        ret     nz
+        ld      h,b
+        ld      l,c
+        srl     h
+        rr      l
+        jr      nc,XOP1
+        inc     hl              ; half a block is one, too
+XOP1:   or      a
+        ret
+
+; DE = FCB, BC = block, HL = memory.  Carry = it did not work
+XREAD:  ld      a,33
+        jr      RW
+XWRIT:  ld      a,34
+        jr      RW
+
+; DE = FCB, BC = block: fill it with end marks
+XBLNK:  ld      hl,TAIL
+        push    bc
+        ld      b,128
+XBL1:   ld      (hl),ENDMRK
+        inc     hl
+        djnz    XBL1
+        pop     bc
+        ld      hl,TAIL
+        ld      a,34+80h        ; the same record twice
+
+RW:     ld      (RWFN),a
+        ld      (MEM),hl
+        ld      (RWFCB),de
+        and     7Fh
+        cp      34
+        jr      nz,RW0
+        call    CANWR
+        ret     c
+RW0:    ld      hl,33
+        add     hl,de
+        sla     c               ; record = block * 2
+        rl      b
+        ld      (hl),c
+        inc     hl
+        ld      (hl),b
+        inc     hl
+        ld      (hl),0
+        ld      b,2
+RW1:    push    bc
+        ld      de,(MEM)
+        ld      c,26
+        call    OS
+        ld      a,(RWFN)
+        and     7Fh
+        ld      c,a
+        ld      de,(RWFCB)
+        call    OS
+        or      a
+        jr      z,RW4
+        ld      b,a
+        ld      a,(RWFN)
+        cp      33
+        jr      nz,RWBAD
+        ld      a,b             ; 1 and 4: never written
+        cp      1
+        jr      z,RW2
+        cp      4
+        jr      nz,RWBAD
+RW2:    ld      hl,(MEM)
+        ld      b,128
+RW3:    ld      (hl),ENDMRK
+        inc     hl
+        djnz    RW3
+RW4:    ld      a,(RWFN)
+        rla
+        jr      c,RW5
+        ld      hl,(MEM)
+        ld      de,128
+        add     hl,de
+        ld      (MEM),hl
+RW5:    ld      hl,(RWFCB)      ; the second one
+        ld      de,33
+        add     hl,de
+        set     0,(hl)
+        pop     bc
+        djnz    RW1
+        or      a
+        ret
+RWBAD:  pop     bc
+        scf
+        ret
+
+; DE = FCB of an open file: carry = it must not be written.  CP/M would leave BASIC for that.
+; Keeps BC and DE
+CANWR:  ld      hl,9
+        add     hl,de
+        ld      a,(hl)
+        rla                     ; the file is read only
+        ret     c
+        push    bc
+        push    de
+        ld      c,29            ; the drives that are read only
+        call    OS
+        pop     de
+        ld      a,(de)
+        ld      b,a
+        dec     b
+        jr      z,CAN2
+CAN1:   srl     h
+        rr      l
+        djnz    CAN1
+CAN2:   pop     bc
+        rr      l
+        ret
+
+; DE = FCB: may this file go?  Carry = no: it is read only, or BASIC has it open.  Keeps DE
+CANDEL: ld      hl,(FILTAB)
+        ld      b,8
+CDEL1:  push    bc
+        push    hl
+        bit     3,(hl)          ; open
+        jr      z,CDEL4
+        inc     hl
+        ld      c,(hl)          ; its FCB is behind the buffer
+        inc     hl
+        ld      b,(hl)
+        inc     b
+        ld      h,d
+        ld      l,e
+        push    de
+        ld      e,12
+CDEL2:  ld      a,(bc)
+        xor     (hl)
+        and     7Fh
+        jr      nz,CDEL3
+        inc     bc
+        inc     hl
+        dec     e
+        jr      nz,CDEL2
+        pop     de
+        pop     hl
+        pop     bc
+        scf
+        ret
+CDEL3:  pop     de
+CDEL4:  pop     hl
+        ld      bc,10
+        add     hl,bc
+        pop     bc
+        djnz    CDEL1
+        jr      CANWR
+
+; DE = FCB.  Carry = it did not work
+XDEL:   call    CANDEL
+        ret     c
+        ld      c,19
+        jr      FDO
+XMAKE:  call    CANWR
+        ret     c
+        ld      c,22
+        jr      FDO
+XCLOS:  ld      c,16
+FDO:    push    de
+        call    OS
+        pop     de
+        inc     a
+        scf
+        ret     z
+        or      a
+        ret
+
+; XCREA ( HL = name, BC = blocks, A = type )  A new data file, full of end marks.  Carry = no
+XCREA:  ld      (COUNT),bc
+        bit     7,b
+        scf
+        ret     nz
+        ld      de,SYSFCB
+        call    XNAME
+        ret     c
+        ld      de,SYSFCB
+        call    XOPEN
+        ccf
+        ret     c               ; there is one
+        call    XMAKE
+        ret     c
+        ld      bc,0
+XCR1:   ld      hl,(COUNT)
+        or      a
+        sbc     hl,bc
+        jr      z,XCLOS2
+        push    bc
+        ld      de,SYSFCB
+        call    XBLNK
+        pop     bc
+        inc     bc
+        jr      nc,XCR1
+        ld      de,SYSFCB       ; no room: take it away again
+        call    XCLOS
+        call    XDEL
+        scf
+        ret
+XCLOS2: ld      de,SYSFCB
+        jr      XCLOS
+
+; ==== PROGRAMS =============================================================================
+;
+; HL = the name of a program: set up SYSFCB, and open it.  HL = its length, or carry = there is none.
+; With a wrong name it does not come back here, but to the caller's caller, with A and carry
+PROGNM: ld      de,SYSFCB
+        ld      a,2
+        call    XNAME
+        jr      c,PRGERR
+        cp      2
+        ld      a,ETYPE
+        jr      nz,PRGER2
+        ld      de,SYSFCB
+        jp      XOPEN
+PRGERR: ld      a,EARG
+PRGER2: pop     hl
+        scf
+        ret
+
+; XSAVE ( HL = name, DE = memory, A = blocks, B = 1 for a new file, 0 for one that exists )
+; The old file stays until the new one, NAME.$$$, is complete.  Carry: A = what went wrong
+XSAVE:  ld      (SMEM),de
+        ld      (COUNT),a
+        ld      a,b
+        ld      (ISNEW),a
+        call    PROGNM
+        sbc     a,a             ; 0FFh = it is not there, which has to be if it shall be new
+        inc     a
+        ld      hl,ISNEW
+        cp      (hl)
+        ld      a,EARG
+        scf
+        ret     z
+        ld      a,(hl)
+        or      a
+        jr      nz,XSA1
+        ld      de,SYSFCB
+        call    CANDEL
+        ld      a,EFILE
+        ret     c
+XSA1:   ld      hl,SYSFCB
+        ld      de,TMPFCB
+        ld      bc,9
+        ldir
+        ld      hl,TMPTYP
+        ld      c,3
+        ldir
+        ld      b,FCBLEN-12
+        xor     a
+XSA2:   ld      (de),a
+        inc     de
+        djnz    XSA2
+        ld      hl,TMPFCB+1     ; without the attributes
+        ld      b,8
+XSA3:   res     7,(hl)
+        inc     hl
+        djnz    XSA3
+        ld      de,TMPFCB
+        call    CANWR           ; the disk is read only
+        ld      a,EFILE
+        ret     c
+        ld      c,19            ; left over from a disk that was full
+        push    de
+        call    OS
+        pop     de
+        call    XMAKE
+        jr      c,XSAERR
+        ld      bc,0
+XSA4:   push    bc
+        ld      hl,(SMEM)
+        ld      de,256
+        push    hl
+        add     hl,de
+        ld      (SMEM),hl
+        pop     hl
+        ld      de,TMPFCB
+        call    XWRIT
+        pop     bc
+        jr      c,XSABAD
+        inc     c
+        ld      a,(COUNT)
+        cp      c
+        jr      nz,XSA4
+        ld      de,TMPFCB
+        call    XCLOS
+        jr      c,XSABAD
+        ld      a,(ISNEW)
+        or      a
+        jr      nz,XSA5
+        ld      de,SYSFCB
+        call    XDEL
+        jr      c,XSABAD
+XSA5:   ld      hl,SYSFCB       ; its real name
+        ld      de,TMPFCB+16
+        ld      b,12
+XSA6:   ld      a,(hl)
+        and     7Fh
+        ld      (de),a
+        inc     hl
+        inc     de
+        djnz    XSA6
+        ld      de,TMPFCB
+        ld      c,23
+        call    FDO
+        ret     nc
+XSAERR: ld      a,EDISK
+        scf
+        ret
+XSABAD: ld      de,TMPFCB
+        call    XCLOS
+        ld      c,19
+        call    OS
+        jr      XSAERR
+
+; XLOAD ( HL = name, DE = memory, BC = the last byte there is )  Carry: A = what went wrong
+XLOAD:  ld      (SMEM),de
+        ld      (TOP),bc
+        call    PROGNM
+        ld      a,EARG
+        ret     c
+        ld      a,h
+        or      l
+        ld      a,EFILE
+        scf
+        ret     z
+        ld      a,h
+        or      a
+        jr      nz,XLOBIG
+        ld      a,l
+        ld      (COUNT),a
+        ld      h,a             ; the last byte of the program
+        ld      l,0
+        dec     hl
+        ld      de,(SMEM)
+        add     hl,de
+        jr      c,XLOBIG
+        ex      de,hl
+        ld      hl,(TOP)
+        or      a
+        sbc     hl,de
+        jr      c,XLOBIG
+        ld      bc,0
+XLO1:   push    bc
+        ld      hl,(SMEM)
+        ld      de,256
+        push    hl
+        add     hl,de
+        ld      (SMEM),hl
+        pop     hl
+        ld      de,SYSFCB
+        call    XREAD
+        pop     bc
+        ld      a,EDISK
+        ret     c
+        inc     c
+        ld      a,(COUNT)
+        cp      c
+        jr      nz,XLO1
+        or      a
+        ret
+XLOBIG: ld      a,EFULL
+        scf
+        ret
+
+; ==== THE DIRECTORY ========================================================================
+;
+; XCAT ( A = device, HL = nothing, a drive (2, B:) or a name with * and ?; DE = free memory, BC = its
+; end )  The files in the order of their names, with their length in blocks.  Carry: A = what went
+; wrong.  All names are collected first: CP/M loses its place in the directory if it does anything else.
+ENTRY   equ     13              ; 11 name, 2 length
+XCAT:   ld      (LDEV),a
+        ld      (LIST),de
+        ld      (LISTE),de
+        ld      (TOP),bc
+        ld      a,(hl)
+        ld      b,a
+        inc     hl
+        ld      a,(hl)
+        dec     hl
+        call    ISEND
+        ld      de,SYSFCB
+        jr      nz,XCA1
+        ld      a,b             ; one character: a digit is a drive
+        sub     '0'+1
+        cp      9
+        jr      nc,XCA1
+        ld      hl,NOTYPE       ; as if there was nothing, and then the drive
+        push    bc
+        call    PATTRN
+        pop     bc
+        ld      a,b
+        sub     '0'
+        ld      (SYSFCB),a
+        jr      XCA2
+XCA1:   call    PATTRN
+        ld      a,EARG
+        ret     c
+XCA2:   ld      a,'?'           ; every extent
+        ld      (SYSFCB+12),a
+        ld      (SYSFCB+14),a
+        ld      de,TAIL
+        ld      c,26
+        call    OS
+        ld      c,17
+XCA3:   ld      de,SYSFCB
+        call    OS
+        cp      4
+        jr      nc,XCA4
+        call    COLLCT
+        ld      a,EFULL
+        ret     c
+        ld      c,18
+        jr      XCA3
+XCA4:   ld      hl,(LIST)
+XCA5:   ld      de,(LISTE)
+        ld      a,l
+        cp      e
+        jr      nz,XCA6
+        ld      a,h
+        cp      d
+        ret     z
+XCA6:   ld      bc,8*256+13     ; C = the places until the length
+        call    PUTNAM
+        ld      a,(hl)
+        cp      ' '
+        jr      z,XCA7
+        ld      a,'.'
+        call    PUT
+        dec     c
+XCA7:   ld      b,3
+        call    PUTNAM
+XCA8:   ld      a,' '
+        call    PUT
+        dec     c
+        jr      nz,XCA8
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        push    hl
+        ex      de,hl
+        call    NUMBER
+        ld      a,0Dh
+        call    PUT
+        ld      a,0Ah
+        call    PUT
+        call    CON
+        pop     hl
+        jr      nz,XCA5
+        or      a
+        ret
+
+; HL = what was typed, DE = SYSFCB.  Without a name: all files.  Carry = it is wrong
+PATTRN: ld      a,1
+        ld      (WILD),a
+        ld      a,3
+        call    XNAME
+        ld      a,0
+        ld      (WILD),a
+        ret     c
+        ld      a,(NODOT)       ; no type: all of them
+        or      a
+        ret     z
+        ld      hl,SYSFCB+9
+        ld      b,3
+        call    PAT1
+        ld      hl,SYSFCB+1
+        ld      a,(hl)
+        cp      ' '
+        ld      b,8
+        jr      z,PAT1
+        or      a
+        ret
+PAT1:   ld      (hl),'?'
+        inc     hl
+        djnz    PAT1
+        or      a
+        ret
+
+PUTNAM: ld      a,(hl)          ; B characters, without the blanks.  C less those it has written
+        inc     hl
+        cp      ' '
+        jr      z,PUTNA1
+        call    PUT
+        dec     c
+PUTNA1: djnz    PUTNAM
+        ret
+
+; A = which of the four entries in the record.  Carry = no room for it
+COLLCT: rrca
+        rrca
+        rrca
+        add     a,TAIL+1
+        ld      l,a
+        ld      h,0
+        push    hl
+        ld      b,11            ; the name without the attributes
+COL1:   res     7,(hl)
+        inc     hl
+        djnz    COL1
+        ld      a,(hl)          ; length = (S2 * 32 + EX) * 64 + RC / 2
+        and     1Fh
+        ld      e,a
+        inc     hl
+        inc     hl
+        ld      a,(hl)
+        and     3Fh
+        inc     hl
+        ld      c,(hl)          ; RC
+        ld      h,a
+        ld      l,0
+        srl     h               ; S2 * 128, that is * 32 * 4
+        rr      l
+        ld      a,e
+        add     a,a
+        add     a,a
+        or      l
+        ld      l,a
+        ld      a,c             ; 0 to 80h
+        inc     a
+        srl     a
+        ld      e,a
+        ld      d,0
+        rept    4
+        add     hl,hl
+        endm
+        add     hl,de
+        ex      de,hl           ; DE = the length
+        pop     bc              ; BC = the name
+        ld      hl,(LIST)
+COL2:   push    de
+        ld      de,(LISTE)
+        or      a
+        sbc     hl,de
+        add     hl,de
+        pop     de
+        jr      z,COL6          ; it is the last
+        push    hl
+        push    bc
+        push    de
+        ld      d,11
+COL3:   ld      a,(bc)
+        cp      (hl)
+        jr      nz,COL4
+        inc     bc
+        inc     hl
+        dec     d
+        jr      nz,COL3
+        pop     de              ; another extent of the same file: the longer one counts
+        ld      a,(hl)
+        inc     hl
+        push    hl
+        ld      h,(hl)
+        ld      l,a
+        or      a
+        sbc     hl,de
+        pop     hl
+        jr      nc,COL5
+        ld      (hl),d
+        dec     hl
+        ld      (hl),e
+COL5:   pop     bc
+        pop     hl
+        or      a
+        ret
+COL4:   pop     de
+        pop     bc
+        pop     hl
+        jr      c,COL6          ; it comes before this one
+        push    bc
+        ld      bc,ENTRY
+        add     hl,bc
+        pop     bc
+        jr      COL2
+COL6:   push    de              ; make room at HL
+        push    bc
+        push    hl
+        ld      hl,(LISTE)
+        ld      de,ENTRY
+        add     hl,de
+        ld      de,(TOP)
+        or      a
+        sbc     hl,de
+        add     hl,de
+        ccf
+        pop     de              ; DE = the place
+        jr      c,COL8
+        ld      bc,(LISTE)
+        ld      (LISTE),hl
+        push    de
+        ld      h,b
+        ld      l,c
+        or      a
+        sbc     hl,de           ; how much is behind it
+        ld      b,h
+        ld      c,l
+        jr      z,COL7
+        ld      hl,(LISTE)
+        dec     hl
+        ld      d,h
+        ld      e,l
+        push    bc
+        ld      bc,-ENTRY
+        add     hl,bc
+        pop     bc
+        lddr
+COL7:   pop     de
+        pop     hl              ; the name
+        ld      bc,11
+        ldir
+        pop     bc              ; the length
+        ld      a,c
+        ld      (de),a
+        inc     de
+        ld      a,b
+        ld      (de),a
+        or      a
+        ret
+COL8:   pop     bc
+        pop     de
+        scf
+        ret
+
+; ==== LEAVE AND BEGIN ======================================================================
+;
+; BASIC closes its files before it says READY
+RSTRT:  jp      0
+
+START:  ld      sp,STACK2
+        ld      a,(NEEDFP)
+        or      a
+        jr      z,ST1
+        out     (FPS),a
+        in      a,(FPS)
+        dec     a
+        ld      de,FPMSG
+        jr      nz,STBAD
+ST1:    ld      a,(7)
+        ld      (HMEM),a
+        ld      hl,TAIL         ; the command tail, ended by 0
+        ld      c,(hl)
+        ld      b,0
+        inc     hl
+        push    hl
+        add     hl,bc
+        ld      (hl),b
+        pop     hl
+ST2:    ld      a,(hl)
+        or      a
+        jp      z,BASIC
+        cp      ' '
+        jr      nz,ST3
+        inc     hl
+        jr      ST2
+ST3:    ld      a,(HMEM)
+        ld      b,a
+        ld      c,0
+        dec     bc
+        ld      de,(ENDBAS)
+        inc     de
+        call    XLOAD
+        ld      de,LDMSG
+        jr      c,STBAD
+        xor     a
+        ld      (BANFLG),a
+        jp      BASIC
+STBAD:  ld      c,9
+        call    OS
+        jp      0
+
+FPMSG:  db      'This program needs the floating point unit. Use CNSBASIC.',13,10,'$'
+LDMSG:  db      'There is no such program for BASIC, or it is too large.',13,10,'$'
+
+; ==== VARIABLES ============================================================================
+TRIES:  dw      0
+NQ:     db      0
+QUEUE:  ds      QLEN+1
+SAVESP: dw      0
+LDEV:   db      0
+NTYPE:  db      0               ; XNAME: the type wanted
+NODOT:  db      0               ;   0 = the name has a point
+WILD:   db      0               ;   1 = * and ? are allowed
+FNAME:  dw      0
+FFCB:   dw      0
+RWFN:   db      0               ; 33 = read, 34 = write, + 80h = one record twice
+RWFCB:  dw      0
+MEM:    dw      0
+SMEM:   dw      0
+COUNT:  dw      0
+ISNEW:  db      0
+TOP:    dw      0
+LIST:   dw      0
+LISTE:  dw      0
+TMPFCB: ds      FCBLEN
+        ds      96
+STACK:
+        ds      32
+STACK2:
+        if      $ gt BASIC
+        .error  'too long'
+        endif
+        end

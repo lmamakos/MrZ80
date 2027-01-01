@@ -26,7 +26,7 @@ From the top of the tree:
 | `make -C forth portable` | CamelFORTH for other machines, without the words for the MrZ80's hardware and without its custom instructions: `forth/camelgen.com` for CP/M; `forth/camelgenwbw.bin` and `forth/romwbw/FORTHGEN.LIB` for a RomWBW ROM ([`forth/README.md`](../forth/README.md), "Other machines"). Not part of `make` |
 | `make testing` | the test and diagnostic programs in `testing/` |
 | `make utils` | the CP/M programs `utils/mzinfo.com`, `utils/rtttl.com`, `utils/mzshow.com` |
-| `make -C nsbasic` | North Star BASIC for CP/M: eight programs, `NSBASIC.COM` to `FPBAS14.COM`, from one source ([`nsbasic/README.md`](../nsbasic/README.md)). Not part of `make`, but `make romwbw` runs it and puts the programs on the utilities disk |
+| `make -C nsbasic` | North Star BASIC for CP/M: `NSBASIC.COM`, `NSBAS14.COM`, `FPBASIC.COM` and `FPBAS14.COM`, the same four for CP/M files (`CNSBASIC.COM` …), all from one source, and `NSCOPY.COM` ([`nsbasic/README.md`](../nsbasic/README.md)). Not part of `make`, but `make romwbw` runs it and puts the programs on the utilities disk |
 | `make ssp` | the SSP monitor, `ssp/fw/build/mrz80-ssp.mrz`, and the profiler that it can load, `ssp/fw/build/profile.fs` |
 | `make profile` | `Components/FRONTPANEL/tools/profile.fpp` and `example_profiles.fpp` |
 | `make rbf` | `output_files/MrZ80.rbf`, rebuilt only when an input changed |

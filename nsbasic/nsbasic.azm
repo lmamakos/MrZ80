@@ -2,8 +2,14 @@
 ; program is North Star's: COPYRIGHT NORTH STAR COMPUTERS, INC., 1978, 1980, 1981.  The company no
 ; longer exists, and this source is here to preserve its work.
 ;
-; It was made from the programs on a North Star disk.  The names and the comments are not North
-; Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and DOS:
+; It was made from the programs on North Star's system disk "DOS/BASIC 2.1.1", a name that counts
+; the releases of the disk and not of BASIC.  The eight on it are all Version 5.5.0, as they say when
+; they start:
+;
+;     in software                    BASIC      BASIC10    BASIC12    BASIC14
+;     for the floating point board   FPBASIC    FPBAS10    FPBAS12    FPBAS14
+;
+; The names and the comments are not North Star's.  Assembled with um80 it gives the original bytes:
 ;
 ;     DIGITS     8, 10, 12 or 14             the precision of the numbers
 ;     FPU        0 = BASIC, BASIC10 ...      BASIC does its arithmetic itself
@@ -34,8 +40,9 @@
 ; "make originals" runs the four commands and compares the SHA-256 sums with those of North Star's
 ; programs, in nsbasic.sha256.  "make verify" does it for all eight, and for the address 0000h, too.
 ;
-; Two more switches change it for the MrZ80: PORTS and CPMDOS.  So the 14-digit BASIC for the
-; floating point unit is made with um80 ... -D DIGITS=14 -D FPU=1 -D PORTS=1 -D CPMDOS=1.
+; ORIGIN and DOS give it other addresses.  Three more switches change it for the MrZ80 and CP/M: PORTS,
+; CPMDOS and CPMFIL.  So the 14-digit BASIC for the floating point unit is made with um80 ...
+; -D DIGITS=14 -D FPU=1 -D PORTS=1 -D CPMDOS=1, and with -D CPMFIL=1, too, its files are files of CP/M.
 ;
 ; HOW IT WORKS
 ;
@@ -76,8 +83,12 @@
         .z80
         aseg
 
-ORIGIN  equ     1000h
-DOS     equ     0100h
+        ifndef  ORIGIN
+ORIGIN  equ     1000h                   ; where BASIC begins
+        endif
+        ifndef  DOS
+DOS     equ     0100h                   ; the table of DOS
+        endif
 
         ifndef  DIGITS
 DIGITS  equ     8                       ; 8, 10, 12 or 14
@@ -89,7 +100,10 @@ FPU     equ     0                       ; 1 = the floating point board does the 
 PORTS   equ     0                       ; 1 = with FPU: the MrZ80's floating point unit, behind the ports FPD and FPS
         endif
         ifndef  CPMDOS
-CPMDOS  equ     0                       ; 1 = DOS is nsdos.azm, on CP/M
+CPMDOS  equ     0                       ; 1 = DOS is nsdos.azm or cpmfiles.azm, on CP/M
+        endif
+        ifndef  CPMFIL
+CPMFIL  equ     0                       ; 1 = with CPMDOS and cpmfiles.azm: every file is a file of CP/M
         endif
 
 LAST    equ     DIGITS/2                ; from the first byte of a number to the last
@@ -128,6 +142,22 @@ PAGES   equ     DOS+33h                 ; lines on the screen
 CONFG   equ     DOS+34h                 ; drives with two sides
 MDCB    equ     DOS+3Ah                 ; page of the disk controller
 HMEM    equ     DOS+3Ch                 ; first page above the memory
+
+        if      CPMFIL
+; cpmfiles.azm has these behind North Star's table.  Carry = it did not work
+XFIND   equ     DOS+45h                 ; name (HL), control block (DE): HL = length, A = type 2 or 3
+XREAD   equ     DOS+48h                 ; DE = control block, BC = block, HL = memory
+XWRIT   equ     DOS+4Bh
+XBLNK   equ     DOS+4Eh                 ; the same without memory: a block of end marks
+XCLOS   equ     DOS+51h                 ; DE = control block
+XCREA   equ     DOS+54h                 ; name (HL), BC = blocks, A = type
+XDEL    equ     DOS+57h                 ; DE = control block
+XSAVE   equ     DOS+5Ah                 ; name (HL), DE = memory, A = blocks, B = 1 for a new file
+XLOAD   equ     DOS+5Dh                 ; name (HL), DE = memory, BC = its end
+XCAT    equ     DOS+60h                 ; A = device, HL = what to list, DE = free memory, BC = its end
+FILTAB  equ     DOS+63h                 ; gets the address of FCBS
+SYSFCB  equ     DOS+65h                 ; a control block for files that are not open
+        endif
 
         org     ORIGIN
 
@@ -172,6 +202,12 @@ BANEND:
         db      00h,00h,00h,00h,00h
 INIT:   ld      a,01h
         ld      (TEMP),a                ; 1 = no program to run
+        if      CPMFIL
+        push    hl
+        ld      hl,FCBS
+        ld      (FILTAB),hl
+        pop     hl
+        endif
         inc     hl
         ld      (PROG),hl
         ld      hl,DEVICE               ; HL = end of memory, or 0
@@ -919,6 +955,27 @@ LOAD2:  push    hl
         ld      (TEMP),a
         call    CLOSAL
         call    PEEK
+        if      CPMFIL
+LOAD3:  ex      de,hl
+        ld      hl,(HIMEM)
+        ld      b,h
+        ld      c,l
+        ex      de,hl
+        pop     de
+        call    XLOAD
+        jp      c,FILERR
+        scf                             ; warm start
+        jp      INIT4
+FILERR: dec     a                       ; what cpmfiles.azm says, as errors of BASIC
+        jp      z,EARG
+        dec     a
+        jp      z,ETYPE
+        dec     a
+        jp      z,EFILE
+        dec     a
+        jp      z,EFULL
+        jp      EDISK
+        else
 LOAD3:  ld      a,01h
         call    DLOOK
         jp      c,EARG
@@ -962,6 +1019,7 @@ LOAD5:  pop     hl
         jp      c,EFILE
         scf                             ; warm start
         jp      INIT4
+        endif
 
 ; NSAVE name [blocks]: make a file, 3 blocks larger than needed, then SAVE
 NSAVE:  ld      hl,(TEXT)
@@ -971,6 +1029,26 @@ NSAVE1: call    GET
         jp      z,ESYN
         cp      0Dh
         jp      nz,NSAVE1
+        if      CPMFIL
+        pop     hl
+        ld      (TEXT),hl
+        ld      b,01h                   ; the blocks do not matter: files grow
+        jp      SAVE1
+
+; SAVE name
+SAVE:   ld      b,00h                   ; it has to be there already
+SAVE1:  push    bc
+        call    PEEK
+        push    hl
+        call    PRGLEN
+        ld      hl,(PROG)
+        ex      de,hl
+        pop     hl
+        pop     bc
+        call    XSAVE
+        ret     nc
+        jp      FILERR
+        else
         pop     hl
         ld      (TEXT),hl
         call    PEEK
@@ -1137,6 +1215,7 @@ SAVE4:  pop     af
         call    DCOM
         jp      c,EFILE
         ret
+        endif
 
 ; EDIT line
 EDIT:   call    PEEK
@@ -1157,12 +1236,16 @@ EDLINE: ld      de,OLDLIN               ; line HL becomes the old line of the li
         jp      READY2
 
 ; CREATE "name", blocks of 256 bytes [, type]
+        if      CPMFIL
+CREATE: call    GETNAM
+        else
 CREATE: call    GETNAM
         ld      a,01h
         call    DLOOK
         jp      nc,EFILE
         push    hl
         push    af
+        endif
         call    COMMA
         call    INTEXP
         push    de
@@ -1176,14 +1259,31 @@ CREATE: call    GETNAM
         or      e
         jp      m,EBOUND
 CREAT2: ld      (TEMP),a
+        if      CPMFIL
+        pop     bc
+        ld      hl,NAMBUF
+        call    XCREA
+        ret     nc
+        jp      EFILE
+        else
         pop     bc
         pop     af
         pop     de
         ld      hl,NAMBUF
         jp      MKFILE
+        endif
 
 ; DESTROY "name"
 DESTRY: call    GETNAM
+        if      CPMFIL
+        ld      de,SYSFCB
+        call    XFIND
+        jp      c,EFILE
+        ld      de,SYSFCB
+        call    XDEL
+        ret     nc
+        jp      EFILE                   ; write protected, or open
+        else
         ld      a,01h
         call    DLOOK
         jp      c,EFILE
@@ -1193,9 +1293,14 @@ DESTR1: dec     hl
         dec     c
         jp      nz,DESTR1
         jp      DWRIT
+        endif
 
 ; A string expression as a file's name to NAMBUF, with 0Dh behind it. HL = NAMBUF
+        if      CPMFIL
+GETNAM: ld      hl,0013h                ; B:NAME.TYP,2 is the longest
+        else
 GETNAM: ld      hl,000Bh
+        endif
         ld      (VARLEN),hl
         ld      hl,NAMBUF
         push    hl
@@ -1279,6 +1384,19 @@ ENDCMD: push    af                      ; nothing more in the line
         ret
 
 ; CAT [#device,] [drive]
+        if      CPMFIL
+CAT:    call    GETDEV                  ; a name with * and ? may be there, too
+        ld      hl,(VSP)
+        ld      b,h
+        ld      c,l
+        ld      hl,(VEND)
+        ex      de,hl
+        call    PEEK
+        ld      a,(DEVICE)
+        call    XCAT
+        ret     nc
+        jp      FILERR
+        else
 CAT:    call    GETDEV
         call    LINENO
         ld      a,01h
@@ -1289,6 +1407,7 @@ CAT2:   call    ENDCMD
         ld      (DOSERA),hl
         ld      hl,(DEVICE)
         jp      DLIST
+        endif
 
 ; LIST [#device,] [first] [, last]
 LIST:   call    GETDEV
@@ -3014,18 +3133,29 @@ FINFO3: ld      hl,BANNER
 
 ; FILE("name") = its type, -1 = no such file
 FFILE:  call    GOPEN
+        if      CPMFIL
+        call    GETNAM
+        ld      de,SYSFCB
+        call    XFIND
+        jp      nc,FFILE1
+        else
         call    GETNAM
         ld      a,01h
         call    DLOOK
         jp      nc,FFILE1
+        endif
         ld      hl,MINUS1+LAST
         call    PUSHNM
         jp      CLOSEP
+        if      CPMFIL
+FFILE1: ld      l,a
+        else
 FFILE1: ld      de,0004h
         add     hl,de
         ld      a,(hl)
         and     7Fh
         ld      l,a
+        endif
         ld      h,00h
         jp      INTVAL
 
@@ -3187,7 +3317,7 @@ FRND:   ld      a,(de)
 FRND1:  ld      (SEED),hl
         jp      FRND5
         if      CPMDOS
-DOSRND  equ     DOS+41h                 ; nsdos.azm has an entry for this
+DOSRND  equ     DOS+41h                 ; nsdos.azm and cpmfiles.azm have an entry for this
 FRND2:  call    DOSRND                  ; HL = a random number
         else
 FRND2:  ld      a,(MDCB)                ; how long until the next sector of the disk comes by?
@@ -5846,6 +5976,8 @@ PRGROW: ld      hl,(PEND)               ; PEND + A, if there is room
 ;     5, 6   length in blocks of 256 bytes
 ;     7, 8   place in the file: block
 ;     9      and byte
+; With CPMFIL, 3 is not 0 if CP/M's directory does not know yet what was written, 4 is not used, and
+; the control block of CP/M is behind the 256 bytes of the buffer.
 ; A number is NUMLEN bytes, never beginning with 0 to 15; a string is 3, length, characters, or if it is
 ; longer than 255, 2, two bytes of length (high, low), characters.  1 is the end.
 ;
@@ -6039,17 +6171,26 @@ RDBYTE: call    VAR
 OPENF:  ld      b,23h
         call    EXPECT
         call    INTEXP
+        if      CPMFIL
+        push    de                      ; it may be open already, and longer than CP/M's directory says
+        call    PUTALL
+        pop     de
+        endif
         call    GETFCB
         and     08h
         jp      nz,EFILE
         ld      a,(hl)                  ; a buffer stays with the number of the file
         and     10h
         jp      nz,OPENF2
+        if      CPMFIL
+        ld      hl,0100h+36             ; the buffer, and the control block of CP/M
+        else
         ld      a,(REVN)
         cp      0C3h
         ld      hl,0100h                ; DOS with 256 bytes in a sector
         jp      z,OPENF1
         add     hl,hl
+        endif
 OPENF1: call    ALLOC
         ex      de,hl
         ld      hl,(CURFCB)
@@ -6071,6 +6212,37 @@ OPENF4: call    GETNAM
         ld      a,(hl)
         cp      20h
         jp      z,EFILE
+        if      CPMFIL
+        ex      de,hl
+        ld      hl,(CURFCB)
+        inc     hl
+        inc     hl
+        ld      b,(hl)
+        dec     hl
+        ld      c,(hl)
+        inc     b
+        ld      h,d
+        ld      l,e
+        ld      d,b
+        ld      e,c
+        call    XFIND
+        jp      c,EFILE
+        ld      b,a                     ; the type: 2 only fits a program, all the others data
+        ld      a,(NUMEND)
+        cp      02h
+        jp      z,OPENF7
+        ld      a,03h
+OPENF7: cp      b
+        jp      nz,ETYPE
+        ex      de,hl
+        ld      hl,(CURFCB)
+        inc     hl
+        inc     hl
+        inc     hl
+        xor     a
+        ld      (hl),a
+        ld      (NUMBUF+12),a
+        else
         ld      a,01h
         call    DLOOK
         jp      c,EFILE
@@ -6100,6 +6272,7 @@ OPENF4: call    GETNAM
         ex      de,hl
         add     hl,hl
         ex      de,hl
+        endif
 OPENF5: ld      hl,(CURFCB)
         ld      bc,0005h
         add     hl,bc
@@ -6130,7 +6303,11 @@ CLOSAL: ld      de,0007h                ; all files; their buffers go with the v
 CLOSA1: push    de
         call    GETFCB
         push    hl
+        if      CPMFIL
+        call    FLUSH
+        else
         call    BUFPUT
+        endif
         pop     hl
         ld      (hl),00h
         pop     de
@@ -6147,7 +6324,11 @@ CLOSEF: ld      b,23h
         and     08h
         ret     z
         push    hl
+        if      CPMFIL
+        call    FLUSH
+        else
         call    BUFPUT
+        endif
         pop     hl
         ld      a,(hl)
         and     10h
@@ -6156,6 +6337,9 @@ CLOSEF: ld      b,23h
 
 ; Write byte A
 WRPUT:  push    af                      ; the place does not change
+        if      CPMFIL
+        call    EXTEND
+        endif
         call    BUFGET
         ld      hl,(CURFCB)
         ld      a,(hl)
@@ -6279,6 +6463,128 @@ RDGET:  call    BUFGET
         ld      a,(hl)
         ret
 
+        if      CPMFIL
+; Buffer and CP/M. HL = file, B = 1 read, 0 write
+BUFIO:  push    bc
+        inc     hl
+        call    GETDE
+        push    de                      ; the buffer
+        ld      a,b
+        or      a
+        jp      nz,BUFIO1
+        ld      (hl),01h                ; to be closed
+BUFIO1: inc     hl
+        inc     hl
+        push    hl
+        inc     hl
+        inc     hl
+        call    GETDE                   ; the block
+        pop     hl
+        call    CPDEM
+        jp      c,BUFIO2
+        ld      hl,(CURFCB)             ; behind the end: nothing was read
+        ld      a,(hl)
+        and     0BFh
+        ld      (hl),a
+        jp      EBOUND
+BUFIO2: ld      b,d
+        ld      c,e
+        pop     hl
+        ld      d,h
+        ld      e,l
+        inc     d
+        pop     af                      ; 1 or 0
+        dec     a
+        jp      z,BUFIO3
+        call    XWRIT
+        jp      BUFIO4
+BUFIO3: call    XREAD
+BUFIO4: ret     nc
+        jp      EDISK
+
+; File HL: what is in the buffer to the disk, and all that was written into CP/M's directory
+FLUSH:  push    hl
+        call    BUFPUT
+        pop     hl
+        push    hl
+        inc     hl
+        call    GETDE
+        ld      a,(hl)
+        ld      (hl),00h
+        inc     d
+        or      a
+        call    nz,XCLOS
+        jp      c,EDISK
+        pop     hl
+        ret
+
+; Before a byte is written: if its block is behind the end, the file grows up to there
+EXTEND: ld      hl,(CURFCB)
+        inc     hl
+        call    GETDE
+        push    de                      ; the buffer
+        inc     hl
+        inc     hl
+        push    hl
+        call    GETDE
+        ld      b,d                     ; BC = the length
+        ld      c,e
+        call    GETDE                   ; DE = the block
+        pop     hl
+        call    CPDEM
+        jp      nc,EXTEN1
+        pop     de
+        ret
+EXTEN1: ld      a,d                     ; 8 MB is all that CP/M has
+        or      a
+        jp      m,EBOUND
+        dec     hl
+        dec     hl
+        ld      (hl),01h                ; to be closed
+        inc     hl
+        inc     hl
+        ex      (sp),hl                 ; HL = the buffer, on the stack where the length is
+EXTEN2: ld      a,c
+        cp      e
+        jp      nz,EXTEN3
+        ld      a,b
+        cp      d
+        jp      z,EXTEN4
+EXTEN3: push    bc                      ; a block between the old end and the new one
+        push    de
+        push    hl
+        inc     h
+        ex      de,hl
+        call    XBLNK
+        pop     hl
+        pop     de
+        pop     bc
+        jp      c,EDISK
+        inc     bc
+        ex      (sp),hl
+        ld      (hl),c
+        inc     hl
+        ld      (hl),b
+        dec     hl
+        ex      (sp),hl
+        jp      EXTEN2
+EXTEN4: inc     bc                      ; the last one is only made in the buffer
+        ld      d,00h                   ; 256 end marks
+EXTEN5: ld      (hl),01h
+        inc     hl
+        dec     d
+        jp      nz,EXTEN5
+        pop     hl
+        ld      (hl),c
+        inc     hl
+        ld      (hl),b
+        ld      hl,(CURFCB)
+        ld      a,(hl)
+        or      60h
+        ld      (hl),a
+        ret
+
+        else
 ; Buffer and disk. HL = file, B = 1 read, 0 write
 BUFIO:  ld      a,(hl)
         and     87h
@@ -6336,6 +6642,7 @@ BUFER1: ld      (hl),20h
         dec     a
         jp      nz,BUFER1
         ret
+        endif
 BUFGET: ld      hl,(CURFCB)             ; read the buffer, if it is not there
         ld      a,(hl)
         and     40h
@@ -6360,7 +6667,11 @@ BUFPUT: ld      a,(hl)                  ; write it, if it was changed
 PUTALL: ld      de,0007h
 PUTAL1: push    de
         call    GETFCB
+        if      CPMFIL
+        call    FLUSH
+        else
         call    BUFPUT
+        endif
         pop     de
         dec     e
         jp      p,PUTAL1
@@ -6394,6 +6705,9 @@ SEEK1:  ex      (sp),hl
         pop     af
         ld      (hl),a
         ret
+        if      CPMFIL
+FITSF:  ret                             ; a file grows: see EXTEND
+        else
 FITSF:  ld      hl,(CURFCB)             ; are there DE bytes left in the file?
         ld      bc,0005h
         add     hl,bc
@@ -6415,6 +6729,7 @@ FITSF:  ld      hl,(CURFCB)             ; are there DE bytes left in the file?
         call    CPDEM
         jp      nc,EBOUND
         ret
+        endif
 GETFCB: ld      a,d                     ; HL = CURFCB = file DE; A = its first byte
         or      a
         jp      nz,EBOUND

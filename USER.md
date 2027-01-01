@@ -964,14 +964,16 @@ North Star's own BASIC, release 5.5, calculates in decimal: `.1+.2` is `.3`. The
 | Digits | With the floating point unit | Without |
 |---|---|---|
 | 8 | `FPBASIC` | `NSBASIC` |
-| 10 | `FPBAS10` | `NSBAS10` |
-| 12 | `FPBAS12` | `NSBAS12` |
 | 14 | `FPBAS14` | `NSBAS14` |
 
-North Star Computers no longer exists, and its BASIC is part of the MrZ80 to preserve it: the whole source of all eight
-programs, disassembled and with comments, is in [`nsbasic/`](nsbasic/README.md).
+All of them keep their files on a North Star disk (below). Put a `C` before the name, `CFPBASIC` or `CNSBAS14`, for the version
+that works with files of CP/M: programs are `.NSB` files, and `CFPBASIC DEMO` runs `DEMO.NSB` at once. Take this one unless you
+have North Star disks.
 
-BASIC keeps its files on a North Star disk, and that is one file of CP/M: `NSBASIC.NSI`. The first time, answer `Y` to have
+North Star Computers no longer exists, and its BASIC is part of the MrZ80 to preserve it: the whole source,
+disassembled and with comments, is in [`nsbasic/`](nsbasic/README.md).
+
+Without the `C`, BASIC keeps its files on a North Star disk, and that is one file of CP/M: `NSBASIC.NSI`. The first time, answer `Y` to have
 it made; it takes 350 KB. Other disks go on the command line, and images of original disks work, too:
 
 ```
@@ -986,6 +988,10 @@ D>FPBASIC GAMES WORK           GAMES.NSI is drive 1, WORK.NSI is drive 2
 | `SCR` | clear the program |
 | Control C | stop a program |
 | `BYE` | back to CP/M |
+
+With the `C`, `CAT` also takes a name, as in `CAT *.NSB`, and a drive goes before the name, as everywhere in CP/M. Data files grow
+as far as a program writes. `NSCOPY` copies files from a North Star disk: `NSCOPY GAMES` shows what is on `GAMES.NSI`, and
+`NSCOPY GAMES *` copies all of it. [`nsbasic/README.md`](nsbasic/README.md) has the other differences.
 
 If a condition is false, `IF` skips the rest of the line, also what comes after `\`.
 

@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Make a CP/M program of North Star BASIC: nsdos.azm in place of DOS, at 100h, and BASIC at 1000h.
+"""Make a CP/M program of North Star BASIC: nsdos.azm or cpmfiles.azm in place of DOS, at 100h, and BASIC.
 
-    mkcom.py BASIC.bin -o PROGRAM.COM [--fpu] [--dos nsdos.bin]
+    mkcom.py BASIC.bin -o PROGRAM.COM --dos nsdos.bin [--origin 0x1000] [--fpu]
 
 With --fpu the program stops if there is no floating point unit.
 """
 import argparse
-import os
 
-START, BASE, NEEDFP = 0x100, 0x1000, 0x144              # NEEDFP: a byte in nsdos.azm
+START, NEEDFP = 0x100, 0x144                            # NEEDFP: a byte in both
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('basic', help='nsbasic.azm, assembled for 1000h with CPMDOS=1')
+    ap.add_argument('basic', help='nsbasic.azm, assembled for the address --origin with CPMDOS=1')
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--fpu', action='store_true')
-    ap.add_argument('--dos', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build', 'nsdos.bin'))
+    ap.add_argument('--dos', required=True)
+    ap.add_argument('--origin', type=lambda s: int(s, 0), default=0x1000, help='where BASIC begins')
     a = ap.parse_args()
     with open(a.dos, 'rb') as h:
         dos = h.read()
     with open(a.basic, 'rb') as h:
         basic = h.read()
-    assert len(dos) <= BASE - START, 'nsdos is too long'
-    dos = bytearray(dos.ljust(BASE - START, b'\0'))
+    assert len(dos) <= a.origin - START, a.dos + ' is too long'
+    dos = bytearray(dos.ljust(a.origin - START, b'\0'))
     dos[NEEDFP - START] = a.fpu
     with open(a.out, 'wb') as h:
         h.write(dos + basic)

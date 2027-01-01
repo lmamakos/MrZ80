@@ -1,0 +1,464 @@
+; nscopy.azm - files from a North Star disk, which is an image in a CP/M file (.NSI), to CP/M files, for
+; the BASIC that works with those (cpmfiles.azm).
+;
+;     NSCOPY disk                 what is on it
+;     NSCOPY disk name [d:]       copy one file, to drive d
+;     NSCOPY disk * [d:]          copy all files
+;
+; A program of BASIC, type 2, gets the type .NSB, all other files none.  What cannot be in a name of
+; CP/M becomes a -.  A file that CP/M has already is left as it is.
+
+        .z80
+        aseg
+BDOS    equ     5
+TAIL    equ     80h
+DIRSECS equ     4               ; sectors of the directory
+SNGREC  equ     700             ; records on a disk with single density; more: double density
+
+        org     100h
+START:  ld      (OLDSP),sp
+        ld      sp,STACK
+        ld      hl,TAIL         ; the command tail, ended by 0
+        ld      c,(hl)
+        ld      b,0
+        inc     hl
+        push    hl
+        add     hl,bc
+        ld      (hl),b
+        pop     hl
+        call    BLANKS
+        ld      de,USAGE
+        jp      z,LEAVE
+        call    DISK
+        call    BLANKS
+        jr      z,ST2
+        ld      a,1
+        ld      (COPYNG),a
+        ld      a,(hl)
+        cp      '*'
+        jr      nz,ST1
+        inc     hl
+        ld      (ALL),a
+        jr      ST2
+ST1:    ld      de,WANTED       ; the name as it is in the directory
+        ld      b,8
+ST11:   ld      a,(hl)
+        cp      ' '+1
+        jr      c,ST2
+        inc     hl
+        ld      (de),a
+        inc     de
+        djnz    ST11
+        ld      a,(hl)
+        cp      ' '+1
+        ld      de,NOFILE
+        jp      nc,LEAVE        ; more than 8 characters
+ST2:    call    BLANKS
+        jr      z,ST3
+        and     5Fh
+        sub     'A'-1
+        ld      (DRIVE),a
+        inc     hl
+        ld      a,(hl)
+        cp      ':'
+        ld      de,USAGE
+        jp      nz,LEAVE
+ST3:    ld      b,0             ; the directory: 64 or 128 entries
+ENTRY:  push    bc
+        ld      a,b             ; 8 in a record
+        rrca
+        rrca
+        rrca
+        and     1Fh
+        ld      l,a
+        ld      h,0
+        ld      de,DIRBUF
+        call    READ
+        pop     bc
+        push    bc
+        ld      a,b
+        and     7
+        add     a,a
+        add     a,a
+        add     a,a
+        add     a,a
+        ld      e,a
+        ld      d,0
+        ld      hl,DIRBUF
+        add     hl,de
+        ld      a,(hl)
+        cp      ' '
+        jr      z,NEXT
+        ld      de,NAME
+        ld      bc,16
+        ldir
+        ld      a,(COPYNG)
+        or      a
+        jr      z,SHOW
+        ld      a,(ALL)
+        or      a
+        jr      nz,TAKE
+        ld      hl,WANTED
+        ld      de,NAME
+        ld      b,8
+EN1:    ld      a,(de)
+        cp      (hl)
+        jr      z,EN2
+        cp      'A'             ; CP/M has made capitals of what was typed
+        jr      c,NEXT
+        and     5Fh
+        cp      (hl)
+        jr      nz,NEXT
+EN2:    inc     hl
+        inc     de
+        djnz    EN1
+TAKE:   ld      a,1
+        ld      (ANY),a
+        call    COPY
+        jr      NEXT
+SHOW:   ld      a,1
+        ld      (ANY),a
+        call    SHOWNM
+        call    LENGTH          ; in records: two are a block
+        srl     h
+        rr      l
+        call    NUMBER
+        ld      de,MTYPE
+        call    PRINT
+        ld      a,(TYPE)
+        and     7Fh
+        ld      l,a
+        ld      h,0
+        call    NUMBER
+        ld      de,CRLF
+        call    PRINT
+NEXT:   pop     bc
+        inc     b
+        ld      a,(ENTRYS)
+        cp      b
+        jr      nz,ENTRY
+        ld      a,(ANY)
+        or      a
+        ld      de,NOFILE
+        jr      z,LEAVE
+        ld      de,NOTHNG
+LEAVE:  call    PRINT
+        ld      sp,(OLDSP)
+        ret
+
+; HL = [d:]name[.type] of the disk: open it.  HL goes behind it
+DISK:   ld      de,FCB
+        inc     hl
+        ld      a,(hl)
+        dec     hl
+        cp      ':'
+        jr      nz,DI1
+        ld      a,(hl)
+        and     5Fh
+        sub     'A'-1
+        ld      (de),a
+        inc     hl
+        inc     hl
+DI1:    inc     de
+        ld      b,8
+        call    FIELD
+        ld      a,(hl)
+        cp      '.'
+        jr      nz,DI2
+        inc     hl
+        ld      de,FCB+9
+        ld      a,' '
+        ld      (FCB+10),a
+        ld      (FCB+11),a
+        ld      b,3
+        call    FIELD
+DI2:    push    hl
+        ld      de,FCB
+        ld      c,15
+        call    BDOS
+        inc     a
+        ld      de,NODISK
+        jr      z,LEAVE
+        ld      de,FCB
+        ld      c,35
+        call    BDOS
+        ld      hl,(FCB+33)     ; its length in records tells the density
+        ld      de,SNGREC+1
+        or      a
+        sbc     hl,de
+        pop     hl
+        ld      a,64
+        jr      c,DI3
+        ld      a,1
+        ld      (DOUBLE),a
+        ld      a,128
+DI3:    ld      (ENTRYS),a
+        ret
+
+FIELD:  ld      a,(hl)          ; up to B characters to DE, where blanks are already, or a type
+        cp      ' '+1
+        ret     c
+        cp      '.'
+        ret     z
+        inc     hl
+        inc     b
+        dec     b
+        jr      z,FIELD
+        dec     b
+        ld      (de),a
+        inc     de
+        jr      FIELD
+
+BLANKS: ld      a,(hl)          ; Z = the end
+        or      a
+        ret     z
+        cp      ' '
+        ret     nz
+        inc     hl
+        jr      BLANKS
+
+; Record HL of the disk to DE
+READ:   push    hl
+        ld      c,26
+        call    BDOS
+        pop     hl
+        ld      (FCB+33),hl
+        xor     a
+        ld      (FCB+35),a
+        ld      de,FCB
+        ld      c,33
+        call    BDOS
+        or      a
+        ret     z
+        ld      de,BADDSK
+        jr      LEAVE
+
+; HL = sectors: HL = records
+RECORD: add     hl,hl
+        ld      a,(DOUBLE)
+        or      a
+        ret     z
+        add     hl,hl
+        ret
+
+; HL = the length of the file in records.  A program is as long as SAVE has said, in blocks of 256 bytes
+LENGTH: ld      a,(TYPE)
+        and     7Fh
+        cp      2
+        ld      hl,(SECTS)
+        jr      nz,RECORD
+        ld      a,(USED)
+        ld      l,a
+        ld      h,0
+        add     hl,hl
+        ret
+
+; The file in NAME
+COPY:   ld      hl,OUT          ; its name for CP/M
+        ld      a,(DRIVE)
+        ld      (hl),a
+        inc     hl
+        push    hl
+        ld      b,11
+CO0:    ld      (hl),' '
+        inc     hl
+        djnz    CO0
+        pop     hl
+        ld      de,NAME
+        ld      b,8
+CO1:    ld      a,(de)
+        inc     de
+        and     7Fh
+        cp      ' '
+        jr      z,CO4           ; without blanks
+        jr      c,CO2           ; a control character
+        cp      7Fh
+        jr      z,CO2
+        push    hl
+        push    bc
+        ld      hl,NOGOOD
+        ld      bc,NGLEN
+        cpir
+        pop     bc
+        pop     hl
+        jr      z,CO2
+        cp      'a'
+        jr      c,CO3
+        cp      'z'+1
+        jr      nc,CO3
+        and     5Fh
+        jr      CO3
+CO2:    ld      a,'-'
+CO3:    ld      (hl),a
+        inc     hl
+CO4:    djnz    CO1
+        ld      hl,OUT+9
+        ld      de,NSBTYP
+        ld      a,(TYPE)
+        and     7Fh
+        cp      2
+        jr      z,CO5
+        ld      de,NOTYPE
+CO5:    ex      de,hl
+        ld      bc,3
+        ldir
+        ex      de,hl
+        ld      b,24
+CO6:    ld      (hl),0
+        inc     hl
+        djnz    CO6
+        call    SHOWNM
+        ld      de,MTO
+        call    PRINT
+        ld      hl,OUT+1
+        ld      b,8
+        call    PUTN
+        ld      a,(hl)
+        cp      ' '
+        ld      e,'.'
+        call    nz,PUT
+        ld      b,3
+        call    PUTN
+        ld      de,OUT
+        ld      c,15
+        call    BDOS
+        inc     a
+        ld      de,THERE
+        jp      nz,PRINT
+        ld      de,OUT
+        ld      c,22
+        call    BDOS
+        inc     a
+        jr      z,FULL
+        ld      hl,(FIRST)
+        call    RECORD
+        ld      (FROM),hl
+        call    LENGTH
+CO7:    ld      a,h
+        or      l
+        jr      z,CO8
+        push    hl
+        ld      hl,(FROM)
+        ld      de,DATA
+        push    hl
+        call    READ
+        pop     hl
+        inc     hl
+        ld      (FROM),hl
+        ld      de,OUT
+        ld      c,21
+        call    BDOS
+        pop     hl
+        dec     hl
+        or      a
+        jr      z,CO7
+        ld      de,OUT          ; do not leave half a file
+        ld      c,16
+        call    BDOS
+        ld      de,OUT
+        ld      c,19
+        call    BDOS
+FULL:   ld      de,NOROOM
+        jp      LEAVE
+CO8:    ld      de,OUT
+        ld      c,16
+        call    BDOS
+        inc     a
+        jr      z,FULL
+        ld      de,CRLF
+        jr      PRINT
+
+SHOWNM: ld      hl,NAME
+        ld      b,8
+PUTS:   ld      e,(hl)
+        inc     hl
+        call    PUT
+        djnz    PUTS
+        ret
+PUTN:   ld      e,(hl)          ; without the blanks
+        inc     hl
+        ld      a,e
+        cp      ' '
+        call    nz,PUT
+        djnz    PUTN
+        ret
+PUT:    push    hl              ; character E
+        push    bc
+        ld      c,2
+        call    BDOS
+        pop     bc
+        pop     hl
+        ret
+PRINT:  ld      c,9
+        jp      BDOS
+
+; HL in 5 places
+NUMBER: ld      c,' '
+        ld      de,10000
+        call    DIGIT
+        ld      de,1000
+        call    DIGIT
+        ld      de,100
+        call    DIGIT
+        ld      de,10
+        call    DIGIT
+        ld      a,l
+        add     a,'0'
+        ld      e,a
+        jr      PUT
+DIGIT:  ld      a,'0'-1
+        or      a
+DG1:    inc     a
+        sbc     hl,de
+        jr      nc,DG1
+        add     hl,de
+        ld      e,a
+        cp      '0'
+        jr      nz,DG2
+        ld      e,c
+        jr      PUT
+DG2:    ld      c,'0'
+        jr      PUT
+
+USAGE:  db      'NSCOPY 1.0: files from a North Star disk (.NSI) to CP/M',13,10
+        db      'NSCOPY disk              what is on it',13,10
+        db      'NSCOPY disk name [d:]    copy a file, to drive d',13,10
+        db      'NSCOPY disk * [d:]       copy all files',13,10,'$'
+NODISK: db      'There is no such disk.$'
+BADDSK: db      13,10,'The North Star disk is damaged or not complete.$'
+NOFILE: db      'There is no such file on it.$'
+NOROOM: db      13,10,'No room, or the disk is write protected.$'
+THERE:  db      '  is there already'
+CRLF:   db      13,10,'$'
+MTO:    db      ' to $'
+MTYPE:  db      ' blocks  type$'
+NOTHNG: db      '$'
+NSBTYP: db      'NSB'
+NOTYPE: db      '   '
+NOGOOD: db      '<>.,;:=?*[]|"'
+NGLEN   equ     $-NOGOOD
+
+DOUBLE: db      0               ; 1 = sectors of 512 bytes
+ENTRYS: db      0
+COPYNG: db      0
+ALL:    db      0
+ANY:    db      0
+DRIVE:  db      0
+FROM:   dw      0
+WANTED: db      '        '
+FCB:    db      0,'        NSI'
+        ds      24
+OUT:    ds      36
+; an entry of the directory
+NAME:   ds      8
+FIRST:  dw      0               ; its first sector
+SECTS:  dw      0               ; how many
+TYPE:   db      0               ; + 80h for double density
+USED:   db      0
+        ds      2
+OLDSP:  dw      0
+DIRBUF: ds      128
+DATA:   ds      128
+        ds      64
+STACK:
+        end

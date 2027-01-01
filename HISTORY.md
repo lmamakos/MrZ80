@@ -5929,6 +5929,13 @@ bytes of decimal arithmetic in place of the routine for the board. Nothing needs
 itself: `disasm.py` and `fpbasic.ann`, which made the one for 8 digits, and the patches in `mknsbasic.py` are gone (last in `2bd665b`).
 Old and new programs print the same results for the functions, formats and errors in the emulator.
 
+**Files of CP/M (2027-01-01).** The switch `CPMFIL` and `cpmfiles.azm` in place of `nsdos.azm`: `CNSBASIC`, `CNSBAS14`, `CFPBASIC`
+and `CFPBAS14`, beside the four with North Star disks. The versions with 10 and 12 digits are not built for CP/M any more (owner): 8 and 14 are
+enough to show it. `make verify` still requires all eight originals. A file is found, read and written in blocks of 256 bytes, so only the routines around BASIC's buffers and
+`LOAD`, `SAVE`, `NSAVE`, `CREATE`, `DESTROY`, `CAT`, `FILE` and `OPEN` have another version. Data files grow (`EXTEND`), and everything new is
+closed when BASIC says `READY`. BASIC begins at `0A00h`: 3 KB more free memory. `SAVE` writes `NAME.$$$` and renames it. `NSCOPY` copies from
+North Star disks. Tested under CP/M 2.2, ZSDOS and CP/M 3 in the emulator (`check_cpm.py`), a full and a write protected disk included.
+
 ## Tektronix 4014 (2026-12-31 to 2027-01-01)
 
 The video terminal is a Tektronix 4014 with the Enhanced Graphics Module as well (`Components/TEK4014/`), a second screen that `CSI ? 38 h`

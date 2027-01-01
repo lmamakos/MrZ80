@@ -204,8 +204,9 @@ A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
 * **`RTTTL`** plays Nokia-style ringtones on the sound chips. **38 sample tunes**
   are included, from the Nokia tune to Pachelbel's Canon in three parts.
 * **VibeTune**, a PT2/PT3 chip-music player, is set up for both sound chips.
-* **`FPBASIC`** is North Star's own BASIC, and calculates with the floating point unit; **`NSBASIC`** does without. To
-  preserve it, its whole source is here, disassembled and with comments ([`nsbasic/README.md`](nsbasic/README.md)).
+* **`FPBASIC`** is North Star's own BASIC, and calculates with the floating point unit; **`NSBASIC`** does without. Its
+  files are on North Star disks, or are files of CP/M (`CFPBASIC`, `CNSBASIC`). To preserve it, its whole source is here,
+  disassembled and with comments ([`nsbasic/README.md`](nsbasic/README.md)).
 
 ## Booting & boot "ROM" images
 

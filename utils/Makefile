@@ -42,11 +42,14 @@ forth:
 
 # North Star BASIC (nsbasic/README.md).  These are not in hd_mrz80.txt: whatever is in d_mrz80/u5 goes on
 # the disk.
-NSPROGS = fpbasic fpbas10 fpbas12 fpbas14 nsbasic nsbas10 nsbas12 nsbas14
+NSPROGS = fpbasic fpbas14 nsbasic nsbas14 cfpbasic cfpbas14 cnsbasic cnsbas14 nscopy
+# copied there by earlier versions of this rule
+NSOLD   = $(foreach p,fpbas nsbas cfpbas cnsbas,$(p)10 $(p)12)
 NSDEST  = $(ROMWBW)/Source/Images/d_mrz80/u5
 
 nsbasic:
 	$(MAKE) -C ../nsbasic
+	rm -f $(NSOLD:%=$(NSDEST)/%.com)
 	@for f in $(NSPROGS); do \
 	  cp ../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM $(NSDEST)/$$f.com || exit 1; \
 	done

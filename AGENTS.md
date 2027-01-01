@@ -279,6 +279,9 @@ alters what `MZINFO`, `MZSHOW` or `RTTTL` does, raise the version in the text it
 (`MZINFO 1.1`) in the same change, and in its test. Copies of these programs stay on disk
 images that `make deploy` does not replace; the version tells which one is running.
 
+Two more things um80 gets wrong without an error: `-D NAME=0A80h` defines another number (write `0x0A80`), and `NAME equ LABEL`
+is 0 if `LABEL` comes later in the source (put a label there, or move the `equ`).
+
 um80 accepts `.PHASE`/`.DEPHASE` but silently IGNORES them (no address
 shift). For code copied to and run at another address, write its absolute
 self-references as `label+OFFSET` (see `IM` in `testing/sdramstress.asm`).
@@ -354,10 +357,13 @@ them, `forth/life/mkcode.py` or `tools/gamedev.py`, run `forth/lander/lander_che
 CamelFORTH environments). `tools/gamedev.py` adds the TMS9918A, the joysticks, the floating point unit
 and the first PSG to any of the emulators; with `skip=True` a wait for the next picture takes no real time.
 
-North Star BASIC for CP/M (`nsbasic/`, README there) is part of the project to preserve it (owner). All eight programs are
-assembled from `nsbasic/nsbasic.azm`, with the switches `DIGITS` and `FPU`. Never commit a North Star disk image or the `.COM`
-files. After changing anything there, run `make -j4 -C nsbasic check` (seconds): it also requires that the source without the
-changes for CP/M still gives North Star's eight programs, byte for byte. Anything that depends on the precision is written with
+North Star BASIC for CP/M (`nsbasic/`, README there) is part of the project to preserve it (owner). All programs are
+assembled from `nsbasic/nsbasic.azm`, with the switches `DIGITS`, `FPU` and `CPMFIL` (1: files of CP/M, through `cpmfiles.azm`; 0: North
+Star disks, through `nsdos.azm`). Never commit a North Star disk image or the `.COM`
+files. After changing anything there, run `make -j4 -C nsbasic check` (seconds), and after changing `cpmfiles.azm` or what `CPMFIL` selects
+also `make -C nsbasic check-cpm` (half a minute; real CP/M 2.2, ZSDOS and CP/M 3 in `wbwsim`). The first also requires that the source without the
+changes for CP/M still gives North Star's eight programs, byte for byte. Only 8 and 14 digits are built for CP/M (owner); 10 and 12 stay in the source for
+that check. Anything that depends on the precision is written with
 `DIGITS`, `LAST` or `NUMLEN`, never as a number.
 `make romwbw` puts the programs on the utilities disk through `d_mrz80/u5`; they are not in `hd_mrz80.txt`.
 

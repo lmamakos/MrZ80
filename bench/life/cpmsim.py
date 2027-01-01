@@ -5,8 +5,10 @@ Runs a .COM in the `z80` Python emulator with the console served from Python
 ports (BenchTimer, performance counters, front panel, Dazzler registers, the RAM
 disk through the MMU's direct access) modelled by tools/z80sim.
 Files: with drive=DIR, the BDOS file calls a .COM needs for random
-access (open, close, make, delete, set DMA, read/write random, file size)
-work on the files in host directory DIR, whatever drive the FCB names.
+access (open, close, make, delete, rename, search, set DMA, read/write sequential
+and random, file size) work on the files in host directory DIR, whatever drive the FCB names.
+A file that the host does not let us write is read only, and `ro_drives` is the
+answer of function 29.
 tail= sets the command tail at 80h and its first name in the FCB at 5Ch,
 as the CCP does.  With block=True the BIOS CONIN waits for input (run()
 returns once the program is idle there) instead of returning CR.  custom=True carries
@@ -72,6 +74,8 @@ class CPM:
         self.drive = drive
         self.block = block          # CONIN waits, instead of returning CR
         self.dma = 0x80
+        self.ro_drives = 0
+        self.found = []             # what search next is still to give
         fcb = fcb_name(tail.split()[0]) if tail.split() else bytes([0]) + b' ' * 11
         m.set_memory_block(0x5C, fcb + bytes(24))
         t = (' ' + tail.upper()).encode() if tail else b''
@@ -169,15 +173,18 @@ class CPM:
         elif f == 26:
             self.dma = m.de
             self._ret()
-        elif f in (15, 16, 19, 22, 33, 34, 35) and self.drive:
+        elif f == 29:
+            self._ret(self.ro_drives & 255)
+            m.hl = self.ro_drives
+        elif f in (15, 16, 17, 18, 19, 20, 21, 22, 23, 33, 34, 35) and self.drive:
             self._ret(self._file(f, m.de))
         else:
             self._ret(0x22 if f == 12 else 0)
 
     def _path(self, fcb):
         mem = self.m.memory
-        name = bytes(mem[fcb + 1:fcb + 9]).decode('latin1').strip()
-        ext = bytes(mem[fcb + 9:fcb + 12]).decode('latin1').strip()
+        text = bytes(c & 127 for c in mem[fcb + 1:fcb + 12]).decode()   # bit 7: attributes
+        name, ext = text[:8].strip(), text[8:].strip()
         want = (name + ('.' + ext if ext else '')).upper()
         for f in os.listdir(self.drive):
             if f.upper() == want:
@@ -186,13 +193,30 @@ class CPM:
 
     def _file(self, f, fcb):
         """The file BDOS functions; returns the A register."""
-        mem, path = self.m.memory, self._path(fcb)
+        mem = self.m.memory
+        if f in (17, 18):                           # search: the directory entries, one at a time
+            if f == 17:
+                self._search(bytes(mem[fcb:fcb + 16]))
+            if not self.found:
+                return 0xFF
+            self.m.set_memory_block(self.dma, bytes([0xE5]) * 32 + self.found.pop(0) + bytes([0xE5]) * 64)
+            return 1
+        path = self._path(fcb)
         if f in (15, 16):                           # open, close
-            return 0 if os.path.exists(path) else 0xFF
+            if not os.path.exists(path):
+                return 0xFF
+            if f == 15 and not os.access(path, os.W_OK):
+                self.m.set_memory_block(fcb + 9, bytes([mem[fcb + 9] | 0x80]))
+            return 0
         if f == 19:                                 # delete
             if not os.path.exists(path):
                 return 0xFF
             os.unlink(path)
+            return 0
+        if f == 23:                                 # rename
+            if not os.path.exists(path):
+                return 0xFF
+            os.rename(path, self._path(fcb + 16))
             return 0
         if f == 22:                                 # make
             open(path, 'wb').close()
@@ -201,6 +225,12 @@ class CPM:
             return 0xFF if f == 35 else 1
         size = os.path.getsize(path)
         rec = mem[fcb + 33] | mem[fcb + 34] << 8 | mem[fcb + 35] << 16
+        if f in (20, 21):                           # sequential: extent, S2, CR
+            rec = (mem[fcb + 14] & 63) << 12 | (mem[fcb + 12] & 31) << 7 | mem[fcb + 32]
+            n = rec + 1
+            self.m.set_memory_block(fcb + 12, bytes([n >> 7 & 31, 0, n >> 12]))
+            self.m.set_memory_block(fcb + 32, bytes([n & 127]))
+            f += 13                                 # the same as random, from here on
         if f == 35:                                 # file size, in records
             n = (size + 127) // 128
             self.m.set_memory_block(fcb + 33, bytes([n & 255, n >> 8 & 255, n >> 16 & 255]))
@@ -219,6 +249,18 @@ class CPM:
             h.seek(rec * 128)
             h.write(bytes(mem[self.dma:self.dma + 128]))
         return 0
+
+    def _search(self, want):
+        """The entries for an FCB: all extents of 16 KB if it has ? for them, or the first."""
+        self.found = []
+        for name in os.listdir(self.drive):
+            path = os.path.join(self.drive, name)
+            n = (os.path.getsize(path) + 127) // 128
+            fcb = fcb_name(name)[1:]
+            if not os.path.isfile(path) or any(w not in (63, c) for w, c in zip(want[1:12], fcb)):
+                continue
+            for x in range(max(1, (n + 127) // 128) if want[12] == 63 else 1):
+                self.found.append(bytes([0]) + fcb + bytes([x & 31, 0, x >> 5, min(128, n - 128 * x)]) + bytes(16))
 
     def _bios(self, i):
         if i < 2:                                   # BOOT, WBOOT
