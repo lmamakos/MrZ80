@@ -11,6 +11,7 @@
 # GHDL turns the VHDL into Verilog.  Exits non-zero on any failure.  About three minutes, with
 # up to 11 simulations at once: 6 of "tek" (JOBS), and 5 of the others in the first minute.
 # Usage: [PARTS="port age tek sys"] [JOBS=6] [ONLY=name] sim/run_tek4014.sh [workdir]
+# sim/tek4014/run_vttest.py runs vttest on the bench that "tek" has built.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

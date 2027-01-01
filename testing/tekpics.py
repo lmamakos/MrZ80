@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The pictures of tektest.asm and galactica.asm, as bytes for the video terminal's Tektronix 4014 mode:
+"""The pictures of tektest.asm, tekthru.asm and galactica.asm, as bytes for the video terminal's Tektronix 4014
+mode:
 
-    tekpics.py tektest > tektest.inc
-    tekpics.py galactica > galactica.inc
+    tekpics.py tektest > tektest.inc            and so on
 
 The ships in the second and third picture of galactica are Monty McGraw's drawings, from the Battlestar
 Galactica Demo 2025 for the Tektronix 4050 series: the files in galactica/, which are as they were
@@ -62,6 +62,55 @@ def tektest():
             b'Shift-Page Down  erases the 4014 while it is shown\r\n\r\n'
             b'What you type is echoed to the terminal that has the bytes: now the 4014.\r\n'
             b'ESC Ctrl-C leaves the 4014.  ESC 8 9 : or ; picks its character size.\r\n\r\n') + plot()
+
+
+# ---- tekthru: a page that is stored, and a cube that turns, as pictures to be written through
+
+def dots(*points):
+    """a dark vector to the first point, and lines to the others; in dots"""
+    return GS + b''.join(addr(round(x * 4), round(y * 4)) for x, y in points)
+
+
+def label(x, y, t, size=b':'):
+    return b'\x1b' + size + dots((x, y)) + US + t
+
+
+def thru_page():
+    out = ENTER + ERASE + b'\x1b`' + label(20, 740, b'Beams of the 4014', b'8')
+    out += label(120, 700, b'normal') + label(270, 700, b'defocused')
+    for i, (c, name) in enumerate(zip(b'`abcd', (b'solid', b'dotted', b'dot-dash', b'short', b'long'))):
+        y = 670 - 34 * i
+        out += b'\x1b`' + label(20, y - 4, name) + b'\x1b' + bytes([c]) + dots((120, y), (180, y), (240, y - 20))
+        out += b'\x1b' + bytes([c + 8]) + dots((270, y), (330, y), (390, y - 20))
+    for i, size in enumerate((b'8', b'9', b':', b';')):
+        y = 440 - 32 * i
+        out += b'\x1b`' + label(20, y, b'Tektronix', size) + b'\x1bh' + label(220, y, b'Tektronix', size)
+    out += b'\x1b`' + label(20, 290, b'The cube is written through: it is') + label(20, 272, b'drawn 30 times a second, and what')
+    out += label(20, 254, b'is stored behind it stays.')
+    for i, t in enumerate((b'Space  stops it, and goes on', b'S      stores the cube as it is', b'R      draws the page again',
+                           b'Esc    the text screen')):
+        out += label(20, 210 - 18 * i, t)
+    for i in range(11):                             # the grid behind the cube
+        out += dots((440 + 56 * i, 80), (440 + 56 * i, 640)) + dots((440, 80 + 56 * i), (1000, 80 + 56 * i))
+    return out + dots(*((720 + 260 * math.cos(math.radians(a)), 360 + 260 * math.sin(math.radians(a))) for a in range(0, 361, 5)))
+
+
+def cube(turn):
+    """from a little above; turn is in degrees"""
+    def corner(i, up):
+        a = math.radians(turn + 90 * i + 45)
+        x, y, z = math.cos(a), math.sin(a), up
+        y, z = y * math.cos(.4) + z * math.sin(.4), z * math.cos(.4) - y * math.sin(.4)
+        k = 900 / (5 + y)
+        return 720 + x * k, 360 + z * k
+    top, bottom = [[corner(i, up) for i in range(4)] for up in (.75, -.75)]
+    return (dots(*top, top[0]) + dots(*bottom, bottom[0]) + b''.join(dots(a, b) for a, b in zip(top, bottom))
+            + label(640, 60, b'write-through', b'9'))
+
+
+def tekthru():
+    end = b'\xff'
+    return {'PAGE': thru_page() + end, 'CUBES': b''.join(cube(1.5 * i) + end for i in range(60)) + b'\xfe'}
 
 
 # ---- galactica: coordinates are percent of the height; paths are lists of points
@@ -207,8 +256,10 @@ def galactica():
     return out
 
 
-data = {'tektest': tektest, 'galactica': galactica}[sys.argv[1]]()
-print('STREAM:')
-for i in range(0, len(data), 16):
-    print('        DB %s' % ','.join(map(str, data[i:i + 16])))
-print('LENGTH  EQU $-STREAM')
+data = {'tektest': tektest, 'tekthru': tekthru, 'galactica': galactica}[sys.argv[1]]()
+for name, part in data.items() if isinstance(data, dict) else [('STREAM', data)]:
+    print(name + ':')
+    for i in range(0, len(part), 16):
+        print('        DB %s' % ','.join(map(str, part[i:i + 16])))
+if not isinstance(data, dict):
+    print('LENGTH  EQU $-STREAM')

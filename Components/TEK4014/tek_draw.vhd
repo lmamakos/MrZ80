@@ -5,9 +5,14 @@
 -- operations are described in tek_parse.vhd.
 --
 -- With "fast" a dot takes a clock, and an operation no longer than its dots.  Otherwise a
--- vector takes 12 us, and 2.5 us for each step from dot to dot, and a character 1 ms.
+-- vector takes 12 us, and 2.5 us for each step from dot to dot, and a character 1 ms, or a
+-- quarter of that if it is written through.
+--
+-- op_beam: 1 is defocused: each dot is four, with the ones to the right of it and above.  2 is
+-- written through.
 --
 -- m_*: one word at a time; m_be marks its dots.  It stays until m_ready is high in a clock.
+-- m_thru says that they are written through, and belongs to the whole operation.
 -- e_req asks for an empty picture, which is there when e_done is high (tek_flash).  All of an
 -- operation's words have been taken before the next operation is.
 --
@@ -32,6 +37,7 @@ entity tek_draw is
         op_x1    : in  unsigned(9 downto 0);
         op_y1    : in  unsigned(9 downto 0);
         op_line  : in  std_logic_vector(2 downto 0);
+        op_beam  : in  std_logic_vector(1 downto 0);
         op_char  : in  std_logic_vector(6 downto 0);
         op_small : in  std_logic;
         -- tek_flash
@@ -43,6 +49,7 @@ entity tek_draw is
         m_row    : out unsigned(9 downto 0);        -- 0 is the top one
         m_word   : out unsigned(7 downto 0);
         m_be     : out std_logic_vector(7 downto 0);
+        m_thru   : out std_logic;
         m_ready  : in  std_logic
     );
 end entity tek_draw;
@@ -53,6 +60,7 @@ architecture rtl of tek_draw is
     constant T_VECTOR : natural := 600;             -- 12 us
     constant T_STEP   : natural := 125;             -- 2.5 us
     constant T_CHAR   : natural := 50000;           -- 1 ms
+    constant T_THRU   : natural := 12500;           -- 0.25 ms
 
     type state_t is (D_IDLE, D_SETUP, D_LINE, D_GLYPH, D_ROW, D_FETCH, D_DOTS, D_FLUSH, D_WAIT, D_ERASE);
     signal st     : state_t := D_IDLE;
@@ -90,7 +98,13 @@ architecture rtl of tek_draw is
     signal g_word, o_word : unsigned(7 downto 0) := (others => '0');
     signal g_be, o_be     : std_logic_vector(7 downto 0) := (others => '0');
 
-    signal dot    : std_logic;                      -- there is one to draw at (x, y)
+    signal thru, fat : std_logic := '0';            -- the beam
+    signal quarter : unsigned(1 downto 0) := "00";  -- of a defocused dot: 0 to the right, 1 up
+
+    signal lit_q  : std_logic;                      -- the beam is on
+    signal dot    : std_logic;                      -- ... and there is a dot to draw at (col, row)
+    signal done   : std_logic;                      -- it is the last one for (x, y)
+    signal col    : unsigned(10 downto 0);
     signal row    : signed(11 downto 0);
     signal other  : std_logic;                      -- it belongs to another word
     signal stall  : std_logic;
@@ -130,12 +144,15 @@ begin
     m_row    <= o_row;
     m_word   <= o_word;
     m_be     <= o_be;
+    m_thru   <= thru;
 
-    row   <= to_signed(TOP, 12) - y;
-    dot   <= '0' when row < 0 or row > TOP else
-             lit(line, phase) when st = D_LINE else
+    col   <= x + quarter(0 downto 0);
+    row   <= to_signed(TOP, 12) - y - signed('0' & quarter(1 downto 1));
+    lit_q <= lit(line, phase) when st = D_LINE else
              bits(8) when st = D_DOTS else '0';
-    other <= '1' when g_row /= unsigned(row(9 downto 0)) or g_word /= x(10 downto 3) else '0';
+    dot   <= '0' when row < 0 or row > TOP else lit_q;
+    done  <= '1' when fat = '0' or lit_q = '0' or quarter = 3 else '0';
+    other <= '1' when g_row /= unsigned(row(9 downto 0)) or g_word /= col(10 downto 3) else '0';
     stall <= dot and g_valid and other and o_valid;
 
     process (clk)
@@ -156,14 +173,15 @@ begin
             if dot = '1' and stall = '0' then
                 g_valid <= '1';
                 g_row   <= unsigned(row(9 downto 0));
-                g_word  <= x(10 downto 3);
+                g_word  <= col(10 downto 3);
                 if g_valid = '1' and other = '1' then
                     o_valid <= '1';
                     o_row <= g_row; o_word <= g_word; o_be <= g_be;
                 end if;
                 if g_valid = '0' or other = '1' then g_be <= (others => '0'); end if;
-                g_be(to_integer(x(2 downto 0))) <= '1';
+                g_be(to_integer(col(2 downto 0))) <= '1';
             end if;
+            if stall = '0' and done = '0' then quarter <= quarter + 1; end if;
 
             if beat /= 0 then beat <= beat - 1; end if;
             if rest /= 0 and st /= D_LINE then rest <= rest - 1; end if;
@@ -176,13 +194,20 @@ begin
                 y1     <= op_y1;
                 line   <= op_line;
                 small  <= op_small;
+                fat    <= '0'; thru <= '0';
+                if op_beam = "01" then fat  <= '1'; end if;
+                if op_beam = "10" then thru <= '1'; end if;
+                quarter <= "00";
                 g      := unsigned(op_char) - 16#21#;
                 glyph  <= g;
                 phase  <= 0;
                 steep  <= '0';
                 plain  <= op(0);
                 rest   <= T_VECTOR;
-                if op = "01" then rest <= T_CHAR; end if;
+                if op = "01" then
+                    rest <= T_CHAR;
+                    if op_beam = "10" then rest <= T_THRU; end if;
+                end if;
                 if op_valid = '1' then
                     case op is
                         when "00"   => st <= D_SETUP;
@@ -214,7 +239,8 @@ begin
                 end if;
 
             when D_LINE =>
-                if stall = '0' and (beat = 0 or fast = '1' or left = 0) then
+                if stall = '0' and done = '1' and (beat = 0 or fast = '1' or left = 0) then
+                    quarter <= "00";
                     beat <= T_STEP - 1;
                     if phase = last(line) then phase <= 0; else phase <= phase + 1; end if;
                     sum  := ('0' & acc) + m;
@@ -257,7 +283,8 @@ begin
                 st   <= D_DOTS;
 
             when D_DOTS =>
-                if stall = '0' then
+                if stall = '0' and done = '1' then
+                    quarter <= "00";
                     bits  <= bits(7 downto 0) & '0';
                     x     <= x + 1;
                     phase <= phase + 1;

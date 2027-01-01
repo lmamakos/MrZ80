@@ -59,6 +59,7 @@ entity tek_parse is
         op_x1    : out unsigned(9 downto 0);
         op_y1    : out unsigned(9 downto 0);
         op_line  : out std_logic_vector(2 downto 0);
+        op_beam  : out std_logic_vector(1 downto 0);    -- 1 defocused, 2 write-through
         op_char  : out std_logic_vector(6 downto 0);
         op_small : out std_logic;               -- the small font
         -- for the cursor: the beam's place, in dots, and "alpha" while there is one
@@ -130,7 +131,7 @@ architecture rtl of tek_parse is
     signal margin : std_logic := '0';                           -- it is in the middle
     signal size   : std_logic_vector(1 downto 0) := "00";
     signal line   : std_logic_vector(2 downto 0) := "000";
-    signal beam   : std_logic_vector(1 downto 0) := "00";       -- 2 = write-through
+    signal beam   : std_logic_vector(1 downto 0) := "00";
     signal bypass : std_logic := '0';
     signal gin_r  : std_logic := '0';
 
@@ -225,13 +226,10 @@ begin
             op_x0   <= fx(11 downto 2); op_y0 <= fy(11 downto 2);
             op_x1   <= tx(11 downto 2); op_y1 <= ty(11 downto 2);
             op_line <= line;
+            op_beam <= beam;
             after_op <= P_READY;
-            if beam /= "10" then
-                valid_r <= '1';
-                st <= P_OP;
-            else
-                st <= P_READY;
-            end if;
+            valid_r <= '1';
+            st <= P_OP;
         end procedure;
 
         variable nx, ny : unit_t;
@@ -401,7 +399,7 @@ begin
                     elsif mode = M_ALPHA then
                         if bypass = '1' or b = DEL then
                             null;
-                        elsif b = chr(' ') or beam = "10" then
+                        elsif b = chr(' ') then
                             st <= P_ADVANCE;
                         else
                             op       <= OP_CHAR_C;
@@ -409,6 +407,7 @@ begin
                             op_y0    <= y(11 downto 2);
                             op_char  <= b;
                             op_small <= size(1);
+                            op_beam  <= beam;
                             valid_r  <= '1';
                             after_op <= P_ADVANCE;
                             st       <= P_OP;

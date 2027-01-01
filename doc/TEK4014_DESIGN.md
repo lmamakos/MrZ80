@@ -1,7 +1,8 @@
 # Tektronix 4010/4014 graphics on the video terminal: design
 
-Status: **M1 to M4 work on the board: the DDR3 test; the switch, text and lines; glow, aging, Original
-speed, the flash and the cursor; graphic input with the crosshair. M5 and M6 are left (§7).**
+Status: **M1 to M5 work on the board: the DDR3 test; the switch, text and lines; glow, aging, Original
+speed, the flash and the cursor; graphic input with the crosshair; write-through and defocused strokes.
+M6 is left (§7).**
 Figures marked *(est.)* are estimates; §9 says what was checked and how.
 
 The video terminal at `$80`/`$81` gets a second face: a Tektronix 4014 storage-tube terminal,
@@ -190,9 +191,11 @@ Module; (0, 0) is at the bottom left. One **dot** is 4 units. Bit 7 of every byt
 | write-through | `p` | `q` | `r` | `s` | `t` |
 
 - `e f g`, `m n o` and `u v w` are solid lines with that row's beam.
-- **Defocused:** each dot becomes 2×2 dots. Characters too.
-- **Write-through:** the stroke glows and is gone; what is stored under it stays (§4.2).
-- Until M5 defocused strokes look like normal ones, and write-through draws nothing.
+- The beam is for vectors, characters and the points of the plot modes alike.
+- **Defocused:** each dot becomes 2×2 dots, with the ones to the right of it and above. The manual says
+  "for large characters or fat vectors".
+- **Write-through:** the stroke glows and is gone; what is stored under it stays (§4.2). For a steady
+  picture a program draws it again 30 times a second, as on the original.
 - A pattern starts with its longest dash at the beginning of every vector.
 - Patterns in dots, on-off *(proposed; the manual only shows pictures)*: dotted 1-3, dot-dashed
   8-3-1-3, short 4-4, long 12-6.
@@ -238,7 +241,7 @@ Alpha mode.
 | | Original | Full |
 |---|---|---|
 | Vector | 12 µs + 2.5 µs for each step of one dot | up to one dot per clock (20 ns) |
-| Character | 1 ms; write-through 0.25 ms (M5) | about 4 µs *(est.)* |
+| Character | 1 ms; write-through 0.25 ms | about 4 µs *(est.)* |
 | Erase | 1 s, 60 frames | 3.3 ms, 4.4 at the worst (measured, §7.2) |
 
 - The figures for Original are the manual's. It gives 2.5 ms for 14 inches, which is what comes
@@ -286,14 +289,15 @@ Alpha mode.
   port has a write enable for each byte. Drawing over an old line makes it glow again, as on the
   tube.
 - **Write-through** reads the 8-byte word first: a dark dot gets a write-through byte, and a
-  stored dot a new stored one, which glows and stays.
+  stored dot a new stored one, which glows and stays. A normal stroke over a write-through dot stores it.
 - **Aging.** The frame numbers repeat, so an old dot would light up again. In each vertical
   blanking 26 rows are read, and in them stored bytes of 64 frames or more become `01`, and
   write-through bytes of 32 or more become `00`. All rows are done in 30 frames. The oldest byte
   ever left is 93 frames old of 128, or 61 of 64 (§9).
 - A row is aged in parts of 32 words, and only words with a change are written.
-- **One writer at a time:** erasing, aging one part, or drawing. So nothing can be lost or come
-  back between a read and its write. The display only reads.
+- **One writer at a time:** erasing, aging one part, one word that is written through, or drawing. So
+  nothing can be lost or come back between a read and its write. The display only reads.
+- Aging and words that are written through take turns, so neither can hold up the other.
 
 ### 4.3 Brightness
 
@@ -428,7 +432,7 @@ port. The scaler has a port of its own.
 - **P6:** the terminator does not see a machine reset. If `ddr3_port` were reset by it, the
   words still on their way would be taken for the answer to its next read.
 
-Order of service: 1. rows for the display; 2. reads for aging, and later for write-through;
+Order of service: 1. rows for the display; 2. reads for aging and for write-through;
 3. writes: erase, aging or drawing.
 
 | Traffic | MB/s |
@@ -468,6 +472,8 @@ A raster line needs two rows; two raster lines need three. A row is 130 words.
 - **Measured** (§7.2): the longest wait was 1.9 µs, and the longest row 5.3 µs from its request to
   its last word, with the port writing all the time and Linux reading memory on both processors.
   So a row is one read, and the buffer keeps its 4 rows.
+- **Write-through** puts a read of one word before every write, so the display may have to wait for one
+  more answer. In simulation no row is late if every read takes 9 µs to begin; with 12 µs rows are late.
 - A row that comes too late leaves the old contents of its place on the screen, and is counted.
 
 ### 5.5 Drawing
@@ -475,6 +481,7 @@ A raster line needs two rows; two raster lines need three. A row is 130 words.
 - Bresenham's algorithm between the rounded end points, one dot per clock.
 - Dot *i* of a vector with *n* steps along its longer axis and *m* along the other is
   `floor((floor(n / 2) + i m) / n)` away from the start along the other one.
+- A defocused dot is put down in four clocks, one for each of its dots.
 - Dots in the same 8-byte word become one write: 51 for a level line of 401 dots, 401 for an
   upright one. A word takes two clocks at least, so an upright line gets half a dot per clock.
 - The fastest Z-80 program sends a byte every 6 µs, 300 clocks. If its vectors are long enough to
@@ -550,7 +557,7 @@ Each one leaves a core that works and can stay as it is.
 | **M2** | Switch, Alpha and Graph modes, sizes, line types, erase without flash, Shift-Home and Shift-Page Down, title, `ESC ENQ` and Bypass, the three plot modes. Full speed only, and strokes do not glow yet | the tests of §8 for these pass; gnuplot from a Linux host draws its demos; the text screen comes back unchanged |
 | **M3** | The tube: glow, aging, Original speed, flash, cursor, the two OSD items | the aging tests pass; the owner has set `peak`, `rest`, the fade and both kinds of flash on the board, and the values are in §4 |
 | **M4** | GIN mode, crosshair, cursor keys and mouse | the tests pass; a Z-80 program reads positions, in simulation and on the board (§7.5) |
-| **M5** | Write-through and defocused strokes | the tests pass; `vttest`'s 4014 screens are right |
+| **M5** | Write-through and defocused strokes | the tests pass; `vttest`'s 4014 screens are right (§8); the owner has seen both on the board (§7.6) |
 | **M6** | Demo program `TEKDEMO.COM` in user area 5 of the utilities disk, which also reads positions; documents | the owner has confirmed it on the board |
 
 **M2 on the board:** the owner has confirmed it (2026-12-31). Which of the steps of §7.3 were done was not
@@ -561,6 +568,8 @@ flash.
 
 **M4 on the board:** the owner has confirmed it with `tekgin.bin` (2026-12-31). The mouse's speed, 1 dot for
 each count, and the crosshair's brightness stay as they are.
+
+**M5 on the board:** the owner has confirmed it with `tekthru.bin` (2027-01-01).
 
 **M1 has decided:** the port is fast enough, so the work can go on (§7.2). The test page is the only
 throwaway work, and was removed when M2 began. It is in the git history, with the core of M1.
@@ -653,6 +662,21 @@ loaded with OSD **Boot Rom Image**.
 5. **Shift-Home** and back: the crosshair is still there.
 6. The crosshair can be told from the lines of the drawing. Its brightness is `CROSS` in `tek_show.vhd`.
 
+### 7.6 The board test of M5
+
+`tekthru.bin` (`testing/`), loaded with OSD **Boot Rom Image**, draws a page that is stored, and a cube
+that turns in front of it and is written through about 30 times a second.
+
+1. **Defocused** lines and letters are bolder than the normal ones beside them.
+2. **The cube** is bright and does not flicker. The grid behind it lights up where the cube has crossed it,
+   and stays whole.
+3. **Space** stops the program: the cube is gone within a quarter of a second, and the page stays. Space
+   again goes on.
+4. **S** stores the cube as it is. **R** draws the page again.
+5. The same at both settings of **Tektronix Speed**, and with **Shift-Page Down** while the cube turns.
+
+How long write-through lasts is `GONE` in `tek_show.vhd`.
+
 **Documents in M6:** `USER.md` (Terminal, OSD table), `HARDWARE.md` (terminal section),
 `TERMINAL_DESIGN.md` (§1.2 names other graphics as needing DDR3; §6.6 gets mode 38; §8 the keys; §16.2
 the title), `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md` (the new lane), and the
@@ -685,7 +709,8 @@ It has two models:
 | Flash | every frame of both kinds at Original speed, and some at Full speed with new drawing under the light, against §4.4 with exact distances; reset, leaving, another page and a change of speed in the middle of an explosion; 45 erases at random: never two flashes within 30 frames; none when Off | M3 |
 | No answer | a DDR3 that stops answering: the Z-80's bytes go on being taken; the text comes back, and after a reset the 4014 | M2 |
 | GIN | every kind of key, mouse movements and buttons; the edges; all ways to end it; keys and mouse while another picture is shown; 3,600 actions at random against the model; replies whole or not at all with a full buffer; a key or a click at the moment of an ENQ, in 50 positions; whole frames with the crosshair | M4 |
-| Write-through | over dark and over stored dots; stored ones stay | M5 |
+| Write-through | over dark and over stored dots, and under later strokes; every frame until a stroke is gone; a steady picture when it is drawn in every second frame; the aging test with half of its vectors written through, over stored dots as well; both kinds of reset at any moment | M5 |
+| Defocused | vectors, characters and points, at all edges, where the 2×2 dots are cut | M5 |
 | Whole computer | a Z-80 program that switches, draws, asks for the position and switches back, through `$80` and `$81`; two positions of the crosshair, moved by keys and mouse | M2, M4 |
 
 The parts of the lane: `port`; `age`, for the aging, with `tek4014` alone and frames cut short to save
@@ -696,9 +721,10 @@ whole computer. `sim/vt220/test_picture.py` checks the title.
 Also to pass: `vt220`, `terminal`, `vdu`, `bitmap`, `tms9918`, `dazzler`, `indicators` and `osd-check`,
 and `sim/check_sync.sh`.
 
-**Real programs, in simulation:** the streams of gnuplot's `xterm`, `vttek` and `tek40xx` terminals,
-and `vttest`'s "Tektronix 4014 features" through `sim/vt220/run_vttest.py`, which does
-the same for the VT220 now.
+**Real programs, in simulation:** `sim/tek4014/run_vttest.py` runs the five tests in `vttest`'s "Tektronix
+4014 features", clicks where they ask for it, and replays them on the bench. Their replies, memory and
+pictures are right. They use neither write-through nor defocused strokes. gnuplot's `xterm`, `vttek` and
+`tek40xx` terminals are left to do.
 
 **On the board:** M1 as above; gnuplot from Linux through `testing/termlink.asm`; a Z-80 program at
 both speeds and all three CPU speeds; a visit to the SSP monitor and to each graphics page while a
@@ -714,6 +740,7 @@ picture is shown; the text screen and scrollback before and after.
 | All four sizes can be read at 694×520 (then without the margin of 16 dots) | a sample picture drawn in Python with these fonts and this filter, doubled to 1080p |
 | No dot glows again; oldest byte 93 and 61 frames | every phase, in Python, and of the VHDL in simulation (§8) |
 | The tests of M3 notice errors | 15 deliberate ones in the VHDL, among them drawing between the read and the write of aging: each was noticed |
+| The tests of M5 notice errors | 12 deliberate ones in the VHDL: 11 were noticed. The other one, write-through always before aging, changes nothing: `tek_draw` leaves a clock free between two words, and aging goes on there |
 | Waits that the row buffer stands | a model of the fetches in Python; the VHDL in simulation, for every read (14.0 and 6.9 µs pass, 0.1 µs more does not) and for one single wait of 32 µs |
 | Writes per vector | counted in Python |
 | How long the DDR3 takes to answer, and what is left for writing | measured on the board for an hour, §7.2 |
@@ -732,9 +759,9 @@ picture is shown; the text screen and scrollback before and after.
 
 - How the memory controller ranks the requests of the scaler, Linux and this port. M1 measured only
   what comes of it.
-- Logic and timing beyond M4. M4's build has no negative slack: the smallest are 0.385 ns for setup and
-  0.040 ns for hold. The core has 31,392 ALMs (75 %) and 521 M10K; `tek4014` has 1,565 of the ALMs.
-- The output of real programs, such as gnuplot, in simulation.
+- Logic and timing beyond M5. M5's build has no negative slack: the smallest are 0.306 ns for setup and
+  0.091 ns for hold. The core has 31,454 ALMs (75 %) and 521 M10K; `tek4014` has 1,622 of the ALMs.
+- The output of gnuplot in simulation.
 - The patterns of the line types against a real 4014, or its pictures.
 
 ## 10. Risks
@@ -756,7 +783,7 @@ picture is shown; the text screen and scrollback before and after.
 | 2 | Shift-Home for the other picture, Shift-Page Down for PAGE? | yes; M2 has it |
 | 3 | Keep the picture when the mode is entered, as xterm, or erase it, as DEC? | keep; M2 does |
 | 4 | Original speed as the default? | yes; M3 has it |
-| 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR; M4 sends it |
+| 5 | CR after GIN replies? The original has a jumper for none, CR, or CR and EOT | CR. The owner has confirmed it (2027-01-01). xterm sends none unless it is told to, and `vttest` expects none: its two tests with clicks show the right places, but do not end when a click is repeated |
 | 6 | "Hold", the dimming after 90 s? | leave out |
 
 M1 needs only the answer to question 1.

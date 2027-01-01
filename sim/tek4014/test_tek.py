@@ -15,7 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tekmodel import (APART, BOOM_ERASED, COLORS, DOTS, ERASE_FRAMES, ROWS, STEPS, TUBE_ERASED, Tek,  # noqa: E402
+from tekmodel import (APART, BOOM_ERASED, COLORS, DOTS, ERASE_FRAMES, ROWS, STEPS, TUBE_ERASED, Tek, bright,  # noqa: E402
                       flash, picture, stored, tube, write_png)
 
 ENTER, LEAVE, LEAVE2 = b'\x1b[?38h', b'\x1b[?38l', b'\x1b\x03'
@@ -23,6 +23,7 @@ ERASE, ENQ = b'\x1b\x0c', b'\x1b\x05'
 GS, FS, RS, US, SPECIAL = b'\x1d', b'\x1c', b'\x1e', b'\x1f', b'\x1b\x1c'
 SHIFT_HOME, SHIFT_PGDN, SHIFT_PGUP = 0b100 << 13 | 0x48 << 5 | 16, 0b101 << 13 | 6 << 5 | 16, 0b101 << 13 | 5 << 5 | 16
 REPEAT = 1
+FRAME = 833750                                              # clocks
 GIN = b'\x1b\x1a'
 
 
@@ -64,7 +65,7 @@ class Run:
         return name
 
     def look(self):
-        """a frame, and the memory it shows"""
+        """the next frame, and the memory it shows.  Another look sees the one after the next"""
         return self.file('f'), self.file('m')
 
     def go(self):
@@ -94,6 +95,8 @@ def same_dots(name, model, what):
     got, now = read(name)
     old = max([(now - v) % 128 for v in set(got) if v > 127], default=0)
     check(old <= 93, '%s: a dot is %d frames old' % (what, old))
+    old = max([(now - v) % 64 for v in set(got) if 64 <= v < 128], default=0)
+    check(old <= 61, '%s: a dot that is written through is %d frames old' % (what, old))
     got = stored(got)
     if got != model.mem:
         bad = [i for i in range(len(got)) if got[i] != model.mem[i]]
@@ -188,9 +191,22 @@ CASES = [
     ('DEL is a Low Y byte', GS + A + b'\x25\x7f\x30\x44', None),
     ('all lines', b''.join(b'\x1b' + bytes([c]) + star(700 + 700 * (i % 5), 2500 - 900 * (i // 5), 330)
                            for i, c in enumerate(range(0x60, 0x6F))), None),
-    ('solid ones', b''.join(b'\x1b' + bytes([c]) + star(700 + 700 * (i % 3), 2400 - 900 * (i // 3), 330)
-                            for i, c in enumerate(b'efgmno')), None),
-    ('write-through is not stored', A + b'\x1bp' + star(2000, 1500, 900) + US + b'text\x1b`x', None),
+    ('solid ones', b''.join(b'\x1b' + bytes([c]) + star(700 + 700 * (i % 3), 2600 - 900 * (i // 3), 330)
+                            for i, c in enumerate(b'efgmnouvw')), None),
+    # ---- defocused: 2x2 dots, also at the edges, where they may be cut in half
+    ('defocused vectors', b'\x1bh' + star(2000, 1500, 900) + GS + addr(0, 0) + addr(4095, 0) + addr(4095, 3119) + addr(0, 3119) + addr(0, 0), None),
+    ('defocused, off the top', b'\x1bi' + GS + addr(100, 3000) + addr(1000, 4095) + addr(2500, 3115) + addr(2600, 3120) + addr(4095, 3119), None),
+    ('defocused text', b'\x1bhThe quick\r\n\x1b9brown\r\n\x1b:fox\r\n\x1b;jumps' + GS + addr(3990, 3060) + US + b'\x1b8Mj|', None),
+    ('defocused, below the bottom', b'\x1bh' + b''.join(GS + addr(100 + 400 * i, 4 * i) + US + b'\x1b%c' % s + b'gjpqy_' for i, s in enumerate(b'88889:;')), None),
+    ('defocused points', b'\x1bh' + FS + A + B + C + RS + b'PDDDDDDDDDEEEEEEEEEAAAA', None),
+    # ---- write-through: what is stored stays stored
+    ('write-through', A + b'\x1bp' + star(2000, 1500, 900) + US + b'text\x1b`x', None),
+    ('write-through over the stored', star(2000, 1500, 900) + b'\x1bp' + star(2030, 1500, 900) + US + b'text', None),
+    ('stored over write-through', b'\x1bp' + star(2000, 1500, 900) + b'\x1b`' + star(2030, 1500, 900) + b'\x1bp' + star(2000, 1470, 900), None),
+    ('write-through, all sizes', b'\x1bpThe quick\r\n\x1b9brown\r\n\x1b:fox\r\n\x1b;jumps\x1b8' + b'\b' * 5 + b'\x1b`over', None),
+    ('write-through, points', GS + A + B + b'\x1bp' + FS + A + B + C + RS + b'PDDDDDDDDDEEEEEEEEEAAAA', None),
+    ('write-through, lines', b''.join(b'\x1b' + bytes([c]) + star(700 + 700 * (i % 5), 2000, 330) for i, c in enumerate(b'pqrst')), None),
+    ('write-through, then an erase', b'\x1bp' + star(2000, 1500, 900) + ERASE + b'x', None),
     # ---- leaving Graph mode
     ('US', GS + A + US + b'x', None),
     ('CR without an address', b'ab' + GS + b'\rx', None),
@@ -756,6 +772,60 @@ def glow(work, name):
     return '%d pictures' % len(looks)
 
 
+LINES_2 = GS + addr(500, 500) + addr(3500, 2500) + GS + addr(500, 1600) + addr(3500, 1600)
+STROKE = b'\x1bp' + GS + addr(800, 2600) + addr(2500, 600) + addr(2500, 2600) + US + b'write-through\x1b`' + GS + addr(0, 0)
+
+
+def through(work, name):
+    """a stroke that is written through: every frame until it is gone.  It crosses stored lines, which glow
+    where it does, and stay"""
+    run, course = Run(work, name), []
+    run.send(ENTER + LINES_2)
+    run('i')
+    before = run.file('m')
+    for first in 1, 2:                                      # frames 1, 3, 5... after it, then 2, 4, 6...
+        run(*['v 100'] * first)
+        run.send(STROKE)
+        run(*['v 200'] * first)
+        course += [(first + 2 * i, run.look()) for i in range(7)]
+    run('n %d' % (50 * FRAME))
+    after = run.file('m')
+    run.go()
+    before, after = read(before)[0], read(after)[0]
+    light = []
+    for i, files in sorted(course):
+        with open(files[1], 'rb') as f:
+            mem = f.read()
+        now, mem = mem[-1], mem[:-1]
+        same_look(files, 'frame %d' % i)
+        new = {(bool(a), b) for a, b in zip(before, mem) if a != b}
+        mark = now - i & 127                                # the frame it was struck in
+        check(new == {(False, 0x40 | mark & 63), (True, 0x80 | mark)}, 'frame %d, struck in %d: %s' % (i, mark, new))
+        light.append(bright(0x40 | mark & 63, now))
+    check(light[:3] == [63, 63, 38] and light[-1] == 0 and light == sorted(light, reverse=True), 'its light: %s' % light)
+    check(stored(before) == stored(after), 'something is left, or lost')
+    return 'light %s' % light
+
+
+def steady(work, name):
+    """drawn again in every second frame it does not flicker"""
+    run, looks = Run(work, name), []
+    run.send(ENTER + LINES_2)
+    run('t 0', 'i')
+    for i in range(6):
+        run('v 100')
+        run.send(STROKE)
+        looks.append(run.look())
+    run.go()
+    for i, files in enumerate(looks):
+        with open(files[1], 'rb') as f:
+            mem = f.read()
+        same_look(files, 'picture %d' % i, False, first=0)
+        ages = {(mem[-1] - b) % 64 for b in set(mem[:-1]) if 64 <= b < 128}
+        check(ages == {1}, 'refreshed, but struck %s frames ago' % ages)
+    return '%d pictures' % len(looks)
+
+
 def random_bytes(rnd):
     """a row of the memory"""
     out = []
@@ -764,7 +834,7 @@ def random_bytes(rnd):
     return out[:DOTS]
 
 
-def waits(work, name, memory, late):
+def waits(work, name, memory, late, beam=b'`', times=60):
     """a slow memory, while the beam draws all the time"""
     run, m = Run(work, name), Tek()
     m.enter()
@@ -772,9 +842,11 @@ def waits(work, name, memory, late):
     m.feed(data)
     run.send(ENTER + data)
     run('i', 'n 1700000', 's')
-    more = star(2900, 1200, 800) * 60                       # the same dots again
+    more = star(2900, 1200, 800)                            # the same dots again, or fatter ones
+    old = bytes(m.mem)
+    m.feed(b'\x1b' + beam + more)
     run(memory)
-    run.send(b'\x1b`' + more)
+    run.send(b'\x1b' + beam + more * times)
     file = None if late else run.file('f')
     run('s', 'w 5 25 10 5', 'h 0 0', 'i', 'n 900000', 's')
     after = run.look()
@@ -784,7 +856,7 @@ def waits(work, name, memory, late):
     check((s[1]['late'] > 0) == late, '%d late raster lines' % s[1]['late'])
     if not late:                                            # each dot is somewhere between fresh and settled
         got, now = read(file)
-        low, high = (picture(m.mem.translate(bytes([0, v]) + bytes(254)), True, 0) for v in (1, 128))
+        low, high = (picture(mem.translate(bytes([0, v]) + bytes(254)), True, 0) for mem, v in ((old, 1), (m.mem, 128)))
         bad = sum(not a <= g <= b for a, g, b in zip(low[20 * 2880 + 1::3], got[20 * 2880 + 1::3], high[20 * 2880 + 1::3]))
         check(bad == 0, '%d pixels are wrong during the waits' % bad)
     check(s[3]['late'] == 0, 'still late')
@@ -809,7 +881,11 @@ def pace(work, name):
     items = [('vectors', GS + b''.join(addr(*p) for p in path), 12 * 5 + 2.5 * steps(*path)),
              ('dots', FS + addr(300, 300) * 40, 12 * 40),
              ('characters', US + b'Text 12', 6000),         # a space takes no time
-             ('small ones', US + b'\x1b;Te\x1b8', 2000)]
+             ('small ones', US + b'\x1b;Te\x1b8', 2000),
+             ('defocused ones', US + b'\x1bhTe\x1b`', 2000),
+             ('characters written through', US + b'\x1bp0123456789\x1b`', 2500),
+             ('vectors written through', b'\x1bp' + GS + b''.join(addr(*p) for p in path) + b'\x1b`', 12 * 5 + 2.5 * steps(*path)),
+             ('defocused vectors', b'\x1bh' + GS + b''.join(addr(*p) for p in path[3:]) + b'\x1b`', 12 * 2 + 2.5 * steps(*path[3:]))]
     for what, data, us in items:
         run('s')
         run.send(data + dot)
@@ -1018,15 +1094,15 @@ def dead(work, name):
     return 'bytes taken, back after a reset'
 
 
-def resets(work, name):
-    """the framework's RESET at any moment of the traffic"""
+def resets(work, name, beam=b'`', kind='R'):
+    """the framework's RESET, or the machine's reset, at any moment of the traffic"""
     run, m, rnd, files = Run(work, name), Tek(), random.Random(5), []
     m.enter()
     data = b'text' + star(2000, 1500, 900)
     m.feed(data)
     for i in range(25):
-        run.send(ENTER + data * rnd.randrange(3))
-        run('n %d' % rnd.randrange(60000 if i % 2 else 900000), 'R')
+        run.send(ENTER + b'\x1b' + beam + data * rnd.randrange(3))
+        run('n %d' % rnd.randrange(60000 if i % 2 else 900000), kind)
         run('s')
         run.send(ENTER + data)
         run('i', 's')
@@ -1057,9 +1133,11 @@ def main():
         rnd = random.Random(1000 + k)
         jobs.append(('random%d' % k, streams, ([('random %d.%d' % (k, i), noise(rnd), None) for i in range(seeds // 6)],)))
     jobs += [('keys', keys, ()), ('frames1', frames, (True,)), ('frames0', frames, (False,)),
-             ('dead', dead, ()), ('resets', resets, ()),
+             ('dead', dead, ()), ('resets', resets, ()), ('resets_p', resets, (b'p',)), ('resets_m', resets, (b'p', 'r')),
              ('waits1', waits, ('w 600 600 0 0', False)), ('waits2', waits, ('h 900 60000', False)),
-             ('waits3', waits, ('w 60 60 40 30', False)), ('waits4', waits, ('w 1500 1500 0 0', True))]
+             ('waits3', waits, ('w 60 60 40 30', False)), ('waits4', waits, ('w 1500 1500 0 0', True)),
+             ('waits5', waits, ('w 400 400 0 0', False, b'p', 6)), ('waits6', waits, ('w 60 60 40 30', False, b'h', 15))]
+    jobs += [('through', through, ()), ('steady', steady, ())]
     jobs += [('cursor', cursor, ()), ('glow', glow, ()), ('pace', pace, ()),
              ('light0', light, (0, True)), ('light1', light, (1, False)),
              ('fast0', light_fast, (0,)), ('fast1', light_fast, (1,)), ('apart0', apart, (0,)), ('apart1', apart, (1,))]

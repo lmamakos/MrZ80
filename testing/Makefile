@@ -1,4 +1,4 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  tektest.bin  tekgin.bin  galactica.bin
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  tektest.bin  tekgin.bin  tekthru.bin  galactica.bin
 # CP/M programs: for user area 5 of the utilities disk (../utils/Makefile), not for the MiSTer's folders
 CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
@@ -17,9 +17,10 @@ install:
 
 # Pictures for the Tektronix 4014.  The ship drawings in galactica/ are Monty McGraw's, CC BY-NC 4.0: see ../README.md
 tektest.rel:	tektest.inc
+tekthru.rel:	tekthru.inc
 galactica.rel:	galactica.inc
-tektest.inc:	tekpics.py
-	python3 tekpics.py tektest > $@.new && mv $@.new $@
+tektest.inc tekthru.inc:	tekpics.py
+	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
 galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
 	python3 tekpics.py galactica > $@.new && mv $@.new $@
 
@@ -34,5 +35,5 @@ galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
 clean:
 	rm ${PROGS}
 	rm  *.prn  *.lst  *.rel  *.sym  *.hex  *.com
-	rm  -f tektest.inc  galactica.inc
+	rm  -f tektest.inc  tekthru.inc  galactica.inc
 	rm *~

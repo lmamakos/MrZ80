@@ -1,6 +1,6 @@
 // tb_age.cpp -- the aging of the 4014's picture (doc/TEK4014_DESIGN.md 4.2), on tek4014 alone.
 // Dots are struck in every phase of the frame counter, in all rows, by the bench itself and,
-// at the same time, by vectors.  Each one is followed: its byte must tell its true age for as long
+// at the same time, by vectors, half of which are written through.  Each one is followed: its byte must tell its true age for as long
 // as it matters, and settle after that.  Every write to the memory is looked at, too, so that a
 // dot cannot be lost between the read and the write of the aging.
 // To save time a frame is only the raster lines 585 to 666, and a line 500 clocks.
@@ -17,9 +17,11 @@ struct Bench {
     Ddr3 ram;
     Random rnd;
     long frame = 0;                                 // modulo 128: the 4014's number
+    long latest = 0;                                // the frame of the last stroke
     bool erasing = true;
     int h = 0, v = 585;
-    uint64_t aged_reads = 0, settled = 0, gone = 0, drawn = 0, since_tick = 0;
+    uint64_t aged_reads = 0, settled = 0, gone = 0, drawn = 0, passed = 0, again = 0, since_tick = 0;
+    std::vector<bool> thru_x = std::vector<bool>(1040);     // vectors at this x are written through
     std::vector<int> struck;                        // the frame, or -1; one for each byte
     std::vector<bool> through;                      // it was written through
     std::vector<uint8_t> out;                       // bytes for the 4014
@@ -43,10 +45,16 @@ struct Bench {
             size_t at = w * 8 + i;
             uint8_t old = byte(at), b = t.ddr_din >> (8 * i);
             int age = struck[at] < 0 ? -1 : int(frame - struck[at]);
-            if (b & 0x80) {                         // a vector.  The word may have waited for a frame
-                check(b == (0x80 | now()) || (since_tick < 100 && b == (0x80 | ((now() - 1) & 127))), "a dot with a wrong number");
-                struck[at] = b == (0x80 | now()) ? frame : frame - 1;
-                drawn++;
+            if (b & 0xC0) {                         // a vector.  The word may have waited for a frame
+                bool thru = thru_x[at % (STRIDE * 8)], stored = (old & 0x80) || old == 1;
+                uint8_t mark = !thru || stored ? 0x80 : 0x40, mask = mark - 1;
+                check((b & 0xC0) == mark || (b & mark & 0x80), "stored or written through, but not as it should be");
+                bool fresh = b == (mark | (now() & mask));
+                check(fresh || (since_tick < 100 && b == (mark | ((now() - 1) & mask))), "a dot with a wrong number");
+                struck[at] = fresh ? frame : frame - 1;
+                latest = frame;
+                through[at] = mark == 0x40;
+                (thru ? stored ? again : passed : drawn)++;
             } else if (b == 1) {
                 check(old & 0x80, "settled, but it was not stored");
                 check(age >= 64 && age <= 93, "settled at the wrong time");
@@ -69,7 +77,7 @@ struct Bench {
         t.clk = 0;
         t.eval();
         if (t.ddr_we && !ram.wait) look_at_write();
-        if (t.ddr_rd && !ram.wait && t.ddr_burstcnt <= 32) aged_reads++;
+        if (t.ddr_rd && !ram.wait && t.ddr_burstcnt > 1 && t.ddr_burstcnt <= 32) aged_reads++;   // 1: for a dot that is written through
         ram.sample(t.ddr_rd, t.ddr_we, t.ddr_addr, t.ddr_burstcnt, t.ddr_din, t.ddr_be);
         bool taken = t.b_valid && t.b_ready;
         t.clk = 1;
@@ -124,12 +132,17 @@ int main(int argc, char **argv) {
     b.run(300000);                                  // the first erase
     b.next_frame();
     b.erasing = false;
-    for (int f = 0; f < 400; f++) {
+    int f = 0;
+    for (; f < 400 || b.frame - b.latest < 95; f++) {   // until the last ones have settled
+        check(f < 500, "the drawing does not end");
         if (f < 270) for (int g = 0; g < 30; g++)   // each of the 30 parts of the picture, in every phase
             for (int i = 0; i < 2; i++) b.strike(g * 26 + b.rnd.below(26));
         if (f < 300 && b.out.empty()) {             // upright lines, while rows are aged: every 70
             std::vector<uint8_t> s(b.rnd.below(2500), 0);           // frames over the same dots, some of
             for (int k = 0; k < 14; k++) {                          // which are just being settled
+                bool thru = (k + f / 70) & 1;                       // and were stored the last time
+                b.thru_x[f % 70 * 14 + k] = thru;
+                s.push_back(0x1B); s.push_back(thru ? 'p' : '`');
                 int x = f % 70 * 14 + k, y = b.rnd.chance(80) ? 779 : b.rnd.below(780);
                 for (int c : {0x1D, 0x20, 0x60, 0x20 | x >> 5, 0x40 | (x & 31), 0x20 | y >> 5, 0x60 | (y & 31), 0x20 | x >> 5, 0x40 | (x & 31)})
                     s.push_back(c);
@@ -150,7 +163,9 @@ int main(int argc, char **argv) {
     uint64_t w = b.ram.writes;
     b.next_frame(); b.next_frame();
     check(b.ram.reads == n && b.ram.writes == w, "traffic after a reset");
-    printf("PASS: age, seed %s: %lu dots of vectors, %lu settled, %lu gone\n", argv[1],
-           (unsigned long)b.drawn, (unsigned long)b.settled, (unsigned long)b.gone);
+    check(b.passed > 10000 && b.again > 10000, "hardly anything was written through");
+    printf("PASS: age, seed %s: %d frames, %lu dots of vectors, %lu written through and %lu of them over stored ones, %lu settled, %lu gone\n",
+           argv[1], f, (unsigned long)b.drawn, (unsigned long)(b.passed + b.again), (unsigned long)b.again,
+           (unsigned long)b.settled, (unsigned long)b.gone);
     return 0;
 }

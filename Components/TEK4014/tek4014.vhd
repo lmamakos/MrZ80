@@ -88,13 +88,14 @@ architecture rtl of tek4014 is
     signal op       : std_logic_vector(1 downto 0);
     signal op_x0, op_y0, op_x1, op_y1 : unsigned(9 downto 0);
     signal op_line  : std_logic_vector(2 downto 0);
+    signal op_beam  : std_logic_vector(1 downto 0);
     signal op_char  : std_logic_vector(6 downto 0);
 
     signal tick     : std_logic := '0';             -- a frame begins, with this number:
     signal now      : unsigned(6 downto 0) := (others => '0');
 
     signal e_req, e_plain, e_done : std_logic;
-    signal m_erase, m_empty, m_valid, m_ready : std_logic;
+    signal m_erase, m_empty, m_valid, m_thru, m_ready : std_logic;
     signal m_row    : unsigned(9 downto 0);
     signal m_word   : unsigned(7 downto 0);
     signal m_be     : std_logic_vector(7 downto 0);
@@ -166,7 +167,7 @@ begin
                   bell => bell, q_req => q_req, q_data => q_data, q_short => q_short, q_take => q_take,
                   gin => gin_on, key => key, gin_x => gin_x, gin_y => gin_y,
                   op_valid => op_valid, op_ready => op_ready, op => op, op_x0 => op_x0, op_y0 => op_y0,
-                  op_x1 => op_x1, op_y1 => op_y1, op_line => op_line, op_char => op_char,
+                  op_x1 => op_x1, op_y1 => op_y1, op_line => op_line, op_beam => op_beam, op_char => op_char,
                   op_small => op_small, alpha => alpha, x_dot => beam_x, y_dot => beam_y,
                   small => small);
     gin_i <= gin_on and vis;
@@ -183,9 +184,9 @@ begin
     draw : entity work.tek_draw
         port map (clk => clk, n_reset => n_reset, fast => fast, op_valid => op_valid,
                   op_ready => op_ready, op => op, op_x0 => op_x0, op_y0 => op_y0, op_x1 => op_x1, op_y1 => op_y1,
-                  op_line => op_line, op_char => op_char, op_small => op_small, e_req => e_req,
+                  op_line => op_line, op_beam => op_beam, op_char => op_char, op_small => op_small, e_req => e_req,
                   e_plain => e_plain, e_done => e_done, m_valid => m_valid, m_row => m_row, m_word => m_word, m_be => m_be,
-                  m_ready => m_ready);
+                  m_thru => m_thru, m_ready => m_ready);
 
     light_1 : entity work.tek_flash
         port map (clk => clk, n_reset => n_reset, tick => tick, vis => vis, fast => fast, kind => flash,
@@ -195,7 +196,7 @@ begin
     mem : entity work.tek_mem
         port map (clk => clk, off => off, ready => ready, keep => used_r, tick => tick, now => now,
                   m_erase => m_erase, m_empty => m_empty, m_valid => m_valid, m_row => m_row,
-                  m_word => m_word, m_be => m_be, m_ready => m_ready, r_req => r_req(1),
+                  m_word => m_word, m_be => m_be, m_thru => m_thru, m_ready => m_ready, r_req => r_req(1),
                   r_addr => r_addr(49 downto 25), r_len => r_len(15 downto 8), r_take => r_take(1),
                   r_valid => r_valid(1), r_last => r_last, r_word => r_word, r_data => r_data, w_req => w_req(0),
                   w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take(0));

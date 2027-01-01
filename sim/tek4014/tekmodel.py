@@ -2,7 +2,7 @@
 """A Tektronix 4014 in Python, written from doc/TEK4014_DESIGN.md 3 and not from the VHDL.
 
 Tek().feed(bytes) gives the dots in memory (mem, 780 rows of 1040 bytes, the top row
-first; 1 is a stored dot), the replies (out), the number of bells and the state.  picture() is
+first; 1 is a stored dot, 2 one that is only written through), the replies (out), the number of bells and the state.  picture() is
 what the screen shows of the bytes in the real memory, which also tell when a dot was struck.
 """
 import functools
@@ -54,12 +54,13 @@ class Tek:
 
     # ---- drawing -----------------------------------------------------------------
     def dot(self, x, y):
-        if 0 <= y < ROWS:
-            self.mem[(ROWS - 1 - y) * DOTS + x] = 1
+        """beam: 1 defocused, 2 write-through"""
+        for a, b in ((0, 0), (1, 0), (0, 1), (1, 1)) if self.beam == 1 else ((0, 0),):
+            if 0 <= y + b < ROWS:
+                i = (ROWS - 1 - y - b) * DOTS + x + a
+                self.mem[i] = (self.mem[i] or 2) if self.beam == 2 else 1
 
     def vector(self, x0, y0, x1, y1):
-        if self.beam == 2:
-            return
         x0, y0, x1, y1 = x0 // 4, y0 // 4, x1 // 4, y1 // 4
         dx, dy = x1 - x0, y1 - y0
         n, m = max(abs(dx), abs(dy)), min(abs(dx), abs(dy))
@@ -239,8 +240,7 @@ class Tek:
             elif b == 9 or b == 32:
                 self.forward()
             elif b > 32:
-                if self.beam != 2:
-                    self.char(b)
+                self.char(b)
                 self.forward()
         elif not alpha and b >= 32:
             if self.mode == 'step':
@@ -287,11 +287,11 @@ class Tek:
 
 # ---- the picture's memory (4.2) --------------------------------------------------------------
 
-STORED = bytes([0, 1] + [2] * 126 + [1] * 128)              # 2: written through, or no dot at all
+STORED = bytes([0, 1] + [3] * 62 + [2] * 64 + [1] * 128)    # 3: no dot at all
 
 
 def stored(mem):
-    """1 for each byte that is a stored dot, 0 for a dark one"""
+    """1 for each byte that is a stored dot, 2 for one that is written through, 0 for a dark one"""
     return mem.translate(STORED)
 
 
