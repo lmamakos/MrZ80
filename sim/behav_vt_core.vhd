@@ -11,7 +11,7 @@ use ieee.numeric_std.all;
 
 entity vt_core is
     generic (COLS_MAX : natural := 132; ROWS_MAX : natural := 27; PAGES : natural := 2;
-             FIXED_SIZE : boolean := false);
+             FIXED_SIZE, ON_CHIP : boolean := false);
     port (
         clk, n_reset, cfg_wide : in std_logic;
         cfg_rows  : in  std_logic_vector(1 downto 0);
@@ -37,14 +37,22 @@ entity vt_core is
         d_cursor, d_blink : out std_logic;
         d_shape   : out std_logic_vector(1 downto 0);
         d_reverse : out std_logic;
-        d_view    : out unsigned(5 downto 0);
+        d_view    : out unsigned(8 downto 0) := (others => '0');
+        d_dead, late : out std_logic := '0';
         cfg_title : in  std_logic := '0';
         title     : out std_logic_vector(17 downto 0);
         tek_ok, tek_used, tek_shown, tek_req, tek_short, tek_gin : in std_logic := '0';
         tek_click : in  std_logic_vector(2 downto 0) := "000";
         tek_move  : out std_logic_vector(4 downto 0) := "00000";
         tek_reply : in  std_logic_vector(47 downto 0) := (others => '0');
-        tek_enter, tek_home, tek_page, tek_take, tek_key : out std_logic := '0'
+        tek_enter, tek_home, tek_page, tek_take, tek_key : out std_logic := '0';
+        m_ready, m_stuck, m_rtake, m_valid, m_last, m_wtake : in std_logic := '0';
+        m_word    : in  std_logic_vector(7 downto 0) := (others => '0');
+        m_rdata   : in  std_logic_vector(39 downto 0) := (others => '0');
+        m_rreq, m_wreq : out std_logic := '0';
+        m_raddr, m_waddr : out std_logic_vector(24 downto 0) := (others => '0');
+        m_rlen    : out std_logic_vector(7 downto 0) := (others => '0');
+        m_wdata   : out std_logic_vector(39 downto 0) := (others => '0')
     );
 end entity vt_core;
 

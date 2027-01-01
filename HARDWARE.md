@@ -965,6 +965,12 @@ The terminal keeps the last lines that left the top of its screen: 48 at 80 colu
 - `ESC [ 3 J`, `ESC c`, a change of the terminal's size and a reset forget the kept lines;
   clearing the screen with `ESC [ 2 J` does not.
 
+The characters on the screen and the kept lines are in the MiSTer board's DDR3 memory (`30200000`–`302FFFFF`
+there, which Linux does not use), not in the Z-80's address space.  Should that memory not answer, the title line
+says `DDR3 memory does not answer` and the screen below it is black.  Programs go on running, and keys and
+replies work.  A machine reset tries again.  The SSP monitor's own screen and the serial ports do not
+need that memory.
+
 ##### Tektronix 4014 graphics
 
 After `CSI ? 38 h` the bytes written to `81` go to a Tektronix 4014 with the Enhanced Graphics Module, and its

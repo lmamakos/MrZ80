@@ -147,6 +147,11 @@ architecture sim of tb_integ_core is
     signal ph_rdata  : std_logic_vector(7 downto 0);
     signal ph_borrow : std_logic;
     signal n_borrow_run : natural := 0;    -- clk with borrow high while the Z80 runs
+    -- the cells of the Z-80's terminal
+    signal m_ready, m_stuck, m_rreq, m_rtake, m_valid, m_last, m_wreq, m_wtake : std_logic;
+    signal m_raddr, m_waddr : std_logic_vector(24 downto 0);
+    signal m_rlen, m_word   : std_logic_vector(7 downto 0);
+    signal m_rdata, m_wdata : std_logic_vector(39 downto 0);
 
 begin
 
@@ -188,7 +193,14 @@ begin
             ssp_ph_req => ph_req, ssp_ph_we => ph_we, ssp_ph_addr => ph_addr,
             ssp_ph_wdata => ph_wdata, ssp_ph_done => ph_done, ssp_ph_err => ph_err,
             ssp_ph_rdata => ph_rdata,
-            fp_sense_sw => fp_sw, fp_sense_enc => fp_enc);
+            fp_sense_sw => fp_sw, fp_sense_enc => fp_enc,
+            tm_ready => m_ready, tm_stuck => m_stuck, tm_rreq => m_rreq, tm_raddr => m_raddr, tm_rlen => m_rlen,
+            tm_rtake => m_rtake, tm_valid => m_valid, tm_last => m_last, tm_word => m_word, tm_rdata => m_rdata,
+            tm_wreq => m_wreq, tm_waddr => m_waddr, tm_wdata => m_wdata, tm_wtake => m_wtake);
+    memory : entity work.ddr3_client
+        port map (clk => clk_sys, ready => m_ready, stuck => m_stuck, rreq => m_rreq, raddr => m_raddr,
+                  rlen => m_rlen, rtake => m_rtake, valid => m_valid, last => m_last, word => m_word,
+                  rdata => m_rdata, wreq => m_wreq, waddr => m_waddr, wdata => m_wdata, wtake => m_wtake);
 
     cdc : entity work.sdram_cdc_fake(sim)
         port map (clk_sys => clk_sys, clk_ram => clk_ram,

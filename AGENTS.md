@@ -167,11 +167,15 @@ that. After changing either, or the arbiter in `MicrocomputerZ80CPM.vhd`, run `m
 ### Tektronix 4014
 
 The video terminal's 4014 mode (`Components/TEK4014/`, `Components/DDR3/`; design: `doc/TEK4014_DESIGN.md`) keeps its
-picture in the board's DDR3 memory, which nothing else in the core uses. After changing it, or `vt_core.vhd`,
-`vt_display.vhd` or its wiring in `MrZ80.sv`, run `make -C sim tek4014` (about three minutes; `PARTS=`, `ONLY=` and `JOBS=` of
+picture in the board's DDR3 memory. So does the Z-80's text terminal (`Components/VT220/vt_text.vhd`; design:
+`doc/TERMINAL_DDR3_DESIGN.md`), through the same `ddr3_port` in `MrZ80.sv`; the SSP monitor's screen stays on chip (`ON_CHIP`).
+After changing the 4014, the port, `vt_text.vhd`, `vt_core.vhd`, `vt_display.vhd` or the wiring in `MrZ80.sv`, run `make -C sim tek4014` (about four minutes; `PARTS=`, `ONLY=` and `JOBS=` of
 `sim/run_tek4014.sh` select parts and the number of simulations at a time). `sim/tek4014/tekmodel.py` is a 4014 in Python
 that the tests compare with. It has the same values for brightness, speed and flash: change them together.
 `sim/tek4014/run_vttest.py` replays the Tektronix tests of `vttest`, if that is installed.
+
+The boot image `textmem` (`testing/textmem.asm`) shows mistakes of the text's memory. After changing it, run
+`make -C testing` and `python3 testing/test_textmem.py` (seconds).
 
 `TEKDEMO.COM` and the boot images `tektest`, `tekgin`, `tekthru` and `galactica` get their pictures from `testing/tekpics.py`.
 After changing it or `testing/tekdemo.asm`, run `make -C testing` and `python3 testing/test_tekdemo.py` (half a minute).
@@ -493,7 +497,7 @@ ACIA driver detects; the SSP monitor can sit on its own video terminal
 (`ssp/rtl/ssp_vdu.vhd`), entered by OSD **Enter SSP Monitor** with **SSP
 Console** picking Serial/Video. Regression lanes: `make -C sim terminal`
 (real terminal registers and keys + `ssp_vdu` + ACIA master reset, GHDL),
-`make -C sim vt220` (screen contents and pictures; specification:
+`make -C sim vt220` (screen contents and pictures, about 20 minutes with 6 at a time; specification:
 `doc/TERMINAL_DESIGN.md`), `make -C sim indicators` (the title line's indicators, set
 by a Z-80 program) and
 `make -C sim vdu` (console routing on the p1a lane).

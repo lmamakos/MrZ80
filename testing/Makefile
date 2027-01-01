@@ -1,4 +1,4 @@
-PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  tektest.bin  tekgin.bin  tekthru.bin  galactica.bin
+PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  textmem.bin  tektest.bin  tekgin.bin  tekthru.bin  galactica.bin
 # CP/M programs: for user area 5 of the utilities disk (../utils/Makefile), not for the MiSTer's folders
 CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com  tekdemo.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/

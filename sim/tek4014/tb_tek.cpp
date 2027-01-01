@@ -38,17 +38,18 @@ struct Bench {
     Ddr3 ram;
     std::vector<uint8_t> px, frame;
     int hd[9] = {}, vd[9] = {};
-    long clocks = 0, frames = 0, quiet = 0, late = 0, bells = 0, pause = 4, replied = 0;
+    long clocks = 0, frames = 0, quiet = 0, late = 0, text_late = 0, bells = 0, pause = 4, replied = 0;
     uint8_t now = 0;
     std::string got, green;
     int watch = 0;
     bool deaf = false;
 
-    Bench() : ram(size_t(ROWS) * 256, 1), px(W * H * 3), frame(W * H * 3) {
+    Bench() : ram(0x60000, 1), px(W * H * 3), frame(W * H * 3) {
         for (int i = 0; i < 9; i++) vd[i] = 600;
         t.n_wr = t.n_rd = 1;
         t.title = 1;
         t.fast = 1; t.flash = 2;
+        ram.counted = 0x40000;                      // the 4014's, not those of the text
         reset(true);
     }
     void clock() {
@@ -60,6 +61,7 @@ struct Bench {
         ram.sample(t.m_read, t.m_write, t.m_addr, t.m_burst, t.m_wdata, t.m_be);
         quiet = (t.text_busy || ram.writes != w || (t.m_write && !ram.dead)) ? 0 : quiet + 1;
         late += t.late;
+        text_late += t.text_late;
         bells += t.bell;
         if (t.replies) replied = clocks;
         if (t.hpos == 0 && t.vpos == 590) now = (now + 1) & 127;
@@ -185,12 +187,12 @@ int main(int argc, char **argv) {
             }
         } else if (c == "s") {
             b.receive();
-            printf("ok=%d active=%d used=%d wanted=%d show=%d bells=%ld late=%ld reads=%lu writes=%lu "
+            printf("ok=%d active=%d used=%d wanted=%d show=%d bells=%ld late=%ld text_late=%ld reads=%lu writes=%lu "
                    "clocks=%ld replied=%ld now=%d green=%s got=%s\n",
-                   b.t.ok, b.t.active, b.t.used, b.t.wanted, b.t.show, b.bells, b.late,
+                   b.t.ok, b.t.active, b.t.used, b.t.wanted, b.t.show, b.bells, b.late, b.text_late,
                    (unsigned long)b.ram.reads, (unsigned long)b.ram.writes, b.clocks, b.replied, b.now,
                    b.green.c_str(), b.got.c_str());
-            b.bells = b.late = 0; b.got.clear(); b.green.clear(); b.ram.reads = b.ram.writes = 0;
+            b.bells = b.late = b.text_late = 0; b.got.clear(); b.green.clear(); b.ram.reads = b.ram.writes = 0;
         } else check(false, "unknown command");
     }
     printf("end %ld clocks\n", b.clocks);

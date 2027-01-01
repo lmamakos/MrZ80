@@ -80,6 +80,7 @@ class Run:
         for x in out[:-1]:
             s = dict(re.findall(r'(\w+)=(\w*)', x))
             states.append({k: bytes.fromhex(v) if k in ('got', 'green') else int(v) for k, v in s.items()})
+            check(states[-1]['text_late'] == 0, 'a row of the text is late')
         return states
 
 
@@ -346,6 +347,38 @@ def visit(work, name, middle):
 VISITS = (ENTER + b'A' + GS + A + B + b'\x1bc\x1b[2J' + ERASE + b'text' + LEAVE,
           ENTER + star(2000, 1500, 900) + LEAVE2,
           b'\x1b[?25;38l' + b'\x1b[?1;38;7h' + ERASE + LEAVE + b'\x1b[?1l')
+
+
+def together(work, name, memory):
+    """the 4014 is shown while the text is edited, a row of 132 characters after the other, so that
+    every byte or two has one read and 132 written: both are right, and no row is late"""
+    start = b'\x1b[?3h' + HIDE + LINES
+    text = b'\x1b[4h' + b''.join(b'\x1b[%dH%c' % (i * 7 % 25 + 1, 33 + i % 90) for i in range(2400)) + b'\n' * 60 + LINES[:400]
+    m = Tek()
+    m.enter()
+    m.feed(star(2000, 1500, 900) + b'x')
+    alone, both = Run(work, name + '_0'), Run(work, name + '_1')
+    alone.send(start + text)
+    alone('i')
+    want = alone.file('f')
+    alone('s')
+    both.send(start + ENTER + star(2000, 1500, 900) + b'x' + LEAVE)
+    both('i', 'k %x' % SHIFT_HOME, 'n 1700000', 's', memory)
+    both.send(text[:len(text) // 2])
+    both('s')
+    both.send(text[len(text) // 2:])
+    both('s', 'w 5 25 10 5', 'i')
+    look = both.look()
+    both('k %x' % SHIFT_HOME)
+    got = both.file('f')
+    both('s')
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        _, s = pool.map(lambda r: r.go(), (alone, both))
+    check(all(x['late'] == 0 for x in s), 'late raster lines')
+    check([x['show'] for x in s] == [1, 1, 1, 0], 'state')
+    same_look(look, 'the 4014')
+    check(read(want)[0] == read(got)[0], 'the text is not the same')
+    return '%s: %d reads, %d writes of the 4014 beside the text' % (memory, s[1]['reads'] + s[2]['reads'], s[1]['writes'] + s[2]['writes'])
 
 
 def keys(work, name):
@@ -895,7 +928,7 @@ def pace(work, name):
     end = [run.file('m')]
     drawn = [bytes(m.mem)]
     # much more than the display buffer holds, while the 4014 is busy
-    data = FS + b''.join(addr(i * 37 % 4096, i * 91 % 3120) for i in range(600)) + b'\x1b`' + star(2000, 1500, 300)
+    data = FS + b''.join(addr(i * 37 % 4096, i * 91 % 3120) for i in range(2400)) + b'\x1b`' + star(2000, 1500, 300)
     run.send(data)
     m.feed(data)
     run('i 60000')
@@ -1069,7 +1102,8 @@ def broken_off(work, name, how):
 
 
 def dead(work, name):
-    """a memory that stops answering: bytes are still taken, and a reset brings all back"""
+    """a memory that stops answering: bytes are still taken, and a reset brings all back once it
+    answers again"""
     run, m = Run(work, name), Tek()
     m.enter()
     run.send(ENTER + b'x')
@@ -1132,6 +1166,7 @@ def main():
     for k in range(6):
         rnd = random.Random(1000 + k)
         jobs.append(('random%d' % k, streams, ([('random %d.%d' % (k, i), noise(rnd), None) for i in range(seeds // 6)],)))
+    jobs += [('together1', together, ('w 5 25 10 5',)), ('together2', together, ('w 95 95 54 24',))]
     jobs += [('keys', keys, ()), ('frames1', frames, (True,)), ('frames0', frames, (False,)),
              ('dead', dead, ()), ('resets', resets, ()), ('resets_p', resets, (b'p',)), ('resets_m', resets, (b'p', 'r')),
              ('waits1', waits, ('w 600 600 0 0', False)), ('waits2', waits, ('h 900 60000', False)),

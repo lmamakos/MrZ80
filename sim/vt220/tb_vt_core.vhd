@@ -7,11 +7,16 @@
 --   c wide rows vt220 bsdel title    OSD settings
 --   k kind code shift alt ctrl num repeat     key event
 --   r                            machine reset
+--   p n clocks f                 byte from the host, and a machine reset after so many clocks;
+--                                f = 1: with the framework's RESET
+--   x d                          d = 1: the memory answers nothing
+--   t                            count the clocks of the slowest byte from here
 --   d                            dump
 -- A dump ends with the titles as vt_title delivers them, glyphs of columns 0 to 79:
 -- the terminal's own and the Dazzler's, or the SSP monitor's twice.
 -- Between dumps a stand-in for the renderer takes the memory's read port every
--- 7th clock.
+-- 7th clock.  MODE: how fast the cells' memory is, see ddr3_client.vhd; the SSP monitor's
+-- cells are on the chip.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -22,13 +27,17 @@ entity tb_vt_core is
     generic (
         SCRIPT : string := "";
         DUMP   : string := "";
-        SSP    : boolean := false       -- as the SSP monitor's screen
+        SSP    : boolean := false;      -- as the SSP monitor's screen
+        MODE   : natural := 1
     );
 end entity;
 
 architecture sim of tb_vt_core is
     function pick(a, b : natural) return natural is
     begin if SSP then return a; else return b; end if; end function;
+    type fetch_t is array (0 to 2) of natural;
+    constant FETCHES : fetch_t := (150, 260, 340);
+    constant FETCH : natural := FETCHES(MODE);      -- clocks to read a row
 
     signal clk : std_logic := '0';
     signal n_reset : std_logic := '0';
@@ -49,7 +58,13 @@ architecture sim of tb_vt_core is
     signal d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
     signal d_shape : std_logic_vector(1 downto 0);
-    signal d_view : unsigned(5 downto 0);
+    signal d_view : unsigned(8 downto 0);
+    signal d_dead, t_dead : std_logic;
+    signal m_reset, m_dead : std_logic := '0';
+    signal m_ready, m_stuck, m_rreq, m_rtake, m_valid, m_last, m_wreq, m_wtake, late : std_logic := '0';
+    signal m_raddr, m_waddr : std_logic_vector(24 downto 0);
+    signal m_rlen, m_word : std_logic_vector(7 downto 0);
+    signal m_rdata, m_wdata : std_logic_vector(39 downto 0);
     signal cfg_title : std_logic := '0';
     signal title, t_z80, t_ssp : std_logic_vector(17 downto 0);
     signal t_page : natural range 0 to 3 := 0;
@@ -71,7 +86,7 @@ begin
 
     dut : entity work.vt_core
         generic map (COLS_MAX => pick(80, 132), ROWS_MAX => pick(25, 27),
-                     PAGES => pick(1, 2), FIXED_SIZE => SSP)
+                     PAGES => pick(1, 2), FIXED_SIZE => SSP, ON_CHIP => SSP)
         port map (
             clk => clk, n_reset => n_reset, cfg_wide => cfg_wide, cfg_rows => cfg_rows,
             cfg_vt220 => cfg_vt220, cfg_bsdel => cfg_bsdel,
@@ -83,12 +98,24 @@ begin
             r_row => r_row, r_base => r_base, r_size => r_size, d_wide => d_wide, d_rows => d_rows,
             d_cx => d_cx, d_cy => d_cy, d_cursor => d_cursor, d_blink => d_blink,
             d_shape => d_shape, d_reverse => d_reverse, d_view => d_view,
-            cfg_title => cfg_title, title => title);
+            cfg_title => cfg_title, title => title, d_dead => d_dead, late => late,
+            m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
+            m_rlen => m_rlen, m_rtake => m_rtake, m_valid => m_valid, m_last => m_last, m_word => m_word,
+            m_rdata => m_rdata, m_wreq => m_wreq, m_waddr => m_waddr, m_wdata => m_wdata, m_wtake => m_wtake);
+
+    memory : entity work.ddr3_client
+        generic map (MODE => MODE)
+        port map (clk => clk, ready => m_ready, stuck => m_stuck, rreq => m_rreq, raddr => m_raddr,
+                  rlen => m_rlen, rtake => m_rtake, valid => m_valid, last => m_last, word => m_word,
+                  rdata => m_rdata, wreq => m_wreq, waddr => m_waddr, wdata => m_wdata, wtake => m_wtake,
+                  reset => m_reset, dead => m_dead);
 
     t_z80 <= title when not SSP else (others => '0');
     t_ssp <= title when SSP else (others => '0');
+    t_dead <= d_dead when t_page = 0 else '0';
     titles : entity work.vt_title
-        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, back => d_view, col => t_col, glyph => t_glyph);
+        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, back => d_view(5 downto 0), dead => t_dead,
+                  col => t_col, glyph => t_glyph);
 
     process
         file fi : text open read_mode is SCRIPT;
@@ -160,6 +187,23 @@ begin
                 for i in 0 to 4 loop wait until falling_edge(clk); end loop;
                 settle;
                 tmax := 0; bells := 0;
+            when 'p' =>
+                args(3);
+                tx_data <= std_logic_vector(to_unsigned(a(0), 8));
+                tx_valid <= '1';
+                wait until falling_edge(clk);
+                tx_valid <= '0';
+                for i in 1 to a(1) loop wait until falling_edge(clk); end loop;
+                n_reset <= '0'; m_reset <= bit_of(a(2));
+                for i in 0 to 9 loop wait until falling_edge(clk); end loop;
+                n_reset <= '1'; m_reset <= '0';
+                for i in 0 to 4 loop wait until falling_edge(clk); end loop;
+                settle;
+                tmax := 0; bells := 0;
+            when 't' => tmax := 0;
+            when 'x' =>
+                args(1);
+                m_dead <= bit_of(a(0));
             when 'd' =>
                 for i in 0 to 40 loop wait until falling_edge(clk); end loop;
                 w := 80; if d_wide = '1' then w := 132; end if;
@@ -172,6 +216,12 @@ begin
                     & " " & integer'image(bells) & " " & integer'image(to_integer(d_view)));
                 writeline(fo, lo);
                 tmax := 0; bells := 0;
+                if not SSP then                 -- as vt_render does before a frame
+                    r_row <= "11111";
+                    for i in 0 to FETCH loop wait until falling_edge(clk); end loop;
+                    r_row <= "00000";
+                    for i in 0 to 2 * FETCH loop wait until falling_edge(clk); end loop;
+                end if;
                 dump_req <= '1';
                 for y in 0 to to_integer(d_rows) - 1 loop
                     r_row <= to_unsigned(y, 5);
@@ -182,8 +232,12 @@ begin
                         wait until falling_edge(clk);
                         hwrite(lo, r_cell);
                         write(lo, ' ');
+                        assert late = '0' report "a row is late" severity failure;
                     end loop;
                     writeline(fo, lo);
+                    if not SSP then
+                        for i in w to FETCH loop wait until falling_edge(clk); end loop;
+                    end if;
                 end loop;
                 dump_req <= '0';
                 write(lo, string'("X"));

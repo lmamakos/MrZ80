@@ -36,7 +36,11 @@ FULL = ''.join('\x1b[%d;1H%d' % (r, r) for r in range(1, 26))      # row numbers
 # name, stream, expectations: rows {n: text} (glyphs shown as Unicode), cur (row, col), out bytes,
 # attr {(row, col): ...}, size (cols, rows), cfg, keys [(kind, code, mods...)],
 # then (new cfg, more stream): the OSD is changed after the first stream and keys, ...,
-# steps [bytes or key, ...]: what follows after that; view: lines scrolled back
+# steps [bytes or key or None, ...]: what follows after that (None: clocks are counted from here);
+# view: lines scrolled back; limit: clocks for the slowest byte, or (on the chip, in DDR3).
+# On tb_text: reset (stream, byte, n, f): instead of the reset before the case, one n clocks after this
+# byte, f = 1 with the framework's RESET; dead: the memory stops answering in the middle of the
+# stream; late: first a frame with a memory that is too slow
 CASES = [
     # ---- what the old terminal got wrong (section 13)
     ('hide cursor', 'a\x1b[?25lb', dict(rows={1: 'ab'}, show=0)),
@@ -232,8 +236,11 @@ CASES = [
     ('27 x 132', '\x1b[8;27;132t\x1b[99;999Hx', dict(size=(132, 27), cur=(27, 132))),
     ('size, zero keeps', '\x1b[27t\x1b[8;0;132t', dict(size=(132, 27))),
     ('unsupported size', 'ab\x1b[8;50;80t\x1b[26t', dict(size=(80, 25), rows={1: 'ab'})),
-    ('speed: 27 x 132', '\n' * 40 + '\x1b[H\x1b[4h' + 'x' * 140, dict(cfg=(1, 2, 0, 0), limit=200)),
-    ('speed: 27 x 132, all', '\x1b[?2J\x1b[2J\x1b[99S\x1b[99T', dict(cfg=(1, 2, 0, 0), limit=5000)),
+    ('speed: 27 x 132, scroll', '\n' * 40, dict(cfg=(1, 2, 0, 0), limit=300)),
+    ('speed: 27 x 132, insert', '\n' * 40 + '\x1b[H\x1b[4h' + 'x' * 140, dict(cfg=(1, 2, 0, 0), limit=600)),
+    ('speed: 27 x 132, insert in the same row', '\x1b[H\x1b[4hx', dict(
+        cfg=(1, 2, 0, 0), steps=[None, 'x' * 131, '\x1b[H\x1b[2@\x1b[3P'], limit=300)),
+    ('speed: 27 x 132, all', '\x1b[?2J\x1b[2J\x1b[99S\x1b[99T', dict(cfg=(1, 2, 0, 0), limit=16000)),
     ('OSD size', '', dict(cfg=(1, 2, 0, 0), size=(132, 27))),
     # ---- the OSD changes while the machine runs
     ('OSD, wider', 'ab\x1b[31m\x1b[5;9r', dict(then=((1, 0, 0, 0), 'x\x1b[18t'), size=(132, 25),
@@ -296,9 +303,10 @@ CASES = [
     # ---- speed (section 4), in clocks of 20 ns
     ('speed: characters', 'x' * 79 + '\r' + 'y' * 79, dict(limit=8)),
     ('speed: scroll', '\x1b[8;27;132t\x1b[27H', dict()),
-    ('speed: scroll 80', '\n' * 40, dict(limit=200)),
-    ('speed: insert mode', '\x1b[4h' + 'x' * 100, dict(limit=200)),
-    ('speed: DECSED', '\x1b[?2J', dict(limit=5000)),
+    ('speed: scroll 80', '\n' * 40, dict(limit=(200, 200))),
+    ('speed: insert mode', '\x1b[4h' + 'x' * 100, dict(limit=(200, 480))),
+    ('speed: clear', '\x1b[2J', dict(limit=(5000, 5000))),
+    ('speed: DECSED', '\x1b[?2J', dict(limit=(5000, 11000))),
     ('buffer full', '\x1b[c' * 5, dict(out=b'\x1b[?62;1;6;22c' * 4)),
 ]
 
@@ -455,10 +463,41 @@ def random_steps(rng):
     return out
 
 
+def edit_stream(rng, n):
+    """operations that read cells, and others in between that change what they will read"""
+    out = []
+    for _ in range(n):
+        k = rng.randrange(16)
+        if k < 4:
+            out.append(b'\x1b[%d;%dH' % (rng.randrange(1, 28), rng.choice([1, 1, rng.randrange(1, 133)])))
+        elif k < 7:
+            out.append(bytes(rng.randrange(33, 127) for _ in range(rng.choice([1, 2, 5, 30, 150]))))
+        else:
+            a = rng.choice([b'', b'1', b'2', b'3', b'7', b'50', b'200'])
+            out.append(rng.choice([
+                b'\x1b[4h', b'\x1b[4h', b'\x1b[4l', b'\x1b[' + a + b'@', b'\x1b[' + a + b'@', b'\x1b[' + a + b'P',
+                b'\x1b[' + a + b'P', b'\x1b[' + a + b'X', b'\x1b[1"q', b'\x1b["q', b'\x1b[?%dK' % rng.randrange(3),
+                b'\x1b[?%dK' % rng.randrange(3), b'\x1b[?%dJ' % rng.randrange(3), b'\x1b[%dK' % rng.randrange(3),
+                b'\x1b[%dL' % rng.randrange(1, 4), b'\x1b[%dM' % rng.randrange(1, 4), b'\n\n\n', b'\x1bM\x1bM', b'\x1b[5;15r',
+                b'\x1b[r', b'\x1b#6', b'\x1b#5', b'\x1b[?1049h', b'\x1b[?1049l', b'\x1b[%dm' % rng.randrange(30, 48),
+                b'\x1b[%db' % rng.randrange(1, 90)]))
+    return b''.join(out)
+
+
+def reset_case(rng):
+    """a reset while something is going on, then a stream that starts afresh"""
+    before = edit_stream(rng, rng.randrange(1, 25))
+    end = rng.choice([b'\x1b[2J', b'\x1b[?2J', b'\x1b[4hx', b'\x1b[H\x1b[4h\x1b[2@', b'\n', b'\x1b[?3h', b'\x1bc', b'x',
+                      b'\x1b[99S', b'\x1b[3P', b'\x1b[?2K'])
+    return dict(reset=(before + end[:-1], end[-1], rng.choice([0, 1, 2, 3, rng.randrange(40), rng.randrange(400), rng.randrange(8000)]),
+                       rng.randrange(2)))
+
+
 # ---- running ----------------------------------------------------------------------
 
-def run(work, name, cases, ssp=False):
-    """cases: (name, bytes, expectations).  Returns a list of failures."""
+def run(work, name, cases, ssp=False, mode=None):
+    """cases: (name, bytes, expectations).  Returns a list of failures.  mode: on tb_text, which is
+    faster and has the real DDR3 port, with a memory of this speed (tb_text.cpp); None: on tb_vt_core"""
     script = os.path.join(work, name + '.in')
     dump = os.path.join(work, name + '.out')
     last = PC
@@ -468,8 +507,19 @@ def run(work, name, cases, ssp=False):
             if cfg != last:
                 f.write('c %d %d %d %d %d\n' % (*cfg, 0)[:5])
             last = cfg
-            f.write('r\n')
-            f.writelines('b %d\n' % b for b in stream)
+            if 'reset' in want:
+                before, byte, n, framework = want['reset']
+                f.writelines('b %d\n' % b for b in before)
+                f.write('p %d %d %d\n' % (byte, n, framework))
+            else:
+                f.write('r\n')
+            if 'dead' in want:
+                f.writelines('b %d\n' % b for b in stream[:len(stream) // 2])
+                f.write('x 1\n')
+                f.writelines('b %d\n' % b for b in stream[len(stream) // 2:])
+                f.write('n 45000\n')
+            else:
+                f.writelines('b %d\n' % b for b in stream)
             for kind, code, *mods in want.get('keys', []):
                 m = mods[0] if mods else ''
                 code = ord(code) if isinstance(code, str) else code
@@ -479,16 +529,25 @@ def run(work, name, cases, ssp=False):
                 f.write('c %d %d %d %d %d\n' % (*last, 0)[:5])
                 f.writelines('b %d\n' % b for b in want['then'][1].encode('latin-1'))
             for step in want.get('steps', []):
-                if isinstance(step, tuple):
+                if step is None:
+                    f.write('t\n')
+                elif isinstance(step, tuple):
                     kind, code, mods = (*step, '')[:3]
                     f.write('k %d %d %d %d %d %d %d\n' % (kind, ord(code) if isinstance(code, str) else code,
                                                          *(c in mods for c in 'sacnr')))
                 else:
                     f.writelines('b %d\n' % b for b in (step.encode('latin-1') if isinstance(step, str) else step))
+            if 'late' in want:
+                f.write('L\n')
             f.write('d\n')
-    r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
-                        '-gSSP=' + str(ssp).lower(), '--assert-level=failure', '--ieee-asserts=disable'],
-                       capture_output=True, text=True, cwd=work)
+            if 'dead' in want:              # the next reset finds it well again
+                f.write('x 0\nn 3000\n')
+    if mode is None:
+        command = ['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_core', '-gSCRIPT=' + script, '-gDUMP=' + dump,
+                   '-gSSP=' + str(ssp).lower(), '--assert-level=failure', '--ieee-asserts=disable']
+    else:
+        command = [os.path.join(work, 'text', 'obj', 'Vtb_text'), script, dump, str(mode), str(len(cases))]
+    r = subprocess.run(command, capture_output=True, text=True, cwd=work)
     if r.returncode:
         return ['%s: simulation failed: %s' % (name, (r.stdout + r.stderr)[-600:])], 0
     lines = iter(open(dump).read().split('\n'))
@@ -523,7 +582,11 @@ def run(work, name, cases, ssp=False):
             if key in want:
                 check(key, ''.join(SHOWN[g] for g in t[1:]).rstrip(), want[key])
         slowest = max(slowest, clocks)
-        if clocks > want.get('limit', 10000) and b'b' not in stream:
+        limit = want.get('limit', (10000, 16000))
+        limit = limit if isinstance(limit, int) else limit[not ssp]
+        if mode == 2 and limit > 100:
+            limit *= 1.2
+        if clocks > limit and mode not in (3, 4) and 'dead' not in want and b'b' not in stream:
             errs.append('slow: %d clocks' % clocks)
 
         if want.get('model', True):
@@ -537,11 +600,11 @@ def run(work, name, cases, ssp=False):
             for step in want.get('steps', []):
                 if isinstance(step, tuple):
                     m.key(*step)
-                else:
+                elif step is not None:
                     m.feed(step.encode('latin-1') if isinstance(step, str) else step)
-            # section 4: 100 us, or 200 us when both pages are cleared; REP takes a
+            # section 4: on the chip 100 us, or 200 us when both pages are cleared; REP takes a
             # character time per repeat
-            if clocks > 5000 and not m.resized and b'b' not in stream:
+            if ssp and clocks > 5000 and not m.resized and b'b' not in stream:
                 errs.append('slow: %d clocks' % clocks)
             check('size (model)', (cols, rows), (m.cols, m.rows))
             check('cursor (model)', (x, y), (m.x, m.y))
@@ -552,13 +615,18 @@ def run(work, name, cases, ssp=False):
             for key, t, name, have in zip(('title', 'dazzler'), titles,
                                           ('SSP Monitor',) * 2 if ssp else ('Z-80 Terminal', 'Dazzler'),
                                           (m.titles[0],) * 2 if ssp else m.titles):
-                if view:
+                if 'dead' in want and key == 'title':
+                    have = list(b'DDR3 memory does not answer')
+                elif view:
                     have = list(b'Scrolled back %2d line%s' % (view, b's' * (view > 1)))
                 have = [32] + (have or list(name.encode()))
                 check(key + ' (model)', t, have + [32] * (80 - len(have)))
             shown = m.shown
-            check('line sizes (model)', sizes, [r_.size for r_ in shown])
-            if (cols, rows) == (m.cols, m.rows):
+            if 'dead' in want:
+                check('cells', {c for row in scr for c in row}, {0})
+            else:
+                check('line sizes (model)', sizes, [r_.size for r_ in shown])
+            if (cols, rows) == (m.cols, m.rows) and 'dead' not in want:
                 diff = [(r_ + 1, c_ + 1) for r_ in range(rows) for c_ in range(cols)
                         if scr[r_][c_] != shown[r_][c_]]
                 if diff:
@@ -590,14 +658,37 @@ def main():
         back.append(('scrollback %d' % seed, random_stream(rng, rng.randrange(1, 10)) if seed % 3 == 0 else b'',
                      dict(cfg=(rng.randrange(2), rng.randrange(3), 0, 0, rng.randrange(2)), steps=random_steps(rng))))
     directed = raw(CASES)
-    jobs = [('directed0', directed[::2], False), ('directed1', directed[1::2], False),
-            ('ssp', raw(SSP_CASES) + rnd[:seeds // 6] + back[:seeds // 3], True),
-            ('random0', rnd[::2], False), ('random1', rnd[1::2], False), ('back', back, False)]
+    size = lambda rng: (rng.randrange(2), rng.randrange(3), 0, 0, rng.randrange(2))
+    edits, resets = [], []
+    for seed in range(2 * seeds):
+        rng = random.Random(20000 + seed)
+        edits.append(('edit %d' % seed, edit_stream(rng, rng.randrange(5, 90)), dict(cfg=size(rng))))
+        resets.append(('reset %d' % seed, edit_stream(rng, 12), dict(reset_case(rng), cfg=resets[-1][2]['cfg'] if resets else PC)))
+        if seed % 20 == 19:
+            resets.append(('size %d' % seed, b'ab', dict(cfg=size(rng))))
+    dead = []
+    for seed in range(seeds // 2):
+        rng = random.Random(30000 + seed)
+        dead.append(('no answer %d' % seed, edit_stream(rng, 30) + b'x\x1b[6n', dict(dead=1, cfg=size(rng))))
+        dead.append(('well again %d' % seed, edit_stream(rng, 10), dict(cfg=dead[-1][2]['cfg'])))
+    late = [('late %d' % n, FULL.encode() + b'\x1b[3;3Hlate', dict(late=1, cfg=(n & 1, n >> 1, 0, 0))) for n in range(6)]
+    # a share for GHDL, which notices numbers out of range, and everything on tb_text
+    jobs = [('ssp', raw(SSP_CASES) + rnd[:seeds // 6] + back[:seeds // 3], True, None),
+            ('ghdl0', directed[::6] + rnd[1::6], False, None), ('ghdl1', directed[1::6] + edits[::9], False, None),
+            ('ghdl2', directed[2::6] + back[::6], False, None), ('ghdl3', directed[3::6] + rnd[4::6], False, None),
+            ('directed', directed, False, 0), ('directed', directed, False, 1), ('directed', directed, False, 2),
+            ('random', rnd, False, 4), ('random', rnd[::3], False, 2), ('random', rnd[1::3], False, 3),
+            ('back', back, False, 4), ('back', back[::3], False, 2), ('back', back[1::3], False, 3),
+            ('edit', edits, False, 4), ('edit', edits[::2], False, 2), ('edit', edits[1::3], False, 3),
+            ('resets', resets, False, 4), ('resets', resets, False, 2), ('resets', resets[:seeds], False, 3),
+            ('no answer', dead, False, 1), ('late', late, False, 1)]
+    jobs = [(name if mode is None else '%s %d' % (name, mode), cases, ssp, mode) for name, cases, ssp, mode in jobs]
     if '--only' in sys.argv:
         jobs = [j for j in jobs if j[0].startswith(sys.argv[sys.argv.index('--only') + 1])]
     failed = False
-    with concurrent.futures.ProcessPoolExecutor(5) as pool:
-        for (name, cases, _), (bad, slowest, secs) in zip(jobs, pool.map(timed, jobs)):
+    at_once = int(sys.argv[sys.argv.index('--jobs') + 1]) if '--jobs' in sys.argv else 6
+    with concurrent.futures.ProcessPoolExecutor(at_once) as pool:
+        for (name, cases, *_), (bad, slowest, secs) in zip(jobs, pool.map(timed, jobs)):
             failed |= bool(bad)
             print('%-10s %3d cases, %3d errors, slowest byte %4d clocks, %3d s'
                   % (name, len(cases), len(bad), slowest, secs))

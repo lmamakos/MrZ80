@@ -59,7 +59,7 @@ entity MicrocomputerZ80CPM is
 		vt_cell			: out std_logic_vector(39 downto 0);
 		vt_row			: in std_logic_vector(4 downto 0) := (others => '0');
 		vt_base			: out std_logic_vector(14 downto 0);
-		vt_disp			: out std_logic_vector(29 downto 0);
+		vt_disp			: out std_logic_vector(33 downto 0);
 		vt_bell			: out std_logic;
 		vt_title_on		: in std_logic := '0';
 		vt_title		: out std_logic_vector(17 downto 0);
@@ -84,6 +84,23 @@ entity MicrocomputerZ80CPM is
 		tek_key			: out std_logic;
 		tek_move		: out std_logic_vector(4 downto 0);
 		tek_click		: in std_logic_vector(2 downto 0) := "000";
+		-- The terminal's cells: a reader and a writer of ddr3_port (Components/DDR3).  vt_late
+		-- is high for each cell that came too late for the picture; for simulation.
+		vt_late			: out std_logic;
+		tm_ready		: in std_logic := '0';
+		tm_stuck		: in std_logic := '0';
+		tm_rreq			: out std_logic;
+		tm_raddr		: out std_logic_vector(24 downto 0);
+		tm_rlen			: out std_logic_vector(7 downto 0);
+		tm_rtake		: in std_logic := '0';
+		tm_valid		: in std_logic := '0';
+		tm_last			: in std_logic := '0';
+		tm_word			: in std_logic_vector(7 downto 0) := (others => '0');
+		tm_rdata		: in std_logic_vector(39 downto 0) := (others => '0');
+		tm_wreq			: out std_logic;
+		tm_waddr		: out std_logic_vector(24 downto 0);
+		tm_wdata		: out std_logic_vector(39 downto 0);
+		tm_wtake		: in std_logic := '0';
 		fp_ind_sel		: in std_logic_vector(3 downto 0) := (others => '0');
 		fp_ind_level	: out std_logic_vector(7 downto 0);
 		fp_ind_used		: out std_logic;
@@ -1055,7 +1072,23 @@ port map (
 	d_blink => vt_disp(20),
 	d_shape => vt_disp(22 downto 21),
 	d_reverse => vt_disp(23),
-	std_logic_vector(d_view) => vt_disp(29 downto 24)
+	std_logic_vector(d_view) => vt_disp(32 downto 24),
+	d_dead => vt_disp(33),
+	late => vt_late,
+	m_ready => tm_ready,
+	m_stuck => tm_stuck,
+	m_rreq => tm_rreq,
+	m_raddr => tm_raddr,
+	m_rlen => tm_rlen,
+	m_rtake => tm_rtake,
+	m_valid => tm_valid,
+	m_last => tm_last,
+	m_word => tm_word,
+	m_rdata => tm_rdata,
+	m_wreq => tm_wreq,
+	m_waddr => tm_waddr,
+	m_wdata => tm_wdata,
+	m_wtake => tm_wtake
 );
 
 -- Cromemco "TV Dazzler" colour graphics (doc/DAZZLER.md). Port pair

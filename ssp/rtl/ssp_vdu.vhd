@@ -38,7 +38,7 @@ entity ssp_vdu is
         r_cell   : out std_logic_vector(39 downto 0);
         r_row    : in  std_logic_vector(4 downto 0);
         r_base   : out std_logic_vector(14 downto 0);
-        disp     : out std_logic_vector(29 downto 0);
+        disp     : out std_logic_vector(33 downto 0);
         title    : out std_logic_vector(17 downto 0)    -- to vt_title
     );
 end entity ssp_vdu;
@@ -49,7 +49,8 @@ begin
     k_valid <= key(16) and show;
 
     term : entity work.vt_core
-    generic map (COLS_MAX => 80, ROWS_MAX => 25, PAGES => 1, FIXED_SIZE => true)
+    generic map (COLS_MAX => 80, ROWS_MAX => 25, PAGES => 1, FIXED_SIZE => true,
+                 ON_CHIP => true)
     port map (
         clk => clk, n_reset => n_reset,
         cfg_wide => '0', cfg_rows => "00", cfg_vt220 => '0', cfg_bsdel => bsdel,
@@ -65,6 +66,10 @@ begin
         std_logic_vector(d_cx) => disp(13 downto 6),
         std_logic_vector(d_cy) => disp(18 downto 14),
         d_cursor => disp(19), d_blink => disp(20), d_shape => disp(22 downto 21),
-        d_reverse => disp(23), std_logic_vector(d_view) => disp(29 downto 24), title => title
+        d_reverse => disp(23), std_logic_vector(d_view) => disp(32 downto 24),
+        d_dead => disp(33), late => open, title => title,
+        tek_enter => open, tek_home => open, tek_page => open, tek_take => open, tek_key => open,
+        tek_move => open, m_rreq => open, m_raddr => open, m_rlen => open, m_wreq => open,
+        m_waddr => open, m_wdata => open
     );
 end architecture rtl;

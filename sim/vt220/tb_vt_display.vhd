@@ -20,7 +20,8 @@ entity tb_vt_display is
         PAGE   : natural := 0;          -- 0 Z-80, 1 Dazzler, 2 SSP monitor, 3 bitmap, 4 full bitmap, 5 TMS9918A,
                                         -- 6 Tektronix 4014
         TITLE  : natural := 1;
-        ROWS   : natural := 0           -- as the OSD's
+        ROWS   : natural := 0;          -- as the OSD's
+        MODE   : natural := 1           -- see ddr3_client.vhd
     );
 end entity;
 
@@ -47,13 +48,17 @@ architecture sim of tb_vt_display is
     signal row : std_logic_vector(4 downto 0);
     signal z_cell, s_cell : std_logic_vector(39 downto 0);
     signal z_base, s_base : std_logic_vector(14 downto 0);
-    signal z_disp, s_disp : std_logic_vector(29 downto 0);
+    signal z_disp, s_disp : std_logic_vector(33 downto 0);
     signal z_title, s_title : std_logic_vector(17 downto 0);
     signal ind_sel : std_logic_vector(3 downto 0);
     signal ind_level : std_logic_vector(7 downto 0);
     signal ind_used : std_logic;
     signal key : std_logic_vector(16 downto 0) := (others => '0');
     signal z_key : std_logic;
+    signal m_ready, m_stuck, m_rreq, m_rtake, m_valid, m_last, m_wreq, m_wtake, late : std_logic := '0';
+    signal m_raddr, m_waddr : std_logic_vector(24 downto 0);
+    signal m_rlen, m_word : std_logic_vector(7 downto 0);
+    signal m_rdata, m_wdata : std_logic_vector(39 downto 0);
     signal done : boolean := false;
 begin
     z_key <= key(16) and not SSP_SHOW;
@@ -95,8 +100,18 @@ begin
             d_wide => z_disp(0), std_logic_vector(d_rows) => z_disp(5 downto 1),
             std_logic_vector(d_cx) => z_disp(13 downto 6), std_logic_vector(d_cy) => z_disp(18 downto 14),
             d_cursor => z_disp(19), d_blink => z_disp(20), d_shape => z_disp(22 downto 21),
-            d_reverse => z_disp(23), std_logic_vector(d_view) => z_disp(29 downto 24),
+            d_reverse => z_disp(23), std_logic_vector(d_view) => z_disp(32 downto 24), d_dead => z_disp(33), late => late,
+            m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
+            m_rlen => m_rlen, m_rtake => m_rtake, m_valid => m_valid, m_last => m_last, m_word => m_word,
+            m_rdata => m_rdata, m_wreq => m_wreq, m_waddr => m_waddr, m_wdata => m_wdata, m_wtake => m_wtake,
             title => z_title);
+    assert late = '0' or not frame report "a row is late" severity failure;
+
+    memory : entity work.ddr3_client
+        generic map (MODE => MODE)
+        port map (clk => z_clk, ready => m_ready, stuck => m_stuck, rreq => m_rreq, raddr => m_raddr,
+                  rlen => m_rlen, rtake => m_rtake, valid => m_valid, last => m_last, word => m_word,
+                  rdata => m_rdata, wreq => m_wreq, waddr => m_waddr, wdata => m_wdata, wtake => m_wtake);
     monitor : entity work.ssp_vdu
         port map (
             clk => s_clk, n_reset => n_reset, show => SSP_SHOW,
@@ -119,6 +134,17 @@ begin
             tk_show => TK_SHOW, tk_r => x"21", tk_g => x"43", tk_b => x"65",
             r => red, g => green, b => blue,
             hsync => hso, vsync => vso, hblank => hbo, vblank => vbo);
+
+    -- vt_text reads rows 0 and 1 when the renderer's row changes to 0, at raster line 600.  On the machine it
+    -- comes from the last row.  Here the raster begins in the middle of a frame with row 0, so until
+    -- then the row is set to one that does not exist.
+    start : process
+    begin
+        << signal .tb_vt_display.d.render.row : unsigned(4 downto 0) >> <= force "11111";
+        wait until rising_edge(clk) and unsigned(vpos) = 601;
+        << signal .tb_vt_display.d.render.row : unsigned(4 downto 0) >> <= release;
+        wait;
+    end process;
 
     process
         file fi : text open read_mode is SCRIPT;

@@ -28,6 +28,7 @@ entity vt_title is
         tms   : in  std_logic := '0';
         tek   : in  std_logic := '0';
         back  : in  unsigned(5 downto 0) := "000000";
+        dead  : in  std_logic := '0';               -- the memory of the page shown does not answer
         col   : in  unsigned(6 downto 0);
         glyph : out std_logic_vector(8 downto 0)
     );
@@ -58,7 +59,8 @@ architecture rtl of vt_title is
     signal show, named : std_logic := '0';
 
     constant BACK_TEXT : string(1 to 32) := "Scrolled back    lines          ";
-    signal scrolled : std_logic := '0';
+    constant DEAD_TEXT : string(1 to 32) := "DDR3 memory does not answer     ";
+    signal scrolled : std_logic := '0';     -- back_q replaces the title
     signal back_q   : std_logic_vector(8 downto 0) := (others => '0');
 begin
     pos <= col - 1;
@@ -102,7 +104,13 @@ begin
                               character'pos(BACK_TEXT(to_integer(pos(4 downto 0)) + 1)), 9));
             end if;
             tens := to_integer(back) / 10;
-            if pos = 14 and tens /= 0 then
+            if dead = '1' then
+                scrolled <= '1';
+                if pos < 32 then
+                    back_q <= std_logic_vector(to_unsigned(
+                                  character'pos(DEAD_TEXT(to_integer(pos(4 downto 0)) + 1)), 9));
+                end if;
+            elsif pos = 14 and tens /= 0 then
                 back_q <= std_logic_vector(to_unsigned(48 + tens, 9));
             elsif pos = 15 then
                 back_q <= std_logic_vector(to_unsigned(48 + to_integer(back) - 10 * tens, 9));

@@ -14,6 +14,9 @@
 --            0 normal, 1 double width, 2 / 3 top / bottom half of double height
 --   * d_*    what the renderer needs to know besides the cells
 --
+-- The cells are in the board's DDR3 memory (vt_text.vhd, doc/TERMINAL_DDR3_DESIGN.md), which the
+-- m_* ports lead to, or with ON_CHIP in block RAM here, for 80 columns only.
+--
 -- Cell, 40 bits (12.2): 9:0 glyph, 17:10 foreground, 25:18 background, 26 / 27
 -- default foreground / background, 28 bold, 29 dim, 30 italic, 31 underline,
 -- 32 double underline, 33 blink, 34 reverse, 35 conceal, 36 strikethrough,
@@ -38,6 +41,7 @@ entity vt_core is
         PAGES      : natural := 2;
         FIXED_SIZE : boolean := false;    -- 80x25, whatever the host asks for, and
                                           -- no character sets or UTF-8
+        ON_CHIP    : boolean := false;    -- the cells are in block RAM; FIXED_SIZE only
         HIST       : natural := 48;       -- lines of scrollback, up to 48, ...
         HIST_WIDE  : natural := 8         -- ... and with 132 columns
     );
@@ -83,7 +87,9 @@ entity vt_core is
         d_blink   : out std_logic;                      -- cursor blinks
         d_shape   : out std_logic_vector(1 downto 0);   -- 0 underline, 1 block, 2 bar
         d_reverse : out std_logic;                      -- DECSCNM
-        d_view    : out unsigned(5 downto 0);           -- scrolled back by so many lines
+        d_view    : out unsigned(8 downto 0);           -- scrolled back by so many lines
+        d_dead    : out std_logic;                      -- the cells' memory does not answer
+        late      : out std_logic;                      -- a cell came too late for the renderer
         -- titles, to vt_title (which describes the format)
         title     : out std_logic_vector(17 downto 0);
         -- the Tektronix 4014 (Components/TEK4014)
@@ -101,7 +107,22 @@ entity vt_core is
         tek_key   : out std_logic;                      -- the first byte of tek_reply, and tek_key
                                                         -- is high, if there is room for all of it
         tek_move  : out std_logic_vector(4 downto 0);   -- cursor keys then, see tek_gin.vhd
-        tek_click : in  std_logic_vector(2 downto 0) := "000"   -- mouse buttons: as the keys l, m, r
+        tek_click : in  std_logic_vector(2 downto 0) := "000";  -- mouse buttons: as the keys l, m, r
+        -- a reader and a writer of ddr3_port, unless ON_CHIP
+        m_ready   : in  std_logic := '0';
+        m_stuck   : in  std_logic := '0';
+        m_rreq    : out std_logic;
+        m_raddr   : out std_logic_vector(24 downto 0);
+        m_rlen    : out std_logic_vector(7 downto 0);
+        m_rtake   : in  std_logic := '0';
+        m_valid   : in  std_logic := '0';
+        m_last    : in  std_logic := '0';
+        m_word    : in  std_logic_vector(7 downto 0) := (others => '0');
+        m_rdata   : in  std_logic_vector(39 downto 0) := (others => '0');
+        m_wreq    : out std_logic;
+        m_waddr   : out std_logic_vector(24 downto 0);
+        m_wdata   : out std_logic_vector(39 downto 0);
+        m_wtake   : in  std_logic := '0'
     );
 end entity vt_core;
 
@@ -117,38 +138,36 @@ architecture rtl of vt_core is
     constant K_PAD    : std_logic_vector(2 downto 0) := "111"; -- code = character
 
     -- ---- memories ----------------------------------------------------------
-    -- A row of cells is 80 or COLS_MAX long, as the screen is wide, so 80 columns
-    -- leave more rows for the scrollback.
+    attribute ramstyle : string;
     constant SCREENS : natural := ROWS_MAX * PAGES;
-    function max_cells return natural is
-    begin
-        if FIXED_SIZE or 80 * (SCREENS + HIST) > COLS_MAX * (SCREENS + HIST_WIDE) then
-            return 80 * (SCREENS + HIST);
-        end if;
-        return COLS_MAX * (SCREENS + HIST_WIDE);
-    end function;
-    constant CELLS : natural := max_cells;
-    type cells_t is array (0 to CELLS-1) of std_logic_vector(39 downto 0);
-    signal store : cells_t;
-    attribute ramstyle  : string;
-    attribute max_depth : natural;
-    attribute ramstyle  of store : signal is "M10K, no_rw_check";
-    attribute max_depth of store : signal is 256;
 
+    -- The place of a cell: row * 256 + column in DDR3, row * 80 + column on the chip
+    subtype place_t is unsigned(16 downto 0);
     signal q       : std_logic_vector(39 downto 0);
-    signal rd_addr : unsigned(12 downto 0);
     signal we      : std_logic := '0';
-    signal waddr   : unsigned(12 downto 0) := (others => '0');
+    signal waddr   : place_t := (others => '0');
     signal wdata   : std_logic_vector(39 downto 0) := (others => '0');
+    signal c_room  : std_logic;                         -- cells can be written
+    signal get     : std_logic;                         -- cells of row ebase are wanted,
+    signal have    : std_logic;                         -- ... and can be read
+    signal rd_ok   : std_logic;                         -- a cell can be read in this clock
+    signal clean   : std_logic := '0';                  -- the pages have been cleared
+    signal dead    : std_logic;
 
-    -- page & logical row -> size (8:7), physical row
-    type rmap_t is array (0 to 63) of unsigned(8 downto 0);
+    -- page & logical row -> size, physical row (ROW_BITS)
+    function row_bits_of(chip : boolean) return natural is
+    begin if chip then return 7; else return 9; end if; end function;
+    constant ROW_BITS : natural := row_bits_of(ON_CHIP);
+    subtype entry_t is unsigned(ROW_BITS + 1 downto 0);
+    type rmap_t is array (0 to 63) of entry_t;
     signal rmap    : rmap_t := (others => (others => '0'));
     signal er      : unsigned(4 downto 0) := (others => '0');  -- row the executor works on
-    signal er_map  : unsigned(8 downto 0);
-    signal cy_map  : unsigned(8 downto 0);
-    signal ebase, cbase, rbase : unsigned(12 downto 0) := (others => '0');
-    signal r_map   : unsigned(8 downto 0) := (others => '0');
+    signal er_map  : entry_t;
+    signal cy_map  : entry_t;
+    signal ebase, cbase : place_t := (others => '0');
+    signal l_row   : unsigned(4 downto 0);              -- row of the screen for the display
+    signal l_map   : entry_t := (others => '0');        -- ... and its entry two clocks later
+    signal r_map   : entry_t := (others => '0');
 
     -- The scrollback: the h_max entries before h_next, the newest last, always own a
     -- row of cells each; the newest h_count of them hold a line.
@@ -156,25 +175,25 @@ architecture rtl of vt_core is
     attribute ramstyle of hist_m : signal is "MLAB, no_rw_check";
     signal h_we    : std_logic := '0';
     signal h_waddr : unsigned(5 downto 0) := (others => '0');
-    signal h_wdata : unsigned(8 downto 0) := (others => '0');
+    signal h_wdata : entry_t := (others => '0');
     signal h_next  : unsigned(5 downto 0) := (others => '0');
     signal h_max   : unsigned(5 downto 0) := to_unsigned(HIST, 6);
     signal h_count : unsigned(5 downto 0) := (others => '0');
-    signal h_old   : unsigned(8 downto 0) := (others => '0');   -- the oldest entry
+    signal h_old   : entry_t := (others => '0');                -- the oldest entry
     signal h_push  : std_logic := '0';                          -- this scroll saves lines
     signal view    : unsigned(5 downto 0) := (others => '0');   -- lines scrolled back
     signal v_first : unsigned(5 downto 0) := (others => '0');   -- entry on the screen's first row
-    signal r_hist  : unsigned(8 downto 0) := (others => '0');
-    signal r_inh   : std_logic := '0';                          -- r_row shows a line of it
+    signal r_hist  : entry_t := (others => '0');
+    signal r_inh   : std_logic := '0';                          -- l_row shows a line of it
 
     signal wide    : std_logic := '0';
 
-    function row_base(p : unsigned(6 downto 0); w : std_logic) return unsigned is
+    function row_base(e : entry_t) return place_t is
     begin
-        if w = '1' and not FIXED_SIZE then
-            return resize(p * to_unsigned(COLS_MAX, 8), 13);
+        if ON_CHIP then
+            return resize(e(ROW_BITS-1 downto 0) * to_unsigned(80, 7), 17);
         end if;
-        return resize(p * to_unsigned(80, 7), 13);
+        return resize(e(ROW_BITS-1 downto 0) & x"00", 17);
     end function;
 
     -- ---- terminal state ----------------------------------------------------
@@ -299,7 +318,7 @@ architecture rtl of vt_core is
     signal new_wide : std_logic := '0';
     signal new_rows : unsigned(4 downto 0) := to_unsigned(25, 5);
     signal mp       : natural range 0 to 2 := 0;    -- page, then the scrollback
-    signal wipe     : unsigned(12 downto 0) := (others => '0');
+    signal wipe     : place_t := (others => '0');
 
     signal f_row, f_erow : row_t := 0;
     signal f_col, f_ecol : col_t := 0;
@@ -309,7 +328,7 @@ architecture rtl of vt_core is
     signal s_top, s_bot : row_t := 0;
     signal s_up     : std_logic := '0';
     signal s_n      : natural range 0 to 31 := 0;
-    signal s_tmp    : unsigned(8 downto 0) := (others => '0');
+    signal s_tmp    : entry_t := (others => '0');
     signal c_src, c_dst : integer range -1 to COLS_MAX := 0;
     signal c_n      : natural range 0 to COLS_MAX := 0;     -- cells still to read
     signal c_up     : std_logic := '0';
@@ -318,8 +337,8 @@ architecture rtl of vt_core is
 
     -- reads by the executor: valid data in q one clock after rd_go
     signal rd_go, rd_q, rd_sel : std_logic := '0';
-    signal rd_x     : unsigned(12 downto 0);
-    signal rd_dst   : unsigned(12 downto 0) := (others => '0');
+    signal rd_x     : place_t;
+    signal rd_dst   : place_t := (others => '0');
 
     -- extended colour (38, 48, 58)
     type ext_t is array (0 to 4) of unsigned(13 downto 0);
@@ -420,55 +439,91 @@ architecture rtl of vt_core is
         return t;
     end function;
 begin
-    assert CELLS <= 8192 and PAGES <= 2 and ROWS_MAX <= 27 and HIST <= 48 and HIST_WIDE <= HIST
-        and HIST_WIDE > 0
+    assert PAGES <= 2 and ROWS_MAX <= 27 and HIST <= 48 and HIST_WIDE <= HIST and HIST_WIDE > 0
+           and (not ON_CHIP or (FIXED_SIZE and COLS_MAX = 80))
         report "vt_core: size not supported" severity failure;
 
     -- ---- memories ----------------------------------------------------------
-    rd_addr <= r_addr when r_req = '1' else rd_x;
-
-    process (clk)
+    chip : if ON_CHIP generate
+        constant CELLS : natural := 80 * (SCREENS + HIST);
+        type cells_t is array (0 to CELLS-1) of std_logic_vector(39 downto 0);
+        signal store   : cells_t;
+        attribute max_depth : natural;
+        attribute ramstyle  of store : signal is "M10K, no_rw_check";
+        attribute max_depth of store : signal is 256;
+        signal rd_addr : unsigned(12 downto 0);
     begin
-        if rising_edge(clk) then
-            if we = '1' then
-                store(to_integer(waddr)) <= wdata;
+        rd_addr <= r_addr when r_req = '1' else rd_x(12 downto 0);
+        process (clk)
+        begin
+            if rising_edge(clk) then
+                if we = '1' then
+                    store(to_integer(waddr)) <= wdata;
+                end if;
+                -- synthesis translate_off
+                if to_integer(rd_addr) >= CELLS then
+                    q <= (others => 'X');
+                else
+                -- synthesis translate_on
+                q <= store(to_integer(rd_addr));
+                -- synthesis translate_off
+                end if;
+                -- synthesis translate_on
             end if;
-            -- synthesis translate_off
-            if to_integer(rd_addr) >= CELLS then
-                q <= (others => 'X');
-            else
-            -- synthesis translate_on
-            q <= store(to_integer(rd_addr));
-            -- synthesis translate_off
-            end if;
-            -- synthesis translate_on
-        end if;
-    end process;
-    r_cell <= q;
+        end process;
+        r_cell <= q;
+        l_row  <= r_row;
+        r_base <= row_base(l_map)(12 downto 0);
+        r_size <= std_logic_vector(l_map(ROW_BITS+1 downto ROW_BITS));
+        c_room <= '1';
+        have   <= '1';
+        rd_ok  <= not r_req;                            -- the renderer comes first
+        dead   <= '0';
+        late   <= '0';
+        m_rreq <= '0'; m_raddr <= (others => '0'); m_rlen  <= (others => '0');
+        m_wreq <= '0'; m_waddr <= (others => '0'); m_wdata <= (others => '0');
+    end generate;
+
+    ddr3 : if not ON_CHIP generate
+        signal f_map : unsigned(10 downto 0);
+    begin
+        f_map <= resize(l_map, 11);
+        text : entity work.vt_text
+            port map (
+                clk => clk, n_reset => n_reset, wide => wide, clean => clean, dead => dead,
+                x_we => we, x_row => waddr(16 downto 8), x_col => waddr(7 downto 0), x_cell => wdata,
+                x_room => c_room, x_get => get, x_grow => ebase(16 downto 8), x_have => have,
+                x_gcol => rd_x(7 downto 0), x_q => q,
+                f_row => l_row, f_map => f_map,
+                r_req => r_req, r_addr => r_addr, r_cell => r_cell, r_row => r_row, r_base => r_base,
+                r_size => r_size, late => late,
+                m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
+                m_rlen => m_rlen, m_rtake => m_rtake, m_valid => m_valid, m_last => m_last,
+                m_word => m_word, m_rdata => m_rdata, m_wreq => m_wreq, m_waddr => m_waddr,
+                m_wdata => m_wdata, m_wtake => m_wtake);
+        rd_ok <= c_room;
+    end generate;
+    d_dead <= dead;
 
     er_map <= rmap(to_integer(page & er));
     cy_map <= rmap(to_integer(page & to_unsigned(cy, 5)));
-    last_cy <= last_c when cy_map(8 downto 7) = "00" else last_c / 2;
+    last_cy <= last_c when cy_map(ROW_BITS+1 downto ROW_BITS) = "00" else last_c / 2;
     process (clk)
         variable y : unsigned(5 downto 0);
-        variable m : unsigned(8 downto 0);
     begin
         if rising_edge(clk) then
-            ebase <= row_base(er_map(6 downto 0), wide);
-            cbase <= row_base(cy_map(6 downto 0), wide);
+            ebase <= row_base(er_map);
+            cbase <= row_base(cy_map);
             v_first <= h_next - view;
-            y := ('0' & r_row) - view;
+            y := ('0' & l_row) - view;
             r_map  <= rmap(to_integer(page & y(4 downto 0)));
-            r_hist <= hist_m(to_integer(v_first + r_row));
+            r_hist <= hist_m(to_integer(v_first + l_row));
             r_inh  <= '0';
-            if r_row < view then r_inh <= '1'; end if;
-            if r_inh = '1' then m := r_hist; else m := r_map; end if;
-            rbase  <= row_base(m(6 downto 0), wide);
-            r_size <= std_logic_vector(m(8 downto 7));
+            if l_row < view then r_inh <= '1'; end if;
+            if r_inh = '1' then l_map <= r_hist; else l_map <= r_map; end if;
         end if;
     end process;
-    r_base <= rbase;
-    d_view <= view;
+    d_view <= resize(view, 9);
 
     process (clk)
     begin
@@ -480,11 +535,12 @@ begin
         end if;
     end process;
 
-    -- reads by the executor; the renderer comes first
+    -- reads by the executor
+    get   <= '1' when (st = S_FILL2 and f_sel = '1') or st = S_COPY2 else '0';
     rd_x  <= ebase + to_unsigned(f_col, 8) when st = S_FILL3
-             else resize(ebase + unsigned(to_signed(c_src, 9)(7 downto 0)), 13);
-    rd_go <= not r_req when (st = S_FILL3 and f_sel = '1')
-                         or (st = S_COPY and c_n /= 0) else '0';
+             else ebase + unsigned(to_signed(c_src, 9)(7 downto 0));
+    rd_go <= rd_ok when (st = S_FILL3 and f_sel = '1')
+                      or (st = S_COPY and c_n /= 0) else '0';
 
     -- the search table
     t_try <= t_idx or t_step;
@@ -887,7 +943,7 @@ begin
 
             when S_MAP =>
                 if mp /= 2 then
-                    rmap((mp mod 2) * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), 9);
+                    rmap((mp mod 2) * 32 + to_integer(er)) <= to_unsigned(mp * ROWS_MAX + to_integer(er), ROW_BITS + 2);
                     if er = ROWS_MAX-1 then
                         er <= (others => '0');
                         if mp = PAGES-1 then mp <= 2; else mp <= 1; end if;
@@ -897,7 +953,7 @@ begin
                 else                            -- the rows that are left, to the scrollback
                     h_count <= h_count + 1;
                     h_we <= '1'; h_waddr <= h_count - h_max;
-                    h_wdata <= resize(h_count, 9) + SCREENS;
+                    h_wdata <= resize(h_count, ROW_BITS + 2) + SCREENS;
                     if h_count = h_max - 1 then
                         h_count <= (others => '0');
                         st <= S_WIPE;
@@ -905,9 +961,19 @@ begin
                 end if;
 
             when S_WIPE =>
-                we <= '1'; waddr <= wipe; wdata <= blank;
-                wipe <= wipe + 1;
-                if wipe = COLS_MAX * SCREENS - 1 then st <= ret_size; end if;
+                if c_room = '1' then
+                    we <= '1'; waddr <= wipe; wdata <= blank;
+                    wipe <= wipe + 1;
+                    if ON_CHIP then
+                        if wipe = 80 * SCREENS - 1 then st <= ret_size; end if;
+                    elsif wipe(7 downto 0) = last_c then
+                        wipe <= (wipe(16 downto 8) + 1) & x"00";
+                        if wipe(16 downto 8) = SCREENS - 1 then
+                            clean <= '1';
+                            st <= ret_size;
+                        end if;
+                    end if;
+                end if;
 
             -- ---- the parser (6.1) ----------------------------------------------
             when S_IDLE =>
@@ -1239,7 +1305,7 @@ begin
                         when "110"  => sz := "01";
                         when others => sz := "00";
                     end case;
-                    rmap(to_integer(page & to_unsigned(cy, 5))) <= sz & cy_map(6 downto 0);
+                    rmap(to_integer(page & to_unsigned(cy, 5))) <= sz & cy_map(ROW_BITS-1 downto 0);
                     if sz /= "00" then          -- the right half is lost
                         erase(cy, last_c / 2 + 1, cy, last_c, S_IDLE);
                     end if;
@@ -1466,15 +1532,17 @@ begin
                 end if;
 
             when S_PUT =>
-                we <= '1';
-                waddr <= cbase + to_unsigned(cx, 8);
-                wdata <= "00" & at & std_logic_vector(glyph);
-                if cx = last_cy then
-                    wrap <= m_awm;
-                else
-                    cx <= cx + 1;
+                if c_room = '1' then
+                    we <= '1';
+                    waddr <= cbase + to_unsigned(cx, 8);
+                    wdata <= "00" & at & std_logic_vector(glyph);
+                    if cx = last_cy then
+                        wrap <= m_awm;
+                    else
+                        cx <= cx + 1;
+                    end if;
+                    st <= ret_print;
                 end if;
-                st <= ret_print;
 
             when S_REP =>
                 if count = 0 then
@@ -1514,11 +1582,12 @@ begin
                 st <= S_FILL2;
                 if f_whole = '1' and f_sel = '0' and f_col = 0
                    and (f_row /= f_erow or f_ecol = last_c) then
-                    rmap(to_integer(page & er)) <= "00" & er_map(6 downto 0);
+                    rmap(to_integer(page & er)) <= "00" & er_map(ROW_BITS-1 downto 0);
                 end if;
-            when S_FILL2 => st <= S_FILL3;
+            when S_FILL2 =>
+                if f_sel = '0' or have = '1' then st <= S_FILL3; end if;
             when S_FILL3 =>
-                if f_sel = '0' or r_req = '0' then
+                if (f_sel = '0' and c_room = '1') or (f_sel = '1' and rd_ok = '1') then
                     if f_sel = '0' then
                         we <= '1'; waddr <= rd_x; wdata <= blank;
                     end if;
@@ -1563,14 +1632,14 @@ begin
             when S_ROTEND =>                    -- er is the exposed row
                 if h_push = '1' and s_top = 0 and page = '0' then
                     -- off the top of the main page: into the scrollback
-                    rmap(to_integer(page & er)) <= "00" & h_old(6 downto 0);
+                    rmap(to_integer(page & er)) <= "00" & h_old(ROW_BITS-1 downto 0);
                     h_we <= '1'; h_waddr <= h_next; h_wdata <= s_tmp;
                     h_next <= h_next + 1;
                     if h_count /= h_max then h_count <= h_count + 1; end if;
                     -- what is looked at stays where it is, until it is the oldest line
                     if view /= 0 and view /= h_max then vw := view + 1; end if;
                 else
-                    rmap(to_integer(page & er)) <= "00" & s_tmp(6 downto 0);
+                    rmap(to_integer(page & er)) <= "00" & s_tmp(ROW_BITS-1 downto 0);
                 end if;
                 f_row <= to_integer(er); f_erow <= to_integer(er);
                 f_col <= 0; f_ecol <= last_c;
@@ -1580,11 +1649,12 @@ begin
 
             -- ---- shift cells within row er, then erase f_col..f_ecol ------------
             when S_COPY1 => st <= S_COPY2;      -- er -> ebase
-            when S_COPY2 => st <= S_COPY;
+            when S_COPY2 =>
+                if have = '1' then st <= S_COPY; end if;
             when S_COPY =>
                 if c_n = 0 then
                     st <= S_COPYEND;
-                elsif r_req = '0' then
+                elsif rd_ok = '1' then
                     c_n <= c_n - 1;
                     if c_up = '1' then
                         c_src <= c_src + 1; c_dst <= c_dst + 1;
@@ -1996,6 +2066,8 @@ begin
 
             if page = '1' then vw := (others => '0'); end if;   -- no scrollback there
             view <= vw;
+
+            if m_ready = '0' or dead = '1' then clean <= '0'; end if;
 
             if rst_q(1) = '0' then
                 view <= (others => '0');

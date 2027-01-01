@@ -4,7 +4,7 @@
 drawn here from the font files and vtmodel.py, pixel by pixel; and frames of
 vt_display (tb_vt_display) with its title line and indicators.
 
-  test_picture.py WORKDIR [SCENE...]    frames are also left there as .png files
+  test_picture.py WORKDIR [--jobs N] [SCENE...]    frames are also left there as .png files
 """
 import concurrent.futures
 import os
@@ -42,6 +42,8 @@ LOOKS = (b'Wjg \x1b[3mitalic\x1b[0m \x1b[4munder\x1b[0m \x1b[21mdbl\x1b[0m \x1b[
          + '░▒┼═╬'.encode('cp437') + b' \x1b[7;1;33mrev\x1b[0m')
 DOUBLE = (b'single ' + LOOKS + b'\r\n\x1b#6' + LOOKS + b'\r\n\x1b#3' + LOOKS + b'\r\n\x1b#4' + LOOKS
           + b'\r\nsingle ' + LOOKS + b'\r\n\x1b#4' + LOOKS + b'\r\n\x1b#3\r\n')
+
+WHOLE = ('80x25', '132x27')             # their second frame is recorded: see tb_vt_picture.vhd
 
 #        name       stream                                    default foreground, blink frames
 SCENES = [
@@ -111,7 +113,7 @@ def scene(args):
         f.writelines('%d\n' % b for b in stream)
     r = subprocess.run(['ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_vt_picture',
                         '-gSCRIPT=' + path + '.in', '-gDUMP=' + path + '.out', '-gDEF_FG=%d' % def_fg,
-                        '-gBLINK=%d' % blink, '--assert-level=failure', '--ieee-asserts=disable'],
+                        '-gBLINK=%d' % blink, '-gSKIP=%d' % (name in WHOLE), '--assert-level=failure', '--ieee-asserts=disable'],
                        capture_output=True, text=True, cwd=work)
     if r.returncode:
         return name, 'simulation failed: ' + (r.stdout + r.stderr)[-400:]
@@ -242,11 +244,16 @@ def display_scene(args):
 
 
 def main():
-    work = os.path.abspath(sys.argv[1])
-    scenes = [s for s in SCENES if not sys.argv[2:] or s[0] in sys.argv[2:]]
-    display = [s for s in DISPLAY if not sys.argv[2:] or s[0] in sys.argv[2:]]
+    args, at_once = sys.argv[1:], 5
+    if '--jobs' in args:
+        i = args.index('--jobs')
+        at_once = int(args[i + 1])
+        del args[i:i + 2]
+    work = os.path.abspath(args[0])
+    scenes = [s for s in SCENES if not args[1:] or s[0] in args[1:]]
+    display = [s for s in DISPLAY if not args[1:] or s[0] in args[1:]]
     failed = False
-    with concurrent.futures.ProcessPoolExecutor(5) as pool:
+    with concurrent.futures.ProcessPoolExecutor(at_once) as pool:
         results = [pool.submit(scene, (work, s)) for s in scenes]
         results += [pool.submit(display_scene, (work, s)) for s in display]
         for name, err in (r.result() for r in results):

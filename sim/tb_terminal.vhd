@@ -48,7 +48,12 @@ architecture tb of tb_terminal is
 
     signal s_tv, s_tr, s_rv, s_rt : std_logic := '0';
     signal s_td, s_rd : std_logic_vector(7 downto 0) := x"00";
-    signal s_disp  : std_logic_vector(29 downto 0);
+    signal s_disp  : std_logic_vector(33 downto 0);
+    -- the cells of the Z-80's terminal
+    signal m_ready, m_stuck, m_rreq, m_rtake, m_valid, m_last, m_wreq, m_wtake : std_logic;
+    signal m_raddr, m_waddr : std_logic_vector(24 downto 0);
+    signal m_rlen, m_word   : std_logic_vector(7 downto 0);
+    signal m_rdata, m_wdata : std_logic_vector(39 downto 0);
 
     signal u_n_wr, u_n_rd : std_logic := '1';
     signal u_dout  : std_logic_vector(7 downto 0);
@@ -86,7 +91,15 @@ begin
                   k_alt => key(3), k_ctrl => key(2), k_num => key(1), k_repeat => key(0), bell => open,
                   r_req => '0', r_addr => (others => '0'), r_cell => open, r_row => (others => '0'),
                   r_base => open, d_wide => open, d_rows => open, d_cx => cx, d_cy => cy,
-                  d_cursor => open, d_blink => open, d_shape => open, d_reverse => open);
+                  d_cursor => open, d_blink => open, d_shape => open, d_reverse => open,
+                  m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
+                  m_rlen => m_rlen, m_rtake => m_rtake, m_valid => m_valid, m_last => m_last,
+                  m_word => m_word, m_rdata => m_rdata, m_wreq => m_wreq, m_waddr => m_waddr,
+                  m_wdata => m_wdata, m_wtake => m_wtake);
+    memory : entity work.ddr3_client
+        port map (clk => clk, ready => m_ready, stuck => m_stuck, rreq => m_rreq, raddr => m_raddr,
+                  rlen => m_rlen, rtake => m_rtake, valid => m_valid, last => m_last, word => m_word,
+                  rdata => m_rdata, wreq => m_wreq, waddr => m_waddr, wdata => m_wdata, wtake => m_wtake);
     vdu : entity work.ssp_vdu
         port map (clk => clk, n_reset => n_reset, show => show, tx_valid => s_tv, tx_data => s_td,
                   tx_ready => s_tr, rx_valid => s_rv, rx_data => s_rd, rx_take => s_rt,
@@ -258,7 +271,11 @@ begin
         variable got : natural;
     begin
         clocks(5); n_reset <= '1';
-        clocks(8000);                       -- both pages are cleared
+        clocks(200); got := 200;            -- both pages are cleared
+        while tr = '0' and got < 20000 loop clocks(10); got := got + 10; end loop;
+        check(got < 12000, "the terminal is ready " & integer'image(got) & " clocks after the reset");
+        report "ready after " & integer'image(got) & " clocks";
+        clocks(8000);                       -- the serial ACIA and the monitor's terminal, too
 
         -- A ------------------------------------------------------------------
         rdr('0', st); check(st = x"02", "A: status at power-up " & to_hstring(st));

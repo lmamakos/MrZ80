@@ -1,11 +1,11 @@
-// tb_age.cpp -- the aging of the 4014's picture (doc/TEK4014_DESIGN.md 4.2), on tek4014 alone.
+// tb_age.cpp -- the aging of the 4014's picture (doc/TEK4014_DESIGN.md 4.2), on tek4014 alone (tek_alone.vhd).
 // Dots are struck in every phase of the frame counter, in all rows, by the bench itself and,
 // at the same time, by vectors, half of which are written through.  Each one is followed: its byte must tell its true age for as long
 // as it matters, and settle after that.  Every write to the memory is looked at, too, so that a
 // dot cannot be lost between the read and the write of the aging.
 // To save time a frame is only the raster lines 585 to 666, and a line 500 clocks.
-// Usage: Vtek4014 SEED
-#include "Vtek4014.h"
+// Usage: Vtek_alone SEED
+#include "Vtek_alone.h"
 #include "verilated.h"
 #include "ddr3.h"
 #include <cstring>
@@ -13,7 +13,7 @@
 static const int ROWS = 780, STRIDE = 256, WORDS = 130;
 
 struct Bench {
-    Vtek4014 t;
+    Vtek_alone t;
     Ddr3 ram;
     Random rnd;
     long frame = 0;                                 // modulo 128: the 4014's number

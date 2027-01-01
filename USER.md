@@ -1241,6 +1241,7 @@ Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 | `diags/tmsdemo.bin` | TMS9918A demo (§14.3): all its colors, single pixels and sprites. Any key ends it. `TMSDEMO` on the utilities disk is the same |
 | `diags/wastenot.bin` | `WASTENOT`, the game that plays itself (§9.2), as a boot image |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
+| `diags/textmem.bin` | tests the memory of the video terminal's text, which is in the MiSTer board's DDR3: scrolling, inserting and erasing at full speed, at 80 and 132 columns. The menu says what a right screen looks like |
 | `diags/tektest.bin` | shows a plot on the video terminal's Tektronix 4014 screen, then echoes what you type. Shift-Home switches between text and plot |
 | `diags/tekgin.bin` | a sketch pad on the 4014 screen: the mouse or the cursor keys move the crosshair, mouse buttons draw and erase, Enter writes the position |
 | `diags/tekthru.bin` | the 4014's beams: normal and defocused strokes, and a cube that turns in front of a stored grid without being stored itself. The keys are on the page |
@@ -1870,6 +1871,11 @@ The sticky selection auto-loads before anything else. Open **Boot Rom Image**
 and press **Backspace** in the file picker to clear it, then choose a working
 image. (A hard reset also discards the loaded image, but the sticky name
 survives until cleared and is loaded again the next time the core starts.)
+
+**The video terminal is black, and its title line says `DDR3 memory does not answer`.**
+The terminal keeps its text in the MiSTer board's DDR3 memory, and that has stopped answering the core. Programs go on
+running; the serial consoles and the SSP monitor still work. Reset the machine. If the message comes back, turn the
+MiSTer off and on.
 
 **Nothing on a VGA monitor.**
 The shipped build has no analog video (§8.2); connect an HDMI display.

@@ -8,8 +8,8 @@
 #             of the same terminator: sim/tek4014/test_tek.py compares the picture's memory,
 #             replies and whole frames with a model in Python
 #   sys       a Z-80 program uses it in the whole computer (GHDL)
-# GHDL turns the VHDL into Verilog.  Exits non-zero on any failure.  About three minutes, with
-# up to 11 simulations at once: 6 of "tek" (JOBS), and 5 of the others in the first minute.
+# GHDL turns the VHDL into Verilog.  Exits non-zero on any failure.  About four minutes,
+# with up to JOBS simulations at once (see "Processor limit" in AGENTS.md).
 # Usage: [PARTS="port age tek sys"] [JOBS=6] [ONLY=name] sim/run_tek4014.sh [workdir]
 # sim/tek4014/run_vttest.py runs vttest on the bench that "tek" has built.
 set -euo pipefail
@@ -19,6 +19,7 @@ ROOT="$(dirname "$SCRIPT_DIR")"
 WORKDIR="${1:-/tmp/sim_tek4014_build}"
 rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"/{port,age,tek,sys}
 TB="$SCRIPT_DIR/tek4014"
+JOBS="${JOBS:-6}"
 C="$ROOT/Components"
 quiet() { "$@" > build.log 2>&1 || { tail -30 build.log; echo "FAIL: $1"; exit 1; }; }
 # buf, byte, cell, final and inside are signals in the terminal, and keywords in (System)Verilog
@@ -29,7 +30,7 @@ synth() {                                   # unit generics...
 }
 # PROCASSWIRE: sys/f2sdram_safe_terminator.sv is written for Quartus.
 build() {                                   # top sources...
-    quiet verilator --cc --exe --build -j 6 -O3 -Wno-fatal -Wno-lint -Wno-PROCASSWIRE \
+    quiet verilator --cc --exe --build -j "$JOBS" -O3 -Wno-fatal -Wno-lint -Wno-PROCASSWIRE \
         --max-num-width 200000 --top "$1" --Mdir obj -CFLAGS "-O2 -I$TB" "${@:2}" \
         "$ROOT/sys/f2sdram_safe_terminator.sv" "$TB/$1.sv" "$TB/$1.cpp"
 }
@@ -49,11 +50,11 @@ PICTURE=("$C/DDR3/ddr3_port.vhd" "$C"/TEK4014/tek_{font_pkg,parse,draw,mem,flash
 
 age() {
     cd "$WORKDIR/age"
-    for f in "${PICTURE[@]}"; do quiet ghdl -a --std=08 "$f"; done
-    synth tek4014 -gSETTLE=2000 -gTIMEOUT=400000
-    quiet verilator --cc --exe --build -j 6 -O3 -Wno-fatal -Wno-lint --top tek4014 --Mdir obj \
-        -CFLAGS "-O2 -I$TB" tek4014.v "$TB/tb_age.cpp"
-    ./obj/Vtek4014 1 > 1.log & ./obj/Vtek4014 2 > 2.log & wait
+    for f in "${PICTURE[@]}" "$TB/tek_alone.vhd"; do quiet ghdl -a --std=08 "$f"; done
+    synth tek_alone -gSETTLE=2000 -gTIMEOUT=400000
+    quiet verilator --cc --exe --build -j "$JOBS" -O3 -Wno-fatal -Wno-lint --top tek_alone --Mdir obj \
+        -CFLAGS "-O2 -I$TB" tek_alone.v "$TB/tb_age.cpp"
+    ./obj/Vtek_alone 1 > 1.log & ./obj/Vtek_alone 2 > 2.log & wait
     cat ?.log
     [ "$(cat ?.log | grep -c ^PASS)" = 2 ]
 }
@@ -61,16 +62,17 @@ age() {
 tek() {
     cd "$WORKDIR/tek"
     "$ROOT/tools/vt_font.py" --check
-    for f in "$C"/VT220/vt_{font_pkg,acia,core,timing,render,title,lamps,display}.vhd \
+    for f in "$C"/VT220/vt_{font_pkg,acia,text,core,timing,render,title,lamps,display}.vhd \
              "${PICTURE[@]}"; do
         quiet ghdl -a --std=08 -fsynopsys "$f"
     done
     synth vt_acia
     synth vt_core
     synth vt_display
-    synth tek4014 -gSETTLE=2000 -gTIMEOUT=400000
-    build tb_tek vt_acia.v vt_core.v vt_display.v tek4014.v
-    python3 "$TB/test_tek.py" "$WORKDIR/tek" ${SEEDS:+--seeds "$SEEDS"} ${ONLY:+--only "$ONLY"} ${JOBS:+--jobs "$JOBS"}
+    synth tek4014
+    synth ddr3_port -gREADERS=3 -gWRITERS=2 -gSETTLE=2000 -gTIMEOUT=400000
+    build tb_tek vt_acia.v vt_core.v vt_display.v tek4014.v ddr3_port.v
+    python3 "$TB/test_tek.py" "$WORKDIR/tek" ${SEEDS:+--seeds "$SEEDS"} ${ONLY:+--only "$ONLY"} --jobs "$JOBS"
 }
 
 sys() {
@@ -82,7 +84,7 @@ sys() {
     ( cd "$W" && quiet "$ROOT/tools/z80asm.sh" -o "$W/tek_sys" tek_sys.asm )
     # the sources of the whole computer, as in run_bitmap.sh, with the real terminal
     sed -n '/^for f in sim\/sim_compat_pkg/,/; do$/p' sim/run_bitmap.sh | tr -d '\\' | tr -s ' ' '\n' \
-        | grep '\.vhd' | sed 's/;$//; s#^sim/behav_vt_core.vhd$#Components/VT220/vt_font_pkg.vhd\nComponents/VT220/vt_core.vhd#' \
+        | grep '\.vhd' | sed 's/;$//; s#^sim/behav_vt_core.vhd$#Components/VT220/vt_font_pkg.vhd\nComponents/VT220/vt_text.vhd\nComponents/VT220/vt_core.vhd#' \
         | grep -v 'tb_bitmap\|vt_timing' > "$W/files"
     for f in $(cat "$W/files") "${PICTURE[@]}" sim/tek4014/tb_tek_sys.vhd; do
         ghdl -a --std=08 -fsynopsys --workdir="$W" "$f" > "$W/build.log" 2>&1 || { tail "$W/build.log"; echo "FAIL: $f"; exit 1; }
@@ -90,12 +92,24 @@ sys() {
     python3 sim/tek4014/test_sys.py "$W" check
 }
 
-pids=()
-for part in ${PARTS:-port age tek sys}; do
-    ( set -e; $part ) > "$WORKDIR/$part.log" 2>&1 &
-    pids+=($!)
-done
+# "tek" keeps JOBS simulations busy, so it comes after the others, which have up to 5 together;
+# one after the other if JOBS is smaller than that
 fail=0
-for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
-for part in ${PARTS:-port age tek sys}; do cat "$WORKDIR/$part.log"; done
+run() {
+    for part in "$@"; do
+        ( set -e; $part ) > "$WORKDIR/$part.log" 2>&1 &
+    done
+    for pid in $(jobs -p); do wait "$pid" || fail=1; done
+    for part in "$@"; do cat "$WORKDIR/$part.log"; done
+}
+first=() last=()
+for part in ${PARTS:-port age tek sys}; do
+    if [ "$part" = tek ]; then last+=(tek); else first+=("$part"); fi
+done
+if [ "$JOBS" -ge 5 ]; then
+    run "${first[@]}"
+else
+    for part in "${first[@]}"; do run "$part"; done
+fi
+run "${last[@]}"
 [ $fail = 0 ] || { echo "FAIL: run_tek4014.sh"; exit 1; }

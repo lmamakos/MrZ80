@@ -19,7 +19,7 @@ deleted at the start of the branch; "today" below means the terminal on `main`.
 |---|---|
 | T1 | A 960×540 progressive picture at about 60 Hz, from `clk_sys` (50 MHz). HDMI only; no analog VGA support. |
 | T2 | 80- and 132-column modes, switchable by the host, by the user in the OSD, and while running. |
-| T3 | All character, attribute and font storage in block RAM. No use of SDRAM or DDR3. |
+| T3 | The fonts and the SSP monitor's screen in block RAM. The characters and attributes of the Z-80's terminal are in the board's DDR3 memory ([`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md)). |
 | T4 | The Z-80 programming model does not change: a 6850 ACIA at `$80`/`$81` that RomWBW's ACIA driver detects and drives unmodified. |
 | T5 | No sequence, supported or not, ever puts its own bytes on the screen (§6.1). |
 | T6 | Host software using `TERM=vt220` works without special settings; `TERM=xterm-256color` works for programs that need no mouse, clipboard or title support. |
@@ -202,11 +202,14 @@ terminal must meet these limits:
 | Operation | Limit |
 |---|---|
 | ASCII or CP437 character | 8 clocks (160 ns) |
-| The same in insert mode (IRM), which shifts the rest of the line | 4 µs |
+| The same in insert mode (IRM), which shifts the rest of the line | 6 µs; 12 µs for the first one in a row |
 | Character decoded from UTF-8 | 100 clocks (2 µs) |
-| Scroll any region by one line | 4 µs |
-| Clear one page, or any other sequence | 100 µs |
-| Size change and RIS, which clear both pages | 200 µs |
+| Scroll any region by one line | 6 µs |
+| Clear one page, or any other sequence | 160 µs; a selective erase 320 µs |
+| Size change and RIS, which clear both pages | 320 µs |
+
+The monitor's screen, which is on the chip, needs 4, 4, 100 and 200 µs at the most. While Linux keeps the DDR3 busy, the
+Z-80's terminal may take a fifth more.
 
 REP is the exception: it takes one character time per repeat, and its count is
 limited to one page.
@@ -788,6 +791,9 @@ Each page has its own title; the line shows that of the page on display.
 - `FrontPanel_Subsystem` computes 16 more light levels after the LED string's 256.
 
 ## 17. Scrollback
+
+The Z-80 terminal's lines are in the board's DDR3 memory, the monitor's on the chip. A longer scrollback for the Z-80's
+terminal is designed in [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md) and not built yet.
 
 ### 17.1 Behaviour
 

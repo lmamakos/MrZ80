@@ -22,13 +22,8 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity tek4014 is
-    generic (
-        SETTLE  : natural := 65535;                 -- see ddr3_port
-        TIMEOUT : natural := 5000000
-    );
     port (
         clk     : in  std_logic;
-        reset   : in  std_logic;                    -- the framework's RESET, synchronized to clk
         n_reset : in  std_logic;                    -- the machine's
         fast    : in  std_logic;
         flash   : in  std_logic_vector(1 downto 0);
@@ -61,21 +56,28 @@ entity tek4014 is
         show    : out std_logic;
         r, g, b : out std_logic_vector(7 downto 0);
         late    : out std_logic;                    -- a raster line whose rows were not here
-        -- DDRAM_*
-        ddr_busy       : in  std_logic;
-        ddr_burstcnt   : out std_logic_vector(7 downto 0);
-        ddr_addr       : out std_logic_vector(28 downto 0);
-        ddr_dout       : in  std_logic_vector(63 downto 0);
-        ddr_dout_ready : in  std_logic;
-        ddr_rd         : out std_logic;
-        ddr_din        : out std_logic_vector(63 downto 0);
-        ddr_be         : out std_logic_vector(7 downto 0);
-        ddr_we         : out std_logic
+        -- ddr3_port: two readers (bit 0, which comes first, and the low bits of the others are for
+        -- the rows of the display), and a writer
+        p_ready : in  std_logic;
+        p_stuck : in  std_logic;
+        r_req   : out std_logic_vector(1 downto 0);
+        r_addr  : out std_logic_vector(49 downto 0);
+        r_len   : out std_logic_vector(15 downto 0);
+        r_take  : in  std_logic_vector(1 downto 0);
+        r_valid : in  std_logic_vector(1 downto 0);
+        r_last  : in  std_logic;
+        r_word  : in  std_logic_vector(7 downto 0);
+        r_data  : in  std_logic_vector(63 downto 0);
+        w_req   : out std_logic;
+        w_addr  : out std_logic_vector(24 downto 0);
+        w_data  : out std_logic_vector(63 downto 0);
+        w_be    : out std_logic_vector(7 downto 0);
+        w_take  : in  std_logic
     );
 end entity tek4014;
 
 architecture rtl of tek4014 is
-    signal ready, stuck, live : std_logic;
+    signal live     : std_logic;
     signal dead     : std_logic := '0';
     signal off      : std_logic;
     signal used_r   : std_logic := '0';
@@ -107,27 +109,16 @@ architecture rtl of tek4014 is
     signal hide     : std_logic;
     signal top      : unsigned(9 downto 0);
 
-    -- readers: tek_show, tek_mem
-    signal r_req, r_take, r_valid : std_logic_vector(1 downto 0);
-    signal r_last   : std_logic;
-    signal r_word   : std_logic_vector(7 downto 0);
-    signal r_data   : std_logic_vector(63 downto 0);
-    signal r_addr   : std_logic_vector(49 downto 0);
-    signal r_len    : std_logic_vector(15 downto 0);
     signal s_row    : unsigned(9 downto 0);
-    signal w_req, w_take : std_logic_vector(0 downto 0);
-    signal w_addr   : std_logic_vector(24 downto 0);
-    signal w_data   : std_logic_vector(63 downto 0);
-    signal w_be     : std_logic_vector(7 downto 0);
 begin
-    ok     <= ready and not stuck and not dead;
+    ok     <= p_ready and not p_stuck and not dead;
     active <= active_i;
     used   <= used_r;
     wanted <= wanted_r;
     vis    <= wanted_r and not covered and not dead;
     show   <= vis;
     off    <= dead;
-    live   <= ready and not dead;
+    live   <= p_ready and not dead;
     erase_key <= page and vis;
 
     process (clk)
@@ -140,7 +131,7 @@ begin
                 wanted_r <= '1';
                 used_r   <= '1';
             end if;
-            if stuck = '1' and used_r = '1' then dead <= '1'; end if;
+            if p_stuck = '1' and used_r = '1' then dead <= '1'; end if;
             if n_reset = '0' then
                 wanted_r <= '0';
                 used_r   <= '0';
@@ -194,12 +185,12 @@ begin
                   top => top, hpos => unsigned(hpos), vpos => unsigned(vpos), light => light, hide => hide);
 
     mem : entity work.tek_mem
-        port map (clk => clk, off => off, ready => ready, keep => used_r, tick => tick, now => now,
+        port map (clk => clk, off => off, ready => p_ready, keep => used_r, tick => tick, now => now,
                   m_erase => m_erase, m_empty => m_empty, m_valid => m_valid, m_row => m_row,
                   m_word => m_word, m_be => m_be, m_thru => m_thru, m_ready => m_ready, r_req => r_req(1),
                   r_addr => r_addr(49 downto 25), r_len => r_len(15 downto 8), r_take => r_take(1),
-                  r_valid => r_valid(1), r_last => r_last, r_word => r_word, r_data => r_data, w_req => w_req(0),
-                  w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take(0));
+                  r_valid => r_valid(1), r_last => r_last, r_word => r_word, r_data => r_data, w_req => w_req,
+                  w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take);
 
     picture : entity work.tek_show
         port map (clk => clk, enable => vis, title => title, now => now, hpos => unsigned(hpos),
@@ -209,15 +200,4 @@ begin
                   c_small => small, c_cross => gin_on, light => light, hide => hide, top => top, show => open, r => r, g => g, b => b);
     r_addr(24 downto 0) <= "0000000" & std_logic_vector(s_row) & x"00";
     r_len(7 downto 0)   <= x"82";
-
-    port_1 : entity work.ddr3_port
-        generic map (READERS => 2, WRITERS => 1, SETTLE => SETTLE, TIMEOUT => TIMEOUT)
-        port map (clk => clk, reset => reset, long_ok => '1', ready => ready, stuck => stuck,
-                  r_req => r_req, r_addr => r_addr, r_len => r_len, r_take => r_take,
-                  r_valid => r_valid, r_last => r_last, r_word => r_word, r_data => r_data,
-                  w_req => w_req, w_addr => w_addr, w_data => w_data, w_be => w_be, w_take => w_take,
-                  waiting => open, extra => open,
-                  ddr_busy => ddr_busy, ddr_burstcnt => ddr_burstcnt, ddr_addr => ddr_addr,
-                  ddr_dout => ddr_dout, ddr_dout_ready => ddr_dout_ready, ddr_rd => ddr_rd,
-                  ddr_din => ddr_din, ddr_be => ddr_be, ddr_we => ddr_we);
 end architecture rtl;

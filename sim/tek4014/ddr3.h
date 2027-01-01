@@ -35,7 +35,8 @@ struct Ddr3 {
     uint32_t h_addr = 0, h_burst = 0;
     uint64_t h_data = 0;
     uint8_t h_be = 0;
-    uint64_t reads = 0, writes = 0, now = 0;
+    uint64_t reads = 0, writes = 0, now = 0;    // commands, for the first "counted" words
+    uint32_t counted = ~0u;
 
     Ddr3(size_t words, uint64_t seed) : mem(words), rnd(seed) {
         for (auto &w : mem) w = uint64_t(rnd.next()) << 32 | rnd.next();
@@ -82,14 +83,14 @@ struct Ddr3 {
             left = burst;
             at = addr - BASE;
             delay = wait_min + rnd.below(wait_max - wait_min + 1);
-            reads++;
+            reads += at < counted;
         } else {
             check(burst == 1, "a write burst");
             uint64_t m = 0;
             for (int i = 0; i < 8; i++) if (be >> i & 1) m |= 0xFFull << (8 * i);
             uint64_t &w = mem[addr - BASE];
             w = (w & ~m) | (data & m);
-            writes++;
+            writes += addr - BASE < counted;
         }
     }
 };

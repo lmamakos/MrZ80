@@ -371,7 +371,7 @@ sdram_32r8w sdram_inst
 	.sdram_busy      (sdram_busy)
 );
 
-assign DDRAM_CLK = clk_sys;             // the rest of DDRAM_*: tek4014
+assign DDRAM_CLK = clk_sys;             // the rest of DDRAM_*: ddr3_port
 
 //assign UART_RTS = UART_CTS;
 assign UART_DTR = UART_DSR;
@@ -1356,7 +1356,7 @@ wire  [4:0] vt_row;
 wire        z80_vt_req, ssp_vt_req;
 wire [39:0] z80_vt_cell, ssp_vt_cell;
 wire [14:0] z80_vt_base, ssp_vt_base;
-wire [29:0] z80_vt_disp, ssp_vt_disp;
+wire [33:0] z80_vt_disp, ssp_vt_disp;
 wire        dz_show;
 wire        bm_show, bm_full;
 wire  [7:0] bm_r, bm_g, bm_b;
@@ -1373,6 +1373,21 @@ wire  [4:0] tek_move;
 wire  [2:0] tek_click;
 wire        tek_show;
 wire  [7:0] tek_r, tek_g, tek_b;
+// The board's DDR3 memory (Components/DDR3/ddr3_port.vhd).  Bit 0 of the readers and writers, and
+// the low bits of their addresses, lengths and data, come first when several wait:
+//   readers  0 the terminal's text (vt_text), 1 the 4014's rows, 2 the 4014's picture memory
+//   writers  0 the terminal's text, 1 the 4014
+wire        mem_ready, mem_stuck, mem_last;
+wire  [2:0] mem_rreq, mem_rtake, mem_valid;
+wire [74:0] mem_raddr;
+wire [23:0] mem_rlen;
+wire  [7:0] mem_word;
+wire [63:0] mem_rdata;
+wire  [1:0] mem_wreq, mem_wtake;
+wire [49:0] mem_waddr;
+wire [39:0] text_cell;
+wire [63:0] tek_wdata;
+wire  [7:0] tek_wbe;
 wire  [3:0] fp_ind_sel;
 wire  [7:0] fp_ind_level;
 wire        fp_ind_used;
@@ -1422,6 +1437,22 @@ MicrocomputerZ80CPM MicrocomputerZ80CPM
     .tek_key    (tek_key),
     .tek_move   (tek_move),
     .tek_click  (tek_click),
+    // the terminal's cells
+    .vt_late    (),
+    .tm_ready   (mem_ready),
+    .tm_stuck   (mem_stuck),
+    .tm_rreq    (mem_rreq[0]),
+    .tm_raddr   (mem_raddr[24:0]),
+    .tm_rlen    (mem_rlen[7:0]),
+    .tm_rtake   (mem_rtake[0]),
+    .tm_valid   (mem_valid[0]),
+    .tm_last    (mem_last),
+    .tm_word    (mem_word),
+    .tm_rdata   (mem_rdata[39:0]),
+    .tm_wreq    (mem_wreq[0]),
+    .tm_waddr   (mem_waddr[24:0]),
+    .tm_wdata   (text_cell),
+    .tm_wtake   (mem_wtake[0]),
     .vt_hpos (vt_hpos),
     .vt_vpos (vt_vpos),
 	.sdCS		(sdss),
@@ -1736,10 +1767,42 @@ ssp_top #(.MROM_INIT("ssp/fw/forth_rom.mif"), .DICT_BASE(17'h05000),
     .dbg_bus_errs   ()
 );
 
+ddr3_port #(.READERS(3), .WRITERS(2)) ddr3_port
+(
+    .clk            (clk_sys),
+    .reset          (RESET_sync),       // the framework's, not the machine's
+    .long_ok        (1'b1),
+    .ready          (mem_ready),
+    .stuck          (mem_stuck),
+    .r_req          (mem_rreq),
+    .r_addr         (mem_raddr),
+    .r_len          (mem_rlen),
+    .r_take         (mem_rtake),
+    .r_valid        (mem_valid),
+    .r_last         (mem_last),
+    .r_word         (mem_word),
+    .r_data         (mem_rdata),
+    .w_req          (mem_wreq),
+    .w_addr         (mem_waddr),
+    .w_data         ({tek_wdata, 24'd0, text_cell}),
+    .w_be           ({tek_wbe, 8'hFF}),
+    .w_take         (mem_wtake),
+    .waiting        (),
+    .extra          (),
+    .ddr_busy       (DDRAM_BUSY),
+    .ddr_burstcnt   (DDRAM_BURSTCNT),
+    .ddr_addr       (DDRAM_ADDR),
+    .ddr_dout       (DDRAM_DOUT),
+    .ddr_dout_ready (DDRAM_DOUT_READY),
+    .ddr_rd         (DDRAM_RD),
+    .ddr_din        (DDRAM_DIN),
+    .ddr_be         (DDRAM_BE),
+    .ddr_we         (DDRAM_WE)
+);
+
 tek4014 tek4014
 (
     .clk            (clk_sys),
-    .reset          (RESET_sync),       // the framework's: what the DDR3 port must know
     .n_reset        (~reset),           // the machine's, as the terminal's
     .fast           (status[36]),
     .flash          (status[38:37]),
@@ -1772,15 +1835,21 @@ tek4014 tek4014
     .g              (tek_g),
     .b              (tek_b),
     .late           (),
-    .ddr_busy       (DDRAM_BUSY),
-    .ddr_burstcnt   (DDRAM_BURSTCNT),
-    .ddr_addr       (DDRAM_ADDR),
-    .ddr_dout       (DDRAM_DOUT),
-    .ddr_dout_ready (DDRAM_DOUT_READY),
-    .ddr_rd         (DDRAM_RD),
-    .ddr_din        (DDRAM_DIN),
-    .ddr_be         (DDRAM_BE),
-    .ddr_we         (DDRAM_WE)
+    .p_ready        (mem_ready),
+    .p_stuck        (mem_stuck),
+    .r_req          (mem_rreq[2:1]),
+    .r_addr         (mem_raddr[74:25]),
+    .r_len          (mem_rlen[23:8]),
+    .r_take         (mem_rtake[2:1]),
+    .r_valid        (mem_valid[2:1]),
+    .r_last         (mem_last),
+    .r_word         (mem_word),
+    .r_data         (mem_rdata),
+    .w_req          (mem_wreq[1]),
+    .w_addr         (mem_waddr[49:25]),
+    .w_data         (tek_wdata),
+    .w_be           (tek_wbe),
+    .w_take         (mem_wtake[1])
 );
 
 wire [7:0] vt_r, vt_g, vt_b;

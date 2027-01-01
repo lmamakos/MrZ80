@@ -14,7 +14,9 @@ entity tb_vt_picture is
         SCRIPT : string := "";
         DUMP   : string := "";
         DEF_FG : natural := 7;
-        BLINK  : natural := 30
+        BLINK  : natural := 30;
+        MODE   : natural := 1;          -- see ddr3_client.vhd
+        SKIP   : natural := 0           -- whole frames before the one that is recorded
     );
 end entity;
 
@@ -32,7 +34,11 @@ architecture sim of tb_vt_picture is
     signal r_row, d_rows, d_cy : unsigned(4 downto 0);
     signal d_cx : unsigned(7 downto 0);
     signal d_shape : std_logic_vector(1 downto 0);
-    signal done : boolean := false;
+    signal m_ready, m_stuck, m_rreq, m_rtake, m_valid, m_last, m_wreq, m_wtake, late : std_logic := '0';
+    signal m_raddr, m_waddr : std_logic_vector(24 downto 0);
+    signal m_rlen, m_word : std_logic_vector(7 downto 0);
+    signal m_rdata, m_wdata : std_logic_vector(39 downto 0);
+    signal done, shown : boolean := false;
 begin
     clk <= not clk after 10 ns when not done;
 
@@ -43,7 +49,10 @@ begin
         port map (
             clk => clk, n_reset => n_reset, cfg_wide => '0', cfg_rows => "00",
             cfg_vt220 => '0', cfg_bsdel => '0',
-            tx_valid => tx_valid, tx_data => tx_data, tx_ready => tx_ready,
+            tx_valid => tx_valid, tx_data => tx_data, tx_ready => tx_ready, late => late,
+            m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
+            m_rlen => m_rlen, m_rtake => m_rtake, m_valid => m_valid, m_last => m_last, m_word => m_word,
+            m_rdata => m_rdata, m_wreq => m_wreq, m_waddr => m_waddr, m_wdata => m_wdata, m_wtake => m_wtake,
             rx_valid => open, rx_data => open, rx_take => '0', rx_flush => '0',
             k_valid => '0', k_kind => "000", k_code => x"00", k_shift => '0',
             k_alt => '0', k_ctrl => '0', k_num => '0', k_repeat => '0', bell => open,
@@ -63,6 +72,27 @@ begin
             d_shape => d_shape, d_reverse => d_reverse,
             r => red, g => green, b => blue,
             hsync_o => hso, vsync_o => vso, hblank_o => hbo, vblank_o => vbo);
+
+    assert late = '0' or not shown report "a row is late" severity failure;
+
+    memory : entity work.ddr3_client
+        generic map (MODE => MODE)
+        port map (clk => clk, ready => m_ready, stuck => m_stuck, rreq => m_rreq, raddr => m_raddr,
+                  rlen => m_rlen, rtake => m_rtake, valid => m_valid, last => m_last, word => m_word,
+                  rdata => m_rdata, wreq => m_wreq, waddr => m_waddr, wdata => m_wdata, wtake => m_wtake);
+
+    -- vt_text reads rows 0 and 1 when the renderer's row changes to 0, at raster line 600.  On the machine it
+    -- comes from the last row.  Here the raster begins in the middle of a frame with row 0, so until
+    -- then the row is set to one that does not exist.
+    start : process
+    begin
+        if SKIP = 0 then
+            << signal .tb_vt_picture.r.row : unsigned(4 downto 0) >> <= force "11111";
+            wait until rising_edge(clk) and vpos = 601;
+            << signal .tb_vt_picture.r.row : unsigned(4 downto 0) >> <= release;
+        end if;
+        wait;
+    end process;
 
     process
         file fi : text open read_mode is SCRIPT;
@@ -91,6 +121,11 @@ begin
         -- the renderer samples the size at line 600
         assert vpos < 590 or vpos > 610 report "script ends too late" severity failure;
         wait until falling_edge(clk) and vso = '1';
+        for i in 1 to SKIP loop
+            wait until falling_edge(clk) and vso = '0';
+            wait until falling_edge(clk) and vso = '1';
+        end loop;
+        shown <= true;
         while y < 540 loop
             wait until falling_edge(clk);
             if hbo = '0' and vbo = '0' then

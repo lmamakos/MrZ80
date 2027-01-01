@@ -178,6 +178,7 @@ begin
                 wide <= d_wide;
                 rows <= d_rows;
                 titled <= title;
+                row    <= (others => '0');      -- this early because vt_text reads it now
                 if frames = BLINK_FRAMES - 1 then
                     frames <= 0;
                     phase  <= not phase;
@@ -201,6 +202,8 @@ begin
                     intitle <= '0';
                     row    <= (others => '0');
                     ln     <= 0;
+                elsif inside = '0' then
+                    null;
                 elsif ln = 19 then
                     ln  <= 0;
                     intitle <= '0';

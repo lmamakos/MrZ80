@@ -30,8 +30,8 @@ are bright and settle to a dimmer, lasting image, and erasing the screen makes i
 | K2 | The VT220 screen, its cursor, modes and scrollback are the same after leaving as before entering. |
 | K3 | Software for the 4010, and for the 4014 with the Enhanced Graphics Module, draws correctly, but for the points in §3.8. |
 | K4 | New strokes are bright and fade to the stored brightness; an erase flashes, as the tube does or as an explosion. |
-| K5 | The text terminal stays in block RAM (`TERMINAL_DESIGN.md`, T3). Only this page uses DDR3. A later move of the terminal's text is allowed for, §5.7. |
-| K6 | A program that never uses the mode sees no change, and the core then makes no DDR3 accesses. |
+| K5 | The 4014 must not need any block RAM of the text terminal. Both have their memory in DDR3 and share one port (§5.3, [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md)). |
+| K6 | A program that never uses the mode sees no change, and the 4014 then makes no DDR3 accesses. |
 | K7 | If the DDR3 does not answer, the Z-80 is not held up and a machine reset brings the text back. |
 | K8 | `sys/` is not modified. |
 
@@ -432,8 +432,8 @@ port. The scaler has a port of its own.
 - **P6:** the terminator does not see a machine reset. If `ddr3_port` were reset by it, the
   words still on their way would be taken for the answer to its next read.
 
-Order of service: 1. rows for the display; 2. reads for aging and for write-through;
-3. writes: erase, aging or drawing.
+Order of service: 1. rows of text; 2. rows of the 4014; 3. reads for aging and for write-through;
+4. writes of text; 5. writes of the 4014: erase, aging or drawing.
 
 | Traffic | MB/s |
 |---|---|
@@ -442,7 +442,7 @@ Order of service: 1. rows for the display; 2. reads for aging and for write-thro
 | Drawing at Full speed | what the port gives: 245 beside the rows, 184 at the worst (§7.2) |
 | The port's peak | 400 |
 
-- There is no traffic before the mode is first used after a reset (K6). The erase that a reset
+- The 4014 makes no traffic before the mode is first used after a reset (K6). The erase that a reset
   calls for is therefore done then, without a flash. While another page is shown, only aging and
   drawing go on.
 - **No answer for 100 ms:** `tek4014` starts nothing more on the port and shows the text again until
@@ -530,7 +530,8 @@ free block RAM; the lines on the screen would move with it.
   2 MB/s. The picture of the 4014 needs 62, and M1 has shown that there is room for it, so reading
   text is safe too.
 - **What M1 does not answer:** `vt_core` changes cells at once, and scrolls by moving a pointer. In
-  DDR3 each change would have to wait for the port. That needs a design of its own.
+  DDR3 each change would have to wait for the port. That needs a design of its own:
+  [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md).
 
 ## 6. Why it is done this way
 

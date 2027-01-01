@@ -371,6 +371,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE MrZ80.sv
 set_global_assignment -name VHDL_FILE Components/VT220/vt_timing.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_font_pkg.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_render.vhd
+set_global_assignment -name VHDL_FILE Components/VT220/vt_text.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_core.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_acia.vhd
 set_global_assignment -name VHDL_FILE Components/VT220/vt_keys.vhd
