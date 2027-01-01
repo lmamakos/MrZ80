@@ -30,6 +30,7 @@ height, in pixels of the 1280 x 720 picture). Update the captions and `alt` text
   `python3 web/check_z80.py`, which compares it with the Python `z80` emulator.
 - `src/busy.asm`, `count.asm` and `copy.asm` are the programs it runs.
 - `src/forth.js` is the miniature Forth.
+- The drawings on the Tektronix 4014 are the functions in `ART`, in `src/page.js`.
 - Life in color makes the same random start as `4000 1234 GLIFE!`. After changing it in
   `src/page.js`, or the one in `forth/blocks/149-glife.fth`, run `python3 web/check_life.py`.
   It needs a Chromium: set `CHROME` if it is not the one Playwright installs.

@@ -118,7 +118,7 @@
           <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 48 lines, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
-          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a picture viewer, CamelForth, a ringtone player and a chip-music player.</li>
+          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a picture viewer, line drawings to play with, a game that plays itself, CamelForth, a ringtone player and a chip-music player.</li>
         </ul>
       </details>
     </div>
@@ -198,7 +198,7 @@ Boot [H=Help]: </pre>
         <li><button type="button" aria-pressed="false" data-name="Z80ASM" data-about="A Z-80 assembler and its tools."><small>19</small>Z80ASM</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Room for your own files."><small>20</small>Empty</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Eight more megabytes for your own files."><small>21</small>Empty</button></li>
-        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, CamelForth, full-color pictures, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, CamelForth, full-color pictures, line drawings, a game that plays itself, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
       </ol>
       <div class="diskout live" id="disk" aria-live="polite"></div>
     </div>
@@ -322,6 +322,7 @@ BREAK 0 X @0270100 PC=0100
       <h3>The Dazzler</h3>
       <p>In 1976, Cromemco’s TV Dazzler put color graphics on an S-100 computer. The MrZ80 has one built in. The original slowed the processor down by about 15 percent. This one watches the processor write to memory and costs it nothing.</p>
       <p>You had to choose between detail and color. With 32 × 32 or 64 × 64 squares, each one can have any of 16 colors. Go up to 128 × 128, and a square is only on or off, with one color for the whole picture.</p>
+      <p>You could buy joysticks for it, too. Here two of the MiSTer’s game controllers answer in their place.</p>
       <h3>Two sound chips</h3>
       <p>A pair of AY-3-8910 chips, as heard in arcades and in the ZX Spectrum 128, gives six voices in stereo. They play chip music, and 38 ringtones from the days when choosing one mattered.</p>
       <div class="live"><button id="tune" class="pad red">Play Frère Jacques in three voices</button></div>
@@ -349,6 +350,21 @@ BREAK 0 X @0270100 PC=0100
     <h3>And a third one, because there were gates left</h3>
     <p>Two color graphics displays, and still 40 percent of the chip sat there doing nothing. Letting all those gates go to waste would be terrible. So there is yet another display: a TMS9918A, the Texas Instruments chip that drew the pictures in the MSX, the ColecoVision and the TI-99/4A. It has 15 colors, 32 sprites, and its own opinion of how a picture should be made.</p>
     <p>It answers at ports <code>$98</code> and <code>$99</code>, just as in an MSX or on an RC2014 with a video board, so CP/M programs that know the chip there will find it here. It took less than one percent of the FPGA. The gates are still going to waste, and suggestions are welcome.</p>
+    <p>In the meantime there is a game about it. In <code>WASTENOT</code> the gates fall out of the chip, and a Z-80 on foot has to catch them. It plays by itself, with music, and lets you try if you must.</p>
+  </div>
+  <div class="two even gap" id="tube">
+    <div class="dz live">
+      <canvas id="tek" width="1024" height="780" role="img" aria-label="A green line drawing on a dark screen. New lines are bright, then settle to a dimmer green"></canvas>
+      <div class="btns"><button type="button" id="tekdraw" class="pad">Draw another</button><button type="button" id="tekwipe" class="pad red">Erase</button><button type="button" id="tekboom" class="pad red">Erase, with feeling</button></div>
+      <p class="fine">Drawn by this page, in the manner of a 4014. Click on the screen twice and there is a line between the two places; go on clicking and it goes on drawing.</p>
+    </div>
+    <div>
+      <h3>And a fourth, with no color at all</h3>
+      <p>In the 1970s, people with serious computers drew on a Tektronix 4014. Its screen was a storage tube, which held every stroke by itself, so the computer did not have to remember any. You could add to the picture, but never take anything back. To correct one line you erased them all, with a big green flash.</p>
+      <p>The MrZ80’s terminal is one of those, too. New strokes glow and then settle, and one key takes you back to your text, which has been there all along. It takes 811,200 bytes of memory to imitate a screen whose whole point was to need none.</p>
+      <p>It speaks the original’s language, so <code>gnuplot</code> on a Linux machine can plot on it. From CP/M, <code>TEKDEMO</code> turns a cube in front of you, then hands you the crosshair and the mouse.</p>
+      <p>The second way to erase is on the MrZ80 as well. It is in the menu, under <b>Erase Flash</b>. Tektronix never thought of that.</p>
+    </div>
   </div>
   </div>
 </section>
@@ -356,7 +372,7 @@ BREAK 0 X @0270100 PC=0100
 <section class="band paint" id="toomuch">
   <div class="wrap">
     <h2>Too Much Is Never Enough</h2>
-    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a VT-220 screen, three kinds of color graphics, two serial ports, two kinds of floating point, a clock, five timers, a profiler and a set of counters on the memory.</p>
+    <p class="lead">A sensible Z-80 computer has one serial port, and no idea what its programs do all day. The MrZ80 has a VT-220 screen that is also a Tektronix 4014, three kinds of color graphics, two serial ports, two kinds of floating point, a clock, five timers, a profiler and a set of counters on the memory.</p>
     <div class="two even gap">
       <div>
         <h3>Three consoles, all at once</h3>
@@ -443,11 +459,11 @@ ok</pre></div>
     </div>
     <div class="two even gap" id="float">
       <div>
-        <h3>Floating point, and then floating point again</h3>
+        <h3>Floating point, and then Float the Point again, harder</h3>
         <p>Those gates going to waste? Somebody suggested floating point. One kind would have been plenty, so there are two.</p>
         <p>The first is IEEE 754 single precision, which the whole world agreed on in 1985. It flies a lunar lander, written in Forth, so it even has a job.</p>
         <p>The second is the wonderfully wacky decimal format of North Star’s 1977 floating point board: up to 14 digits, packed two to a byte, last ones first, with the exponent out in front. The same commands, the same rounding, all to speed up North Star BASIC.</p>
-        <p>We do not have North Star BASIC. There are two other BASICs in the ROM, and neither has the faintest idea that any of this is here.</p>
+        <p>For a while, we didn’t have North Star BASIC <em>yet</em>. Now we do: North Star’s own, off one of their disks, runs under CP/M and does its sums right here. It belongs to them, so you have to bring a disk of your own. There are two other BASICs in the ROM, and neither has the faintest idea that any of this is here.</p>
         <p class="fine">I blame <a href="#story">a certain walnut cabinet</a>.</p>
       </div>
       <div>
@@ -460,7 +476,7 @@ ok</pre></div>
 <u>North Star</u>
   bytes   40 00 00 00 10
   value   0.1</pre></div>
-        <p class="fine">Yes, the wacky one is right. It multiplies in under a microsecond, too, and then waits for a BASIC that never calls.</p>
+        <p class="fine">Yes, the wacky one is right. It multiplies in under a microsecond, too, and then waits for BASIC to think of something else.</p>
       </div>
     </div>
   </div>
@@ -468,8 +484,8 @@ ok</pre></div>
 
 <section class="band ink" id="inside">
   <div class="wrap">
-    <h2>A whole computer, in seven-tenths of a chip</h2>
-    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 70 percent of the chip’s capacity, so there is still room for more.</p>
+    <h2>A whole computer, in three-quarters of a chip</h2>
+    <p class="lead">Everything inside the frame is logic in one FPGA. It uses about 75 percent of the chip’s capacity, so there is still room for more.</p>
     <div class="die">
       <ul class="chip">
         <li class="c2"><b>Z-80</b>25 MHz, with five added kinds of instruction for Forth</li>
@@ -478,21 +494,25 @@ ok</pre></div>
         <li class="c2"><b>RISC-V service processor</b>Monitor, breakpoints, instruction history and profiler</li>
         <li class="c2"><b>Lamp engine</b>256 lamps, eight layouts, three kinds of bulb</li>
         <li><b>Terminal</b>80 × 25 in color, like a VT220, with 48 lines to scroll back</li>
+        <li><b>Tektronix 4014</b>Line drawings of 1024 × 780 dots, a crosshair, and a big green flash</li>
         <li><b>Dazzler</b>Graphics from 1976: up to 128 × 128 squares, or 16 colors</li>
         <li><b>Bitmap display</b>More graphics: 320 × 200 dots, each in any of 256 colors</li>
         <li><b>TMS9918A</b>Still more graphics: 256 × 192 dots, 15 colors and 32 sprites</li>
+        <li><b>Joysticks</b>Two, as Cromemco sold them for the Dazzler</li>
+        <li><b>Fast memory</b>64 KB that never makes the Z-80 wait, for pictures or programs</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
-        <li class="w2"><b>So many clocks and timers</b>Time of day, a programmable tick, two that count milliseconds, and two more for microseconds</li>
         <li><b>Two serial ports</b>Both 6850s, as CP/M expects</li>
+        <li class="w2"><b>So many clocks and timers</b>Time of day, a programmable tick, two that count milliseconds, and two more for microseconds</li>
+        <li class="w2"><b>Floating point</b>IEEE, and the decimal kind that North Star BASIC was made for</li>
         <li><b>Counters</b>Twelve, for cache, cycles, instructions and more</li>
-        <li class="w2"><b>Floating point</b>IEEE, and North Star decimal for a BASIC that isn’t here</li>
+        <li class="room"><b>Still empty</b>About a quarter of the chip. Suggestions are welcome</li>
       </ul>
-      <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
+      <ul class="pins"><li>128 MB of memory</li><li>HDMI screen</li><li>USB keyboard, mouse and game controllers</li><li>3 MB of the MiSTer’s own memory, for the terminal</li><li>SD card</li><li>256 LEDs, on one pin</li></ul>
     </div>
     <div class="gap">
       <h3>Feature solutions searching for problems</h3>
-      <p>Did WordStar need 128 megabytes, 256 colors, a third console, two kinds of floating point, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
+      <p>Did WordStar need 128 megabytes, 256 colors, a third console, a storage tube, two kinds of floating point, or twelve counters watching the cache? It did not. But every part here began with “could it also&nbsp;…?”, and in an FPGA the answer costs nothing but logic. Some of them have found their problem since. The rest are still looking, and you are welcome to help.</p>
     </div>
     <div class="two even gap">
       <div><h3>Working today</h3><p>Everything described on this page: the lamps, CP/M and RomWBW, Forth, the monitor, sound, graphics and disks. If you have a MiSTer, you can build it from the source and run it now, with or without the lamps.</p></div>

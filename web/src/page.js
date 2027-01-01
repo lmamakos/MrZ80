@@ -250,6 +250,7 @@ function frame(t) {
   }
   if (seen.life && lifeOn && tock % 5 === 0) lifeStep();
   if (seen.gfx && gfxLife && !still && t - gfxAt > 130) { gfxAt = t; gfxStep(); }
+  if (seen.tek) tekTick(dt, t);
   if (seen.prof && !still) { profRun(4000 * dt); if (tock % 45 === 1) profShow(); }
   requestAnimationFrame(frame);
 }
@@ -418,6 +419,83 @@ const SAY = ['Life, running in this page. It begins with the same 4,000 cells as
   };
 });
 $('gfxsay').innerHTML = SAY[0]; gfxStart(4000, 1234); if (still) for (let i = 0; i < 20; i++) gfxStep(); eye.observe(gc);
+
+// ---- The Tektronix 4014: new strokes glow, settle and stay ----------------
+// `held` is what the tube has stored; the strokes of the last half second are drawn over it, brighter
+const tc = $('tek'), tg = tc.getContext('2d'), held = document.createElement('canvas'), TW = 1024, TH = 780;
+held.width = TW; held.height = TH;
+const hg = held.getContext('2d'); let queue = [], fresh = [], flash = null, wipedAt = -1e9, pen = null, aim = null, art = 0, dirty = true;
+[tg, hg].forEach(g => { g.lineCap = 'round'; }); hg.strokeStyle = '#2fa35a'; hg.lineWidth = 2.2;
+const path = ps => { for (let i = 1; i < ps.length; i++) queue.push([...ps[i - 1], ...ps[i]]); };
+const ART = [
+  () => {                                         // a surface, front rows first: a row shows only where no row before it is
+    const top = new Float32Array(TW).fill(TH), low = new Float32Array(TW).fill(0);
+    for (let r = 0; r < 46; r++) {
+      const v = 1 - r / 22.5; let was = null, run = [];
+      for (let i = 0; i <= 176; i++) {
+        const u = i / 88 - 1, d = 11 * Math.hypot(u, v) + .001, px = Math.round(512 + u * 395 + v * 78), py = 452 + v * 190 - 262 * Math.sin(d) / d;
+        const a = was ? was[0] : px; let seenHere = false;
+        for (let x = a; x <= px; x++) { const y = was ? was[1] + (py - was[1]) * (x - a) / Math.max(1, px - a) : py; if (y <= top[x]) { top[x] = y; seenHere = true; } if (y >= low[x]) { low[x] = y; seenHere = true; } }
+        if (seenHere) { if (!run.length && was) run.push(was); run.push([px, py]); } else { path(run); run = []; }
+        was = [px, py];
+      }
+      path(run);
+    }
+  },
+  () => {                                         // three curves of a toy with toothed wheels
+    for (const [R, r, d, k] of [[100, 36, 54, 3], [96, 60, 84, 2.2], [63, 24, 16, 2]]) {
+      const ps = [], g = (a, b) => b ? g(b, a % b) : a, turns = r / g(R, r);
+      for (let i = 0; i <= turns * 90; i++) { const a = i * Math.PI / 45, b = a * (R - r) / r; ps.push([512 + k * ((R - r) * Math.cos(a) + d * Math.cos(b)), 390 + k * ((R - r) * Math.sin(a) - d * Math.sin(b))]); }
+      path(ps);
+    }
+  },
+  () => {                                         // a chip with 40 pins, seen from a corner
+    const at = (x, y, z) => [172 + x * 27 + y * 30, 490 - x * 9.5 + y * 19 - z * 30], L = 21, D = 6, ring = (...ps) => path([...ps, ps[0]].map(p => at(...p)));
+    ring([0, 0, 2], [L, 0, 2], [L, D, 2], [0, D, 2]); path([at(0, 0, 2), at(0, 0, 0), at(0, D, 0), at(0, D, 2)]); path([at(0, D, 0), at(L, D, 0), at(L, D, 2)]);
+    path([...Array(13)].map((_, i) => at(.9 * Math.sin(i * Math.PI / 12), 3 - .9 * Math.cos(i * Math.PI / 12), 2)));
+    for (let i = 0; i < 20; i++) { const x = .6 + i * 1.02; path([at(x, D, 1), at(x, D + .8, 1), at(x, D + .8, -2), at(x + .5, D + .8, -2), at(x + .5, D + .8, 1), at(x + .5, D, 1)]); }
+    const GL = [[[0, 0], [2, 0], [0, 3], [2, 3]], [[.5, 0], [1.5, 0], [2, .5], [2, 1], [1.5, 1.4], [2, 1.9], [2, 2.5], [1.5, 3], [.5, 3], [0, 2.5], [0, 1.9], [.5, 1.4], [0, 1], [0, .5], [.5, 0]], [[.5, 1.4], [1.5, 1.4]], [[.5, 0], [1.5, 0], [2, .6], [2, 2.4], [1.5, 3], [.5, 3], [0, 2.4], [0, .6], [.5, 0]], [[0, 2.4], [2, .6]]];
+    GL.forEach((g, i) => path(g.map(([x, y]) => at([5, 9.5, 9.5, 14, 14][i] + x * 1.5, 1.2 + y * 1.2, 2))));
+  }];
+function tekDraw() { pen = null; ART[art++ % ART.length](); if (still) tekTick(1e3, 0); }
+function tekWipe(kind) {                          // at most twice a second, as on the MrZ80
+  const t = performance.now(); if (t - wipedAt < 500) return false;
+  wipedAt = t; queue = []; fresh = []; pen = null; hg.clearRect(0, 0, TW, TH); flash = still ? null : { kind, t }; dirty = true; return true;
+}
+function tekTick(dt, t) {
+  let go = dt * 9000;                             // dots this time
+  while (queue.length && go > 0) {
+    const s = queue[0], n = Math.hypot(s[2] - s[0], s[3] - s[1]), part = Math.min(1, go / (n || 1)), x = s[0] + (s[2] - s[0]) * part, y = s[1] + (s[3] - s[1]) * part;
+    hg.beginPath(); hg.moveTo(s[0], s[1]); hg.lineTo(x, y); hg.stroke(); if (!still) fresh.push([s[0], s[1], x, y, t]); dirty = true;
+    go -= n || 1; if (part === 1) queue.shift(); else { s[0] = x; s[1] = y; }
+  }
+  if (!dirty && !fresh.length && !flash) return;
+  dirty = false; tg.globalAlpha = 1; tg.fillStyle = '#06150c'; tg.fillRect(0, 0, TW, TH); tg.drawImage(held, 0, 0);
+  fresh = fresh.filter(s => t - s[4] < 500); tg.strokeStyle = '#dcffe8'; tg.lineWidth = 2.6;
+  for (const s of fresh) { tg.globalAlpha = 1 - Math.max(0, t - s[4]) / 500; tg.beginPath(); tg.moveTo(s[0], s[1]); tg.lineTo(s[2], s[3]); tg.stroke(); }
+  if (flash) {
+    const a = Math.max(0, t - flash.t) / 1000;
+    if (flash.kind === 'tube') { tg.globalAlpha = a < .05 ? 1 : Math.max(0, 1 - (a - .05) / .75) ** 1.6; tg.fillStyle = '#3fc873'; tg.fillRect(0, 0, TW, TH); if (a > .8) flash = null; }
+    else {
+      for (const [late, k] of [[0, 1], [.15, .5]]) {
+        const r = Math.max(1, (a - late) * 820), q = tg.createRadialGradient(512, 390, 0, 512, 390, r);
+        q.addColorStop(0, 'rgba(63,200,115,.25)'); q.addColorStop(.72, 'rgba(63,200,115,.35)'); q.addColorStop(.93, '#dcffe8'); q.addColorStop(1, 'rgba(63,200,115,0)');
+        tg.globalAlpha = a < late ? 0 : k * Math.max(0, 1 - a / 1.1); tg.fillStyle = q; tg.fillRect(0, 0, TW, TH);
+      }
+      if (a > 1.1) flash = null;
+    }
+    dirty = true;
+  }
+  tg.globalAlpha = .55; tg.strokeStyle = '#8df0b0'; tg.lineWidth = 1.5;
+  if (aim) { tg.beginPath(); tg.moveTo(aim[0], 0); tg.lineTo(aim[0], TH); tg.moveTo(0, aim[1]); tg.lineTo(TW, aim[1]); tg.stroke(); }
+}
+const spot = e => { const r = tc.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width) * TW, clamp((e.clientY - r.top) / r.height) * TH]; };
+tc.addEventListener('pointermove', e => { aim = e.pointerType === 'mouse' ? spot(e) : null; dirty = true; });
+tc.addEventListener('pointerleave', () => { aim = null; dirty = true; });
+tc.addEventListener('click', e => { const p = spot(e); path(pen ? [pen, p] : [p, [p[0] + .1, p[1]]]); pen = p; });
+$('tekdraw').onclick = () => { if (tekWipe('tube')) tekDraw(); };
+$('tekwipe').onclick = () => { tekWipe('tube'); }; $('tekboom').onclick = () => { tekWipe('boom'); };
+tekDraw(); eye.observe(tc);
 
 // ---- Frère Jacques, from the ringtone disk -----------------------------
 const PART = 'c,d,e,c,c,d,e,c,e,f,2g,e,f,2g,8g,8a,8g,8f,e,c,8g,8a,8g,8f,e,c,c,g-,2c,c,g-,2c';
