@@ -883,8 +883,9 @@ included, from the Nokia tune by way of *Star Wars* to Pachelbel's Canon.
 only be 320×200 or 320×180 pixels with a palette. **`GFXDEMO`** shows all 256 colors and
 smooth scrolling.
 
-**`TEKDEMO`** draws on the Tektronix 4014 screen (§3): plots, a cube that turns in front of a stored grid, and a
-sketch pad for the mouse.
+**`TEKDEMO`** draws on the Tektronix 4014 screen (§3): plots, a globe and other surfaces, a cube that turns in front of a
+stored grid, and a sketch pad for the mouse. With the floating point unit it computes curves while you watch. It also
+shows plots from files, for example from `gnuplot`.
 
 **`TMSDEMO`** shows the TMS9918A's colors and sprites, and **`WASTENOT`** is a game on it: unused logic gates fall out of
 the FPGA, and a Z-80 on foot has to catch them before they go to waste. It plays by itself, with music, until you take over.

@@ -34,7 +34,7 @@ ROMWBW ?= $(HOME)/RomWBW
 TESTPROGS = gfxdemo.com tmsdemo.com wastenot.com tekdemo.com bnktest.com
 
 testing:
-	$(MAKE) -C ../testing $(TESTPROGS)
+	$(MAKE) -C ../testing $(TESTPROGS) tekfiles
 
 # CamelFORTH for CP/M, with the core's custom instructions, and its block library
 forth:
@@ -56,7 +56,7 @@ nsbasic:
 
 install: $(PROGS) testing forth nsbasic
 	cp $(PROGS) $(addprefix ../testing/,$(TESTPROGS)) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
-	cp splash/cpm/*.png $(ROMWBW)/Source/Images/d_mrz80/u5/
+	cp splash/cpm/*.png ../testing/tekfiles/*.TEK $(ROMWBW)/Source/Images/d_mrz80/u5/
 
 slice: install
 	rm -f $(ROMWBW)/Source/Images/hd1k_mrz80.img   # the %.img rule does not see hd_mrz80.txt or the files

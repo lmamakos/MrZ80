@@ -730,7 +730,8 @@ programs written for (or tuned to) this machine. The highlights:
   front panel and the sound chips from the CP/M prompt;
 - **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
   can do;
-- **`TEKDEMO`** draws on the Tektronix 4014 screen of the video terminal, and lets you draw there, too;
+- **`TEKDEMO`** draws on the Tektronix 4014 screen of the video terminal, computes curves while you watch, shows
+  plots from files, and lets you draw there, too;
 - **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
 - **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit; **`NSBASIC`** does without it;
@@ -919,10 +920,31 @@ screen and keyboard, not over a serial port. Choose from its menu:
 | `2` | bold strokes, and a cube that turns in front of a grid without being stored. The space bar stops it, `S` stores it, `R` begins again |
 | `3` | a sketch pad. Move the crosshair with the mouse or the cursor keys. Left button, `L` or space: a line to here. Middle button or `M`: a new line begins. Right button or `R`: erase. Enter writes the position |
 | `4` | three pictures of a battle computer, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. Ship drawings by Monty McGraw |
+| `5` | a gallery: the Earth, a torus knot and a sea shell, without the lines that are hidden behind others. The keys are as for `4`, here and in the next two |
+| `6` | equations. The Z-80 computes these pictures with the floating point unit while you watch: a Maurer rose, another one each time; the Lorenz attractor; and two waves that meet. Without the unit there is only a message |
+| `7` | the pictures in files: all `.TEK` files of the current drive and user area, in alphabetical order |
 | Space bar | all of them but the sketch pad, one after the other |
 | `Esc` | back to the menu, and from there to CP/M |
 
 With **Tektronix Speed** at **Original** you can watch the lines grow.
+
+**Your own pictures.** A `.TEK` file has the bytes that a program would send to a 4014. Seven come with `TEKDEMO`. You can
+make more with `gnuplot` on another computer, and copy them to the disk:
+
+```
+gnuplot -e 'set terminal xterm; plot [-10:10] sin(x)/x' > sinc.tek
+```
+
+(With this terminal type, `gnuplot` does not follow `set output`.) `TEKDEMO` can begin with the files, and goes on to
+its menu after the last one:
+
+| Command | Shows |
+|---|---|
+| `TEKDEMO SINC` | `SINC.TEK` |
+| `TEKDEMO S*` | the `.TEK` files that begin with S |
+| `TEKDEMO B:` | all `.TEK` files of drive B |
+
+If a file has several pages, each one stays for two seconds. `TEKDEMO` takes up to 64 files at a time.
 
 #### `WASTENOT`: a game that plays itself
 

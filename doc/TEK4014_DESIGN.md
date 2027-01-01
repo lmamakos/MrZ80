@@ -693,8 +693,20 @@ answers, as at a serial console.
    last picture again.
 5. At the serial console: the message that no 4014 answers, and the prompt.
 
-Its pictures have shortened addresses (§3.3). That makes 32 KB of them instead of 56, so that all fit in memory
-at once.
+**Version 1.1** has three more parts: a gallery of surfaces; pictures that are computed with the floating point unit; and the
+`.TEK` files of the disk, which hold bytes for a 4014. Not yet confirmed on the board:
+
+1. `5`: three pictures grow. A key switches to full speed while one is drawn; later it shows the next one.
+2. `6`: a rose, the Lorenz attractor and two waves. The next time it is another rose.
+3. `7`: seven files, with their names at the bottom.
+4. `TEKDEMO DRAGON` begins with that file, and its menu follows.
+
+CP/M 2.2 leaves a program the memory below `D000h`, if the command processor is to survive. So the paths of the pictures
+are not stored as addresses but as distances, in one or two bytes for a short vector (`packed()` in `testing/tekpics.py`), and a picture that is
+computed needs no memory. The program checks that there is enough.
+
+From a file, `TEKDEMO` leaves out what would leave the 4014 or make it answer: `CSI` sequences, `ESC ETX`, `ESC ENQ`
+and `ESC SUB`. It ignores an erase while the screen is empty, as each one takes a second.
 
 **Documents:** `USER.md` §5, §6.4, §9.2; `HARDWARE.md`, "Tektronix 4014 graphics"; `TERMINAL_DESIGN.md` §1.2,
 §6.6, §8, §10, §11, §16.2; `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md`.
@@ -737,7 +749,8 @@ whole computer. `sim/vt220/test_picture.py` checks the title.
 
 **The demo program:** `testing/test_tekdemo.py` runs `TEKDEMO.COM` in a Z-80 emulator with the model as its
 terminal, and compares every picture. It tries all keys, and the crosshair's replies with and without the CR at
-the end.
+the end. The computed pictures are compared with Python's own arithmetic, and it plays files that try to leave the 4014.
+`testing/test_tekdemo_cpm.py` runs it under CP/M 2.2, ZSDOS and CP/M 3 in the emulator for RomWBW.
 
 Also to pass: `vt220`, `terminal`, `vdu`, `bitmap`, `tms9918`, `dazzler`, `indicators` and `osd-check`,
 and `sim/check_sync.sh`.

@@ -5970,3 +5970,13 @@ with 458 lines.
 
 FPGA: 31,165 ALMs, 493 of 553 memory blocks; before, 31,454 and 521. Timing is met with placement seed 7: smallest slack of any kind
 0.047 ns (hold). Seeds 5 and 6 missed one figure each, by 0.250 ns (HDMI) and 0.039 ns (the 50 MHz clock), both at -40 C.
+
+## TEKDEMO 1.1: gallery, equations and files (2027-01-01)
+
+`TEKDEMO` got three more parts (`testing/tekdemo.asm`, `testing/tekpics.py`; `doc/TEK4014_DESIGN.md` §7.7):
+
+- **Gallery:** the Earth with coastlines from Natural Earth (public domain), a torus knot and a sea shell, with hidden lines removed.
+- **Equations:** Maurer roses, the Lorenz attractor and two waves, computed with the floating point unit. Port `$DB` tells whether it is there.
+- **Files:** it plays the `.TEK` files of a drive, which hold bytes for a 4014, also as `gnuplot` writes them. Seven are on the utilities disk.
+
+Tested in the emulators, under CP/M 2.2, ZSDOS and CP/M 3 as well; not yet on the board.

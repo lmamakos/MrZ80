@@ -178,7 +178,10 @@ The boot image `textmem` (`testing/textmem.asm`) shows mistakes of the text's me
 `make -C testing` and `python3 testing/test_textmem.py` (seconds).
 
 `TEKDEMO.COM` and the boot images `tektest`, `tekgin`, `tekthru` and `galactica` get their pictures from `testing/tekpics.py`.
-After changing it or `testing/tekdemo.asm`, run `make -C testing` and `python3 testing/test_tekdemo.py` (half a minute).
+After changing it or `testing/tekdemo.asm`, run `make -C testing` and `python3 testing/test_tekdemo.py` (half a minute; `JOBS=`, `ONLY=`);
+after changing how it uses memory or files, also `make romwbw` and `python3 testing/test_tekdemo_cpm.py` (half a minute; real CP/M 2.2, ZSDOS and CP/M 3).
+`TEKDEMO` with its work area has to end below `D000h`; the test checks that. Its `.TEK` files are made by `tekpics.py files` and get to the disk through `d_mrz80/u5`.
+Use only pictures we may pass on: the plot files in `rricharz/Tek4010` are for personal use only.
 
 ### Joysticks and the floating point unit
 

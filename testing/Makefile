@@ -3,7 +3,7 @@ PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  
 CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com  tekdemo.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
 
-all:	${PROGS} ${CPMPROGS}
+all:	${PROGS} ${CPMPROGS} tekfiles
 
 install:
 	scp  ${PROGS}  ${MISTER}
@@ -22,8 +22,15 @@ tekthru.rel:	tekthru.inc
 galactica.rel:	galactica.inc
 tektest.inc tekthru.inc:	tekpics.py
 	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
+tekdemo.inc:	coastline.txt
 galactica.inc tekdemo.inc:	tekpics.py  $(wildcard galactica galactica/*)
 	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
+
+# Pictures that TEKDEMO plays: for user area 5 of the utilities disk, too
+tekfiles:	tekfiles/.made
+tekfiles/.made:	tekpics.py coastline.txt
+	rm -rf tekfiles && mkdir tekfiles
+	python3 tekpics.py files tekfiles && touch $@
 
 # CP/M programs (origin 100h), e.g. bnktest; gfxdemo.rel, tmsdemo.rel and wastenot.rel make both a .com and a .bin
 %.com:	%.rel
@@ -37,4 +44,7 @@ clean:
 	rm ${PROGS}
 	rm  *.prn  *.lst  *.rel  *.sym  *.hex  *.com
 	rm  -f tekdemo.inc  tektest.inc  tekthru.inc  galactica.inc
+	rm  -rf tekfiles
 	rm *~
+
+.PHONY:	all install clean tekfiles
