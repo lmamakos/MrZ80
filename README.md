@@ -133,6 +133,12 @@ lightly modified copy of gracilis, `femtorv32_gracilis_mrz80.v`)
 | NASCOM ROM BASIC 4.7 | (C) 1978 **Microsoft**; the listing was scanned from 80-BUS NEWS (1983-84) and adapted by "PA". | `ROMS/Z80/basic.asm` |
 | CP/M 2.2 | **Digital Research**, including the published blocking/unblocking routines used by the BIOS. | `Z80 CPM and bootloader (basmon)/source/` |
 
+**Pictures**
+
+| Component | Author / source | Licence | Where |
+|---|---|---|---|
+| Ship drawings (Cylon raider, Viper, Battlestar *Galactica*) in two pictures of the Tektronix 4014 demo `galactica.bin` | **Monty McGraw** (2025), from the *Battlestar Galactica Demo 2025* for the Tektronix 4050 series: [Tektronix-4051-4052-4054-Program-Files](https://github.com/mmcgraw74/Tektronix-4051-4052-4054-Program-Files), directory `Battlestar_Galactica-and_Tektronix_4051`. The data files are unmodified except for their names; the demo scales, turns and repeats the drawings. | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): with this credit, and not for commercial use. That goes for `galactica.bin`, too. | `testing/galactica/` |
+
 **Target software and tools**
 
 * **Wayne Warthen**, [RomWBW](https://github.com/wwarthen/RomWBW): the system

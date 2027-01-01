@@ -15,7 +15,7 @@ install:
 %.rel:	%.azm
 	um80 $< -g -o $*.rel -l $*.prn
 
-# Pictures for the Tektronix 4014.  galactica/ is not in the repository: see tekpics.py
+# Pictures for the Tektronix 4014.  The ship drawings in galactica/ are Monty McGraw's, CC BY-NC 4.0: see ../README.md
 tektest.rel:	tektest.inc
 galactica.rel:	galactica.inc
 tektest.inc:	tekpics.py

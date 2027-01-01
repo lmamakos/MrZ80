@@ -4,9 +4,10 @@
     tekpics.py tektest > tektest.inc
     tekpics.py galactica > galactica.inc
 
-galactica has one picture of its own.  Two more are drawn with Monty McGraw's ships (Battlestar Galactica
-Demo 2025, CC BY-NC 4.0) if the five data files, *_ASCII_DATA_*, are in the directory galactica/ here.
-They are not part of this repository.
+The ships in the second and third picture of galactica are Monty McGraw's drawings, from the Battlestar
+Galactica Demo 2025 for the Tektronix 4050 series: the files in galactica/, which are as they were
+published but for their names.  Their license is CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/),
+so galactica.bin is not for commercial use either; without the files it has only the first picture.
 """
 import glob
 import math
