@@ -702,7 +702,7 @@ answers, as at a serial console.
 4. `TEKDEMO DRAGON` begins with that file, and its menu follows.
 
 **Version 1.2** has the pictures of the battle computer in files, too (`BATTLE1.TEK` to `BATTLE3.TEK`), because 1.1 was too large for Z3PLUS, the
-shell of the utilities disk. It is 35 KB instead of 50. To confirm on the board: `TEKDEMO` under Z3PLUS, and `4`.
+shell of the utilities disk. It is 35 KB instead of 50. The owner has confirmed it on the board (2027-01-01).
 
 | System | The BDOS begins at |
 |---|---|
