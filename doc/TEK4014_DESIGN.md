@@ -1,8 +1,8 @@
 # Tektronix 4010/4014 graphics on the video terminal: design
 
-Status: **M1 to M5 work on the board: the DDR3 test; the switch, text and lines; glow, aging, Original
-speed, the flash and the cursor; graphic input with the crosshair; write-through and defocused strokes.
-M6 is left (§7).**
+Status: **implemented, M1 to M6, and confirmed on the board** (§7): the switch, text and lines; glow, aging,
+Original speed, the flash and the cursor; graphic input with the crosshair; write-through and defocused
+strokes; the demo program `TEKDEMO.COM`.
 Figures marked *(est.)* are estimates; §9 says what was checked and how.
 
 The video terminal at `$80`/`$81` gets a second face: a Tektronix 4014 storage-tube terminal,
@@ -571,6 +571,8 @@ each count, and the crosshair's brightness stay as they are.
 
 **M5 on the board:** the owner has confirmed it with `tekthru.bin` (2027-01-01).
 
+**M6 on the board:** the owner has confirmed it with `TEKDEMO.COM` (2027-01-01).
+
 **M1 has decided:** the port is fast enough, so the work can go on (§7.2). The test page is the only
 throwaway work, and was removed when M2 began. It is in the git history, with the core of M1.
 
@@ -650,7 +652,7 @@ The model in `sim/tek4014/tekmodel.py` has the same values, and must be changed 
 
 ### 7.5 The board test of M4
 
-`tekgin.bin` (`testing/`) is a sketch pad, made for this test; its parts go into `TEKDEMO.COM` in M6. It is
+`tekgin.bin` (`testing/`) is a sketch pad, made for this test; `TEKDEMO.COM` has one like it. It is
 loaded with OSD **Boot Rom Image**.
 
 1. **Mouse:** the crosshair follows it in the right directions, stops at all four edges, and is neither too
@@ -677,10 +679,24 @@ that turns in front of it and is written through about 30 times a second.
 
 How long write-through lasts is `GONE` in `tek_show.vhd`.
 
-**Documents in M6:** `USER.md` (Terminal, OSD table), `HARDWARE.md` (terminal section),
-`TERMINAL_DESIGN.md` (§1.2 names other graphics as needing DDR3; §6.6 gets mode 38; §8 the keys; §16.2
-the title), `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md` (the new lane), and the
-steps for a new CP/M program in `AGENTS.md`.
+### 7.7 The board test of M6
+
+`TEKDEMO.COM` (`testing/tekdemo.asm`) is in user area 5 of the utilities disk. All it needs is function 6 of
+the BDOS and the millisecond counter. It asks for the 4014 with `ESC ENQ` and ends with a message if nothing
+answers, as at a serial console.
+
+1. At the machine's own screen and keyboard, in user area 5: `TEKDEMO`. The menu appears.
+2. Each of the four parts, and all in turn with the space bar.
+3. **Sketch pad:** lines with the mouse; **Enter** writes the position.
+4. **Esc** from the menu: CP/M's prompt is back, with the text that was there before. **Shift-Home** shows the
+   last picture again.
+5. At the serial console: the message that no 4014 answers, and the prompt.
+
+Its pictures have shortened addresses (§3.3). That makes 32 KB of them instead of 56, so that all fit in memory
+at once.
+
+**Documents:** `USER.md` §5, §6.4, §9.2; `HARDWARE.md`, "Tektronix 4014 graphics"; `TERMINAL_DESIGN.md` §1.2,
+§6.6, §8, §10, §11, §16.2; `OVERVIEW.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md`.
 
 ## 8. Tests
 
@@ -717,6 +733,10 @@ The parts of the lane: `port`; `age`, for the aging, with `tek4014` alone and fr
 time; `tek`, where `test_tek.py` writes to the registers at `$81` of
 `tb_tek.sv`, which has the real `vt_acia`, `vt_core`, `tek4014` and `vt_display`; and `sys`, the
 whole computer. `sim/vt220/test_picture.py` checks the title.
+
+**The demo program:** `testing/test_tekdemo.py` runs `TEKDEMO.COM` in a Z-80 emulator with the model as its
+terminal, and compares every picture. It tries all keys, and the crosshair's replies with and without the CR at
+the end.
 
 Also to pass: `vt220`, `terminal`, `vdu`, `bitmap`, `tms9918`, `dazzler`, `indicators` and `osd-check`,
 and `sim/check_sync.sh`.

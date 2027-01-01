@@ -152,6 +152,18 @@ The bitmap page (`Components/BITMAP/`) and the TMS9918A (`Components/VDP18/`) sh
 second port, and the one turned on last is shown; `gfx_sel` (OSD **Graphics Device**) overrides
 that. After changing either, or the arbiter in `MicrocomputerZ80CPM.vhd`, run `make -C sim bitmap` and `make -C sim tms9918` (about a minute each).
 
+### Tektronix 4014
+
+The video terminal's 4014 mode (`Components/TEK4014/`, `Components/DDR3/`; design: `doc/TEK4014_DESIGN.md`) keeps its
+picture in the board's DDR3 memory, which nothing else in the core uses. After changing it, or `vt_core.vhd`,
+`vt_display.vhd` or its wiring in `MrZ80.sv`, run `make -C sim tek4014` (about three minutes; `PARTS=`, `ONLY=` and `JOBS=` of
+`sim/run_tek4014.sh` select parts and the number of simulations at a time). `sim/tek4014/tekmodel.py` is a 4014 in Python
+that the tests compare with. It has the same values for brightness, speed and flash: change them together.
+`sim/tek4014/run_vttest.py` replays the Tektronix tests of `vttest`, if that is installed.
+
+`TEKDEMO.COM` and the boot images `tektest`, `tekgin`, `tekthru` and `galactica` get their pictures from `testing/tekpics.py`.
+After changing it or `testing/tekdemo.asm`, run `make -C testing` and `python3 testing/test_tekdemo.py` (half a minute).
+
 ### Joysticks and the floating point unit
 
 After changing `Components/JOYSTICK/` or `Components/FPP/fpp_io.vhd`, or their wiring, run `make -C sim joystick`

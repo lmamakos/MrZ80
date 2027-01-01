@@ -1,6 +1,6 @@
 PROGS=	backtoback.bin	sdramexec.bin  sdramtest.bin  sdramsum.bin  sdramret.bin  timertest.bin  sdramstress.bin  blockdevtest.bin  sdcardtest.bin  fptest.bin  psgtest.bin  dazzldemo.bin  gfxdemo.bin  tmsdemo.bin  wastenot.bin  termlink.bin  tektest.bin  tekgin.bin  tekthru.bin  galactica.bin
 # CP/M programs: for user area 5 of the utilities disk (../utils/Makefile), not for the MiSTer's folders
-CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com
+CPMPROGS=	gfxdemo.com  tmsdemo.com  wastenot.com  bnktest.com  tekdemo.com
 MISTER=	mister:/media/fat/games/MrZ80/diags/
 
 all:	${PROGS} ${CPMPROGS}
@@ -16,13 +16,14 @@ install:
 	um80 $< -g -o $*.rel -l $*.prn
 
 # Pictures for the Tektronix 4014.  The ship drawings in galactica/ are Monty McGraw's, CC BY-NC 4.0: see ../README.md
+tekdemo.rel:	tekdemo.inc
 tektest.rel:	tektest.inc
 tekthru.rel:	tekthru.inc
 galactica.rel:	galactica.inc
 tektest.inc tekthru.inc:	tekpics.py
 	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
-galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
-	python3 tekpics.py galactica > $@.new && mv $@.new $@
+galactica.inc tekdemo.inc:	tekpics.py  $(wildcard galactica galactica/*)
+	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
 
 # CP/M programs (origin 100h), e.g. bnktest; gfxdemo.rel, tmsdemo.rel and wastenot.rel make both a .com and a .bin
 %.com:	%.rel
@@ -35,5 +36,5 @@ galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
 clean:
 	rm ${PROGS}
 	rm  *.prn  *.lst  *.rel  *.sym  *.hex  *.com
-	rm  -f tektest.inc  tekthru.inc  galactica.inc
+	rm  -f tekdemo.inc  tektest.inc  tekthru.inc  galactica.inc
 	rm *~

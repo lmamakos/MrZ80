@@ -17,7 +17,7 @@ needs.
 | Z-80 CPU | — | The processor, 25 MHz (16.7 or 10 MHz with *CPU Speed* in the on-screen menu). Runs CP/M 2.2 and 3 under RomWBW, and the CamelFORTH port. |
 | Service monitor | — | A second, independent processor inside the same FPGA image, with its own Forth monitor. It can stop the Z-80 at an instruction boundary, single-step it, and read and write its memory while it is stopped. |
 | Memory | `$B0-$BF` | 64 KB of on-chip RAM plus 128 MB of board SDRAM. The CPU sees 64 KB at a time as four 16 KB frames, each mapped to any page of the big space; `$B0-$BF` sets the mapping and also gives a direct window onto any physical byte. |
-| Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. |
+| Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. Also a Tektronix 4014: programs draw lines on a second screen, and read the position of a crosshair moved with the mouse. That picture is in the board's DDR3 memory. |
 | Bitmap graphics | `$DC-$DF` | 320 × 200 or 320 × 180 pixels with 256 colors, in place of the text screen. The picture is in the on-chip RAM, where the Z-80 draws it. See `doc/GRAPHICS.md`. |
 | TMS9918A | `$98-$99` | The video chip of the MSX and the ColecoVision: 256 × 192 pixels, tiles and sprites. It shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown. |
 | Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |

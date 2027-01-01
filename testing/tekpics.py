@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The pictures of tektest.asm, tekthru.asm and galactica.asm, as bytes for the video terminal's Tektronix 4014
+"""The pictures of tekdemo.asm, tektest.asm, tekthru.asm and galactica.asm, as bytes for the video terminal's Tektronix 4014
 mode:
 
     tekpics.py tektest > tektest.inc            and so on
@@ -7,7 +7,8 @@ mode:
 The ships in the second and third picture of galactica are Monty McGraw's drawings, from the Battlestar
 Galactica Demo 2025 for the Tektronix 4050 series: the files in galactica/, which are as they were
 published but for their names.  Their license is CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/),
-so galactica.bin is not for commercial use either; without the files it has only the first picture.
+so galactica.bin and TEKDEMO.COM are not for commercial use either.  Without the files they have only the
+first picture.
 """
 import glob
 import math
@@ -38,7 +39,7 @@ def plot():
         a, b = (u - n / 2) / n * 17, (v - n / 2) / n * 17
         r = math.hypot(a, b) + 1e-3
         return 512 + (a - b) * 26, 330 + (a + b) * 13 + math.sin(r) / r * 270
-    out = ENTER + ERASE
+    out = b''
     for u in range(n + 1):
         out += GS + b''.join(p(*surface(u, v)) for v in range(n + 1))
     for v in range(n + 1):
@@ -53,7 +54,7 @@ def plot():
                        (b':', 36, b'-8.5       -5.1       -1.7        1.7        5.1        8.5   size :'),
                        (b';', 16, b'the smallest characters: 133 in a line, size ;')):
         out += b'\x1b' + size + GS + p(60, y) + US + t
-    return out + b'\x1b8' + GS + p(60, 690) + US + b'Type here: '
+    return out + b'\x1b8' + GS + p(60, 690) + US
 
 
 def tektest():
@@ -61,7 +62,7 @@ def tektest():
             b'Shift-Home       shows the other picture, text or 4014\r\n'
             b'Shift-Page Down  erases the 4014 while it is shown\r\n\r\n'
             b'What you type is echoed to the terminal that has the bytes: now the 4014.\r\n'
-            b'ESC Ctrl-C leaves the 4014.  ESC 8 9 : or ; picks its character size.\r\n\r\n') + plot()
+            b'ESC Ctrl-C leaves the 4014.  ESC 8 9 : or ; picks its character size.\r\n\r\n') + ENTER + ERASE + plot() + b'Type here: '
 
 
 # ---- tekthru: a page that is stored, and a cube that turns, as pictures to be written through
@@ -75,8 +76,8 @@ def label(x, y, t, size=b':'):
     return b'\x1b' + size + dots((x, y)) + US + t
 
 
-def thru_page():
-    out = ENTER + ERASE + b'\x1b`' + label(20, 740, b'Beams of the 4014', b'8')
+def thru_page(esc):
+    out = b'\x1b`' + label(20, 740, b'Beams of the 4014', b'8')
     out += label(120, 700, b'normal') + label(270, 700, b'defocused')
     for i, (c, name) in enumerate(zip(b'`abcd', (b'solid', b'dotted', b'dot-dash', b'short', b'long'))):
         y = 670 - 34 * i
@@ -88,7 +89,7 @@ def thru_page():
     out += b'\x1b`' + label(20, 290, b'The cube is written through: it is') + label(20, 272, b'drawn 30 times a second, and what')
     out += label(20, 254, b'is stored behind it stays.')
     for i, t in enumerate((b'Space  stops it, and goes on', b'S      stores the cube as it is', b'R      draws the page again',
-                           b'Esc    the text screen')):
+                           b'Esc    ' + esc)):
         out += label(20, 210 - 18 * i, t)
     for i in range(11):                             # the grid behind the cube
         out += dots((440 + 56 * i, 80), (440 + 56 * i, 640)) + dots((440, 80 + 56 * i), (1000, 80 + 56 * i))
@@ -110,7 +111,7 @@ def cube(turn):
 
 def tekthru():
     end = b'\xff'
-    return {'PAGE': thru_page() + end, 'CUBES': b''.join(cube(1.5 * i) + end for i in range(60)) + b'\xfe'}
+    return {'PAGE': ENTER + ERASE + thru_page(b'the text screen') + end, 'CUBES': b''.join(cube(1.5 * i) + end for i in range(60)) + b'\xfe'}
 
 
 # ---- galactica: coordinates are percent of the height; paths are lists of points
@@ -240,13 +241,18 @@ def fleet(raider, viper, battlestar):
     return out + text(2, 95, b'CONDITION RED') + CREDIT
 
 
-def galactica():
+def battle():
     scenes = [alert()]
     ships = [ship(n) for n in (43, 45, 56, 58, 60)]
     if all(ships):
         scenes += [chase(*ships[:2]), fleet(*ships[2:])]
     else:
-        print('galactica: one picture; the ship drawings for the other two are not here', file=sys.stderr)
+        print('one picture of the battle computer; the ship drawings for the other two are not here', file=sys.stderr)
+    return scenes
+
+
+def galactica():
+    scenes = battle()
     out = (b'\x1b[2J\x1b[HThis is the text screen.  It should look the same after every visit to the 4014.\r\n\r\n'
            b'Any key          next picture; while one is drawn: full speed and back\r\n'
            b'Shift-Home       shows the other picture, text or 4014\r\n'
@@ -256,7 +262,78 @@ def galactica():
     return out
 
 
-data = {'tektest': tektest, 'tekthru': tekthru, 'galactica': galactica}[sys.argv[1]]()
+# ---- tekdemo: all of it, with a menu.  0FFh ends each part
+
+def short(data):
+    """without the bytes of addresses that are as they were the last time, which the 4014 remembers"""
+    out, last, graph, i = bytearray(), None, False, 0
+    while i < len(data):
+        b = data[i]
+        if graph and b >= 32:
+            hy, ly, hx, lx = data[i:i + 4]
+            assert [v >> 5 for v in (hy, ly, hx, lx)] == [1, 3, 1, 2]
+            if last is None or hy != last[0]:
+                out.append(hy)
+            if last is None or (ly, hx) != last[1:]:    # a High X needs a Low Y before it
+                out.append(ly)
+            if last is None or hx != last[2]:
+                out.append(hx)
+            out.append(lx)
+            last = hy, ly, hx
+            i += 4
+            continue
+        graph = b == 0x1D or graph and b not in (0x1F, 0x0D)
+        out.append(b)
+        i += 1
+        if b == 0x1B:
+            graph = graph and data[i] != 0x0C
+            out.append(data[i])
+            i += 1
+    return bytes(out)
+
+
+DIGITS = {'4': [[(3, 0), (3, 7), (0, 2.5), (4, 2.5)]], '1': [[(1, 5.5), (2.5, 7), (2.5, 0)], [(1, 0), (4, 0)]],
+          '0': [[(0, 1), (1, 0), (3, 0), (4, 1), (4, 6), (3, 7), (1, 7), (0, 6), (0, 1)]]}
+
+
+def menu():
+    out = b'\x1b`'
+    for k in range(8):                                  # eight times, and the nearest one is fat
+        if k == 7:
+            out += b'\x1bh'
+        for i, c in enumerate('4014'):
+            for path in DIGITS[c]:
+                out += dots(*((290 + 120 * i + 20 * x - 5 * k, 590 + 20 * y - 4 * k) for x, y in path))
+    out += b'\x1b`' + label(256, 500, b'TEKDEMO 1.0', b'8') + label(430, 500, b'graphics of the video terminal', b'9')
+    for i, (c, title, more) in enumerate((
+            (b'1', b'Plot', b'lines of all types, and letters of all sizes'),
+            (b'2', b'Beams', b'bold strokes, and a cube that is not stored'),
+            (b'3', b'Sketch pad', b'draw with the crosshair, by mouse or keys'),
+            (b'4', b'Battle computer', b'ship drawings by Monty McGraw'),
+            (b'Space', b'All', b'one after the other, until Esc'),
+            (b'Esc', b'Back', b'to CP/M'))):
+        y = 430 - 40 * i - 20 * (i > 3)
+        out += label(200, y, c, b'8') + label(300, y, title, b'8') + label(530, y, more)
+    return out + label(200, 130, b'Shift-Home shows the text screen, and the picture again.') + label(
+        200, 108, b'Shift-Page Down erases the picture.') + label(200, 60, b'Your choice: ', b'8')
+
+
+def sketch():
+    return (label(0, 767, b'Sketch pad: move the crosshair with the mouse or the cursor keys (with Shift 10 dots)') + b'\r\n'
+            b'left button, L, space: a line to here    middle button, M: a new line begins    right button, R: erase\r\n'
+            b'Enter: write the position    Esc: the menu    other keys: write the character')
+
+
+def tekdemo():
+    end = b'\xff'
+    parts = {'P_MENU': menu(), 'P_PLOT': plot(), 'P_BEAMS': thru_page(b'the menu'), 'P_SKETCH': sketch()}
+    parts = {name: short(ERASE + data) + end for name, data in parts.items()}
+    parts['P_CUBES'] = b''.join(short(cube(1.5 * i)) + end for i in range(60)) + b'\xfe'
+    parts['P_BATTLE'] = b''.join(short(ERASE + data) + end for data in battle()) + b'\xfe'
+    return parts
+
+
+data = {'tekdemo': tekdemo, 'tektest': tektest, 'tekthru': tekthru, 'galactica': galactica}[sys.argv[1]]()
 for name, part in data.items() if isinstance(data, dict) else [('STREAM', data)]:
     print(name + ':')
     for i in range(0, len(part), 16):

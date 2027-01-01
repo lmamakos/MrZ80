@@ -26,7 +26,7 @@ yourself from source is described separately, in
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
-| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2); TMS9918A video chip with sprites, at the MSX's ports (§14.3). Analog VGA is not available in the shipped build (§8.2) |
+| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2); TMS9918A video chip with sprites, at the MSX's ports (§14.3); Tektronix 4014 line graphics in the terminal (§6.4). Analog VGA is not available in the shipped build (§8.2) |
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
@@ -272,6 +272,8 @@ not show what a program has chosen. Things to know above 10 MHz:
 | **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
 | **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH (§9.3) takes either. Delete always sends `7F`. |
 | **Terminal Bell** | On, Off | Whether the bell character (`07`) sounds a short 800 Hz tone, for both the terminal and the SSP monitor's screen. |
+| **Tektronix Speed** | Original, Full | How fast the terminal's Tektronix 4014 draws (§6.4). *Original* is the pace of the real one, where lines grow as you watch; *Full* draws as fast as the program sends. |
+| **Erase Flash** | Tube, Explosion, Off | What you see when the 4014's screen is erased: a green flash, as on the real one, an explosion, or nothing. Choose *Off* if flashing light is a problem for you. |
 
 These act at once. Changing the width or the rows **clears the screen**; so does
 switching the title line on or off when 27 rows are chosen. Programs can
@@ -302,8 +304,9 @@ pressed on either at the boot-loader prompt takes that console).
   letters, line drawing and common symbols then appear as they should; characters
   the terminal does not have show as `�`. A second screen lets editors and the like
   put the first one back when they end.
-- The **title line** at the top names what is on the screen: the terminal, the bitmap
-  graphics, the Dazzler or the SSP monitor. It is hidden while a 320×180 picture fills the
+- It is a **Tektronix 4014** graphics terminal as well, for programs that draw with lines: §6.4.
+- The **title line** at the top names what is on the screen: the terminal, its Tektronix 4014 picture, the
+  bitmap graphics, the Dazzler or the SSP monitor. It is hidden while a 320×180 picture fills the
   screen. A program can put its own text there with the usual xterm
   sequence, `ESC ] 2 ; text` and a `07`, sent to the terminal; `ESC ] 1976 ; text` and
   `07` does it for the Dazzler page. On the right are **16 indicators**. The eight
@@ -326,7 +329,7 @@ pressed on either at the boot-loader prompt takes that console).
 - Special keys send the usual VT220/xterm sequences: arrows
   (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
   (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms
-  (except the four that scroll back).
+  (except the four that scroll back, and Shift-Home once a program has used the Tektronix 4014).
   Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`
   (or `7F`, OSD **Backspace Key**), Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
 - While the SSP monitor has its own video screen up (§12), this terminal keeps
@@ -448,6 +451,48 @@ With an FT232-style USB-serial cable:
 For the official MiSTer console-connection methods, see the
 [MiSTer Console Connection Guide](https://MiSTer-devel.github.io/MkDocs_MiSTer/advanced/console/)
 and the Serial Port section of the Altair8800_MiSTer repository.
+
+### 6.4 Tektronix 4014 graphics
+
+The Tektronix 4014 of the 1970s drew lines on a storage tube, a screen that holds a picture by itself. New
+strokes are bright and settle to a dimmer green, and the only way to remove anything is to erase the whole
+screen, with a flash. The video terminal can do all this, too. Its picture has 1,024 × 780 dots, shown at
+two thirds of that size.
+
+The program to begin with is **`TEKDEMO`** on the MrZ80 utilities disk (§9.2). Software
+for the 4010 and the 4014 draws as it should once the terminal has been switched to them. Software for xterm or a
+VT240, which have a 4014 screen too, switches by itself.
+
+**Two screens.** The text and the 4014's picture are kept side by side, and neither changes the other.
+A program switches to the 4014 by sending `ESC [ ? 38 h`, and back with `ESC [ ? 38 l`.
+
+| Key | |
+|---|---|
+| **Shift-Home** | shows the other screen: the text, or the 4014's picture. The program does not notice |
+| **Shift-Page Down**, while the 4014 is shown | erases its picture, like the PAGE key of the real one |
+
+Some programs go back to the text as soon as the plot is finished. Then press **Shift-Home** to see the plot.
+It stays until a program or you erase it, or until a reset. Shift-Home does this once a program has used the 4014 since the
+last reset; before that it goes to the program, like any other key.
+
+**The crosshair.** A program can ask you to point at something: a crosshair appears over the picture.
+
+- Move it with the **mouse**, or with the **cursor keys**: one dot at a time, or ten with Shift.
+- Press a **mouse button** or any **letter, digit or symbol** to answer. The program gets the key and the position.
+  What each key and button does is up to the program.
+
+**From a Linux host:** connect the terminal to it with a communications program, or with `diags/termlink.bin`
+(§9.5), and try:
+
+```
+printf '\033[?38h\033\014\035#d#D5|<D\037Hello\033[?38l'
+```
+
+It draws a line with a word at its end; press Shift-Home to see it. In `gnuplot`, type `set terminal xterm`, then
+`plot sin(x)/x`, and press Shift-Home.
+
+**Settings:** OSD → Terminal → **Tektronix Speed** and **Erase Flash** (§5). Whatever a program does, the flash comes
+twice a second at the most. The sequences are in [`HARDWARE.md`](HARDWARE.md), "Tektronix 4014 graphics".
 
 ## 7. Booting, resets and sticky images
 
@@ -684,6 +729,7 @@ programs written for (or tuned to) this machine. The highlights:
   front panel and the sound chips from the CP/M prompt;
 - **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
   can do;
+- **`TEKDEMO`** draws on the Tektronix 4014 screen of the video terminal, and lets you draw there, too;
 - **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
 - **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit;
@@ -860,6 +906,22 @@ scrolling pictures. Any key goes on to the next picture, Esc ends it (§14.1).
 
 `TMSDEMO` shows the colors and sprites of the TMS9918A video chip: bars with a checkerboard at the
 bottom, and eight balls moving in front of them. Any key ends it (§14.3).
+
+#### `TEKDEMO`: the Tektronix 4014
+
+`TEKDEMO` shows what the 4014 screen of the video terminal can do (§6.4). Run it at the machine's own
+screen and keyboard, not over a serial port. Choose from its menu:
+
+| Key | |
+|---|---|
+| `1` | a plot, with all types of lines and all sizes of letters |
+| `2` | bold strokes, and a cube that turns in front of a grid without being stored. The space bar stops it, `S` stores it, `R` begins again |
+| `3` | a sketch pad. Move the crosshair with the mouse or the cursor keys. Left button, `L` or space: a line to here. Middle button or `M`: a new line begins. Right button or `R`: erase. Enter writes the position |
+| `4` | three pictures of a battle computer, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. Ship drawings by Monty McGraw |
+| Space bar | all of them but the sketch pad, one after the other |
+| `Esc` | back to the menu, and from there to CP/M |
+
+With **Tektronix Speed** at **Original** you can watch the lines grow.
 
 #### `WASTENOT`: a game that plays itself
 
@@ -1614,6 +1676,8 @@ The profiler stays loaded until a **Reset SSP**.
 
 ## 14. Color graphics
 
+For line graphics in the style of a Tektronix 4014, in one color, see §6.4.
+
 Three kinds of picture can take the place of the terminal on the screen. The terminal goes
 on underneath and keeps the keyboard, and it comes back as it was. **Enter SSP Monitor** shows
 the monitor whatever is on the screen.
@@ -1832,6 +1896,10 @@ seconds; restart it and press the space bar on the keyboard (§9.3).
 A program ended without turning its graphics off. The terminal is still working underneath:
 type `MZINFO DZOFF` at the CP/M prompt, even though you can't see it, or choose **Reset** in
 the OSD (§14).
+
+**The title line says `Tektronix 4014`, and the text is gone.**
+Press **Shift-Home**: it shows the text again. If what you type still does not appear there, a program has ended
+without leaving the 4014 (§6.4). Choose **Reset** in the OSD.
 
 **`MZSHOW` or `GLIFE!` says there are no bitmap graphics.**
 **OSD → Settings → Graphics Device** is set to TMS9918A or Off: set it to Auto. If it is not there

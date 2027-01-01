@@ -137,7 +137,7 @@ lightly modified copy of gracilis, `femtorv32_gracilis_mrz80.v`)
 
 | Component | Author / source | Licence | Where |
 |---|---|---|---|
-| Ship drawings (Cylon raider, Viper, Battlestar *Galactica*) in two pictures of the Tektronix 4014 demo `galactica.bin` | **Monty McGraw** (2025), from the *Battlestar Galactica Demo 2025* for the Tektronix 4050 series: [Tektronix-4051-4052-4054-Program-Files](https://github.com/mmcgraw74/Tektronix-4051-4052-4054-Program-Files), directory `Battlestar_Galactica-and_Tektronix_4051`. The data files are unmodified except for their names; the demo scales, turns and repeats the drawings. | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): with this credit, and not for commercial use. That goes for `galactica.bin`, too. | `testing/galactica/` |
+| Ship drawings (Cylon raider, Viper, Battlestar *Galactica*) in two pictures of the Tektronix 4014 demos `TEKDEMO.COM` and `galactica.bin` | **Monty McGraw** (2025), from the *Battlestar Galactica Demo 2025* for the Tektronix 4050 series: [Tektronix-4051-4052-4054-Program-Files](https://github.com/mmcgraw74/Tektronix-4051-4052-4054-Program-Files), directory `Battlestar_Galactica-and_Tektronix_4051`. The data files are unmodified except for their names; the demo scales, turns and repeats the drawings. | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): with this credit, and not for commercial use. That goes for `galactica.bin`, too. | `testing/galactica/` |
 
 **Target software and tools**
 
@@ -163,7 +163,7 @@ on-FPGA block RAM. Peripherals:
 |-------|-----------|-------|
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
 | Two serial ports (6850 model) | `$82`–`$83`, `$84`–`$85` | MiSTer Linux (`/dev/ttyS1`) and USER-connector hardware serial; the OSD says which one is at `$82` |
-| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework |
+| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework; also a Tektronix 4014 graphics terminal, with crosshair and mouse; see `HARDWARE.md` |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
 | TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown; see `HARDWARE.md` |
@@ -196,6 +196,7 @@ A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
 
 * **`MZINFO`** reports what the hardware is doing: memory map, clock, timers, front
   panel, sound chips. It also adjusts the front panel and plays tones.
+* **`TEKDEMO`** draws on the video terminal's Tektronix 4014 screen, and lets you draw with the mouse.
 * **`RTTTL`** plays Nokia-style ringtones on the sound chips. **38 sample tunes**
   are included, from the Nokia tune to Pachelbel's Canon in three parts.
 * **VibeTune**, a PT2/PT3 chip-music player, is set up for both sound chips.

@@ -752,7 +752,7 @@ sends `00`-`1F`.
 - After `ESC [ ? 1 h` the arrows, Home and End send `ESC O` instead of `ESC [`.
   After `ESC =` the keypad sends `ESC O` sequences, as on a VT220.
 - Shift with Page Up, Page Down, Up or Down scrolls back and sends nothing; see
-  Scrollback below.
+  Scrollback below.  Shift-Home sends nothing either once the Tektronix 4014 has been used.
 - While the SSP monitor has its own screen up (see the SSP section), this terminal
   keeps no keys.
 - The keys come from the MiSTer's USB keyboard.  The MiSTer keeps some for itself,
@@ -846,6 +846,7 @@ when the screen scrolls, and returns to normal when `CSI J` erases the whole lin
 | `? 66` application keypad (`ESC =`, `ESC >`) | off |
 | `? 67` Backspace sends `08`, not `7F` | from the OSD |
 | `? 3` 132 columns, not 80 | from the OSD |
+| `? 38` Tektronix 4014: see below | off |
 | `? 40` programs may change the width | on |
 | `? 47` show the alternate page | off |
 | `? 1047` the same; clears that page when it is left | off |
@@ -906,7 +907,7 @@ bitmap is on the screen.
 | `ESC ] 2 ; text BEL`, `ESC ] 0 ; text BEL` | the screen it is sent to: the terminal's, or the SSP monitor's from the monitor |
 | `ESC ] 1976 ; text BEL` | the Dazzler page; send it to the terminal |
 
-The title of the bitmap page is always `Graphics`.
+The title of the bitmap page is always `Graphics`, and that of the 4014 `Tektronix 4014`.
 
 `ESC \` may stand in place of BEL (`07`).  Up to 60 characters are shown.  An empty text
 brings back the page's name, as do `ESC c` and a machine reset.  The characters from `80`
@@ -963,6 +964,98 @@ The terminal keeps the last lines that left the top of its screen: 48 at 80 colu
   be scrolled back.
 - `ESC [ 3 J`, `ESC c`, a change of the terminal's size and a reset forget the kept lines;
   clearing the screen with `ESC [ 2 J` does not.
+
+##### Tektronix 4014 graphics
+
+After `CSI ? 38 h` the bytes written to `81` go to a Tektronix 4014 with the Enhanced Graphics Module, and its
+picture is on the screen.  `CSI ? 38 l` or `ESC 03` returns to the text, which is as it was.  The
+4014's picture, position and settings are kept as well: a program that wants an empty screen sends
+`ESC FF`.  A machine reset erases the picture and returns to the text.
+
+**From the keyboard,** Shift-Home shows the other of the two pictures, and does not change where the
+bytes go.  Shift-Page Down erases the 4014's picture while it is shown.
+
+**Coordinates** are 0 to 4095 in both directions, from the bottom left.  The screen has 1024×780 dots of 4×4
+units, so it shows Y from 0 to 3119.  Most software uses the 4010's 10-bit coordinates, which count
+dots: the same bytes, without the Extra byte.
+
+| Byte of an address | Bits 6:5 | Bits 4:0 | |
+|---|---|---|---|
+| High Y | `01` | Y 11:7 | |
+| Extra | `11` | 0, Y 1:0, X 1:0 | may be left out |
+| Low Y | `11` | Y 6:2 | needed before an Extra byte or a High X |
+| High X | `01` | X 11:7 | |
+| Low X | `10` | X 6:2 | always sent: it ends the address |
+
+Bytes that are the same as in the last address may be left out.
+
+| Code | Effect |
+|---|---|
+| `1D` (GS) | Graph mode: the first address moves the beam, and each one after it draws a line to it |
+| `1F` (US) | Alpha mode: characters, from where the beam is |
+| `0D` (CR) | Alpha mode, at the margin |
+| `1C` (FS) | Point Plot: each address draws a dot |
+| `1E` (RS) | Incremental Plot: `P` pen down, space pen up; `D E A I H J B F` move one unit N, NE, E, SE, S, SW, W, NW |
+| `ESC FF` (`1B 0C`) | erases the screen; Alpha mode, at the top left |
+| `ESC 8` `9` `:` `;` | character size: 74×35, 81×38, 121×58, 133×64 on the screen |
+| `` ESC ` `` `a` `b` `c` `d` | solid, dotted, dot-dashed, short-dashed and long-dashed lines |
+| `ESC h` `i` `j` `k` `l` | the same, defocused: two dots wide |
+| `ESC p` `q` `r` `s` `t` | the same, written through: gone after 0.2 s and not stored.  A program that draws it again 30 times a second gets a steady, moving picture |
+| `ESC SUB` (`1B 1A`) | shows the crosshair, for graphic input |
+| `ESC ENQ` (`1B 05`) | asks for the status and the position |
+| `ESC CAN` (`1B 18`) | characters are not shown until the next CR, LF, BEL or US, `ESC FF`, `ESC ETB` or line |
+
+In Alpha mode BS, HT, LF and VT (`08`–`0B`) move one character left, right, down and up, and BEL sounds the bell.
+Text that reaches the bottom goes on at the top, with the margin in the middle of the screen.
+
+| Reply to | Bytes |
+|---|---|
+| a key while the crosshair is shown | the key, High X, Low X, High Y, Low Y, CR |
+| `ESC ENQ` while the crosshair is shown | High X, Low X, High Y, Low Y, CR |
+| `ESC ENQ` otherwise | status, High X, Low X, High Y, Low Y, CR |
+
+- In replies each address byte is `20h` plus five bits of a position in dots: 0 to 1023 and 0 to 779.
+- **The status** is `35h` in Alpha mode and `39h` in the others, plus 2 while the margin is in the middle.
+- **The crosshair** is moved by the mouse, by a dot for each count, and by the cursor keys, by 1 dot or 10
+  with Shift.  The left, middle and right mouse buttons answer like the keys `l`, `m` and `r`.  A reply
+  ends graphic input; so does a CR from the program, without one.
+- After a reply the terminal shows no characters until it gets a CR, so that an echo of the reply does no harm.
+
+**Speed.** With OSD **Tektronix Speed** at **Original** a line takes 2.5 µs for each dot, a character 1 ms and an erase
+one second; at **Full** a line takes 20 ns or more for each dot, and an erase about 4 ms.  While the 4014 is busy
+the display's buffer fills, and TXRDY goes to 0 as always.
+
+**Differences from a real 4014:** dots are not placed more finely than 1024×780; Special Point Plot
+(`ESC FS`) reads its intensity bytes, but all dots are equally bright; a line feed in Graph mode does nothing;
+there is no hard copy.
+
+The picture is in the MiSTer board's DDR3 memory (`30000000`–`30185FFF` there, which Linux does not use),
+not in the Z-80's address space.
+
+This program draws a line from dot (100, 100) to (900, 700), writes a word at its end, and returns to
+the text.  Shift-Home then shows the picture.
+
+```
+START:  LD   HL,TEXT
+NEXT:   LD   A,(HL)
+        OR   A
+        RET  Z
+        LD   B,A
+WAIT:   IN   A,(80h)        ; until the display can take a byte
+        AND  2
+        JR   Z,WAIT
+        LD   A,B
+        OUT  (81h),A
+        INC  HL
+        JR   NEXT
+TEXT:   DB   1Bh,'[?38h'    ; to the 4014
+        DB   1Bh,0Ch        ; erase
+        DB   1Dh            ; Graph mode
+        DB   '#d#D'         ; High Y 3, Low Y 4, High X 3, Low X 4: (100, 100)
+        DB   '5|<D'         ; 21, 28, 28, 4: (900, 700)
+        DB   1Fh,'Hello'    ; Alpha mode
+        DB   1Bh,'[?38l',0  ; back to the text
+```
 
 #### ACIA UART
 

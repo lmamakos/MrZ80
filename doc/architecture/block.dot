@@ -56,7 +56,7 @@ digraph MrZ80 {
              width = 3.3, height = 1.16];
         mem [label = "Memory\n64 KB on-chip + 128 MB paged\n64 KB visible at a time\nports $B0-$BF", fillcolor = "#dbe9f6",
              width = 3.3, height = 1.16];
-        vdu [label = "Text screen\nand keyboard\n80 × 25 color\nports $80-$81", fillcolor = "#fdecd8",
+        vdu [label = "Text screen and keyboard\n80 × 25 color\nTektronix 4014 graphics\nports $80-$81", fillcolor = "#fdecd8",
              width = 3.3, height = 1.16];
         daz [label = "Color graphics\nbitmap 320 × 200, $DC-$DF\nor TMS9918A, $98-$99\nTV Dazzler, $0E-$0F", fillcolor = "#fdecd8",
              width = 3.3, height = 1.16];

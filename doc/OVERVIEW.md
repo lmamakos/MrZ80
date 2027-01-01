@@ -80,7 +80,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
-| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 48 lines of scrollback; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
+| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 48 lines of scrollback; also a Tektronix 4014 that draws lines on a second screen; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | Serial port | The serial console. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
 | `$84`–`$85` | Second serial port | The same again. One of the two goes to the MiSTer's Linux (`/dev/ttyS1`), the other to TTL pins on the USER connector, and the OSD says which one is at `$82`. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
@@ -250,6 +250,8 @@ The MrZ80 OSD menu, and what it means:
   (80 or 132 columns, 24, 25 or 27 rows), the line at the top with a title and 16
   indicators, PC or VT220 behaviour, what
   Backspace sends, and whether the bell sounds.
+* **Tektronix Speed / Erase Flash** — how fast the terminal's Tektronix 4014 draws, and what an erase of its
+  screen looks like.
 * **ESP Link** — a loopback test for a future expansion board. Leave it
   Off.
 * **Reset** — restarts the loaded image (SDRAM contents survive). A **hard**
@@ -274,6 +276,13 @@ title line says how far back you are, the program carries on meanwhile, and any 
 key returns to the live screen. It works under every operating system, because the
 terminal does it and the software never knows. The SSP monitor's screen (§6) keeps 48
 lines of its own.
+
+**Line graphics, 1974 style.** The same terminal is a Tektronix 4014: after `ESC [ ? 38 h` it draws lines on a
+second screen of 1,024 × 780 dots, which glow and then settle, as on the original's storage tube, until the
+whole screen is erased with a flash. A crosshair, moved with the mouse, lets a program ask for
+a place in the picture. **Shift-Home** shows the picture or the text, and neither disturbs the other. The picture is in the
+MiSTer board's DDR3 memory, so it takes nothing from the Z-80. `TEKDEMO` on the utilities disk shows it all
+(`USER.md` §6.4).
 
 ### Booting
 

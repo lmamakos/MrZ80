@@ -30,7 +30,8 @@ deleted at the start of the branch; "today" below means the terminal on `main`.
 
 ### 1.2 Not included
 
-- **Needs DDR3:** a long scrollback (§17 is a short one), a full Unicode font, Sixel and other graphics.
+- **Needs DDR3:** a long scrollback (§17 is a short one), a full Unicode font, Sixel and other graphics. The Tektronix
+  4014 mode has its picture there; it has a design of its own, [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md).
 - **VT220 features left out:** down-line-loaded fonts (DRCS), user-defined keys,
   printer port, VT52 mode, national character sets other than UK, smooth
   scrolling (accepted, no effect), local echo, XON/XOFF, set-up screens.
@@ -372,6 +373,7 @@ with no other attribute. Editing operations never change the current attributes.
 | `CSI ? 12` | cursor blink | on |
 | `CSI ? 25` | DECTCEM cursor visible | on |
 | `CSI ? 40` | allow DECCOLM; reset it to lock the width | **on** |
+| `CSI ? 38` | Tektronix 4014: bytes go there until `CSI ? 38 l` or `ESC ETX` (`TEK4014_DESIGN.md` §2). Ignored by the SSP monitor's screen | off |
 | `CSI ? 47`, `1047`, `1048`, `1049` | alternate page, as xterm | main page |
 | `CSI ? 66`, `ESC =`, `ESC >` | application keypad | off |
 | `CSI ? 67` | DECBKM: set = Backspace key sends `08`, reset = `7F` | from the OSD |
@@ -458,6 +460,9 @@ layout, as today.
   expect it as the erase character; Backspace and Delete are then the same key to
   the host. CamelFORTH's kernel `ACCEPT` treats only `08` as backspace, and stores
   a `7F` in the line. The SSP monitor accepts both.
+- **The Tektronix 4014** takes Shift-Home, once it has been used, and Shift-Page Down while it is shown
+  (`TEK4014_DESIGN.md` §2.2). With its crosshair on the screen it takes the cursor keys and mouse too, and sends
+  other keys with a position (§3.6 there).
 - Key repeat comes from the MiSTer. With DECARM reset, a repeated press of a key
   still held down is dropped. *Check on hardware that repeats reach `ps2_key`.*
   If they do not, `vt_keys` generates them: 500 ms delay, then 30 per second.
@@ -482,7 +487,7 @@ turn it off. The SSP monitor's screen rings the same bell.
   drawn and which receives keys. Switching changes the picture at the next frame
   and leaves the hidden core running.
 - Display priority: SSP monitor, then bitmap graphics (`GRAPHICS_DESIGN.md`), then Dazzler,
-  then Z-80 terminal.
+  then Z-80 terminal, with its text or its Tektronix 4014 picture (`TEK4014_DESIGN.md` §2.2).
 
 ## 11. OSD
 
@@ -495,6 +500,9 @@ A new page, **P3 Terminal**. The main page grows from 12 to 13 lines (limit 15).
 | Terminal Type | PC ANSI, VT220 | 4 |
 | Backspace Key | BS (08), DEL (7F) | 5 |
 | Terminal Bell | On, Off | 6 |
+| Title Line | On, Off | 7 (§16) |
+| Tektronix Speed | Original, Full | 36 (`TEK4014_DESIGN.md` §2.3) |
+| Erase Flash | Tube, Explosion, Off | 38:37 (`TEK4014_DESIGN.md` §2.3) |
 
 Width, Rows, Type and Backspace Key act when changed, at RIS and at a machine
 reset. The host can
@@ -744,7 +752,7 @@ Each page has its own title; the line shows that of the page on display.
   two, on the SSP monitor's screen for the third.
 - OSC 1 (icon name) and all other numbers are discarded as before.
 - The bitmap graphics page is always called `Graphics`. At 320×180 it covers the title
-  line.
+  line. The 4014's page is always called `Tektronix 4014`.
 - 1976, the Dazzler's year, is not used by xterm or, as far as known, others.
 
 ### 16.3 Indicators

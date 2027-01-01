@@ -80,9 +80,9 @@
 <g id="node5" class="node">
 <title>vdu</title>
 <path fill="#fdecd8" stroke="#78909c" stroke-width="1.2" d="M1176.8,-291.28C1176.8,-291.28 963.2,-291.28 963.2,-291.28 957.2,-291.28 951.2,-285.28 951.2,-279.28 951.2,-279.28 951.2,-219.76 951.2,-219.76 951.2,-213.76 957.2,-207.76 963.2,-207.76 963.2,-207.76 1176.8,-207.76 1176.8,-207.76 1182.8,-207.76 1188.8,-213.76 1188.8,-219.76 1188.8,-219.76 1188.8,-279.28 1188.8,-279.28 1188.8,-285.28 1182.8,-291.28 1176.8,-291.28"/>
-<text xml:space="preserve" text-anchor="middle" x="1070" y="-270.72" font-family="Helvetica,sans-Serif" font-size="14.00">Text screen</text>
-<text xml:space="preserve" text-anchor="middle" x="1070" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">and keyboard</text>
-<text xml:space="preserve" text-anchor="middle" x="1070" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">80 × 25 color</text>
+<text xml:space="preserve" text-anchor="middle" x="1070" y="-270.72" font-family="Helvetica,sans-Serif" font-size="14.00">Text screen and keyboard</text>
+<text xml:space="preserve" text-anchor="middle" x="1070" y="-253.47" font-family="Helvetica,sans-Serif" font-size="14.00">80 × 25 color</text>
+<text xml:space="preserve" text-anchor="middle" x="1070" y="-236.22" font-family="Helvetica,sans-Serif" font-size="14.00">Tektronix 4014 graphics</text>
 <text xml:space="preserve" text-anchor="middle" x="1070" y="-218.97" font-family="Helvetica,sans-Serif" font-size="14.00">ports $80&#45;$81</text>
 </g>
 <!-- mem&#45;&gt;vdu -->
