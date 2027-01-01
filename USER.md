@@ -316,10 +316,11 @@ pressed on either at the boot-loader prompt takes that console).
   it happens. They are dark at 10 MHz, where there is no cache. Software can connect any of them to any signal of the front
   panel, through ports `$A8`–`$AA`: see [`HARDWARE.md`](HARDWARE.md), "Title line".
   The OSD item **Title Line** turns the line off.
-- **Scrolling back.** The terminal keeps the last 48 lines that left the top of the screen
-  (8 at 132 columns). **Shift-Page Up** and **Shift-Page Down** move half a screen,
-  **Shift-Up** and **Shift-Down** one line. The title line then says how far back you are;
-  programs keep running. Any other key brings back the live screen, and is sent as usual.
+- **Scrolling back.** The terminal keeps the last 458 lines that left the top of the screen, 18 screens
+  of them, with their colors, at 80 and at 132 columns. **Shift-Page Up** and **Shift-Page Down** move half a screen,
+  **Shift-Up** and **Shift-Down** one line. **Ctrl-Shift-Page Up** goes to the oldest line and
+  **Ctrl-Shift-Page Down** back to the live screen. The title line then says how far back you are;
+  programs keep running. Any other key brings back the live screen, too, and is sent as usual.
   The SSP monitor's own screen (§12) has 48 lines of its own. A reset and a change of the
   terminal's size forget the kept lines.
 - **Reset** clears the screen and puts every terminal setting back to its default.
@@ -329,7 +330,7 @@ pressed on either at the boot-loader prompt takes that console).
 - Special keys send the usual VT220/xterm sequences: arrows
   (`ESC [ A/B/C/D`), Home/End (`ESC [ H` / `ESC [ F`), Insert/Page
   (`ESC [ 2~/5~/6~`), F1–F12; with Shift, Alt or Ctrl, their xterm forms
-  (except the four that scroll back, and Shift-Home once a program has used the Tektronix 4014).
+  (except the six that scroll back, and Shift-Home once a program has used the Tektronix 4014).
   Alt with a character key sends `ESC` first. Esc sends `1B`, Backspace `08`
   (or `7F`, OSD **Backspace Key**), Delete `7F`. Num Lock starts on; with it off, the keypad moves the cursor.
 - While the SSP monitor has its own video screen up (§12), this terminal keeps

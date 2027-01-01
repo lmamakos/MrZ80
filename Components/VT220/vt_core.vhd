@@ -26,8 +26,9 @@
 -- map entries and not cells.  A map entry also holds the row's size.
 --
 -- Scrollback (17): a line that leaves the top of the main page goes into the ring
--- hist, again as a map entry; the row of cells that the ring's oldest entry had becomes
--- the new line.  Shift with Page Up, Page Down and the cursor keys moves the view.
+-- ring, again as a map entry; the row of cells that the ring's oldest entry had becomes
+-- the new line.  Shift with Page Up, Page Down and the cursor keys moves the view; Ctrl and
+-- Shift with Page Up and Page Down, to the oldest line and back to the live screen.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -42,8 +43,7 @@ entity vt_core is
         FIXED_SIZE : boolean := false;    -- 80x25, whatever the host asks for, and
                                           -- no character sets or UTF-8
         ON_CHIP    : boolean := false;    -- the cells are in block RAM; FIXED_SIZE only
-        HIST       : natural := 48;       -- lines of scrollback, up to 48, ...
-        HIST_WIDE  : natural := 8         -- ... and with 132 columns
+        HIST       : natural := 458       -- lines of scrollback; ON_CHIP up to 48
     );
     port (
         clk       : in  std_logic;
@@ -169,21 +169,22 @@ architecture rtl of vt_core is
     signal l_map   : entry_t := (others => '0');        -- ... and its entry two clocks later
     signal r_map   : entry_t := (others => '0');
 
-    -- The scrollback: the h_max entries before h_next, the newest last, always own a
+    -- The scrollback (ring): the HIST entries before h_next, the newest last, always own a
     -- row of cells each; the newest h_count of them hold a line.
-    signal hist_m  : rmap_t;
-    attribute ramstyle of hist_m : signal is "MLAB, no_rw_check";
+    function hist_bits_of(chip : boolean) return natural is
+    begin if chip then return 6; else return 9; end if; end function;
+    constant HIST_BITS : natural := hist_bits_of(ON_CHIP);
+    subtype hist_t is unsigned(HIST_BITS-1 downto 0);       -- an entry's place, or a number of them
     signal h_we    : std_logic := '0';
-    signal h_waddr : unsigned(5 downto 0) := (others => '0');
+    signal h_waddr : hist_t := (others => '0');
     signal h_wdata : entry_t := (others => '0');
-    signal h_next  : unsigned(5 downto 0) := (others => '0');
-    signal h_max   : unsigned(5 downto 0) := to_unsigned(HIST, 6);
-    signal h_count : unsigned(5 downto 0) := (others => '0');
-    signal h_old   : entry_t := (others => '0');                -- the oldest entry
+    signal h_next  : hist_t := (others => '0');
+    signal h_count : hist_t := (others => '0');
+    signal h_old   : entry_t := (others => '0');                -- the oldest entry,
+    signal h_ok    : std_logic;                                 -- ... if this is high
     signal h_push  : std_logic := '0';                          -- this scroll saves lines
-    signal view    : unsigned(5 downto 0) := (others => '0');   -- lines scrolled back
-    signal v_first : unsigned(5 downto 0) := (others => '0');   -- entry on the screen's first row
-    signal r_hist  : entry_t := (others => '0');
+    signal view    : hist_t := (others => '0');                 -- lines scrolled back
+    signal r_hist  : entry_t := (others => '0');                -- the entry of l_row
     signal r_inh   : std_logic := '0';                          -- l_row shows a line of it
 
     signal wide    : std_logic := '0';
@@ -439,8 +440,8 @@ architecture rtl of vt_core is
         return t;
     end function;
 begin
-    assert PAGES <= 2 and ROWS_MAX <= 27 and HIST <= 48 and HIST_WIDE <= HIST and HIST_WIDE > 0
-           and (not ON_CHIP or (FIXED_SIZE and COLS_MAX = 80))
+    assert PAGES <= 2 and ROWS_MAX <= 27 and HIST >= ROWS_MAX and SCREENS + HIST <= 512
+           and (not ON_CHIP or (FIXED_SIZE and COLS_MAX = 80 and HIST <= 48))
         report "vt_core: size not supported" severity failure;
 
     -- ---- memories ----------------------------------------------------------
@@ -452,6 +453,9 @@ begin
         attribute ramstyle  of store : signal is "M10K, no_rw_check";
         attribute max_depth of store : signal is 256;
         signal rd_addr : unsigned(12 downto 0);
+        signal ring    : rmap_t;
+        attribute ramstyle  of ring : signal is "MLAB, no_rw_check";
+        signal v_first : hist_t := (others => '0');     -- the entry on the screen's first row
     begin
         rd_addr <= r_addr when r_req = '1' else rd_x(12 downto 0);
         process (clk)
@@ -471,6 +475,18 @@ begin
                 -- synthesis translate_on
             end if;
         end process;
+        process (clk)
+        begin
+            if rising_edge(clk) then
+                if h_we = '1' then
+                    ring(to_integer(h_waddr)) <= h_wdata;
+                end if;
+                h_old   <= ring(to_integer(h_next - HIST));
+                v_first <= h_next - view;
+                r_hist  <= ring(to_integer(v_first + l_row));
+            end if;
+        end process;
+        h_ok   <= '1';
         r_cell <= q;
         l_row  <= r_row;
         r_base <= row_base(l_map)(12 downto 0);
@@ -485,16 +501,37 @@ begin
     end generate;
 
     ddr3 : if not ON_CHIP generate
-        signal f_map : unsigned(10 downto 0);
+        type hist_m_t is array (0 to 511) of entry_t;
+        signal ring    : hist_m_t;
+        attribute ramstyle of ring : signal is "M10K, no_rw_check";
+        signal h_raddr : hist_t;
+        signal h_q     : entry_t := (others => '0');
+        signal f_map   : unsigned(10 downto 0);
+        signal f_look  : std_logic;
     begin
-        f_map <= resize(l_map, 11);
+        -- One port for reading: for a row of the display when vt_text begins with it, and
+        -- otherwise for the next scroll, which needs the oldest entry.
+        h_raddr <= h_next - view + l_row when f_look = '1' else h_next - HIST;
+        process (clk)
+        begin
+            if rising_edge(clk) then
+                if h_we = '1' then
+                    ring(to_integer(h_waddr)) <= h_wdata;
+                end if;
+                h_q  <= ring(to_integer(h_raddr));
+                h_ok <= not f_look;
+            end if;
+        end process;
+        h_old  <= h_q;
+        r_hist <= h_q;
+        f_map  <= resize(l_map, 11);
         text : entity work.vt_text
             port map (
                 clk => clk, n_reset => n_reset, wide => wide, clean => clean, dead => dead,
                 x_we => we, x_row => waddr(16 downto 8), x_col => waddr(7 downto 0), x_cell => wdata,
                 x_room => c_room, x_get => get, x_grow => ebase(16 downto 8), x_have => have,
                 x_gcol => rd_x(7 downto 0), x_q => q,
-                f_row => l_row, f_map => f_map,
+                f_row => l_row, f_look => f_look, f_map => f_map,
                 r_req => r_req, r_addr => r_addr, r_cell => r_cell, r_row => r_row, r_base => r_base,
                 r_size => r_size, late => late,
                 m_ready => m_ready, m_stuck => m_stuck, m_rreq => m_rreq, m_raddr => m_raddr,
@@ -509,31 +546,19 @@ begin
     cy_map <= rmap(to_integer(page & to_unsigned(cy, 5)));
     last_cy <= last_c when cy_map(ROW_BITS+1 downto ROW_BITS) = "00" else last_c / 2;
     process (clk)
-        variable y : unsigned(5 downto 0);
+        variable y : hist_t;
     begin
         if rising_edge(clk) then
             ebase <= row_base(er_map);
             cbase <= row_base(cy_map);
-            v_first <= h_next - view;
-            y := ('0' & l_row) - view;
+            y := resize(l_row, HIST_BITS) - view;
             r_map  <= rmap(to_integer(page & y(4 downto 0)));
-            r_hist <= hist_m(to_integer(v_first + l_row));
             r_inh  <= '0';
             if l_row < view then r_inh <= '1'; end if;
             if r_inh = '1' then l_map <= r_hist; else l_map <= r_map; end if;
         end if;
     end process;
     d_view <= resize(view, 9);
-
-    process (clk)
-    begin
-        if rising_edge(clk) then
-            if h_we = '1' then
-                hist_m(to_integer(h_waddr)) <= h_wdata;
-            end if;
-            h_old <= hist_m(to_integer(h_next - h_max));
-        end if;
-    end process;
 
     -- reads by the executor
     get   <= '1' when (st = S_FILL2 and f_sel = '1') or st = S_COPY2 else '0';
@@ -855,7 +880,7 @@ begin
             end if;
         end procedure;
 
-        variable vw, step : unsigned(5 downto 0);           -- the new view
+        variable vw, step : hist_t;                         -- the new view
         variable ch  : character;
         variable num : natural range 0 to 255;
         variable kk  : std_logic_vector(2 downto 0);
@@ -937,8 +962,6 @@ begin
                 er <= (others => '0'); mp <= 0;
                 wipe <= (others => '0');
                 h_next <= (others => '0'); h_count <= (others => '0'); vw := (others => '0');
-                h_max <= to_unsigned(HIST, 6);
-                if new_wide = '1' and not FIXED_SIZE then h_max <= to_unsigned(HIST_WIDE, 6); end if;
                 st <= S_MAP;
 
             when S_MAP =>
@@ -952,9 +975,9 @@ begin
                     end if;
                 else                            -- the rows that are left, to the scrollback
                     h_count <= h_count + 1;
-                    h_we <= '1'; h_waddr <= h_count - h_max;
+                    h_we <= '1'; h_waddr <= h_count - HIST;
                     h_wdata <= resize(h_count, ROW_BITS + 2) + SCREENS;
-                    if h_count = h_max - 1 then
+                    if h_count = HIST - 1 then
                         h_count <= (others => '0');
                         st <= S_WIPE;
                     end if;
@@ -1630,14 +1653,15 @@ begin
                     if er = s_top then st <= S_ROTEND; else er <= er - 1; end if;
                 end if;
             when S_ROTEND =>                    -- er is the exposed row
+              if h_ok = '1' then
                 if h_push = '1' and s_top = 0 and page = '0' then
                     -- off the top of the main page: into the scrollback
                     rmap(to_integer(page & er)) <= "00" & h_old(ROW_BITS-1 downto 0);
                     h_we <= '1'; h_waddr <= h_next; h_wdata <= s_tmp;
                     h_next <= h_next + 1;
-                    if h_count /= h_max then h_count <= h_count + 1; end if;
+                    if h_count /= HIST then h_count <= h_count + 1; end if;
                     -- what is looked at stays where it is, until it is the oldest line
-                    if view /= 0 and view /= h_max then vw := view + 1; end if;
+                    if view /= 0 and view /= HIST then vw := view + 1; end if;
                 else
                     rmap(to_integer(page & er)) <= "00" & s_tmp(ROW_BITS-1 downto 0);
                 end if;
@@ -1646,6 +1670,7 @@ begin
                 f_whole <= '0';
                 ret_fill <= S_SCROLL;
                 st <= S_FILL;
+              end if;
 
             -- ---- shift cells within row er, then erase f_col..f_ecol ------------
             when S_COPY1 => st <= S_COPY2;      -- er -> ebase
@@ -1971,8 +1996,8 @@ begin
                     elsif kp_mod = "001" and ((kk = K_TILDE and (kc = x"05" or kc = x"06"))
                                            or (kk = K_CURSOR and (kc = x"41" or kc = x"42"))) then
                         o_st <= O_IDLE;
-                        step := to_unsigned(1, 6);
-                        if kk = K_TILDE then step := to_unsigned((last_r + 1) / 2, 6); end if;
+                        step := to_unsigned(1, HIST_BITS);
+                        if kk = K_TILDE then step := to_unsigned((last_r + 1) / 2, HIST_BITS); end if;
                         if tek_shown = '1' then         -- the 4014's PAGE key, or nothing
                             if kc = x"06" then tek_page <= not kp_rep; end if;
                         elsif kc = x"05" or kc = x"41" then
@@ -1981,6 +2006,11 @@ begin
                             vw := (others => '0');
                         else
                             vw := vw - step;
+                        end if;
+                    elsif kp_mod = "101" and kk = K_TILDE and (kc = x"05" or kc = x"06") then
+                        o_st <= O_IDLE;                 -- Ctrl and Shift: all the way
+                        if tek_shown = '0' then
+                            if kc = x"05" then vw := h_count; else vw := (others => '0'); end if;
                         end if;
                     else
                         vw := (others => '0');

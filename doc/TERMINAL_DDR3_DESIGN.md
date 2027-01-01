@@ -1,8 +1,7 @@
 # Video terminal: text and scrollback in DDR3, design
 
-**Status:** S1 is built: the text is in DDR3, still with 48 and 8 saved lines. On the board it runs RomWBW,
-`textmem` under load and the change to the monitor and back without a fault. Steps 4 and 6 of its board test (§8.1) are still
-open. S2, the long scrollback, is not built.
+**Status:** S1 and S2 are built, and passed their tests on the board (§8.1, §8.2; owner, 2027-01-01): the text is in DDR3,
+with 458 saved lines.
 
 Companions: [`TERMINAL_DESIGN.md`](TERMINAL_DESIGN.md) (the terminal as it is) and
 [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md) (the DDR3 port, §5.3, and what was measured with it, §7.2).
@@ -30,7 +29,7 @@ own screen stays in block RAM.
 | L1 | The Z-80 terminal keeps at least 4 screens of scrollback in both widths, with all attributes, colors and line sizes. |
 | L2 | What a program sees does not change: every sequence, reply and key but those of §2 works as before. |
 | L3 | The terminal keeps up with the fastest Z-80 program, which sends a byte about every 6 µs *(est.)*. |
-| L4 | The SSP monitor's screen does not use the DDR3, and its behavior does not change. |
+| L4 | The SSP monitor's screen does not use the DDR3, and its behavior does not change, but for the two new keys of §2. |
 | L5 | If the DDR3 does not answer, the Z-80 is not held up, and the screen says what is wrong. |
 | L6 | The 4014 keeps its speed and its picture. Its rows are never late because of the text. |
 | L7 | Saved lines may be lost at any change of size. |
@@ -152,11 +151,11 @@ cell is copied.
 
 - Row numbers get 9 bits, so an entry has 11 with the line size.
 - **The list of saved lines** has 512 entries in one M10K, not 64 in logic memory. It has one port for
-  reading. The display uses it once per row, if the view is back. Otherwise it keeps the
-  oldest entry at hand, which the next scroll needs; there are 80 cells to clear in between.
+  reading. The display uses it for one clock when it begins with a row. Otherwise it keeps the
+  oldest entry at hand, which the next scroll needs. If both come in the same clock, the scroll waits for one.
 - At a change of size, 458 entries are written, in 9 µs. Only the 54 rows of the two pages are cleared, and only the
   80 or 132 columns in use. The others are cleared when their turn comes, as today.
-- `view`, `h_count` and `h_max` get 9 bits, and so does `d_view` to `vt_title`, which turns it into decimal digits
+- `view` and `h_count` get 9 bits, and so does `d_view` to `vt_title`, which turns it into decimal digits
   whenever it changes.
 
 ### 4.6 Reset, and no answer
@@ -252,7 +251,8 @@ Under load each of them may take a fifth more.
 
 - **S1 as built:** 492 blocks, 29 fewer than before, and 31,143 ALMs, about 300 fewer (74 % of the device, after 75). The
   number of DSP blocks is the same, 54. No slack is negative.
-- S2 adds the block for the list. Its logic is not built yet.
+- **S2 as built:** 493 blocks, one more for the list, and 31,165 ALMs (74 %). No slack is negative with `SEED` 7. With 5 the HDMI clock
+  missed its time by 0.250 ns, and with 6 the 50 MHz clock by 0.039 ns, each in one corner at -40 °C.
 - 60 free blocks are enough to double the SSP's RAM to 128 KB, which takes 32 (`SSP_STATUS.md`, "More RAM
   later"), and leave 28. Today that would take every free block.
 
@@ -302,8 +302,9 @@ widths, with a key for the next step:
 
 ### 8.2 The board test of S2
 
-1. 600 numbered lines, at 80 and at 132 columns. **Ctrl-Shift-Page Up** shows the oldest line, and the title line says
-   `Scrolled back 458 lines`. **Ctrl-Shift-Page Down** shows the live screen.
+1. `textmem.bin`, key **1**: 500 numbered lines. While it says `Any key`, press **Ctrl-Shift-Page Up**: line `0019` is at the
+   top, and the title line says `Scrolled back 458 lines`. **Ctrl-Shift-Page Down** shows the live screen. Then **W**, for
+   132 columns, and the same again.
 2. Colors, underlining and double-size lines in the saved lines are as they were.
 3. Output goes on while the view is back, and the view stays on its lines.
 4. A change between 80 and 132 columns forgets the saved lines and leaves no trace of them.
@@ -334,6 +335,8 @@ notices numbers out of range.
 | Registers, keyboard and the whole computer | `run_terminal.sh`, `run_integ_core.sh` and the part `sys` of `run_tek4014.sh` get the VHDL model, and pass as today | S1 |
 | Long scrollback | 458 lines in both widths; more than 1,000 lines, so that the list goes round twice; view at the oldest line while lines arrive; `CSI 3 J`; the two keys, also with the 4014 shown; changes of size | S2 |
 | Title | 1, 9, 10, 99, 100 and 458 lines | S2 |
+| The list, job `list` | 20,000 lines at a time with the view far back: every row that appears is the right one | S2 |
+| The board test | `testing/test_textmem.py` goes back 458 lines after step 1, in both widths, and expects line `0019` | S2 |
 
 - **Each new rule is broken on purpose once:** the test that is meant to catch it must fail. Candidates are a copy that misses a write,
   a read before the queue is empty, a missing `room`, and a list that is one entry short.

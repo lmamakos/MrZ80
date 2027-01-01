@@ -413,6 +413,8 @@ def keys(work, name):
     dots.append((run.file('m'), bytes(m.mem), 'still there'))
     run('k %x' % SHIFT_PGUP, 'n 200000')
     state('Shift-Page Up', show=1, got=b'', writes=0)
+    run('k %x' % (SHIFT_PGUP | 1 << 2), 'k %x' % (SHIFT_PGDN | 1 << 2), 'n 200000')
+    state('the same with Ctrl', show=1, got=b'', writes=0)
     run('k %x' % SHIFT_PGDN, 'i')
     m.page()
     dots.append((run.file('m'), bytes(m.mem), 'PAGE'))

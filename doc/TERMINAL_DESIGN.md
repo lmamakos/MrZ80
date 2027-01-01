@@ -30,7 +30,7 @@ deleted at the start of the branch; "today" below means the terminal on `main`.
 
 ### 1.2 Not included
 
-- **Needs DDR3:** a long scrollback (§17 is a short one), a full Unicode font, Sixel and other graphics. The Tektronix
+- **Needs DDR3:** a full Unicode font, Sixel and other graphics. The Tektronix
   4014 mode has its picture there; it has a design of its own, [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md).
 - **VT220 features left out:** down-line-loaded fonts (DRCS), user-defined keys,
   printer port, VT52 mode, national character sets other than UK, smooth
@@ -536,7 +536,8 @@ instantiate it:
 
 ### 12.2 Cell memory
 
-40 bits per cell, one 256×40 block RAM per 256 cells:
+40 bits per cell, in DDR3 for the Z-80's terminal ([`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md)) and in block
+RAM, 256 cells in each, for the monitor's screen:
 
 | Bits | Field |
 |---|---|
@@ -548,15 +549,15 @@ instantiate it:
 | 37 | protected |
 | 39:38 | reserved |
 
-- Storage is 54 physical rows of 132 cells: two pages of 27. The address is
-  `row × 132 + column` in both widths.
+- The Z-80's terminal has 512 physical rows of 256 cells: two pages of 27 rows, and the scrollback (§17). The address is
+  `row × 256 + column` in both widths. The monitor's has rows of 80 cells and the address `row × 80 + column`.
 - **Row map:** each logical row holds a physical row number and its double-size
   setting. Scrolling and IL/DL rearrange the map and clear the exposed rows; no
-  cells are copied. Clearing 132 cells takes 2.64 µs.
-- The memory must be built from 256-word slices (a `max_depth` attribute): left
+  cells are copied.
+- The block RAM must be built from 256-word slices (a `max_depth` attribute): left
   alone, Quartus may use 8K×1 slices, which take 40 blocks instead of 28.
-- The renderer needs the read port at most once in 7 clocks. ICH and DCH use the
-  free cycles. The renderer always has priority.
+- With block RAM the renderer needs the read port at most once in 7 clocks. ICH and DCH use the
+  free cycles. The renderer always has priority. With DDR3 it reads from a buffer with two rows.
 
 ### 12.3 Resources *(est.)*
 
@@ -587,6 +588,9 @@ everything in §12.1.
 | V4 with the serial relay fix, `SEED` 2 | 22,569 (54%) | 445 (80%) | 0.349 ns |
 | V5: title line and indicators, `SEED` 2 | 23,275 (56%) | 446 (81%) | 0.244 ns |
 | Scrollback, with the performance counters, `SEED` 4 | 24,678 (59%) | 476 (86%) | 0.311 ns |
+| With the Tektronix 4014 and everything else up to 2027-01-01 | 31,454 (75%) | 521 (94%) | |
+| The Z-80's text in DDR3, 48 saved lines, `SEED` 5 | 31,143 (74%) | 492 (89%) | 0.034 ns |
+| 458 saved lines, `SEED` 7 | 31,165 (74%) | 493 (89%) | 0.176 ns |
 | **Before the rewrite to V5** | **+5,082** | **+59** | |
 
 - The ALM count before the rewrite was recorded on 2026-12-22. The growth includes a few
@@ -792,13 +796,13 @@ Each page has its own title; the line shows that of the page on display.
 
 ## 17. Scrollback
 
-The Z-80 terminal's lines are in the board's DDR3 memory, the monitor's on the chip. A longer scrollback for the Z-80's
-terminal is designed in [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md) and not built yet.
+The Z-80 terminal's lines are in the board's DDR3 memory ([`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md)), the
+monitor's on the chip.
 
 ### 17.1 Behaviour
 
-- Each core keeps the lines that leave the top of its main page: **48** lines of 80
-  columns or **8** of 132 in the Z-80 terminal, 48 in the SSP monitor's screen.
+- Each core keeps the lines that leave the top of its main page: **458** in the Z-80 terminal, at 80 and at 132
+  columns, and **48** in the SSP monitor's screen.
 - A line is kept when a scroll up, by a line feed, wrapping, `ESC D`, `ESC E` or `CSI S`,
   moves it out of a region that starts at row 1, whatever the bottom margin is. `CSI M`
   does not keep lines, and neither does the alternate page.
@@ -808,12 +812,13 @@ terminal is designed in [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md) and
 |---|---|
 | Shift-Page Up, Shift-Page Down | half the rows of the screen, rounded down |
 | Shift-Up, Shift-Down | one line |
+| Ctrl-Shift-Page Up, Ctrl-Shift-Page Down | the oldest line, the live screen |
 
 - Any other key that sends something ends the view and is sent. With Alt or Ctrl
-  as well, the four keys are sent as before.
+  as well, the keys in the first two rows are sent as before, except for the two in the last.
 - Output goes on while the view is back. The view follows the lines it shows; at the oldest
   line it stays where it is and the lines move on.
-- The title line shows `Scrolled back nn lines` in place of the title; the cursor is hidden.
+- The title line shows `Scrolled back nnn lines` in place of the title; the cursor is hidden.
 - `CSI 3 J`, RIS, the core's reset and any change of size forget the lines. `CSI 2 J` and
   DECSTR do not. Switching to the alternate page ends the view and keeps the lines.
 
@@ -821,11 +826,10 @@ terminal is designed in [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md) and
 
 - No cell is copied. A scroll exchanges the row of cells that leaves the page for the oldest
   one of the scrollback, which is then cleared for the new line. The rows of the scrollback
-  are listed in a ring of 64 entries like those of the row map (`hist_m`, logic memory).
-- Rows are packed by the width in use: `row × 80` or `row × 132`. The cell
-  memory has 8,192 cells: 102 rows of 80 are 54 for the two pages and 48 of scrollback, and
-  62 rows of 132 are 54 and 8.
-- The SSP's screen has 25 rows and one page: 73 rows of 80 cells.
+  are listed in a ring (`ring`) of entries like those of the row map: 512 in a block RAM for the Z-80's terminal, 64 in
+  logic memory for the monitor's.
+- **Z-80's terminal:** 512 rows of 256 cells in DDR3, whatever the width: 54 for the two pages and 458 of scrollback.
+- **Monitor's screen:** 25 rows and one page: 73 rows of 80 cells, packed, in block RAM.
 - The renderer asks for screen rows. Rows less than the number of lines scrolled back come
   from the ring, the others from the row map, shifted down.
 - `CSI 3 J` and the count of kept lines only change registers; old lines are not

@@ -220,7 +220,7 @@ def display_scene(args):
     if on and page != 4:
         text = (models[0].titles + models[1].titles[:1] + [[]] * 4)[page]
         if page in (0, 2) and m.view:
-            text = list(b'Scrolled back %2d line%s' % (m.view, b's' * (m.view > 1)))
+            text = list(b'Scrolled back %3d line%s' % (m.view, b's' * (m.view > 1)))
         text = text or list((b'Z-80 Terminal', b'Dazzler', b'SSP Monitor', b'Graphics',
                               b'', b'TMS9918A', b'Tektronix 4014')[page])
         cells = ([32] + text + [32] * 80)[:80]

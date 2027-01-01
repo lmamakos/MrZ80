@@ -163,7 +163,7 @@ on-FPGA block RAM. Peripherals:
 |-------|-----------|-------|
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
 | Two serial ports (6850 model) | `$82`–`$83`, `$84`–`$85` | MiSTer Linux (`/dev/ttyS1`) and USER-connector hardware serial; the OSD says which one is at `$82` |
-| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework; 80 or 132 columns; also a Tektronix 4014 graphics terminal, with crosshair and mouse. Text and graphics are in the MiSTer board's DDR3 memory; see `HARDWARE.md` |
+| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework; 80 or 132 columns, 458 lines of scrollback; also a Tektronix 4014 graphics terminal, with crosshair and mouse. Text and graphics are in the MiSTer board's DDR3 memory; see `HARDWARE.md` |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
 | TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown; see `HARDWARE.md` |

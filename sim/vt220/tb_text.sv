@@ -67,7 +67,7 @@ vt_core text (.clk(clk), .n_reset(n_reset), .cfg_wide(cfg_wide), .cfg_rows(cfg_r
 	.m_valid(rvalid), .m_last(rlast), .m_word(rword), .m_rdata(rdata[39:0]),
 	.m_wreq(wreq), .m_waddr(waddr), .m_wdata(wdata), .m_wtake(wtake));
 
-vt_title titles (.clk(clk), .z80(title), .ssp(18'd0), .page(t_page), .tms(1'b0), .tek(1'b0), .back(d_view[5:0]),
+vt_title titles (.clk(clk), .z80(title), .ssp(18'd0), .page(t_page), .tms(1'b0), .tek(1'b0), .back(d_view),
 	.dead(dead & t_page == 0), .col(t_col), .glyph(t_glyph));
 
 wire        busy, p_rd, p_we, p_valid;

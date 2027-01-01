@@ -86,7 +86,8 @@ begin
 
     dut : entity work.vt_core
         generic map (COLS_MAX => pick(80, 132), ROWS_MAX => pick(25, 27),
-                     PAGES => pick(1, 2), FIXED_SIZE => SSP, ON_CHIP => SSP)
+                     PAGES => pick(1, 2), FIXED_SIZE => SSP, ON_CHIP => SSP,
+                     HIST => pick(48, 458))
         port map (
             clk => clk, n_reset => n_reset, cfg_wide => cfg_wide, cfg_rows => cfg_rows,
             cfg_vt220 => cfg_vt220, cfg_bsdel => cfg_bsdel,
@@ -114,7 +115,7 @@ begin
     t_ssp <= title when SSP else (others => '0');
     t_dead <= d_dead when t_page = 0 else '0';
     titles : entity work.vt_title
-        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, back => d_view(5 downto 0), dead => t_dead,
+        port map (clk => clk, z80 => t_z80, ssp => t_ssp, page => t_page, back => d_view, dead => t_dead,
                   col => t_col, glyph => t_glyph);
 
     process

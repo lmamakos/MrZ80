@@ -344,17 +344,18 @@ CASES.append(('key: Backspace from the OSD', '', dict(
 
 # ---- scrollback (17)
 PGUP, PGDN, UP, DOWN = (TILDE, 5, 's'), (TILDE, 6, 's'), (CURSOR, 'A', 's'), (CURSOR, 'B', 's')
+OLDEST, LIVE = (TILDE, 5, 'cs'), (TILDE, 6, 'cs')
 LINES = lambda a, b: ''.join('\r\n%d' % i for i in range(a, b))
 SB = [
     ('nothing there', 'ab', dict(steps=[PGUP, UP], view=0, show=1, rows={1: 'ab'})),
     ('a line', '1' + LINES(2, 31), dict(steps=[UP], view=1, show=0, rows={1: '5', 2: '6', 25: '29'})),
     ('half screens', '1' + LINES(2, 101), dict(steps=[PGUP, PGUP, DOWN], view=23, rows={1: '53', 25: '77'})),
     ('to the oldest line', '1' + LINES(2, 31), dict(steps=[PGUP], view=5, rows={1: '1', 25: '25'})),
-    ('48 lines', '1' + LINES(2, 201), dict(steps=[PGUP] * 6, view=48, rows={1: '128', 25: '152'})),
-    ('and back', '1' + LINES(2, 201), dict(steps=[PGUP] * 6 + [PGDN] * 5, view=0, show=1, rows={1: '176', 25: '200'})),
+    ('to the oldest at once', '1' + LINES(2, 40), dict(steps=[UP, OLDEST, OLDEST, DOWN], view=13, out=b'', rows={1: '2'})),
+    ('to the live screen at once', '1' + LINES(2, 40), dict(steps=[OLDEST, LIVE, LIVE], view=0, out=b'', show=1, rows={25: '39'})),
+    ('and back', '1' + LINES(2, 201), dict(steps=[PGUP] * 6 + [PGDN] * 6, view=0, show=1, rows={1: '176', 25: '200'})),
     ('output does not move the view', '1' + LINES(2, 61), dict(
         steps=[PGUP, LINES(61, 81)], view=32, rows={1: '24', 25: '48'})),
-    ('until the line is the oldest', '1' + LINES(2, 61), dict(steps=[PGUP, LINES(61, 121)], view=48, rows={1: '48'})),
     ('a key ends it', '1' + LINES(2, 61), dict(steps=[PGUP, (CHAR, 'q')], view=0, show=1, out=b'q', rows={1: '36'})),
     ('output on the live screen', '1' + LINES(2, 41), dict(steps=[UP, '\x1b[1;1HXYZ'], view=1, rows={1: '15', 2: 'XYZ'})),
     ('CSI 3 J', '1' + LINES(2, 61), dict(steps=[PGUP, '\x1b[3J', PGUP, LINES(61, 64), PGUP], view=3, rows={1: '36'})),
@@ -369,21 +370,47 @@ SB = [
         attr={(1, 1): (1, 4, 'bold')})),
     ('a row used again is single-size', '\x1b#6wide' + LINES(2, 200), dict(sizes={r: 0 for r in range(1, 26)})),
 ]
+SB_CHIP = [                                                 # the monitor's 48 lines
+    ('48 lines', '1' + LINES(2, 201), dict(steps=[PGUP] * 6, view=48, rows={1: '128', 25: '152'})),
+    ('oldest of 48', '1' + LINES(2, 201), dict(steps=[OLDEST], view=48, rows={1: '128', 25: '152'})),
+    ('until the line is the oldest', '1' + LINES(2, 61), dict(steps=[PGUP, LINES(61, 121)], view=48, rows={1: '48'})),
+] + [('title, %d lines back' % n, '1' + LINES(2, 101), dict(steps=[PGUP] * (n // 12) + [UP] * (n % 12), view=n)) for n in (9, 10, 48)]
+WIDE = '\x1b[?3h'
 SB_WIDE = [
+    ('458 lines', '1' + LINES(2, 601), dict(steps=[OLDEST], view=458, rows={1: '118', 25: '142'})),
+    ('458 lines of 132', WIDE + '1' + LINES(2, 601), dict(steps=[OLDEST], view=458, rows={1: '118', 25: '142'})),
+    ('458 lines, twice round', '1' + LINES(2, 1601), dict(steps=[OLDEST, DOWN], view=457, rows={1: '1119', 25: '1143'})),
+    ('458 lines of 132, twice round', WIDE + '1' + LINES(2, 1601), dict(steps=[PGUP] * 40, view=458, rows={1: '1118'})),
+    ('458 lines, until it is the oldest', '1' + LINES(2, 61), dict(steps=[PGUP, LINES(61, 561)], view=458, rows={1: '78'})),
+    ('458 lines, the oldest goes', '1' + LINES(2, 601), dict(
+        steps=[OLDEST, LINES(601, 604)], view=458, rows={1: '121', 25: '145'})),
+    ('458 lines, from page to page', '1' + LINES(2, 601), dict(steps=[PGUP] * 20, view=240, rows={1: '336', 25: '360'})),
+    ('458 lines, CSI 3 J', WIDE + '1' + LINES(2, 601), dict(steps=['\x1b[3J', OLDEST], view=0, rows={1: '576'})),
+    ('458 lines, CSI 3 J while looking', '1' + LINES(2, 601), dict(
+        steps=[OLDEST, '\x1b[3J', LINES(601, 604), OLDEST], view=3, rows={1: '576'})),
+    ('458 lines of colors', ''.join('\x1b[%d;%dm%d\x1b[m%s\r\n' % (30 + i % 8, 40 + i % 7, i, '\x1b#6' if i % 9 == 0 else '')
+                                    for i in range(520)), dict(steps=[OLDEST, DOWN], view=457)),
+    ('the oldest, alternate page', '1' + LINES(2, 61) + '\x1b[?1049h', dict(steps=[OLDEST], view=0, out=b'')),
+] + [('title, %d lines back' % n, '1' + LINES(2, 600), dict(
+    steps=[PGUP] * (n // 12) + [UP] * (n % 12), view=n)) for n in (9, 10, 99, 100, 109, 110, 200)] + [
     ('alternate page', '1' + LINES(2, 61) + '\x1b[?1049h', dict(steps=[LINES(1, 40), PGUP], view=0)),
     ('alternate page leaves it alone', '1' + LINES(2, 61), dict(
         steps=[PGUP, '\x1b[?1049h' + LINES(1, 40) + '\x1b[?1049l', PGUP], view=12, rows={1: '24'})),
-    ('8 lines of 132', '\x1b[?3h1' + LINES(2, 101), dict(steps=[PGUP], view=8, rows={1: '68', 25: '92'}, limit=10**6)),
     ('a new size clears it', '1' + LINES(2, 61), dict(then=((0, 1, 0, 0), ''), steps=[PGUP], view=0)),
-    ('27 rows', '1' + LINES(2, 201), dict(cfg=(0, 2, 0, 0), steps=[PGUP] * 5, view=48, rows={1: '126', 27: '152'})),
+    ('a new size clears it, oldest', '1' + LINES(2, 601), dict(
+        then=((1, 0, 0, 0), '1' + LINES(2, 31)), steps=[OLDEST], view=5, rows={1: '1', 25: '25'})),
+    ('a new width clears it, while looking', '1' + LINES(2, 601), dict(
+        steps=[OLDEST, WIDE + '1' + LINES(2, 31), OLDEST], view=5, rows={1: '1', 25: '25'})),
+    ('27 rows', '1' + LINES(2, 601), dict(cfg=(0, 2, 0, 0), steps=[PGUP] * 40, view=458, rows={1: '116', 27: '142'})),
+    ('24 rows of 132', '1' + LINES(2, 601), dict(cfg=(1, 1, 0, 0), steps=[OLDEST], view=458, rows={1: '119', 24: '142'})),
 ]
-SCROLLBACK = [('scrollback: ' + n, s, w) for n, s, w in SB]
-CASES += SCROLLBACK + [('scrollback: ' + n, s, w) for n, s, w in SB_WIDE]
+SCROLLBACK, LONG = ([('scrollback: ' + n, s, w) for n, s, w in x] for x in (SB, SB_WIDE))
+CASES += SCROLLBACK + LONG
 
-SSP_CASES = [c for c in CASES if not {'size', 'cfg', 'then', 'title', 'dazzler'} & set(c[2])
+SSP_CASES = [c for c in CASES if c not in LONG and not {'size', 'cfg', 'then', 'title', 'dazzler'} & set(c[2])
              and '\x1b[?3h' not in c[1] and not set('\x0e\x0f') & set(c[1])
              and not any('\x1b' + e in c[1] for e in '()*+NO%n') and 'page' not in c[0] and '47' not in c[0]
-             or c in SCROLLBACK]
+             or c in SCROLLBACK] + [('scrollback: ' + n, s, w) for n, s, w in SB_CHIP]
 SSP_CASES += [
     ('fixed size', 'ab\x1b[?3h\x1b[27t\x1b[8;24;132tc', dict(size=(80, 25), rows={1: 'abc'})),
     ('one page', 'ab\x1b[?1049hc\x1b[?1049ld', dict(rows={1: 'abcd'})),
@@ -451,9 +478,9 @@ def random_steps(rng):
         k = rng.random()
         if k < .45:
             out.append(b''.join(b'\x1b[%dm%d %s\r\n' % (rng.randrange(30, 48), rng.randrange(10**6), b'x' * rng.randrange(90))
-                                for _ in range(rng.randrange(1, 30))))
+                                for _ in range(rng.choice([30, 30, 30, 200]) * rng.randrange(1, 100) // 100 + 1)))
         elif k < .85:
-            out.append(rng.choice([PGUP, PGUP, UP, PGDN, DOWN]))
+            out.append(rng.choice([PGUP, PGUP, PGUP, UP, PGDN, DOWN, DOWN, OLDEST, OLDEST, LIVE]))
         elif k < .95:
             out.append(rng.choice([b'\x1b[5S', b'\x1b[2;9r', b'\x1b[1;20r\x1b[20H', b'\x1b[r\x1b[25H', b'\x1b#6wide\r\n', b'\x1b[2J',
                                    b'\x1b[H\x1b[2M', b'\x1b[4T', b'\x1bM', b'\x1b[?47h', b'\x1b[?47l', b'\x1b[?47l', b'\x1b[99S',
@@ -618,7 +645,7 @@ def run(work, name, cases, ssp=False, mode=None):
                 if 'dead' in want and key == 'title':
                     have = list(b'DDR3 memory does not answer')
                 elif view:
-                    have = list(b'Scrolled back %2d line%s' % (view, b's' * (view > 1)))
+                    have = list(b'Scrolled back %3d line%s' % (view, b's' * (view > 1)))
                 have = [32] + (have or list(name.encode()))
                 check(key + ' (model)', t, have + [32] * (80 - len(have)))
             shown = m.shown
@@ -672,8 +699,14 @@ def main():
         dead.append(('no answer %d' % seed, edit_stream(rng, 30) + b'x\x1b[6n', dict(dead=1, cfg=size(rng))))
         dead.append(('well again %d' % seed, edit_stream(rng, 10), dict(cfg=dead[-1][2]['cfg'])))
     late = [('late %d' % n, FULL.encode() + b'\x1b[3;3Hlate', dict(late=1, cfg=(n & 1, n >> 1, 0, 0))) for n in range(6)]
+    # so many lines that the display and a scroll want the list of saved lines in the same clock now and
+    # then: a mistake there gives a row of cells to two lines, for good
+    rounds = [('20,000 lines, %d columns, %s' % (132 if wide else 80, what), ('1' + LINES(2, 20001)).encode(),
+               dict(cfg=(wide, 0, 0, 0), steps=steps))
+              for wide in (0, 1) for what, steps in (('live', []), ('oldest', [OLDEST]), ('back', [PGUP] * 17))]
     # a share for GHDL, which notices numbers out of range, and everything on tb_text
-    jobs = [('ssp', raw(SSP_CASES) + rnd[:seeds // 6] + back[:seeds // 3], True, None),
+    chip = raw(SSP_CASES) + rnd[:seeds // 6] + back[:seeds // 3]
+    jobs = [('ssp%d' % i, chip[i::3], True, None) for i in range(3)] + [
             ('ghdl0', directed[::6] + rnd[1::6], False, None), ('ghdl1', directed[1::6] + edits[::9], False, None),
             ('ghdl2', directed[2::6] + back[::6], False, None), ('ghdl3', directed[3::6] + rnd[4::6], False, None),
             ('directed', directed, False, 0), ('directed', directed, False, 1), ('directed', directed, False, 2),
@@ -681,7 +714,7 @@ def main():
             ('back', back, False, 4), ('back', back[::3], False, 2), ('back', back[1::3], False, 3),
             ('edit', edits, False, 4), ('edit', edits[::2], False, 2), ('edit', edits[1::3], False, 3),
             ('resets', resets, False, 4), ('resets', resets, False, 2), ('resets', resets[:seeds], False, 3),
-            ('no answer', dead, False, 1), ('late', late, False, 1)]
+            ('list', rounds, False, 4), ('no answer', dead, False, 1), ('late', late, False, 1)]
     jobs = [(name if mode is None else '%s %d' % (name, mode), cases, ssp, mode) for name, cases, ssp, mode in jobs]
     if '--only' in sys.argv:
         jobs = [j for j in jobs if j[0].startswith(sys.argv[sys.argv.index('--only') + 1])]

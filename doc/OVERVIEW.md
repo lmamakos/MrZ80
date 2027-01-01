@@ -80,7 +80,7 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
-| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 48 lines of scrollback; also a Tektronix 4014 that draws lines on a second screen; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
+| `$80`–`$81` | Video text terminal | 80×25 VT220-class terminal: 256 colors, text attributes, scroll regions, line and character editing, 458 lines of scrollback; also a Tektronix 4014 that draws lines on a second screen; keyboard arrives as if from a serial line (see §3). 6850-ACIA programming model. |
 | `$82`–`$83` | Serial port | The serial console. Also 6850-style: status/data, `RXRDY`/`TXDONE` handshake. |
 | `$84`–`$85` | Second serial port | The same again. One of the two goes to the MiSTer's Linux (`/dev/ttyS1`), the other to TTL pins on the USER connector, and the OSD says which one is at `$82`. |
 | `$88`–`$8F` | SPI SD card | Talks to the physical SD socket on the I/O board. 512-byte blocks, SDHC addressing, and a command that reads the card's capacity. |
@@ -269,10 +269,11 @@ serial port at `$82` is unit 0, the screen and keyboard unit 1, the other serial
 any of them at the boot loader prompt takes the console there. The arrow, Home/End,
 Page and function keys send the usual VT100/xterm sequences.
 
-**When it scrolled past too fast.** The terminal keeps the last 48 lines that left the
-top of the screen (8 at 132 columns). **Shift-Page Up** and **Shift-Page Down** move
-through them half a screen at a time, **Shift-Up** and **Shift-Down** line by line. The
-title line says how far back you are, the program carries on meanwhile, and any other
+**When it scrolled past too fast.** The terminal keeps the last 458 lines that left the
+top of the screen, 18 screens of them, in both widths and with their colors. **Shift-Page Up** and **Shift-Page Down** move
+through them half a screen at a time, **Shift-Up** and **Shift-Down** line by line, and
+**Ctrl-Shift-Page Up** goes straight to the oldest. They are in the MiSTer board's DDR3 memory, as the
+screen itself is, and take nothing from the Z-80. The title line says how far back you are, the program carries on meanwhile, and any other
 key returns to the live screen. It works under every operating system, because the
 terminal does it and the software never knows. The SSP monitor's screen (§6) keeps 48
 lines of its own.
@@ -780,7 +781,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **31,143 of 41,910 ALMs, about 74 % of the FPGA's logic**, and 492 of
+history — uses **31,165 of 41,910 ALMs, about 74 % of the FPGA's logic**, and 493 of
 its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 

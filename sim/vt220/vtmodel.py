@@ -153,7 +153,7 @@ class Model:
         rows = self.scr[top:bot + 1]
         k = min(abs(n), len(rows))
         if save and n > 0 and top == 0 and self.page == 0:
-            most = 48 if self.cols == 80 else 8
+            most = 48 if self.fixed else 458
             self.hist = (self.hist + rows[:k])[-most:]
             if self.view:
                 self.view = min(self.view + k, most)
@@ -236,6 +236,8 @@ class Model:
         step = {(5, 5): self.rows // 2, (5, 6): -(self.rows // 2), (4, 65): 1, (4, 66): -1}.get((kind, code))
         if mods == 's' and step:
             self.view = max(0, min(self.view + step, len(self.hist))) if self.page == 0 else 0
+        elif mods in ('sc', 'cs') and kind == 5 and code in (5, 6):
+            self.view = len(self.hist) if code == 5 and self.page == 0 else 0
         else:
             self.view = 0
             assert kind == 0 and not mods

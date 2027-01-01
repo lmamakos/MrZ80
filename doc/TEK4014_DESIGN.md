@@ -517,14 +517,14 @@ Both together would use all 553, which is not a build to count on. In practice i
 other, unless blocks are freed elsewhere. The nine blocks of `vt_keys` mentioned there are no longer
 to be had: its tables take one block in the build of 2026-12-30.
 
-### 5.7 If the terminal's text moves here later
+### 5.7 The terminal's text
 
-Not planned now, but nothing here should stand in its way. It would allow a longer scrollback and
-free block RAM; the lines on the screen would move with it.
+It has moved here since, with 458 lines of scrollback: [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md). This is what
+was considered before:
 
 - `ddr3_port` serves any number of readers and writers in a fixed order. The text would be one more
   of each.
-- `$30200000`–`$30FFFFFF`, 14 MB, is kept free for it. That is 7,168 lines at 2,048 bytes a line,
+- `$30200000`–`$30FFFFFF`, 14 MB, was kept free for it; the text takes the first of them. 14 MB are 7,168 lines at 2,048 bytes a line,
   with 8 bytes for a cell of 40 bits and 132 columns.
 - **Load:** a line of text is read once for its 20 raster lines, so 132 words in 500 µs, about
   2 MB/s. The picture of the 4014 needs 62, and M1 has shown that there is room for it, so reading

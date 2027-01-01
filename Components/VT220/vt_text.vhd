@@ -51,6 +51,7 @@ entity vt_text is
         x_q     : out std_logic_vector(39 downto 0);
         -- row map
         f_row   : out unsigned(4 downto 0);
+        f_look  : out std_logic;                        -- f_row has just been set
         f_map   : in  unsigned(10 downto 0);            -- size, row
         -- renderer
         r_req   : in  std_logic;
@@ -258,7 +259,7 @@ begin
                     edit     <= '1';
                     st       <= T_REQ;
                 end if;
-            when T_MAP1 => st <= T_MAP2;                -- f_row -> f_map
+            when T_MAP1 => st <= T_MAP2;                -- f_row, f_look -> f_map
             when T_MAP2 => st <= T_GET;
             when T_GET =>
                 row        <= f_map(8 downto 0);
@@ -306,6 +307,7 @@ begin
             end if;
         end if;
     end process;
+    f_look  <= '1' when st = T_MAP1 else '0';
     m_rreq  <= '1' when st = T_REQ and dead_r = '0' else '0';
     m_raddr <= BASE & std_logic_vector(row) & x"00";
     m_rlen  <= len;

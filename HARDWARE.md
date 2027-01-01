@@ -751,8 +751,8 @@ sends `00`-`1F`.
   Alt 2 + Ctrl 4.
 - After `ESC [ ? 1 h` the arrows, Home and End send `ESC O` instead of `ESC [`.
   After `ESC =` the keypad sends `ESC O` sequences, as on a VT220.
-- Shift with Page Up, Page Down, Up or Down scrolls back and sends nothing; see
-  Scrollback below.  Shift-Home sends nothing either once the Tektronix 4014 has been used.
+- Shift with Page Up, Page Down, Up or Down scrolls back and sends nothing, and neither does
+  Ctrl-Shift with Page Up or Page Down; see Scrollback below.  Shift-Home sends nothing either once the Tektronix 4014 has been used.
 - While the SSP monitor has its own screen up (see the SSP section), this terminal
   keeps no keys.
 - The keys come from the MiSTer's USB keyboard.  The MiSTer keeps some for itself,
@@ -946,16 +946,18 @@ framebuffer mode do not affect it.
 
 ##### Scrollback
 
-The terminal keeps the last lines that left the top of its screen: 48 at 80 columns, 8 at
-132.  The SSP monitor's own screen has 48 of its own.
+The terminal keeps the last 458 lines that left the top of its screen, at 80 and at 132 columns, with
+their attributes, colors and sizes.  The SSP monitor's own screen has 48 of its own.
 
 | Key | Moves the view |
 |---|---|
 | Shift-Page Up / Shift-Page Down | half a screen back / forward |
 | Shift-Up / Shift-Down | one line back / forward |
+| Ctrl-Shift-Page Up | to the oldest line |
+| Ctrl-Shift-Page Down | to the live screen |
 | any other key that sends something | to the live screen; the key is sent as usual |
 
-- While the view is back, the title line says `Scrolled back 12 lines` in place of the
+- While the view is back, the title line says `Scrolled back  12 lines` in place of the
   title, and the cursor is not drawn.  The title line itself never scrolls.
 - Programs go on running and writing meanwhile, and the view stays on the lines it shows
   until they are the oldest ones and are dropped.

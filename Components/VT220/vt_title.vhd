@@ -27,7 +27,7 @@ entity vt_title is
         page  : in  natural range 0 to 3;           -- shown: Z-80, Dazzler, SSP, bitmap
         tms   : in  std_logic := '0';
         tek   : in  std_logic := '0';
-        back  : in  unsigned(5 downto 0) := "000000";
+        back  : in  unsigned(8 downto 0) := (others => '0');
         dead  : in  std_logic := '0';               -- the memory of the page shown does not answer
         col   : in  unsigned(6 downto 0);
         glyph : out std_logic_vector(8 downto 0)
@@ -58,10 +58,15 @@ architecture rtl of vt_title is
     signal z80_q, ssp_q, name_q : std_logic_vector(8 downto 0) := (others => '0');
     signal show, named : std_logic := '0';
 
-    constant BACK_TEXT : string(1 to 32) := "Scrolled back    lines          ";
+    constant BACK_TEXT : string(1 to 32) := "Scrolled back     lines         ";
     constant DEAD_TEXT : string(1 to 32) := "DDR3 memory does not answer     ";
     signal scrolled : std_logic := '0';     -- back_q replaces the title
     signal back_q   : std_logic_vector(8 downto 0) := (others => '0');
+    -- back as digits: hundreds and tens are counted while they are taken away, over and over
+    signal rest     : unsigned(8 downto 0) := (others => '0');
+    subtype digit_t is natural range 0 to 9;
+    signal c_hundreds, c_tens : digit_t := 0;
+    signal hundreds, tens, ones : digit_t := 0;
 begin
     pos <= col - 1;
     z80_w <= '1' & not copy(1) & unsigned(z80(14 downto 9)) when z80(15) = '1' else
@@ -92,7 +97,6 @@ begin
 
     process (clk)
         variable n : natural range 0 to 1;
-        variable tens : natural range 0 to 6;
         variable name : natural range 0 to 5;
     begin
         if rising_edge(clk) then
@@ -103,18 +107,29 @@ begin
                 back_q <= std_logic_vector(to_unsigned(
                               character'pos(BACK_TEXT(to_integer(pos(4 downto 0)) + 1)), 9));
             end if;
-            tens := to_integer(back) / 10;
+            if rest >= 100 then
+                rest <= rest - 100;
+                c_hundreds <= c_hundreds + 1;
+            elsif rest >= 10 then
+                rest   <= rest - 10;
+                c_tens <= c_tens + 1;
+            else
+                hundreds <= c_hundreds; tens <= c_tens; ones <= to_integer(rest(3 downto 0));
+                rest <= back; c_hundreds <= 0; c_tens <= 0;
+            end if;
             if dead = '1' then
                 scrolled <= '1';
                 if pos < 32 then
                     back_q <= std_logic_vector(to_unsigned(
                                   character'pos(DEAD_TEXT(to_integer(pos(4 downto 0)) + 1)), 9));
                 end if;
-            elsif pos = 14 and tens /= 0 then
+            elsif pos = 14 and hundreds /= 0 then
+                back_q <= std_logic_vector(to_unsigned(48 + hundreds, 9));
+            elsif pos = 15 and (hundreds /= 0 or tens /= 0) then
                 back_q <= std_logic_vector(to_unsigned(48 + tens, 9));
-            elsif pos = 15 then
-                back_q <= std_logic_vector(to_unsigned(48 + to_integer(back) - 10 * tens, 9));
-            elsif pos = 21 and back = 1 then                -- 1 line, not lines
+            elsif pos = 16 then
+                back_q <= std_logic_vector(to_unsigned(48 + ones, 9));
+            elsif pos = 22 and back = 1 then                -- 1 line, not lines
                 back_q <= std_logic_vector(to_unsigned(character'pos(' '), 9));
             end if;
 

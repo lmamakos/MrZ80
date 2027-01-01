@@ -5933,3 +5933,20 @@ switches to. Design, measurements and tests: `doc/TEK4014_DESIGN.md`. Built in s
   McGraw's ship drawings (CC BY-NC 4.0, credit in `README.md`).
 
 FPGA with all six steps: 31,454 ALMs, 521 of 553 memory blocks.
+
+## The terminal's text in DDR3, and 458 lines of scrollback (2027-01-01)
+
+The characters of the Z-80's terminal, both pages and the scrollback, moved from block RAM to the DDR3 (`Components/VT220/vt_text.vhd`), and the
+scrollback grew from 48 lines at 80 columns and 8 at 132 to 458 in both widths. Design and tests: `doc/TERMINAL_DDR3_DESIGN.md`.
+
+- **Each row is read ahead** into a small buffer while the one before it is shown. Writes go through a queue, and insertions work on a copy of the row.
+- **One port for both:** `ddr3_port` is in `MrZ80.sv` now, and text comes before the 4014.
+- **The SSP monitor's screen stays on the chip**, so that it works if the DDR3 does not.
+- **Ctrl-Shift-Page Up and Ctrl-Shift-Page Down** go to the oldest line and to the live screen.
+- **`diags/textmem.bin`** shows mistakes of this memory.
+
+Tested on the board (owner, 2027-01-01): RomWBW and `textmem` under load before the long scrollback was added, and then the version
+with 458 lines.
+
+FPGA: 31,165 ALMs, 493 of 553 memory blocks; before, 31,454 and 521. Timing is met with placement seed 7: smallest slack of any kind
+0.047 ns (hold). Seeds 5 and 6 missed one figure each, by 0.250 ns (HDMI) and 0.039 ns (the 50 MHz clock), both at -40 C.

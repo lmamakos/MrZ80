@@ -50,7 +50,7 @@ begin
 
     term : entity work.vt_core
     generic map (COLS_MAX => 80, ROWS_MAX => 25, PAGES => 1, FIXED_SIZE => true,
-                 ON_CHIP => true)
+                 ON_CHIP => true, HIST => 48)
     port map (
         clk => clk, n_reset => n_reset,
         cfg_wide => '0', cfg_rows => "00", cfg_vt220 => '0', cfg_bsdel => bsdel,

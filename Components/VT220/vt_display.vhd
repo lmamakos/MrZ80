@@ -91,7 +91,7 @@ architecture rtl of vt_display is
     signal cell    : std_logic_vector(39 downto 0);
     signal base    : std_logic_vector(14 downto 0);
     signal disp    : std_logic_vector(33 downto 0);
-    signal back    : unsigned(5 downto 0);
+    signal back    : unsigned(8 downto 0);
     signal dead    : std_logic;
     signal fg      : std_logic_vector(7 downto 0);
     signal r_addr  : unsigned(12 downto 0);
@@ -157,7 +157,7 @@ begin
 
     page <= 2 when show_ssp = '1' else 3 when show_bm = '1' or show_tk = '1' else
             1 when show_dz = '1' else 0;
-    back <= (others => '0') when page = 1 or page = 3 else unsigned(disp(29 downto 24));
+    back <= (others => '0') when page = 1 or page = 3 else unsigned(disp(32 downto 24));
     dead <= z80_disp(33) when page = 0 else '0';
     titles : entity work.vt_title
         port map (clk => clk, z80 => z80_title, ssp => ssp_title,

@@ -69,6 +69,10 @@ def screens(m, wide):
     want = ['%04d %s' % (n, letters(n + 1, w - 5)) for n in range(477, 501)]
     check(s == want + ['Any key'], '%d columns: 500 lines' % w)
     check([m.t.shown[y][9] >> 10 & 255 for y in range(24)] == [n % 7 + 1 for n in range(477, 501)], '   their colors')
+    m.t.key(5, 5, 'cs')                                 # Ctrl-Shift-Page Up: as the user guide says
+    top = ''.join(chr(c & 1023) for c in m.t.shown[0]).rstrip()
+    check((m.t.view, top) == (458, '0019 ' + letters(20, w - 5)), '   458 lines back: line 19')
+    m.t.key(5, 6, 'cs')
     m.run(b' ')
     s = m.run(b'2')
     check(s[2:22] == ['>' + letters(r, w - 1) for r in range(3, 23)], '%d columns: the table' % w)
