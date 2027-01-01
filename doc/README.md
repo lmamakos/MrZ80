@@ -18,7 +18,6 @@ to a running machine.
 | [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler color graphics |
 | [`FLOATING_POINT.md`](FLOATING_POINT.md) | The floating point unit: programming it, its exact rules, its source files and tests |
 | [`BASIC.md`](BASIC.md) | BASIC keywords and example programs |
-| [`nsbasic/README.md`](../nsbasic/README.md) | North Star BASIC for CP/M: making it from your own copy of the disk, and using it |
 | [Front panel](../Components/FRONTPANEL/README.md) | The LED panel: registers, lamp models, profiles |
 | [`fpprofile.md`](../Components/FRONTPANEL/tools/fpprofile.md) | Writing your own LED profiles |
 | [`SIGNAL-CAPTURES.md`](SIGNAL-CAPTURES.md) | Which LED can show which signal |
