@@ -359,7 +359,7 @@ and the first PSG to any of the emulators; with `skip=True` a wait for the next 
 
 North Star BASIC for CP/M (`nsbasic/`, README there) is part of the project to preserve it (owner). All programs are
 assembled from `nsbasic/nsbasic.azm`, with the switches `DIGITS`, `FPU` and `CPMFIL` (1: files of CP/M, through `cpmfiles.azm`; 0: North
-Star disks, through `nsdos.azm`). Never commit a North Star disk image or the `.COM`
+Star disks, through `nsdos.azm`). North Star's system disk, `nsbasic/D01B02.NSI`, is in the repository (owner): never change it, work on a copy. Do not commit other disk images or the `.COM`
 files. After changing anything there, run `make -j4 -C nsbasic check` (seconds), and after changing `cpmfiles.azm` or what `CPMFIL` selects
 also `make -C nsbasic check-cpm` (half a minute; real CP/M 2.2, ZSDOS and CP/M 3 in `wbwsim`). The first also requires that the source without the
 changes for CP/M still gives North Star's eight programs, byte for byte. Only 8 and 14 digits are built for CP/M (owner); 10 and 12 stay in the source for

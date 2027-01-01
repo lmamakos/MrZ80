@@ -1,4 +1,5 @@
-# An image of a North Star disk does not belong in the repository, and neither does what is built
+# What is built, and disks that BASIC makes here.  North Star's system disk is in the repository
 build/
 *.NSI
 *.nsi
+!D01B02.NSI

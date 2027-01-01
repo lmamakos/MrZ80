@@ -146,5 +146,6 @@ originals` runs these four, always from the beginning, and compares their checks
 | `FPBAS14.1000.bin` | `FPBAS14` | `-D DIGITS=14 -D FPU=1` |
 
 The checksums are those of the files on the system disk "DOS/BASIC 2.1.1", from their beginning to the address in their bytes 6 and 7,
-where BASIC ends; what is behind it on the disk is not part of the program. An image of that disk is `D01B02.NSI` in
-`bitsavers archive.zip`, from <https://deramp.com/downloads/north_star/software/>. Nothing here needs it.
+where BASIC ends; what is behind it on the disk is not part of the program. An image of that disk is here, too:
+[`D01B02.NSI`](D01B02.NSI), from `bitsavers archive.zip` at <https://deramp.com/downloads/north_star/software/>. The build does not
+need it. `NSCOPY D01B02` shows what is on it, and it can be a disk of `NSBASIC` or `FPBASIC`.

@@ -5927,6 +5927,7 @@ each program on the disk byte for byte, for `1000h` and for `0000h` (16 checksum
 in the size of a number, in the constants, and in the polynomials for `EXP`, `LOG` and `SIN`; the software versions have about 750
 bytes of decimal arithmetic in place of the routine for the board. Nothing needs the disk image any more. The source is now edited
 itself: `disasm.py` and `fpbasic.ann`, which made the one for 8 digits, and the patches in `mknsbasic.py` are gone (last in `2bd665b`).
+The image of North Star's system disk, `D01B02.NSI`, is in the repository since 2027-01-01 (owner).
 Old and new programs print the same results for the functions, formats and errors in the emulator.
 
 **Files of CP/M (2027-01-01).** The switch `CPMFIL` and `cpmfiles.azm` in place of `nsdos.azm`: `CNSBASIC`, `CNSBAS14`, `CFPBASIC`
