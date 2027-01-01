@@ -8,7 +8,7 @@ mode:
 The ships in the second and third picture of galactica are Monty McGraw's drawings, from the Battlestar
 Galactica Demo 2025 for the Tektronix 4050 series: the files in galactica/, which are as they were
 published but for their names.  Their license is CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/),
-so galactica.bin and TEKDEMO.COM are not for commercial use either.  Without the files they have only the
+so galactica.bin, BATTLE2.TEK and BATTLE3.TEK are not for commercial use either.  Without the files they have only the
 first picture.
 
 The coastlines of the globe are from Natural Earth and in the public domain (coastline.txt).
@@ -544,6 +544,9 @@ def files(where):
     for name, (t, f) in FILES.items():
         with open(os.path.join(where, name + '.TEK'), 'wb') as out:
             out.write(ERASE + short(title(t) + strokes(f())))
+    for i, data in enumerate(battle(), 1):
+        with open(os.path.join(where, 'BATTLE%d.TEK' % i), 'wb') as out:
+            out.write(ERASE + short(data))
 
 
 # ---- what tekdemo.asm computes itself: single precision numbers, and the roses
@@ -606,7 +609,7 @@ def menu():
         for i, c in enumerate('4014'):
             for path in DIGITS[c]:
                 out += dots(*((290 + 120 * i + 20 * x - 5 * k, 590 + 20 * y - 4 * k) for x, y in path))
-    out += b'\x1b`' + label(256, 500, b'TEKDEMO 1.1', b'8') + label(430, 500, b'graphics of the video terminal', b'9')
+    out += b'\x1b`' + label(256, 500, b'TEKDEMO 1.2', b'8') + label(430, 500, b'graphics of the video terminal', b'9')
     for i, (c, name, more) in enumerate((
             (b'1', b'Plot', b'lines of all types, and letters of all sizes'),
             (b'2', b'Beams', b'bold strokes, and a cube that is not stored'),
@@ -634,7 +637,6 @@ def tekdemo():
     parts = {'P_MENU': menu(), 'P_PLOT': plot(), 'P_BEAMS': thru_page(b'the menu'), 'P_SKETCH': sketch()}
     parts = {name: packed(ERASE + data) + end for name, data in parts.items()}
     parts['P_CUBES'] = b''.join(packed(cube(1.5 * i)) + end for i in range(60)) + b'\xfe'
-    parts['P_BATTLE'] = b''.join(packed(ERASE + data) + end for data in battle()) + b'\xfe'
     parts['P_GALLERY'] = b''.join(packed(ERASE + data) + end for data in gallery()) + b'\xfe'
     # n and d as text, d, and the steps of the two angles, in half degrees
     parts['ROSES'] = b''.join(b'N = %d, D = %-3d' % (n, d) + b'\xff' + struct.pack('<HHHH', 2 * d, 2 * n * d % 720, 2, 2 * n)

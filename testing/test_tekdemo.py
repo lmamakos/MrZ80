@@ -342,7 +342,7 @@ def water():
 
 
 def caption(data, name, i, n):
-    return data + b'\x1b`' + P['label'](8, 4, b'%s   %d of %d' % (name, i, n), b';')
+    return data + b'\x1b`' + P['label'](840, 4, b'%s   %d of %d' % (name, i, n), b';')
 
 
 def files():
@@ -431,9 +431,10 @@ def begin():
     with open(os.path.join(HERE, 'tekdemo.sym')) as f:
         names = {name: int(at, 16) for at, name in (line.split() for line in f if len(line.split()) == 2)}
     end = names['BSSEND']
-    check(m.top <= end + 128 and names['NAMES'] + 11 * 64 <= end <= 0xD000, 'the program ends at %04Xh, its memory at %04Xh' % (m.top, end))
-    m = Machine(bdos=0xD806).run(500)
-    check(m.stored() == menu, 'there is enough memory if the BDOS begins at D806h')
+    check(m.top <= end + 128 and names['NAMES'] + 11 * 64 <= end <= 0xC106 - 0x806, 'the program ends at %04Xh, its memory at %04Xh' % (m.top, end))
+    for bdos, name in (0xC106, 'NZCOM'), (0xD306, 'Z3PLUS'), (0xD806, 'CP/M 2.2'):
+        m = Machine(bdos=bdos).run(500)
+        check(m.stored() == menu, 'there is enough memory if the BDOS begins at %04Xh, as with %s' % (bdos, name))
     m = Machine(bdos=end + 0x805).run(500)
     check(m.ended and m.text.startswith(b'Not enough memory'), 'and not a byte too little')
 
@@ -501,9 +502,27 @@ def sketch(cr):
         check(m.stored() == menu and not m.t.gin, 'Esc: the menu')
 
 
+def battle_files(d):
+    """those of the battle computer in a directory, and what the screen shows of them"""
+    P['files'](d)
+    for name in os.listdir(d):
+        if not name.startswith('BATTLE'):
+            os.unlink(os.path.join(d, name))
+    return [dots(caption(data, b'BATTLE%d.TEK' % i, i, 3)) for i, data in enumerate(P['battle'](), 1)]
+
+
 def battles():
-    menu, battle = MENU, [dots(d) for d in P['battle']()]
-    m = Machine().run(500)
+    menu, d = MENU, tempfile.TemporaryDirectory()
+    m = Machine(drive=d.name).run(500).press('4', ms=300)
+    check(m.stored() != menu and sum(m.stored()) > 2000 and not m.bad, 'without its files there is a message')
+    m.show('nobattle')
+    m.press('x')
+    check(m.stored() == menu, 'a key: the menu')
+    battle = battle_files(d.name)
+    with open(os.path.join(d.name, 'OTHER.TEK'), 'wb') as f:
+        f.write(b'not this one')
+    m = Machine(drive=d.name, tail=b'\x02OTHER      ').run(500).press('x').press('x')
+    check(m.stored() == menu, 'the menu after a file of drive B')
     m.press('4', ms=300)
     part = sum(m.stored())
     check(0 < part < sum(battle[0]), 'the battle computer draws slowly')
@@ -526,23 +545,23 @@ def battles():
     m.press('x', ms=200)
     m.press('\x1b')
     check(m.stored() == menu, 'Esc while it draws: the menu')
+    check({(f[0], f[1:9]) for f in m.files.opened} == {(2, b'OTHER   ')} | {(0, b'BATTLE%d ' % i) for i in (1, 2, 3)},
+          'it takes them from the current drive')
+    d.cleanup()
 
 
 def in_turn(fpu):
-    menu, battle, beams = MENU, [dots(d) for d in P['battle']()], dots(P['thru_page'](b'the menu'))
+    menu, beams = MENU, dots(P['thru_page'](b'the menu'))
     d = tempfile.TemporaryDirectory()
-    if fpu:
-        with open(os.path.join(d.name, 'A.TEK'), 'wb') as f:
-            f.write(b'\x1f\x1b8One')
+    battle = battle_files(d.name) if fpu else []
     m = Machine(fpu=fpu, drive=d.name).run(500)
     m.press(' ', ms=100)
     seen, scenes = [], {dots(P['plot']()): 'plot', beams: 'beams', **{b: 'battle %d' % i for i, b in enumerate(battle, 1)},
                         **{dots(g): 'gallery %d' % i for i, g in enumerate(P['gallery'](), 1)},
-                        equation(b'Lorenz attractor', [lorenz(True)]): 'Lorenz',
-                        dots(caption(b'\x1f\x1b8One', b'A.TEK', 1, 1)): 'file'}
-    order = ['plot', 'beams', 'gallery 1', 'gallery 2', 'gallery 3', 'Lorenz', 'battle 1', 'battle 2', 'battle 3', 'file', 'plot', 'beams']
+                        equation(b'Lorenz attractor', [lorenz(True)]): 'Lorenz'}
+    order = ['plot', 'beams', 'gallery 1', 'gallery 2', 'gallery 3', 'Lorenz', 'battle 1', 'battle 2', 'battle 3', 'plot', 'beams']
     if not fpu:
-        order = [n for n in order if n not in ('Lorenz', 'file')]
+        order = [n for n in order if n != 'Lorenz' and not n.startswith('battle')]
     for _ in range(400):
         name = scenes.get(m.stored())
         if name and name not in seen[-1:]:

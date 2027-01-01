@@ -694,14 +694,25 @@ answers, as at a serial console.
 5. At the serial console: the message that no 4014 answers, and the prompt.
 
 **Version 1.1** has three more parts: a gallery of surfaces; pictures that are computed with the floating point unit; and the
-`.TEK` files of the disk, which hold bytes for a 4014. Not yet confirmed on the board:
+`.TEK` files of the disk, which hold bytes for a 4014. The owner has confirmed it on the board under CP/M 2.2 (2027-01-01):
 
 1. `5`: three pictures grow. A key switches to full speed while one is drawn; later it shows the next one.
 2. `6`: a rose, the Lorenz attractor and two waves. The next time it is another rose.
-3. `7`: seven files, with their names at the bottom.
+3. `7`: all files, with their names at the bottom.
 4. `TEKDEMO DRAGON` begins with that file, and its menu follows.
 
-CP/M 2.2 leaves a program the memory below `D000h`, if the command processor is to survive. So the paths of the pictures
+**Version 1.2** has the pictures of the battle computer in files, too (`BATTLE1.TEK` to `BATTLE3.TEK`), because 1.1 was too large for Z3PLUS, the
+shell of the utilities disk. It is 35 KB instead of 50. To confirm on the board: `TEKDEMO` under Z3PLUS, and `4`.
+
+| System | The BDOS begins at |
+|---|---|
+| NZCOM | `C106h` |
+| Z3PLUS | `D306h` |
+| CP/M 2.2, ZSDOS | `D806h` |
+| ZPM3 | `EB06h` |
+| CP/M 3 | `F006h` |
+
+Of this, `TEKDEMO` leaves the upper 2 KB alone, where CP/M 2.2 has its command processor. To save memory, the paths of the pictures
 are not stored as addresses but as distances, in one or two bytes for a short vector (`packed()` in `testing/tekpics.py`), and a picture that is
 computed needs no memory. The program checks that there is enough.
 
@@ -750,7 +761,7 @@ whole computer. `sim/vt220/test_picture.py` checks the title.
 **The demo program:** `testing/test_tekdemo.py` runs `TEKDEMO.COM` in a Z-80 emulator with the model as its
 terminal, and compares every picture. It tries all keys, and the crosshair's replies with and without the CR at
 the end. The computed pictures are compared with Python's own arithmetic, and it plays files that try to leave the 4014.
-`testing/test_tekdemo_cpm.py` runs it under CP/M 2.2, ZSDOS and CP/M 3 in the emulator for RomWBW.
+`testing/test_tekdemo_cpm.py` runs it under the six systems of §7.7 in the emulator for RomWBW.
 
 Also to pass: `vt220`, `terminal`, `vdu`, `bitmap`, `tms9918`, `dazzler`, `indicators` and `osd-check`,
 and `sim/check_sync.sh`.

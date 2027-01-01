@@ -919,7 +919,7 @@ screen and keyboard, not over a serial port. Choose from its menu:
 | `1` | a plot, with all types of lines and all sizes of letters |
 | `2` | bold strokes, and a cube that turns in front of a grid without being stored. The space bar stops it, `S` stores it, `R` begins again |
 | `3` | a sketch pad. Move the crosshair with the mouse or the cursor keys. Left button, `L` or space: a line to here. Middle button or `M`: a new line begins. Right button or `R`: erase. Enter writes the position |
-| `4` | three pictures of a battle computer, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. Ship drawings by Monty McGraw |
+| `4` | three pictures of a battle computer, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. They are in the files `BATTLE1.TEK` to `BATTLE3.TEK`, which have to be in the current drive and user area. Ship drawings by Monty McGraw |
 | `5` | a gallery: the Earth, a torus knot and a sea shell, without the lines that are hidden behind others. The keys are as for `4`, here and in the next two |
 | `6` | equations. The Z-80 computes these pictures with the floating point unit while you watch: a Maurer rose, another one each time; the Lorenz attractor; and two waves that meet. Without the unit there is only a message |
 | `7` | the pictures in files: all `.TEK` files of the current drive and user area, in alphabetical order |
@@ -928,7 +928,7 @@ screen and keyboard, not over a serial port. Choose from its menu:
 
 With **Tektronix Speed** at **Original** you can watch the lines grow.
 
-**Your own pictures.** A `.TEK` file has the bytes that a program would send to a 4014. Seven come with `TEKDEMO`. You can
+**Your own pictures.** A `.TEK` file has the bytes that a program would send to a 4014. Ten come with `TEKDEMO`, three of them for the battle computer. You can
 make more with `gnuplot` on another computer, and copy them to the disk:
 
 ```

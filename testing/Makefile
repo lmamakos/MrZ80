@@ -23,12 +23,14 @@ galactica.rel:	galactica.inc
 tektest.inc tekthru.inc:	tekpics.py
 	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
 tekdemo.inc:	coastline.txt
-galactica.inc tekdemo.inc:	tekpics.py  $(wildcard galactica galactica/*)
+tekdemo.inc:	tekpics.py
+	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
+galactica.inc:	tekpics.py  $(wildcard galactica galactica/*)
 	python3 tekpics.py $(basename $@) > $@.new && mv $@.new $@
 
 # Pictures that TEKDEMO plays: for user area 5 of the utilities disk, too
 tekfiles:	tekfiles/.made
-tekfiles/.made:	tekpics.py coastline.txt
+tekfiles/.made:	tekpics.py coastline.txt $(wildcard galactica galactica/*)
 	rm -rf tekfiles && mkdir tekfiles
 	python3 tekpics.py files tekfiles && touch $@
 

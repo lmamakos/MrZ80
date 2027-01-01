@@ -7,7 +7,7 @@
 ;         TEK and, if it is there, the floating point unit.
 ;
 ; A menu on the 4014: a plot; the beams, with a cube that is written through; a sketch
-; pad with the crosshair; three pictures of a battle computer; a gallery of surfaces;
+; pad with the crosshair; a battle computer, in files of its own; a gallery of surfaces;
 ; equations that are computed while one watches; the pictures in files; or all but the
 ; sketch pad in turn.  Esc or Ctrl-C goes back to the menu, and from there to CP/M.
 ;
@@ -127,10 +127,7 @@ ALL:    CALL    PLOT
         CALL    Z,EQUAT
         CALL    ISESC
         JP      Z,MENU
-        CALL    BATTLE
-        CALL    ISESC
-        JP      Z,MENU
-        CALL    FILES
+        CALL    FILES           ; with those of the battle computer
         CALL    ISESC
         JP      Z,MENU
         JR      ALL
@@ -352,13 +349,10 @@ LESS:   INC     B
 SHOWIT: LD      C,1
         JP      PUT
 
-BATTLE: LD      HL,P_BATTLE
-        LD      A,1             ; a millisecond for each vector, so that one can watch
-        JR      SCENES
 GALLERY:
         LD      HL,P_GALLERY
-        LD      A,2
-SCENES: LD      (PACE),A
+        LD      A,2             ; milliseconds for each vector, so that one can watch
+        LD      (PACE),A
 SCENE:  CALL    DRAW
         CALL    ISESC
         RET     Z
@@ -907,14 +901,21 @@ NAMED:  LD      A,(5Ch)
         LDIR
         RET
 
-FILES:  CALL    FIND
+BATTLE: LD      HL,T_NOBAT
+        LD      DE,BATPAT
+        JR      FILES1
+FILES:  LD      HL,T_NOFILE
+        LD      DE,PATTERN
+FILES1: LD      (WHICH),DE
+        PUSH    HL              ; what to say if there are none
+        CALL    FIND
+        POP     HL
         LD      A,(FOUND)
         OR      A
         JR      NZ,SOME
         LD      A,(SHOW)        ; A = 0: nothing is said if all parts are shown in turn
         XOR     ' '
         RET     Z
-        LD      HL,T_NOFILE
         CALL    PRINT
         JP      GETKEY
 SOME:   XOR     A
@@ -943,13 +944,13 @@ PLAY1:  PUSH    HL
         XOR     A
         RET
 
-; the names that fit PATTERN, in alphabetical order, at NAMES
+; the names that fit the pattern at (WHICH), in alphabetical order, at NAMES
 FIND:   XOR     A
         LD      (FOUND),A
         LD      DE,BUFFER
         LD      C,26            ; where the directory goes
         CALL    BDOS
-        LD      HL,PATTERN
+        LD      HL,(WHICH)
         CALL    SETFCB
         LD      C,17            ; search for the first one
 FIND1:  LD      DE,FCB
@@ -1043,7 +1044,8 @@ SETF1:  LD      (HL),0
 PLAY:   LD      DE,WANTED+1
         LD      BC,11
         LDIR
-        LD      A,(PATTERN)
+        LD      HL,(WHICH)
+        LD      A,(HL)          ; the drive
         LD      (WANTED),A
         LD      HL,WANTED
         CALL    SETFCB
@@ -1151,7 +1153,7 @@ NEWPAGE:
         POP     HL
         JR      ENDSEQ
 
-; the name of the file at HL, and which one it is, in the lowest line
+; the name of the file at HL, and which one it is, in the lowest line at the right
 CAPTION:
         PUSH    HL
         LD      HL,T_CAPT
@@ -1390,7 +1392,7 @@ PUT:    PUSH    HL
 ; ---- texts, pictures, variables --------------------------------------------------------
 
 T_HELLO:
-        DB      'TEKDEMO 1.1 draws on the Tektronix 4014 screen of the video terminal.',0Dh,0Ah
+        DB      'TEKDEMO 1.2 draws on the Tektronix 4014 screen of the video terminal.',0Dh,0Ah
         DB      'Shift-Home shows that screen, and this one again.',0Dh,0Ah,0FFh
 T_ENTER:
         DB      ESC,'[?38h',ESC,05h,0FFh
@@ -1428,7 +1430,12 @@ T_NOFILE:
         DB      '   TEKDEMO B:        the TEK files of drive B',0Dh,0Ah
         DB      '   TEKDEMO D*        the TEK files that begin with D',0Dh,0Ah,0Ah
         DB      'Any key: the menu',0FFh
-T_CAPT: DB      ESC,'`',ESC,';',GS,20h,64h,20h,48h,US,0FFh
+T_NOBAT:
+        DB      ESC,0Ch,ESC,'`',ESC,'8',0Dh,0Ah,0Ah
+        DB      'The pictures of the battle computer are in the files BATTLE1.TEK to',0Dh,0Ah
+        DB      'BATTLE3.TEK, and these are not in this drive and user area.',0Dh,0Ah,0Ah
+        DB      'Any key: the menu',0FFh
+T_CAPT: DB      ESC,'`',ESC,';',GS,20h,64h,3Ah,48h,US,0FFh      ; at the right: 840, 4
 T_NO:   DB      '   ',0FFh
 T_OF:   DB      ' of ',0FFh
 
@@ -1438,6 +1445,8 @@ ZERO:   DB      0,0,0,0
 NEXTRO: DW      ROSES
 PATTERN:
         DB      0,'????????TEK'
+BATPAT: DB      0,'BATTLE? TEK'
+WHICH:  DW      0               ; one of these two
 AUTO:   DB      0               ; there is a drive or a name in the command line
 PACED:  DB      0               ; 1 in DRAW
 OLDSP:  DW      0

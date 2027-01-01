@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run TEKDEMO.COM on real versions of CP/M: 2.2, ZSDOS and CP/M 3, which RomWBW boots in the emulator
-(tools/wbwsim.py) from a copy of its combined disk image.  The console is a 4014, the model of sim/tek4014/.
+"""Run TEKDEMO.COM on real versions of CP/M, which RomWBW boots in the emulator (tools/wbwsim.py) from
+copies of its disk images: 2.2, ZSDOS, NZCOM, CP/M 3, ZPM3, and Z3PLUS on the MrZ80 utilities disk.  The console is a 4014, the model of sim/tek4014/.
 Is there enough memory, does it find and read its files, and is CP/M as it was afterwards?
 
     python3 testing/test_tekdemo_cpm.py        (after make -C testing; about half a minute)
@@ -16,10 +16,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ('tools', 'nsbasic'):
     sys.path.insert(0, os.path.join(HERE, '..', d))
 import wbwsim                                                               # noqa: E402
-from check_cpm import COMBO, SLICE, SYSTEMS, tool                           # noqa: E402
+from check_cpm import ROMWBW, tool                                          # noqa: E402
 import test_tekdemo as T                                                    # noqa: E402
 
 MS = wbwsim.MS
+SYSTEMS = (('CP/M 2.2', 'cpm22'), ('ZSDOS', 'zsdos'), ('NZCOM', 'nzcom'), ('CP/M 3', 'cpm3'), ('ZPM3', 'zpm3'),
+           ('Z3PLUS', 'mrz80'))                                             # and its image
+
+
+def image(name):
+    return os.path.join(ROMWBW, 'Binary', name)
 
 
 class Terminal:
@@ -53,23 +59,19 @@ class Terminal:
 
 
 def one(system):
-    number, name = system
+    name, slice_ = system
     with tempfile.TemporaryDirectory() as d:
         disk, part, tek = (os.path.join(d, n) for n in ('disk.img', 'slice.img', 'tek'))
-        with open(COMBO, 'rb') as h:
-            image = bytearray(h.read())
-        at = (1 << 20) + number * SLICE
-        with open(part, 'wb') as h:
-            h.write(image[at:at + SLICE])
+        with open(image('hd1k_prefix.dat'), 'rb') as h:
+            prefix = h.read()
+        with open(image('hd1k_%s.img' % slice_), 'rb') as h, open(part, 'wb') as out:
+            out.write(h.read())
         os.mkdir(tek)
         T.P['files'](tek)
         files = sorted(os.listdir(tek))
         tool('cpmcp', '-f', 'wbw_hd1k', part, os.path.join(HERE, 'tekdemo.com'), *(os.path.join(tek, f) for f in files), '0:')
-        with open(part, 'rb') as h:
-            image[at:at + SLICE] = h.read()
-        with open(disk, 'wb') as h:
-            h.write(image)
-        del image
+        with open(part, 'rb') as h, open(disk, 'wb') as out:
+            out.write(prefix + h.read())
         pictures = []
         for i, f in enumerate(files, 1):
             with open(os.path.join(tek, f), 'rb') as h:
@@ -80,7 +82,7 @@ def one(system):
                 raise SystemExit('%s: %s; %r' % (name, what, bytes(c.w.con.out[-200:])))
         c = Terminal(disk)
         c.w.boot()
-        c.w.send('2.%d' % number)
+        c.w.send('2.0')
         c.seen = len(c.w.con.out)
         c.w.con.typed += b'TEKDEMO\r'
         need(c.run(8000, T.MENU), 'no menu')
@@ -98,16 +100,19 @@ def one(system):
         need(c.key('\x1b', 3000, T.MENU), 'no menu after Esc')
         c.key('\x1b', 1000, None)
         need(not c.t.active, 'it does not end')
-        out, ok = c.w.send('DIR TEKDEMO.COM')
-        need(ok and 'TEKDEMO' in out.split('\n', 1)[1], 'CP/M does not go on')
+        n, end = len(c.w.con.out), c.w.periph._ns() + 20000 * MS
+        c.w.con.typed += b'DIR *.COM\r'                                     # some take their time for it
+        while b'TEKDEMO' not in c.w.con.out[n:] and c.w.periph._ns() < end:
+            c.run(50)
+        need(b'TEKDEMO' in c.w.con.out[n:], 'CP/M does not go on')
     return '%s: ok; the BDOS begins at %04Xh' % (name, top)
 
 
 def main():
-    for f in (COMBO, wbwsim.ROM, os.path.join(HERE, 'tekdemo.com')):
+    for f in [image('hd1k_prefix.dat'), wbwsim.ROM, os.path.join(HERE, 'tekdemo.com')] + [image('hd1k_%s.img' % s) for _, s in SYSTEMS]:
         if not os.path.exists(f):
             sys.exit('no ' + f)
-    with ProcessPoolExecutor(3) as pool:
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 6))) as pool:
         for text in pool.map(one, SYSTEMS):
             print(text, flush=True)
 

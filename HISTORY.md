@@ -5979,4 +5979,7 @@ FPGA: 31,165 ALMs, 493 of 553 memory blocks; before, 31,454 and 521. Timing is m
 - **Equations:** Maurer roses, the Lorenz attractor and two waves, computed with the floating point unit. Port `$DB` tells whether it is there.
 - **Files:** it plays the `.TEK` files of a drive, which hold bytes for a 4014, also as `gnuplot` writes them. Seven are on the utilities disk.
 
-Tested in the emulators, under CP/M 2.2, ZSDOS and CP/M 3 as well; not yet on the board.
+Confirmed on the board under CP/M 2.2 (owner, 2027-01-01). Under Z3PLUS it did not fit: it wanted 4 bytes more than there are.
+
+**1.2:** the battle computer's pictures are files, too (`BATTLE1.TEK` to `BATTLE3.TEK`), and the program is 35 KB instead of 50. Tested in the
+emulator under CP/M 2.2, ZSDOS, NZCOM, CP/M 3, ZPM3 and Z3PLUS; not yet on the board.
