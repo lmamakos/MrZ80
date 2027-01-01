@@ -66,7 +66,7 @@ own screen stays in block RAM.
 |---|---|
 | `$30000000`–`$301FFFFF` | the 4014's picture, as today |
 | `$30200000`–`$302FFFFF` | this design: 512 rows of 2,048 bytes |
-| `$30300000`–`$30FFFFFF` | free, 13 MB |
+| `$30300000`–`$3FFFFFFF` | free, 253 MB |
 
 - **A cell** is a 64-bit word: the 40 bits of `TERMINAL_DESIGN.md` §12.2 in bits 39:0, and 0 above them.
 - **A row** has room for 256 cells, in both widths. Its address is made by putting numbers side by
@@ -380,22 +380,80 @@ S1 needs no more answers. Questions 4 and 5 are for S2.
 
 ## 13. Later: everything that shares the display and the DDR3
 
-Nothing here is decided. It is a list for a later investigation, which should look at these together: all of
-them share one display connector, `vt_display` shows one at a time, and the DDR3 port serves them all.
+Nothing here is built or decided. All of these share one display connector, `vt_display` shows one at a time, and
+the DDR3 port serves them all. They were looked at together on 2027-01-01, on paper: from the RTL, the fitter's report of
+2027-01-01 (493 of 553 M10K used) and the times of `TEK4014_DESIGN.md` §7.2. Nothing was simulated, and the block counts
+for new parts are estimates.
 
-| Picture | Its memory today | If it moved to DDR3 | To find out |
-|---|---|---|---|
-| SSP monitor's screen | 23 M10K of its own | frees about 21 | It is the tool for the time when something else does not work; is the serial console enough then? It would use `vt_text` as it is, and `ON_CHIP` could go |
-| TMS9918A | 16 KB in the on-chip RAM, page 8195, which the bitmap page uses too | frees no block by itself, but gives the page back to the Z-80 and ends the sharing of the RAM's second port | It reads single bytes, and where it reads next depends on the last one: names, then patterns and colors, then sprites, a byte every 14 clocks. The Z-80 reads and writes a byte every microsecond. So it needs another method than rows of text: a line prepared ahead, for which there are 50 µs, or a copy on chip, which would take 16 M10K |
-| Bitmap page | the same on-chip RAM | – | Programs write it as ordinary memory. It could move only together with that |
-| Dazzler | 2 M10K | frees 2 | hardly worth it |
+| Display | Its memory today | If it moved to DDR3 |
+|---|---|---|
+| Bitmap page | the 64 KB on-chip RAM, 64 M10K, which the Z-80 uses as ordinary memory | frees about 46, and the TMS9918A gets a memory of its own (§13.1) |
+| SSP monitor's screen | 23 M10K of its own | frees about 21. It would use `vt_text` as it is, and `ON_CHIP` could go. But it is the tool for the time when something else does not work: is the serial console enough then? |
+| Dazzler | 2 M10K of its own | frees 2 (§13.2) |
+| TMS9918A | the last 16 KB of the on-chip RAM, page 8195, and 1 M10K for its line buffers | frees none, and needs about 2 more (§13.3) |
+
+**Recommendation:** leave them all where they are until something needs the blocks. The 60 that are free are enough for
+the largest known wish, 128 KB of RAM for the SSP, which takes 32 (§6). If more are needed, the bitmap page comes first.
 
 What this design does for it:
 
 - `ddr3_port` is in `MrZ80.sv`, not inside one of its users. Another user is another reader and writer there.
-- 13 MB from `$30300000` on are free.
-- Only the picture that is shown needs its rows in time. So one set of row buffers could serve them all one day,
+- `$30300000`–`$3FFFFFFF` is free, 253 MB.
+- Only the display that is shown needs its rows in time. So one set of row buffers could serve them all one day,
   in `vt_display`.
+
+### 13.1 The bitmap page
+
+- **For the display:** the rows come from DDR3, 320 bytes or 40 words in one read. A row is shown for 50 µs
+  (320×200) or 75 µs (320×180). A whole read of 130 words took at most 5.3 µs. Two rows of buffer, about 2 M10K, as for
+  the text. 3.8 MB/s.
+- **For the Z-80:** pages 8192 to 8195 become 64 KB of SDRAM, with its cache. Every write to them goes to the DDR3 as well,
+  through a queue; reads never do. This is what the Dazzler does today with its own buffer. If the queue is full, the Z-80 waits.
+- **The TMS9918A** gets 16 KB of its own on the chip, 16 M10K. `tms9918.vhd` stays as it is, and the arbiter for the RAM's
+  second port goes.
+- **Blocks:** 64 − 16 − 2 = 46. With the TMS9918A in DDR3 as well (§13.3) it would be about 60.
+
+The price:
+
+- The 64 KB without wait states are gone, and **Boot Load Target: Block RAM** with them.
+- 64 KB of the SDRAM have to be set aside. All 128 MB are in the memory map today.
+- The Z-80 can no longer reach the TMS9918A's memory through the MMU. In return the two devices no longer overwrite each other.
+- Several simulations run their program from the on-chip RAM and watch its write bus (`sim/tb_bitmap.asm`, `sim/tb_tms9918.asm`,
+  `sim/tb_integ_core.asm`, `sim/tek4014/tek_sys.asm` and others). So do `testing/backtoback.asm` and the reference run of
+  `testing/sdramstress.asm`.
+
+To find out: where the 64 KB of SDRAM go; how long the queue must be, since `PUSH` writes two bytes in 11 T-states.
+
+### 13.2 The Dazzler
+
+- It already copies the Z-80's writes into its buffer and never reads memory, so only the buffer's place changes: writes go
+  through a queue to 2 KB of DDR3.
+- A row of cells is at most 32 bytes, 4 words, and is shown for 200 µs or more. Two rows fit in logic memory. 0.1 MB/s.
+- The 2 KB have to be cleared when the core starts, because the DDR3 then holds what was there before.
+- Without DDR3, logic memory could hold the buffer, too: about 26 MLABs, 260 ALMs, for the same 2 blocks.
+
+### 13.3 The TMS9918A
+
+- **Why not as today:** `vdp18` needs a byte every 14 clocks, 0.28 µs, and where it reads next depends on the last
+  one: the name of a character, then its pattern and color, then the sprites. The DDR3 may take 1.9 µs to answer.
+- **What would work:** a row of characters prepared ahead. All 8 lines of a character's pattern are in one 64-bit word, so
+  Graphics II, the mode that needs most, takes this for 8 lines, which are shown for 400 µs:
+
+| | Reads |
+|---|---|
+| The row of names, 4 words in one read | 1 |
+| Patterns and colors of 32 characters, 1 word each | 64 |
+| The sprite table for each line, 16 words in one read | 8 |
+| Patterns of 4 sprites for each line, 2 words each | 64 |
+| **Together** | **137** |
+
+- If each of them took the 1.9 µs that was the longest in an hour, this would be 260 µs. About 3 MB/s.
+- So `vdp18_ctrl`, `_addr_mux` and the reading part of `_pattern` and `_sprite` would have to be written anew. Two rows of patterns and
+  colors take about 2 M10K.
+- **Programs would notice:** a change of the memory in the middle of a frame shows a row of characters later. Reading through port
+  `$98` needs the next byte 50 clocks after the last one with `INIR`, and a read may take 95 clocks. So 8 bytes have to be read
+  ahead, and the Z-80 has to wait for the first ones after a new address. Today it never waits.
+- It saves something only after §13.1: about 14 of the 16 M10K.
 
 ## 14. References
 
