@@ -53,7 +53,10 @@ three or five from its 50 MHz system clock, so the CPU sees true Z80 T-states). 
   at essentially block-RAM speed (§8); above 10 MHz with the help of an 8 KB cache.
 * **64 KB of on-FPGA block RAM** — the fastest memory in the machine, at
   physical `0x8000000`; the OSD can load a boot image straight into it, and it holds
-  the pictures of the bitmap graphics page and the TMS9918A.
+  the frame buffer of the bitmap graphics page and the video memory of the TMS9918A.
+* **3 MB of the MiSTer board's own DDR3 memory**, which Linux leaves free: the terminal keeps its text, its scrollback and its
+  Tektronix 4014 frame buffer there. The Z-80 does not see this memory, and loses nothing to it
+  ([`HARDWARE.md`](../HARDWARE.md#ddr3-memory)).
 * An **MMU** (compatible with the RomWBW **Z2** platform) maps four 16 KB
   frames anywhere in the resulting 28-bit / 256 MB physical address space.
   The Z80's 64 KB logical address space is thus four live pages over a
@@ -76,7 +79,8 @@ world you program against. Every device is a chip-select in I/O space, and
 
 | Ports | Device | What it is |
 |-------|--------|-----------|
-| `$0E`–`$0F` | Cromemco Dazzler | Color graphics: `$0E` enables the picture and sets its base address, `$0F` sets the format. Your writes into the picture window are snooped from the memory bus, so there is no DMA and no wait state (`doc/DAZZLER.md`). |
+| `$0E`–`$0F` | Cromemco Dazzler | Color graphics: `$0E` enables the display and sets its base address, `$0F` sets the format. Your writes into the display window are snooped from the memory bus, so there is no DMA and no wait state (`doc/DAZZLER.md`). |
+| `$18`–`$1F` | Joysticks | Two of the MiSTer's game controllers, as Cromemco's JS-1 consoles on a D+7A board. |
 | `$50`–`$51` | PSG 1 | AY-3-8910/YM2149 sound chip: `$50` register select, `$51` data (RomWBW's Coleco layout, so `TUNE.COM` plays). |
 | `$60`, `$68` | PSG 2 | A second chip for two-chip players: `$68` select, `$60` data. Both feed a stereo mixer with OSD Mono/ABC/ACB panning. |
 | `$70`–`$71` | DS12887 clock/calendar | AT-style index/data pair: time, date, day-of-week, alarms and 112 bytes of general-purpose RAM. Time is seeded from the MiSTer Linux host at power-up, so the clock is always valid. Software may then take over. |
@@ -93,7 +97,8 @@ world you program against. Every device is a chip-select in I/O space, and
 | `$D0`–`$D7` | Interval timer | A programmable millisecond timer (1–65535 ms, periodic or one-shot) and one of the five sources of the Z80 `INT` pin. `$D4` latches and reads a 32-bit count of elapsed intervals, least significant byte first. RomWBW uses it as its 50 Hz system tick (§9). |
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz. |
 | `$D9` | Performance counters | Twelve 64-bit counts of what the CPU does: cache hits and misses, T-states, instructions, I/O operations, wait states, interrupts. They run all the time, cost nothing, and are read in one `INIR`. |
-| `$DC`–`$DF` | Bitmap graphics | A 320×200 or 320×180 picture with 256 colors in the on-chip RAM: `$DC` shows it, `$DD` tells when a frame ends, `$DE` scrolls it (`doc/GRAPHICS.md`). |
+| `$DA`–`$DB` | Floating point unit | IEEE single precision, and North Star's decimal format with 2 to 14 digits (`doc/FLOATING_POINT.md`). |
+| `$DC`–`$DF` | Bitmap graphics | A 320×200 or 320×180 display with 256 colors in the on-chip RAM: `$DC` shows it, `$DD` tells when a frame ends, `$DE` scrolls it (`doc/GRAPHICS.md`). |
 | `$F8`–`$FF` | Front-panel sense ports and output latches | **Read:** the panel's 32 toggle switches at `$FC`–`$FF` and the encoder cursor at `$FB`. Every port reads 0 until a panel board (or the SSP's virtual panel, §6) is present. **Write `$FF`:** an IMSAI-style 8-bit output latch that feeds the LED panel and the indicators at the top of the screen; `OUT ($FF),A` and the lights show your byte. **Write `$F8`–`$FE`:** seven more latches of the same kind, which a panel profile or the indicators can show. |
 
 Four details programmers will care about:
@@ -123,20 +128,20 @@ Four details programmers will care about:
 
 ### Graphics, three times over
 
-A program that wants pictures has three displays to choose from. Each of them takes the place
+A program that wants graphics has three displays to choose from. Each of them takes the place
 of the terminal while it is on. The terminal goes on working underneath and comes back as
-it was.
+it was. (Line drawings are the terminal's own business: it is a Tektronix 4014, too, see §3.)
 
 **The Dazzler** is the period piece: Cromemco's 1976 color board, for software that
 already knows it. It trades detail for color: 32×32 or 64×64 squares, each in any of 16
-colors, or 128×128 squares that are only on or off, in one color for the whole picture.
+colors, or 128×128 squares that are only on or off, in one color for the whole display.
 
-**The bitmap page** is what you might have wished for instead. The Dazzler's picture is a bitmap
+**The bitmap page** is what you might have wished for instead. The Dazzler's display is a bitmap
 too, but a very coarse one; this one has 320×200 or 320×180 square
 pixels, each with its own choice of 256 colors, and one byte for each pixel. What makes it
 pleasant to program:
 
-* **The picture is memory.** It is in the 64 KB of on-chip RAM, so the MMU maps it into the
+* **The display is memory-mapped.** It is in the 64 KB of on-chip RAM, so the MMU maps it into the
   Z-80's address space 16 KB at a time, and `LD (HL),A` sets a pixel. Each 16 KB page holds
   51 complete rows, so no row is ever split between two pages.
 * **Drawing never waits.** The RAM has two ports. The video hardware reads through one of
@@ -148,18 +153,18 @@ pleasant to program:
 * **Changes are clean.** A new setting takes effect between two frames, never in the middle
   of one, and port `$DD` tells a program when that moment comes, 60 times a second.
 
-The limit is the Z-80 itself. A picture of 320×200 is 64,000 bytes, about as much as the
+The limit is the Z-80 itself. A full screen of 320×200 is 64,000 bytes, about as much as the
 whole memory of an S-100 machine, and at 25 MHz even `LDIR` needs 54 ms to fill it: about three
 frames. Full-screen video is out of reach, but redrawing only what changed works well.
 
 `GLIFE!`, Conway's Life in CamelFORTH, does that. It has 160×100 cells and draws a birth in
 green, a death in red and a cell that lives on in gray. With its inner loops in machine code
 it makes 5 to 10 generations a second. The same program entirely in Forth, `FLIFE!`, is there
-to compare. `GFXDEMO` shows the colors and the scrolling, and `MZSHOW` shows a PNG picture
+to compare. `GFXDEMO` shows the colors and the scrolling, and `MZSHOW` shows a PNG image
 from CP/M. [`doc/GRAPHICS.md`](GRAPHICS.md) is the programming guide, with a complete example.
 
 **The TMS9918A** is the one other retrocomputers have: Texas Instruments' video chip, known
-from the MSX, the ColecoVision and the TI-99/4A. It makes its 256×192 picture from tiles, in 15
+from the MSX, the ColecoVision and the TI-99/4A. It makes its 256×192 display from tiles, in 15
 colors, and moves 32 sprites over it without any redrawing. Its ports, `$98` and `$99`, are the
 same as in the MSX and in RCBus and RC2014 systems with such a video board, so a CP/M program
 that uses the chip there finds it here. Unlike the real chip, it never makes the Z-80 wait
@@ -177,7 +182,7 @@ here has the board's decimal format and commands, behind two I/O ports instead o
 and adds IEEE single precision. It finishes most calculations within a few instructions of the Z-80.
 
 `LANDER` in CamelFORTH uses all of this at once. It is a lunar lander whose flight is calculated in floating
-point from the time the millisecond counter shows, so gravity is right at any number of pictures per second.
+point from the time the millisecond counter shows, so gravity is right at any number of frames per second.
 
 ### Writing and loading your own code
 
@@ -246,6 +251,8 @@ The MrZ80 OSD menu, and what it means:
   monitor, compiled on demand or every time the monitor starts (§6).
 * **PSG Stereo** (Mono / ABC / ACB) — how the six sound channels are spread between
   left and right.
+* **Graphics Device** (Auto / Bitmap / TMS9918A / Off) — which of the color displays programs can use. Off brings
+  back the terminal if a program has left its graphics on the screen.
 * **Terminal Width / Rows / Type, Title Line, Backspace Key, Terminal Bell** — the size of the text screen
   (80 or 132 columns, 24, 25 or 27 rows), the line at the top with a title and 16
   indicators, PC or VT220 behaviour, what
@@ -281,7 +288,7 @@ lines of its own.
 **Line graphics, 1974 style.** The same terminal is a Tektronix 4014: after `ESC [ ? 38 h` it draws lines on a
 second screen of 1,024 × 780 dots, which glow and then settle, as on the original's storage tube, until the
 whole screen is erased with a flash. A crosshair, moved with the mouse, lets a program ask for
-a place in the picture. **Shift-Home** shows the picture or the text, and neither disturbs the other. The picture is in the
+a place on the display. **Shift-Home** shows the graphics or the text, and neither disturbs the other. The 4014's frame buffer is in the
 MiSTer board's DDR3 memory, so it takes nothing from the Z-80. `TEKDEMO` on the utilities disk shows it all
 (`USER.md` §6.4).
 
@@ -785,6 +792,8 @@ history — uses **31,165 of 41,910 ALMs, about 74 % of the FPGA's logic**, and 
 its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 
+* **Memory for the next idea.** Of the MiSTer's DDR3, 256 MB are within the core's reach, and it uses 3. Moving the
+  terminal's text there freed 28 block-RAM units and made its scrollback almost ten times as long.
 * **Memory at full speed.** A clock-enabled CPU, waits released the cycle the data
   arrives, speculative reads and posted writes bring SDRAM to within **0.7 %** of
   on-chip block RAM: the CamelFORTH benchmark runs at effectively the same speed from
@@ -879,7 +888,7 @@ in step on three channels. Timing comes from the hardware's millisecond counter,
 the tempo is right whatever else the machine is doing. **38 sample tunes** are
 included, from the Nokia tune by way of *Star Wars* to Pachelbel's Canon.
 
-**`MZSHOW`** shows a PNG picture on the bitmap page. Four come with it, and your own need
+**`MZSHOW`** shows a PNG image on the bitmap page. Four come with it, and your own need
 only be 320×200 or 320×180 pixels with a palette. **`GFXDEMO`** shows all 256 colors and
 smooth scrolling.
 
@@ -892,7 +901,8 @@ the FPGA, and a Z-80 on foot has to catch them before they go to waste. It plays
 
 **`FPBASIC`** is North Star's own BASIC. It calculates in decimal with the floating point unit, as the original did with
 the FPB-A board; **`NSBASIC`** does all of it in software. Both come with 8 and with 14 digits, and keep
-their files on North Star disks; **`CFPBASIC`** and **`CNSBASIC`** keep them in files of CP/M. North Star Computers no
+their files on North Star disks; **`CFPBASIC`** and **`CNSBASIC`** keep them in files of CP/M, and **`NSCOPY`** copies
+programs and data from North Star disks for them. North Star Computers no
 longer exists, so its BASIC is preserved here: one source for all eight of its programs, disassembled and with comments, which
 assembles to the originals byte for byte ([`nsbasic/README.md`](../nsbasic/README.md)).
 
@@ -919,6 +929,7 @@ If you want to know how the port is put together, or change it, see
 | [`doc/GRAPHICS.md`](GRAPHICS.md) | Bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](DAZZLER.md) | The Cromemco Dazzler color graphics |
 | [`doc/FLOATING_POINT.md`](FLOATING_POINT.md) | The floating point unit: commands, number formats, rounding, and its hardware |
+| [`nsbasic/README.md`](../nsbasic/README.md) | North Star BASIC for CP/M: its programs, its files, and its source |
 | [`doc/BUILDING.md`](BUILDING.md) / [`AGENTS.md`](../AGENTS.md) | Building and deploying the distribution / contributor guide: repository layout, toolchain, rules |
 | [`doc/ROMWBW_PORT.md`](ROMWBW_PORT.md) | For developers: how RomWBW is fitted to this machine |
 | [`doc/README.md`](README.md) | Index of everything in `doc/`, including the design documents |

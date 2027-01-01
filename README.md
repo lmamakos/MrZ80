@@ -134,11 +134,11 @@ lightly modified copy of gracilis, `femtorv32_gracilis_mrz80.v`)
 | North Star BASIC 5.5 (`NSBASIC`, `FPBASIC`) | (C) 1978, 1980, 1981 **North Star Computers, Inc.** The company no longer exists; its BASIC is here to preserve it. The source is a disassembly of the eight programs on North Star's system disk, and assembles to the same bytes; the names and comments were added here, and so were the changes for the MrZ80 and CP/M. An image of that disk, from the [bitsavers](http://bitsavers.org/) archive, is there, too (`D01B02.NSI`). | `nsbasic/` |
 | CP/M 2.2 | **Digital Research**, including the published blocking/unblocking routines used by the BIOS. | `Z80 CPM and bootloader (basmon)/source/` |
 
-**Pictures**
+**Artwork**
 
 | Component | Author / source | Licence | Where |
 |---|---|---|---|
-| Ship drawings (Cylon raider, Viper, Battlestar *Galactica*) in two pictures of the Tektronix 4014 demo `galactica.bin`, and in `BATTLE2.TEK` and `BATTLE3.TEK`, which `TEKDEMO` shows | **Monty McGraw** (2025), from the *Battlestar Galactica Demo 2025* for the Tektronix 4050 series: [Tektronix-4051-4052-4054-Program-Files](https://github.com/mmcgraw74/Tektronix-4051-4052-4054-Program-Files), directory `Battlestar_Galactica-and_Tektronix_4051`. The data files are unmodified except for their names; the demo scales, turns and repeats the drawings. | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): with this credit, and not for commercial use. That goes for `galactica.bin`, `BATTLE2.TEK` and `BATTLE3.TEK`, too. | `testing/galactica/` |
+| Ship drawings (Cylon raider, Viper, Battlestar *Galactica*) in two displays of the Tektronix 4014 demo `galactica.bin`, and in `BATTLE2.TEK` and `BATTLE3.TEK`, which `TEKDEMO` shows | **Monty McGraw** (2025), from the *Battlestar Galactica Demo 2025* for the Tektronix 4050 series: [Tektronix-4051-4052-4054-Program-Files](https://github.com/mmcgraw74/Tektronix-4051-4052-4054-Program-Files), directory `Battlestar_Galactica-and_Tektronix_4051`. The data files are unmodified except for their names; the demo scales, turns and repeats the drawings. | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): with this credit, and not for commercial use. That goes for `galactica.bin`, `BATTLE2.TEK` and `BATTLE3.TEK`, too. | `testing/galactica/` |
 | Coastlines (`testing/coastline.txt`) in the globes of `TEKDEMO.COM` and `PACIFIC.TEK` | [Natural Earth](https://www.naturalearthdata.com/), 1:110 million | Public domain | `testing/` |
 
 **Target software and tools**
@@ -198,7 +198,7 @@ A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
 
 * **`MZINFO`** reports what the hardware is doing: memory map, clock, timers, front
   panel, sound chips. It also adjusts the front panel and plays tones.
-* **`MZSHOW`** shows full-color PNG pictures; **`GFXDEMO`** and **`TMSDEMO`** show what the bitmap graphics and the
+* **`MZSHOW`** shows full-color PNG images; **`GFXDEMO`** and **`TMSDEMO`** show what the bitmap graphics and the
   TMS9918A can do.
 * **`TEKDEMO`** draws on the video terminal's Tektronix 4014 screen: surfaces, curves that it computes with the
   floating point unit, and plots from files. It lets you draw with the mouse, too.

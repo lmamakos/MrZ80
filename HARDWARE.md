@@ -7,6 +7,7 @@ and the build options. If you just want to use the machine, start with the
 
 * [I/O port map (summary)](#io-port-map-summary)
 * [Memory map](#memory-map)
+* [DDR3 memory](#ddr3-memory): what the video terminal keeps in the MiSTer board's own memory
 * [Boot, reset and image loading](#boot-reset-and-image-loading)
 * [Build configuration](#build-configuration-conditional-compilation)
 * [I/O port map (reference)](#io-port-map-reference): storage, SD card board
@@ -28,7 +29,7 @@ is in the [I/O port map (reference)](#io-port-map-reference) section below.
 | `0x50`-`0x51`    | PSG device 1 (YM2149 / AY-3-8910)                                |
 | `0x60`, `0x68`   | PSG device 2 (YM2149 / AY-3-8910; non-contiguous DATA/SELECT)    |
 | `0x70`-`0x71`    | DS12887 real-time clock                                           |
-| `0x80`-`0x81`    | Video terminal and keyboard (6850 ACIA model; RomWBW ACIA unit 1) |
+| `0x80`-`0x81`    | Video terminal, Tektronix 4014 and keyboard (6850 ACIA model; RomWBW ACIA unit 1) |
 | `0x82`-`0x83`    | Serial port, buffered UART (6850 ACIA model; RomWBW ACIA unit 0) |
 | `0x84`-`0x85`    | The other serial port (6850 ACIA model; RomWBW ACIA unit 2)       |
 | `0x88`-`0x8F`    | SPI SD card controller (physical SD socket)                        |
@@ -52,7 +53,7 @@ to it do nothing.
 
 Pages are 16K each (14 bits). The physical address is 28 bits, or 256 MB: the
 lower 128 MB is SDRAM, and the first 64 KB of the upper half is on-FPGA block RAM,
-which also holds the picture of the bitmap graphics page (`0xDC`-`0xDF`) or the video
+which also holds the frame buffer of the bitmap graphics page (`0xDC`-`0xDF`) or the video
 memory of the TMS9918A (`0x98`-`0x99`).
 
 ```
@@ -127,6 +128,106 @@ The source-file window, pages 7168-7679 (`0x1C00`-`0x1DFF`), is ordinary SDRAM
 to the Z-80: software that maps those pages through the MMU and writes them
 overwrites the loaded file. It is also where the second RAM-disk slot would
 fall.
+
+## DDR3 memory
+
+The MiSTer's main board, the DE10-Nano, has 1 GB of DDR3 memory of its own. It belongs to the ARM processors,
+which run Linux, but the FPGA can use it as well. The MrZ80 keeps the contents of its video terminal there:
+the text with its scrollback, and the Tektronix 4014's frame buffer.
+
+**The Z-80 cannot reach it.** It is not in the 256 MB of the memory map above, no MMU page leads to it, and
+the SSP does not use it either. The Z-80's memory is the SDRAM module and the block RAM. A
+program sees the DDR3 only through what the terminal does at ports `0x80` and `0x81`, and gives up
+neither memory nor time for it.
+
+### Who has which part
+
+Addresses in this section are those of the ARM processors, in hexadecimal. They have nothing to do with the
+Z-80's physical addresses.
+
+| Address | Size | Used by |
+|---|---|---|
+| `00000000`–`1FEFFFFF` | 511 MB | Linux and the MiSTer's software |
+| `1FF00000`–`1FFFFFFF` | 1 MB | not given to Linux; the MrZ80 leaves it alone |
+| `20000000`–`217FFFFF` | 24 MB | the MiSTer's scaler: three frames of 8 MB each, on their way to the HDMI output |
+| `21800000`–`237BAFFF` | 32 MB | kept free for the MiSTer's own displays, such as its menu |
+| `237BB000`–`2FFFFFFF` | 200 MB | not used by the MrZ80 |
+| `30000000`–`3FFFFFFF` | 256 MB | **the MrZ80**; it can reach no other part |
+
+The MrZ80 uses 3 MB of its 256:
+
+| Address | Size | Contents |
+|---|---|---|
+| `30000000`–`30185FFF` | 1.5 MB | the Tektronix 4014's frame buffer |
+| `30186000`–`301FFFFF` | 0.5 MB | free, the rest of the 4014's 2 MB |
+| `30200000`–`302FFFFF` | 1 MB | the video terminal's text: both screens and the scrollback |
+| `30300000`–`3FFFFFFF` | 253 MB | free |
+
+Everything else that drives the display has its memory on the FPGA: the bitmap graphics and the TMS9918A in the
+block RAM at `0x8000000`, the Dazzler and the SSP monitor's screen in small memories of their own.
+
+### The terminal's text
+
+- **512 rows of 256 cells,** and 8 bytes for a cell. Row *r*, column *c* is at `30200000` + *r* × 2048 + *c* × 8.
+- **A cell** uses 40 of its 64 bits: the character (10 bits), the two colors (8 bits each, and a bit each for
+  "the default color"), and the attributes. The others are 0.
+- **The rows** are two screens of 27, the normal one and the one for editors, and 458 for the scrollback. That
+  is where its length comes from. The rows have room for 256 cells, so 80 and 132 columns make no difference.
+- **Scrolling copies nothing.** A table in the FPGA says which row of the memory is at which place on the
+  screen, so the order of the rows in the memory says nothing about the order on the screen.
+
+### The 4014's frame buffer
+
+- **780 rows of 1,040 bytes,** one byte for a dot. Only 1,024 of each row can be addressed by a program.
+  A row begins every 2,048 bytes, the top one first: dot (*x*, *y*) is at `30000000` + (779 − *y*) × 2048 + *x*.
+- **A byte tells the age of its dot,** which is how new strokes can glow and settle:
+
+| Byte | Dot |
+|---|---|
+| `00` | dark |
+| `01` | stored, and settled |
+| `80`–`FF` | stored, and struck in the frame with this number, modulo 128 |
+| `40`–`7F` | written through, and struck in the frame with this number, modulo 64 |
+
+### Speed
+
+The MrZ80 has a port to the DDR3 that is 64 bits wide and runs at 50 MHz: 400 MB/s at the most. Linux and the
+scaler use the same memory at the same time, through ports of their own.
+
+| Use | MB/s |
+|---|---|
+| The terminal's text, read for the screen | 1.0 at 80×25, 1.7 at 132×27 |
+| The 4014's frame buffer, read for the screen | 49 on average, 62 while its rows are drawn |
+| The 4014's dots growing older | 1.6 read, less written |
+| Drawing and erasing on the 4014 | what is left: 245, and 184 at the worst |
+
+- The text is read all the time, also while another display is shown. The 4014 uses the memory only
+  after a program has switched to it.
+- **The wait for an answer** varies, because others use the memory, too. In an hour of writing at full speed, with Linux
+  reading memory on both of its processors for most of it, the longest was 1.9 µs. So rows are read ahead into small
+  buffers on the FPGA, and the screen does not depend on a quick answer: a row of text may take 500 µs, and one of the
+  4014 about 14.
+- **Who comes first,** when several want the memory: the rows of text for the screen, the 4014's rows, the 4014's other
+  reads, then writing text, and last writing to the 4014.
+
+### Reset, and when it does not answer
+
+- **Loading the core** does not clear the DDR3, and other cores use the same addresses. So the terminal clears
+  both of its screens before it shows them, and the 4014 erases its display before it is first used.
+- **A machine reset** clears the terminal's screens and forgets the scrollback. The 4014's display is
+  erased, too.
+- **If there is no answer** for 0.1 s, the terminal goes on without this memory: it takes what programs send,
+  so they keep running, and keys and replies work. The title line says `DDR3 memory does not answer`, and the screen below it is
+  black, until a machine reset. The serial ports and the SSP monitor's screen do not need the DDR3. `diags/textmem.bin` tests
+  the part with the text ([`USER.md`](USER.md) §9.5).
+
+### For those who change the core
+
+All of it goes through one module, [`Components/DDR3/ddr3_port.vhd`](Components/DDR3/ddr3_port.vhd), which `MrZ80.sv`
+sets up for three readers and two writers. A new user is another reader or writer there, with an
+address from `30300000` on. The rules at the top of that file matter: a transfer that is broken off can block the port
+until the MiSTer is switched off. The designs, with all measurements:
+[`doc/TERMINAL_DDR3_DESIGN.md`](doc/TERMINAL_DDR3_DESIGN.md) and [`doc/TEK4014_DESIGN.md`](doc/TEK4014_DESIGN.md).
 
 ## Boot, reset and image loading
 
@@ -364,7 +465,7 @@ source file for each device.
 
 | Port(s)       | Width | Function                                                                                                  |
 |---------------|-------|-----------------------------------------------------------------------------------------------------------|
-| `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" color graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + picture base (A15..A9); `0x0F` = format (×4, 512 B/2 K, color/B&W, 4-bit word). Writes into the enabled picture window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
+| `0x0E`-`0x0F` | 2     | Cromemco "TV Dazzler" color graphics (`n_dazzlerCS`, `Components/DAZZLER/dazzler.vhd`). `0x0E` = enable + display base (A15..A9); `0x0F` = format (×4, 512 B/2 K, color/B&W, 4-bit word). Writes into the enabled display window are snooped from the memory bus (no DMA, no wait states); reads are status only. See `doc/DAZZLER.md`. |
 | `0x18`-`0x1F` | 8     | Joysticks (`n_joyCS`, `Components/JOYSTICK/cromemco_d7a.vhd`): the MiSTer's first two controllers as a Cromemco D+7A board with two JS-1 consoles. `0x18` = buttons, `0x19`-`0x1C` = axes, `0x1D`-`0x1F` read 0. Read only. See below. |
 | `0x38`        | 1     | Unmapped. There is no boot ROM to disable, so writes are ignored.        |
 | `0x50`-`0x51` | 2     | PSG device 1, YM2149/AY-3-8910 (`n_psg1SelCS`/`n_psg1DatCS`, `Components/PSG/MrZ80_PSG.sv`). `0x50` = register SELECT, `0x51` = DATA; both read the selected register. RomWBW `AYMODE_COLECO`. Also reaches the stereo mixers. See PSG sound below. |
@@ -897,7 +998,7 @@ first page.
 
 ##### Title line
 
-The top 20 lines of the picture show a title on the left and 16 indicators on the right,
+The top 20 lines of the screen show a title on the left and 16 indicators on the right,
 for the terminal, the bitmap graphics, the Dazzler and the SSP monitor alike.  Text cannot
 reach it.  The OSD item **Title Line** turns it off, and it is hidden while a 320×180
 bitmap is on the screen.
@@ -967,8 +1068,8 @@ their attributes, colors and sizes.  The SSP monitor's own screen has 48 of its 
 - `ESC [ 3 J`, `ESC c`, a change of the terminal's size and a reset forget the kept lines;
   clearing the screen with `ESC [ 2 J` does not.
 
-The characters on the screen and the kept lines are in the MiSTer board's DDR3 memory (`30200000`–`302FFFFF`
-there, which Linux does not use), not in the Z-80's address space.  Should that memory not answer, the title line
+The characters on the screen and the kept lines are in the MiSTer board's [DDR3 memory](#ddr3-memory),
+not in the Z-80's address space.  Should that memory not answer, the title line
 says `DDR3 memory does not answer` and the screen below it is black.  Programs go on running, and keys and
 replies work.  A machine reset tries again.  The SSP monitor's own screen and the serial ports do not
 need that memory.
@@ -976,12 +1077,12 @@ need that memory.
 ##### Tektronix 4014 graphics
 
 After `CSI ? 38 h` the bytes written to `81` go to a Tektronix 4014 with the Enhanced Graphics Module, and its
-picture is on the screen.  `CSI ? 38 l` or `ESC 03` returns to the text, which is as it was.  The
-4014's picture, position and settings are kept as well: a program that wants an empty screen sends
-`ESC FF`.  A machine reset erases the picture and returns to the text.
+display replaces the text.  `CSI ? 38 l` or `ESC 03` returns to the text, which is as it was.  The
+4014's display, position and settings are kept as well: a program that wants an empty screen sends
+`ESC FF`.  A machine reset erases the display and returns to the text.
 
-**From the keyboard,** Shift-Home shows the other of the two pictures, and does not change where the
-bytes go.  Shift-Page Down erases the 4014's picture while it is shown.
+**From the keyboard,** Shift-Home shows the other of the two displays, and does not change where the
+bytes go.  Shift-Page Down erases the 4014's display while it is shown.
 
 **Coordinates** are 0 to 4095 in both directions, from the bottom left.  The screen has 1024×780 dots of 4×4
 units, so it shows Y from 0 to 3119.  Most software uses the 4010's 10-bit coordinates, which count
@@ -1008,7 +1109,7 @@ Bytes that are the same as in the last address may be left out.
 | `ESC 8` `9` `:` `;` | character size: 74×35, 81×38, 121×58, 133×64 on the screen |
 | `` ESC ` `` `a` `b` `c` `d` | solid, dotted, dot-dashed, short-dashed and long-dashed lines |
 | `ESC h` `i` `j` `k` `l` | the same, defocused: two dots wide |
-| `ESC p` `q` `r` `s` `t` | the same, written through: gone after 0.2 s and not stored.  A program that draws it again 30 times a second gets a steady, moving picture |
+| `ESC p` `q` `r` `s` `t` | the same, written through: gone after 0.2 s and not stored.  A program that draws it again 30 times a second gets a steady, moving image |
 | `ESC SUB` (`1B 1A`) | shows the crosshair, for graphic input |
 | `ESC ENQ` (`1B 05`) | asks for the status and the position |
 | `ESC CAN` (`1B 18`) | characters are not shown until the next CR, LF, BEL or US, `ESC FF`, `ESC ETB` or line |
@@ -1037,11 +1138,10 @@ the display's buffer fills, and TXRDY goes to 0 as always.
 (`ESC FS`) reads its intensity bytes, but all dots are equally bright; a line feed in Graph mode does nothing;
 there is no hard copy.
 
-The picture is in the MiSTer board's DDR3 memory (`30000000`–`30185FFF` there, which Linux does not use),
-not in the Z-80's address space.
+The 4014's frame buffer is in the MiSTer board's [DDR3 memory](#ddr3-memory), not in the Z-80's address space.
 
 This program draws a line from dot (100, 100) to (900, 700), writes a word at its end, and returns to
-the text.  Shift-Home then shows the picture.
+the text.  Shift-Home then shows the 4014.
 
 ```
 START:  LD   HL,TEXT
@@ -1372,14 +1472,14 @@ CamelFORTH and the SSP monitor have words for this: see
 
 ### Bitmap graphics (`0xDC`-`0xDF`)
 
-`Components/BITMAP/bitmap.vhd` shows the block RAM as a picture with 8 bits per pixel,
+`Components/BITMAP/bitmap.vhd` shows the block RAM as a bitmap with 8 bits per pixel,
 `RRRGGGBB`, in place of the terminal. Programming guide with examples:
 [`doc/GRAPHICS.md`](doc/GRAPHICS.md).
 
 | Port | R/W | Function |
 |------|-----|----------|
-| `DC` | R/W | Control. Bit 7: show the picture. Bit 0: size, 0 = 320×200 at twice the size, 1 = 320×180 at three times. Bits 6:1 read 0 |
-| `DD` | R   | Status. Bit 7: 1 while no line of the picture is being drawn (6.675 ms a frame with 320×200, 3.175 ms with 320×180). Bits 6:0 read 0 |
+| `DC` | R/W | Control. Bit 7: show the bitmap. Bit 0: size, 0 = 320×200 at twice the size, 1 = 320×180 at three times. Bits 6:1 read 0 |
+| `DD` | R   | Status. Bit 7: 1 while no line of the bitmap is being drawn (6.675 ms a frame with 320×200, 3.175 ms with 320×180). Bits 6:0 read 0 |
 | `DE` | R/W | First row, 0-203; larger values are ignored |
 | `DF` |     | Reserved, reads 0 |
 
@@ -1387,9 +1487,9 @@ CamelFORTH and the SSP monitor have words for this: see
   `0x8000000 + (r / 51) * 0x4000 + (r mod 51) * 320`. Row 203 is followed by row 0.
 - What `DC` and `DE` hold at the start of raster line 590 is shown in the next frame.
 - `DC` and `DE` can be written at any time. The status bit goes from 0 to 1 once a frame,
-  60 times a second, when the last line of the picture has been drawn.
-- The picture is read through the RAM's second port, so it never delays the Z-80: the
-  memory has no wait states at any CPU speed, whether the picture is shown or not.
+  60 times a second, when the last line of the bitmap has been drawn.
+- The bitmap is read through the RAM's second port, so it never delays the Z-80: the
+  memory has no wait states at any CPU speed, whether it is shown or not.
 - The 24-bit color sent to the screen repeats the bits of the pixel: red is bits
   `765 765 76`, green `432 432 43` and blue `10 10 10 10`, so that `FF` is full white.
 - A boot image loaded with **Boot Load Target = Block RAM** is in the same memory, from
@@ -1411,10 +1511,10 @@ CamelFORTH and the SSP monitor have words for this: see
 | TMS9918A (2) | The bitmap page is not there |
 | Off (3) | Neither is there, and the Dazzler is off |
 
-A device that is not there is held in reset: its picture goes at once, its registers are
+A device that is not there is held in reset: its display goes at once, its registers are
 cleared, its interrupt ends and its ports read `FF`, as in a core without it. The Dazzler's
 ports still answer. The memory does not change. So **Off** brings the terminal back from any
-picture, and it stays when the setting goes back to Auto.
+graphics, and it stays when the setting goes back to Auto.
 
 ### TMS9918A (`0x98`-`0x99`)
 
@@ -1440,14 +1540,14 @@ TMS9918A driver is not turned on; its console is the machine's 80-column termina
 | Port | R/W | Function |
 |------|-----|----------|
 | `98` | R/W | Video memory at the address counter, which then goes up by one |
-| `99` | R   | Status: bit 7 end of the picture, 6 fifth sprite on a line, 5 sprites touch, 4:0 number of the fifth sprite. Reading clears bits 7 to 5, and the next byte written to `99` is the first of a pair |
+| `99` | R   | Status: bit 7 end of the frame, 6 fifth sprite on a line, 5 sprites touch, 4:0 number of the fifth sprite. Reading clears bits 7 to 5, and the next byte written to `99` is the first of a pair |
 | `99` | W   | Two bytes: the low half of an address, then `00` + bits 13:8 to read or `40` + bits 13:8 to write; or a value, then `80` + register number, 0-7 |
 
 - **Modes:** Graphics I, Graphics II, Multicolor and Text (40×24), with 32 sprites, 4 on a
   line. There is no external video input.
 - **Video memory:** 16 KB in page 8195 of the block RAM, physical `0x800C000` to
   `0x800FFFF`. The Z-80 can also reach it there, through the MMU. It is the memory of rows
-  153 to 203 of the bitmap page, so each device overwrites the other's picture, also while
+  153 to 203 of the bitmap page, so each device overwrites the other's display, also while
   that one is on the screen.
 - **No waiting:** the Z-80 can write and read at full speed at any time, `OTIR` and `INIR` at 25
   MHz included. The original chip needs up to 8 µs between two accesses; programs that
@@ -1456,7 +1556,7 @@ TMS9918A driver is not turned on; its console is the machine's 80-column termina
   around it, while the display is on (register 1, bit 6). If the bitmap page is on as well,
   the one turned on last is shown. With the display off the next page is shown, the terminal
   as a rule, and not an empty screen in the backdrop color.
-- **Interrupt:** with register 1 bit 5 set, at the end of each picture, 60 times a second, on
+- **Interrupt:** with register 1 bit 5 set, at the end of each frame, 60 times a second, on
   the Z-80's `INT` pin until the status is read. An interrupt handler must know about
   it: RomWBW's does not, so a program under RomWBW polls the status instead, or puts its own
   handler in front.
@@ -1526,7 +1626,8 @@ read the result from `DA`.
 - An interrupt routine that uses the unit destroys the calculation it interrupts. Nothing in RomWBW does.
 
 The formats, all rules, and more examples: [`doc/FLOATING_POINT.md`](doc/FLOATING_POINT.md). CamelFORTH has words
-for the unit: [`forth/fpp/README.md`](forth/fpp/README.md). Example: 1.0 ÷ 3.0 is command
+for the unit: [`forth/fpp/README.md`](forth/fpp/README.md). North Star's `FPBASIC` and `CFPBASIC` calculate with it under CP/M
+([`nsbasic/README.md`](nsbasic/README.md)). Example: 1.0 ÷ 3.0 is command
 `04`, `00 00 40 40`, `00 00 80 3F`; the answer is `81` (inexact), `AB AA AA 3E`.
 
 ### Real-time clock window detail (`0x70`-`0x71`)

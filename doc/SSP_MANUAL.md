@@ -65,7 +65,7 @@ wait, and the program cannot tell, except by a clock.
 
 Most commands do not need a stopped Z80. `E`, `D`, `U`, `I`, `O`, `MAP`, `R`, `T` and `B`
 stop it for some microseconds when they need its bus, and let it go again. What you see is then
-a moving target: a dump of memory that the program is changing is not one consistent picture,
+a moving target: a dump of memory that the program is changing is not one consistent snapshot,
 and `R` shows the registers at some moment. Use `STOP` first when that matters.
 
 `S` (single step) and `R name value` (change a register) make no sense on a running Z80 and

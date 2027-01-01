@@ -1,6 +1,6 @@
 # Dazzler — Cromemco color graphics for MrZ80
 
-Chunky, colorful, and very 1976. This guide explains how to put a Dazzler picture
+Chunky, colorful, and very 1976. This guide explains how to put a Dazzler display
 on the screen: the two I/O ports, how bytes become colored squares, and what is
 different from the original board.
 
@@ -20,11 +20,11 @@ three deliberate architecture changes from the original board:
 
 1. **No DMA and no bus hold.** Instead of stealing memory cycles, the
    peripheral *sniffs every Z-80 memory write* and maintains a small internal
-   picture buffer. The CPU suffers **zero** slow-down (the original cost about
+   frame buffer. The CPU suffers **zero** slow-down (the original cost about
    15 %), and memory reads are completely untouched.
-2. **Digital RGB, not NTSC composite.** The picture is rendered in color on
+2. **Digital RGB, not NTSC composite.** The display is rendered in color on
    the 960×540 / 60 Hz raster of the built-in video terminal instead of encoding a 3.58 MHz composite signal.
-3. **A "page" on the same screen.** The Dazzler picture *replaces* the video
+3. **A "page" on the same screen.** The Dazzler display *replaces* the video
    terminal display while it is enabled, and gives it back when disabled,
    exactly like the SSP monitor's video page. The terminal keeps
    running underneath and keeps the keyboard.
@@ -38,15 +38,15 @@ three deliberate architecture changes from the original board:
                          video terminal   (default)
 ```
 
-* The screen switches to the picture as soon as software sets the enable bit
+* The screen switches to the Dazzler as soon as software sets the enable bit
   (port `$0E`, bit 7). Clearing it gives the screen straight back; under
-  RomWBW CP/M, `MZINFO DZOFF` does that if a program has left its picture up.
+  RomWBW CP/M, `MZINFO DZOFF` does that if a program has left its display up.
 * Switching pages never disturbs sync: all three candidates run identical
   free-running timing off the same 50 MHz clock, so only the color signals
   swap.
 * **Keyboard is not affected.** Keys keep going where they normally go — to the
   video terminal, or to the SSP monitor when it has the screen. You can type
-  "blind" behind a Dazzler picture and it appears when the page switches back.
+  "blind" behind a Dazzler display and it appears when the page switches back.
 * **Escape hatch.** If guest software enables the Dazzler and hangs, OSD
   **Enter SSP Monitor** takes the screen (the monitor outranks the Dazzler),
   and the OSD's **Reset** (or the monitor's `RESET SYSTEM`) clears the Dazzler
@@ -62,14 +62,14 @@ hex **$0E** and **$0F**. Both are decoded with full 8-bit address match
 
 | Bit | Function |
 |---|---|
-| 7 | **Enable** — 1 = Dazzler on (picture page up, write-snoop armed); 0 = off (blank / terminal page) |
-| 6..0 | **Picture base address**, bits A15..A9. `base = value[6:0] × $0200` — the picture region must begin on a 512-byte boundary |
+| 7 | **Enable** — 1 = Dazzler on (display page up, write-snoop armed); 0 = off (blank / terminal page) |
+| 6..0 | **Display base address**, bits A15..A9. `base = value[6:0] × $0200` — the display window must begin on a 512-byte boundary |
 
 Examples:
-`OUT $0E, $80` → enabled, picture at `$0000`; `$81` → enabled at `$0200`;
+`OUT $0E, $80` → enabled, display window at `$0000`; `$81` → enabled at `$0200`;
 `$88` → enabled at `$1000`.
 
-### OUT $0F — picture format
+### OUT $0F — display format
 
 | Bit | Function |
 |---|---|
@@ -95,9 +95,9 @@ as on the original (bit meanings adapted to the progressive render, §12):
 
 `IN $0F` is not implemented and reads `$FF` like any unclaimed port.
 
-## 4. Where the picture lives
+## 4. Where the display data lives
 
-The picture occupies a **512-byte or 2 KB window of logical Z-80 memory**
+The display data occupies a **512-byte or 2 KB window of logical Z-80 memory**
 starting at the base programmed to port `$0E`:
 
 ```
@@ -109,10 +109,10 @@ window = [base .. base + size - 1]   (16-bit arithmetic; a window that runs
 The window is tracked in the **logical** address space the CPU sees — the
 MMU may map that window onto any physical page, and the same window in any
 memory frame (and an access issued by the SSP through the bus mux) snoops
-into the *same* picture buffer. The window contents in real memory still
+into the *same* frame buffer. The window contents in real memory still
 read back normally — the Dazzler never responds to reads.
 
-## 5. How the picture gets on screen — write snooping
+## 5. How the display gets on screen — write snooping
 
 **Every Z-80 memory write to the window, while the Dazzler is enabled, is
 captured into the Dazzler's internal buffer** (and, as always, also proceeds
@@ -180,9 +180,9 @@ of port `$0F` form a base color/intensity, and D3 doubles as the MSB of a
 4-bit intensity word (manual note, p. 2); see §10 for the implemented
 mapping.
 
-## 8. Quadrant layout (2 KB pictures)
+## 8. Quadrant layout (2 KB displays)
 
-A 2 KB picture is four 512-byte quadrants (manual p. 4). Byte offset
+A 2 KB display is four 512-byte quadrants (manual p. 4). Byte offset
 `off = addr − base`:
 
 ```
@@ -203,7 +203,7 @@ A 2 KB picture is four 512-byte quadrants (manual p. 4). Byte offset
   512 bytes, with the cells twice as large (this is how 32×32 and 64×64
   modes display).
 * Byte 0 = **top-left** of its quadrant (BMP files therefore load
-  "upside-down" relative to the picture — same quirk the original had).
+  "upside-down" relative to the display — same quirk the original had).
 
 ## 9. Modes at a glance
 
@@ -243,7 +243,7 @@ The core renders 8 bits per gun (§11), so:
 ## 11. What you see on the monitor
 
 The Dazzler page uses the terminal's raster: 960×540 pixels, 16:9, ~59.97 Hz.
-The picture box is a fixed **512×512 pixels** in the middle of it (x 224…735,
+The display box is a fixed **512×512 pixels** in the middle of it (x 224…735,
 y 24…535 below the title line, or y 14…525 with the OSD's **Title Line** off), so all four modes share one square frame and cells are **square**
 on-screen:
 
@@ -259,16 +259,16 @@ on-screen:
 |---|---|---|
 | 1 | DMA with HOLD/HLDA, ~15 % CPU slow-down, 1 MB/s | Pure write-snoop; zero CPU cost, zero contention |
 | 2 | Display source = live RAM contents | Display source = write-captured buffer; **content existing before enable is not shown** (no priming). Reads always serve RAM, never the Dazzler |
-| 3 | NTSC composite video with 3.58 MHz subcarrier, imperfect interlace, ~68 %×77 % of active scan | Digital RGB, progressive, 512×512 box centred (≈53 %×95 % of the picture) |
+| 3 | NTSC composite video with 3.58 MHz subcarrier, imperfect interlace, ~68 %×77 % of active scan | Digital RGB, progressive, 512×512 box centred (≈53 %×95 % of the frame) |
 | 4 | "Clear" front-panel switch disables the Dazzler | OSD **Reset** clears it; OSD **Enter SSP Monitor** takes the screen back without a reset |
 | 5 | Two boards, genlock between them | N/A — single internal render |
-| 6 | `IN $0E`.D7 = TV line parity, D6 = ~4 ms EOF pulse | D7 = cell-row parity, D6 = low between the last line of the picture box and its first (155 lines, 3.875 ms) — same software use (frame/field hooks), progressive semantics |
+| 6 | `IN $0E`.D7 = TV line parity, D6 = ~4 ms EOF pulse | D7 = cell-row parity, D6 = low between the last line of the display box and its first (155 lines, 3.875 ms) — same software use (frame/field hooks), progressive semantics |
 | 7 | Port decode ≈6-bit, ports repeat through the S-100 map | Full 8-bit decode: only `$0E` / `$0F` respond |
 
 ## 13. Quick-start (Z-80, um80 syntax)
 
 ```asm
-        MVI  A,81H          ; enable + picture base $0200
+        MVI  A,81H          ; enable + display base $0200
         OUT  0EH
         MVI  A,30H          ; normal resolution, 2K buffer, color
         OUT  0FH
@@ -277,9 +277,9 @@ on-screen:
         OUT  0EH
 ```
 
-A 64×64 color picture needs 2 KB starting on a 512-byte boundary; the
+A 64×64 color display needs 2 KB starting on a 512-byte boundary; the
 first byte lands top-left, the next fifteen fill the rest of that row of 32
-cells, and so on. Counting from the start of the picture, bytes `$200`–`$3FF` are the top-right
+cells, and so on. Counting from the start of the window, bytes `$200`–`$3FF` are the top-right
 quadrant, `$400`–`$5FF` the bottom-left, `$600`–`$7FF` the bottom-right
 (see §8).
 

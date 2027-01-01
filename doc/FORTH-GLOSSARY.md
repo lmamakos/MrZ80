@@ -526,16 +526,16 @@ lives on. Red: has just died.
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
 | `GLIFE!` | `n seed --` | Put `n` cells at random places (at most 8000) and run until a key is pressed; then the terminal comes back, and the number of generations and the milliseconds for each are printed. The same `seed` gives the same start |
-| `GCLEAR` | `--` | An empty board and picture |
+| `GCLEAR` | `--` | An empty board and display |
 | `GPLANT` | `x y --` | A live cell in column `x`, 0–159, and row `y`, 0–99. It is drawn with the next generation |
 | `GLIFE` | `--` | Run the board as it is until a key is pressed |
-| `GRUN` | `n --` | Run `n` generations and leave the picture on the screen |
-| `GON` `GOFF` | `--` | Show the picture, or the terminal |
+| `GRUN` | `n --` | Run `n` generations and leave the display on the screen |
+| `GON` `GOFF` | `--` | Show the graphics, or the terminal |
 | `GCOLORS` | `dead born died alive --` | Set the colors, 0–255 each: red × 32 + green × 4 + blue, with red and green 0–7 and blue 0–3. Then use `GCLEAR` |
 
 For example, a glider: `GCLEAR 1 0 GPLANT 2 1 GPLANT 0 2 GPLANT 1 2 GPLANT 2 2 GPLANT GLIFE`.
 The inner loops are machine code. `152 156 THRU` adds the same in Forth: the same cells,
-colors and picture, at a tenth to an eighth of the speed.
+colors and display, at a tenth to an eighth of the speed.
 
 | Word | Stack Effect | Description |
 |------|--------------|-------------|
@@ -543,7 +543,7 @@ colors and picture, at a tenth to an eighth of the speed.
 | `GCOMPARE` | `n --` | Run `n` generations of the same start in Forth and in machine code. Prints the milliseconds a generation for both, and `BOARDS DIFFER` if the results are not the same |
 | `GFORTH` `GCODE` | `--` | Choose which one `GLIFE!`, `GLIFE` and `GRUN` use |
 
-After `GRUN` the prompt is behind the picture if the video terminal is the console: type
+After `GRUN` the prompt is behind the display if the video terminal is the console: type
 `GOFF` without seeing it.
 
 ## Floating point (`fp`)

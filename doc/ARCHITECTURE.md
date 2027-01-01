@@ -1,6 +1,6 @@
 # MrZ80 architecture
 
-## The whole machine in one picture
+## The whole machine in one diagram
 
 ![MrZ80 block diagram](architecture/block.svg)
 
@@ -17,10 +17,10 @@ needs.
 | Z-80 CPU | — | The processor, 25 MHz (16.7 or 10 MHz with *CPU Speed* in the on-screen menu). Runs CP/M 2.2 and 3 under RomWBW, and the CamelFORTH port. |
 | Service monitor | — | A second, independent processor inside the same FPGA image, with its own Forth monitor. It can stop the Z-80 at an instruction boundary, single-step it, and read and write its memory while it is stopped. |
 | Memory | `$B0-$BF` | 64 KB of on-chip RAM plus 128 MB of board SDRAM. The CPU sees 64 KB at a time as four 16 KB frames, each mapped to any page of the big space; `$B0-$BF` sets the mapping and also gives a direct window onto any physical byte. |
-| Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. Also a Tektronix 4014: programs draw lines on a second screen, and read the position of a crosshair moved with the mouse. That picture is in the board's DDR3 memory. |
-| Bitmap graphics | `$DC-$DF` | 320 × 200 or 320 × 180 pixels with 256 colors, in place of the text screen. The picture is in the on-chip RAM, where the Z-80 draws it. See `doc/GRAPHICS.md`. |
+| Text screen and keyboard | `$80-$81` | 80 × 25 color text on HDMI, with the USB keyboard as its input. Also a Tektronix 4014: programs draw lines on a second screen, and read the position of a crosshair moved with the mouse. Its frame buffer is in the board's DDR3 memory. |
+| Bitmap graphics | `$DC-$DF` | 320 × 200 or 320 × 180 pixels with 256 colors, in place of the text screen. The frame buffer is in the on-chip RAM, where the Z-80 draws it. See `doc/GRAPHICS.md`. |
 | TMS9918A | `$98-$99` | The video chip of the MSX and the ColecoVision: 256 × 192 pixels, tiles and sprites. It shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown. |
-| Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the picture is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
+| Color graphics (TV Dazzler) | `$0E-$0F` | Cromemco Dazzler: up to 128 × 128 color cells drawn over the text screen from a memory window; the display is captured by watching the CPU's writes, so no DMA and no slow-down. See `doc/DAZZLER.md`. |
 | Joysticks | `$18-$1F` | Two game controllers of the MiSTer, as Cromemco's joystick consoles. |
 | Floating point | `$DA-$DB` | Calculates with single precision and decimal numbers, in less time than the Z-80 needs to send them. |
 | Sound | `$50/$51`, `$68/$60` | Two 3-channel PSGs (six channels total) mixed to stereo. Each pair of ports is select/data for one chip. |
@@ -50,7 +50,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 
 | Ports | Device | Notes |
 |-------|--------|-------|
-| `$0E`, `$0F` | Dazzler control / format | `$0E` enable + picture base, reads status; `$0F` cell format + color word |
+| `$0E`, `$0F` | Dazzler control / format | `$0E` enable + display base, reads status; `$0F` cell format + color word |
 | `$18`–`$1F` | joysticks | buttons at `$18`, axes at `$19`–`$1C`; Cromemco D+7A and JS-1 |
 | `$50`, `$51` | PSG 1 select / data | the mapping RomWBW calls `AYMODE_COLECO`; both ports read back the selected register |
 | `$60`, `$68` | PSG 2 data / select | the second chip, so dual-PSG players work |
@@ -69,7 +69,7 @@ window matches and `IORQ` is active; anything else reads `$FF`.
 | `$D8` | CPU speed | 10, 16.7 or 25 MHz |
 | `$D9` | performance counters | cache hits and misses, T-states, instructions, I/O |
 | `$DA`, `$DB` | floating point unit: data / start and state | IEEE single precision, and North Star's decimal format |
-| `$DC`–`$DF` | bitmap graphics control, status, first row | the picture is in the on-chip RAM; *Graphics Device* in the menu can turn it off |
+| `$DC`–`$DF` | bitmap graphics control, status, first row | the frame buffer is in the on-chip RAM; *Graphics Device* in the menu can turn it off |
 | `$FB` | front-panel encoder (read) | menu cursor; 0 without a panel board |
 | `$FC`–`$FF` | front-panel switches (read) | toggles S7..S0 at `$FC` up to S31..S24 at `$FF`; 0 without a panel board |
 | `$F8`–`$FF` | output latches (write) | eight bytes for programs to show on the LED panel |

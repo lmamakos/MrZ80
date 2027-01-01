@@ -118,7 +118,7 @@
           <li>Did a listing run off the screen? Hold Shift and press Page Up. The terminal keeps the last 458 lines, 18 screens of them, whatever program is running.</li>
           <li>The processor passes every test of <code>ZEXDOC</code> and <code>ZEXALL</code>, the classic Z-80 instruction exercisers.</li>
           <li>You can change the clock speed at any time, even while a program runs.</li>
-          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, a picture viewer, line drawings to play with, a game that plays itself, CamelForth, a ringtone player and a chip-music player.</li>
+          <li>A utilities disk comes with <code>MZINFO</code>, which reports on the hardware, an image viewer, line drawings to play with, a game that plays itself, CamelForth, North Star BASIC, a ringtone player and a chip-music player.</li>
         </ul>
       </details>
     </div>
@@ -198,7 +198,7 @@ Boot [H=Help]: </pre>
         <li><button type="button" aria-pressed="false" data-name="Z80ASM" data-about="A Z-80 assembler and its tools."><small>19</small>Z80ASM</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Room for your own files."><small>20</small>Empty</button></li>
         <li><button type="button" aria-pressed="false" data-name="Empty" data-about="Eight more megabytes for your own files."><small>21</small>Empty</button></li>
-        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, CamelForth, full-color pictures, line drawings, a game that plays itself, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
+        <li><button type="button" aria-pressed="false" class="os" data-name="MrZ80 utilities" data-about="Made for this machine: MZINFO, CamelForth, full-color images, line drawings, a game that plays itself, 38 ringtones and a chip-music player."><small>22</small>MrZ80</button></li>
       </ol>
       <div class="diskout live" id="disk" aria-live="polite"></div>
     </div>
@@ -321,7 +321,7 @@ BREAK 0 X @0270100 PC=0100
       <h2>Sound and color, from the right decade</h2>
       <h3>The Dazzler</h3>
       <p>In 1976, Cromemco’s TV Dazzler put color graphics on an S-100 computer. The MrZ80 has one built in. The original slowed the processor down by about 15 percent. This one watches the processor write to memory and costs it nothing.</p>
-      <p>You had to choose between detail and color. With 32 × 32 or 64 × 64 squares, each one can have any of 16 colors. Go up to 128 × 128, and a square is only on or off, with one color for the whole picture.</p>
+      <p>You had to choose between detail and color. With 32 × 32 or 64 × 64 squares, each one can have any of 16 colors. Go up to 128 × 128, and a square is only on or off, with one color for the whole display.</p>
       <p>You could buy joysticks for it, too. Here two of the MiSTer’s game controllers answer in their place.</p>
       <h3>Two sound chips</h3>
       <p>A pair of AY-3-8910 chips, as heard in arcades and in the ZX Spectrum 128, gives six voices in stereo. They play chip music, and 38 ringtones from the days when choosing one mattered.</p>
@@ -333,7 +333,7 @@ BREAK 0 X @0270100 PC=0100
     <div>
       <h3>More color, from the wrong decade</h3>
       <p>One color graphics display would be plenty for a Z-80. So there is a second one, with 320 × 200 dots, each in any of 256 colors.</p>
-      <p>One picture fills 64,000 bytes, nearly all the memory an IMSAI could have. Here it goes in a spare corner of the FPGA. The Z-80 draws by writing to memory and never has to wait for the screen, and one number scrolls the whole picture.</p>
+      <p>One screen fills 64,000 bytes, nearly all the memory an IMSAI could have. Here it goes in a spare corner of the FPGA. The Z-80 draws by writing to memory and never has to wait for the screen, and one number scrolls the whole display.</p>
       <p>From CP/M, <code>MZSHOW</code> puts a PNG file on the screen. And Life moves up from 4,096 cells to 16,000, in colors that show what is going on: <b>green</b> for a cell just born, <b>gray</b> for one that lives on, <b>red</b> where one has just died.</p>
       <p>Did CP/M ever need any of this? No. It looks marvelous.</p>
     </div>
@@ -348,7 +348,7 @@ BREAK 0 X @0270100 PC=0100
   </div>
   <div class="gap" id="third">
     <h3>And a third one, because there were gates left</h3>
-    <p>Two color graphics displays, and still 40 percent of the chip sat there doing nothing. Letting all those gates go to waste would be terrible. So there is yet another display: a TMS9918A, the Texas Instruments chip that drew the pictures in the MSX, the ColecoVision and the TI-99/4A. It has 15 colors, 32 sprites, and its own opinion of how a picture should be made.</p>
+    <p>Two color graphics displays, and still 40 percent of the chip sat there doing nothing. Letting all those gates go to waste would be terrible. So there is yet another display: a TMS9918A, the Texas Instruments chip that drew the graphics in the MSX, the ColecoVision and the TI-99/4A. It has 15 colors, 32 sprites, and its own opinion of how graphics should be made.</p>
     <p>It answers at ports <code>$98</code> and <code>$99</code>, just as in an MSX or on an RC2014 with a video board, so CP/M programs that know the chip there will find it here. It took less than one percent of the FPGA. The gates are still going to waste, and suggestions are welcome.</p>
     <p>In the meantime there is a game about it. In <code>WASTENOT</code> the gates fall out of the chip, and a Z-80 on foot has to catch them. It plays by itself, with music, and lets you try if you must.</p>
   </div>
@@ -360,9 +360,9 @@ BREAK 0 X @0270100 PC=0100
     </div>
     <div>
       <h3>And a fourth, with no color at all</h3>
-      <p>In the 1970s, people with serious computers drew on a Tektronix 4014. Its screen was a storage tube, which held every stroke by itself, so the computer did not have to remember any. You could add to the picture, but never take anything back. To correct one line you erased them all, with a big green flash.</p>
-      <p>The MrZ80’s terminal is one of those, too. New strokes glow and then settle, and one key takes you back to your text, which has been there all along. It takes 811,200 bytes of memory to imitate a screen whose whole point was to need none.</p>
-      <p>It speaks the original’s language, so <code>gnuplot</code> on a Linux machine can plot on it. From CP/M, <code>TEKDEMO</code> turns a cube in front of you, then hands you the crosshair and the mouse.</p>
+      <p>In the 1970s, people with serious computers drew on a Tektronix 4014. Its screen was a storage tube, which held every stroke by itself, so the computer did not have to remember any. You could add to the display, but never take anything back. To correct one line you erased them all, with a big green flash.</p>
+      <p>The MrZ80’s terminal is one of those, too. New strokes glow and then settle, and one key takes you back to your text, which has been there all along. It takes 811,200 bytes of memory to imitate a screen whose whole point was to need none. They come out of the MiSTer’s own memory, where your text and its 458 lines of history live as well, so the Z-80 never misses them.</p>
+      <p>It speaks the original’s language, so <code>gnuplot</code> on a Linux machine can plot on it. From CP/M, <code>TEKDEMO</code> turns a cube in front of you, then hands you the crosshair and the mouse. It computes curves while you watch, and shows plots that <code>gnuplot</code> has saved to a file.</p>
       <p>The second way to erase is on the MrZ80 as well. It is in the menu, under <b>Erase Flash</b>. Tektronix never thought of that.</p>
     </div>
   </div>
@@ -463,7 +463,7 @@ ok</pre></div>
         <p>Those gates going to waste? Somebody suggested floating point. One kind would have been plenty, so there are two.</p>
         <p>The first is IEEE 754 single precision, which the whole world agreed on in 1985. It flies a lunar lander, written in Forth, so it even has a job.</p>
         <p>The second is the wonderfully wacky decimal format of North Star’s 1977 floating point board: up to 14 digits, packed two to a byte, last ones first, with the exponent out in front. The same commands, the same rounding, all to speed up North Star BASIC.</p>
-        <p>For a while, we didn’t have North Star BASIC <em>yet</em>. Now we do: North Star’s own runs under CP/M and does its sums right here. The company is long gone, so we keep its BASIC safe: taken apart to the last byte, with comments, for anybody who wonders how they did it. There are two other BASICs in the ROM, and neither has the faintest idea that any of this is here.</p>
+        <p>For a while, we didn’t have North Star BASIC <em>yet</em>. Now we do: North Star’s own runs under CP/M and does its sums right here. It reads North Star disks, or keeps its programs in plain CP/M files if you would rather. The company is long gone, so we keep its BASIC safe: taken apart to the last byte, with comments, for anybody who wonders how they did it. There are two other BASICs in the ROM, and neither has the faintest idea that any of this is here.</p>
         <p class="fine">I blame <a href="#story">a certain walnut cabinet</a>.</p>
       </div>
       <div>
@@ -499,7 +499,7 @@ ok</pre></div>
         <li><b>Bitmap display</b>More graphics: 320 × 200 dots, each in any of 256 colors</li>
         <li><b>TMS9918A</b>Still more graphics: 256 × 192 dots, 15 colors and 32 sprites</li>
         <li><b>Joysticks</b>Two, as Cromemco sold them for the Dazzler</li>
-        <li><b>Fast memory</b>64 KB that never makes the Z-80 wait, for pictures or programs</li>
+        <li><b>Fast memory</b>64 KB that never makes the Z-80 wait, for graphics or programs</li>
         <li><b>Sound</b>Two AY-3-8910 chips, in stereo</li>
         <li><b>Disks</b>Image files and an SD card</li>
         <li><b>Two serial ports</b>Both 6850s, as CP/M expects</li>

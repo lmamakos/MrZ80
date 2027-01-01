@@ -25,9 +25,12 @@ yourself from source is described separately, in
 | CPU | T80 Z-80, 25 MHz; 16.7 or 10 MHz with the OSD's **CPU Speed** (§5) |
 | Main memory | 128 MB SDRAM, physical `0x0000000`–`0x7FFFFFF` |
 | Fast memory | 64 KB on-FPGA block RAM at physical `0x8000000` |
+| The terminal's memory | 3 MB of the MiSTer board's own DDR3, for the text, its scrollback and the Tektronix 4014's frame buffer. It takes nothing from the Z80 ([`HARDWARE.md`](HARDWARE.md#ddr3-memory)) |
 | Memory management | Z2-compatible MMU: four 16 KB logical frames mapped anywhere in a 28-bit (256 MB) physical space, plus a direct-access window onto any physical byte |
-| Video | 80×25 color ANSI text terminal on HDMI; full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2); TMS9918A video chip with sprites, at the MSX's ports (§14.3); Tektronix 4014 line graphics in the terminal (§6.4). Analog VGA is not available in the shipped build (§8.2) |
+| Video | 80×25 color ANSI text terminal on HDMI, with 458 lines of scrollback (§6.1); full-color bitmap graphics, 320×200 or 320×180 (§14.1); optional Cromemco Dazzler color-graphics page (§14.2); TMS9918A video chip with sprites, at the MSX's ports (§14.3); Tektronix 4014 line graphics in the terminal (§6.4). Analog VGA is not available in the shipped build (§8.2) |
 | Keyboard | Any USB keyboard, via the MiSTer (appears to the machine as terminal input) |
+| Joysticks | Two of the MiSTer's game controllers, as Cromemco JS-1 consoles (§14.4) |
+| Floating point | A unit for IEEE single precision and for North Star's decimal numbers of up to 14 digits; Forth (§9.3) and `FPBASIC` (§9.2) use it |
 | Audio | Two YM2149 / AY-3-8910 PSGs — six voices, stereo mix, OSD panning |
 | Storage | Physical SD-card socket (SPI), a mountable disk-image block device, and an 8 MB RAM disk at the top of SDRAM |
 | Serial | Two ports, each a 6850 ACIA: one to the MiSTer's Linux (`/dev/ttyS1`), one with TTL signals on the USER connector (§6.2) |
@@ -58,6 +61,7 @@ addresses (the real 28-bit SDRAM byte) as two different things.
   image** (`.BIN`/`.ROM`), disk images (`.IMG`), the Forth block file
   (`.DSK`), front-panel profiles (`.FPP`) and the SSP monitor ROM (`.MRZ`).
   It comes as one directory laid out like the MiSTer's SD card (§3).
+- Optional: a **USB mouse** for the Tektronix 4014's crosshair (§6.4), and **game controllers** as joysticks (§14.4).
 - Optional hardware: a WS2812/SK6812 LED strip for the front panel (its data
   line is on the USER connector; a purpose-built panel board is not available
   yet), with its own 5 V supply (§11), and a physical SD card for the
@@ -237,7 +241,7 @@ to start*: the Z80 is held in reset until you pick one.
 | **PSG Stereo** | Mono, ABC, ACB | Stereo panning of the two sound chips' channels (§10). |
 | **Panel Profile** | Software, 0–7 | Overrides which profile the LEDs display, live. Picking a number also leaves framebuffer (bitmap) mode and shows signals again; if one is already selected, change to another. |
 | **Panel Lamps** | Software, Snapshot, LED, Incandescent | How the LEDs render signal activity (§11). |
-| **Graphics Device** | Auto, Bitmap, TMS9918A, Off | Whether programs can use the full-color bitmap graphics (§14.1), the TMS9918A (§14.3) or both. **Auto** allows both and shows the one turned on last. **Off** takes any picture off the screen, the Dazzler's too, and brings the terminal back. It acts at once. |
+| **Graphics Device** | Auto, Bitmap, TMS9918A, Off | Whether programs can use the full-color bitmap graphics (§14.1), the TMS9918A (§14.3) or both. **Auto** allows both and shows the one turned on last. **Off** takes any graphics off the screen, the Dazzler's too, and brings the terminal back. It acts at once. |
 | **CPU Speed** | 25, 16.7, 10 MHz | The Z-80's clock; it changes at once, also while a program runs. See below. |
 | **Boot Load Target** | SDRAM, Block RAM | Where a manually picked boot image lands: SDRAM at 0 (normal) or the 64 KB of on-chip block RAM (fastest memory; a debug option). Auto-loaded (sticky) images always go to SDRAM. |
 
@@ -268,7 +272,7 @@ not show what a program has chosen. Things to know above 10 MHz:
 |------|---------|--------------|
 | **Terminal Width** | 80, 132 | Columns on the screen. |
 | **Terminal Rows** | 25, 24, 27 | Rows on the screen: 24 is a VT220's page, 27 fills the display. |
-| **Title Line** | On, Off | The line at the top of the picture with a title and 16 indicators (§6.1). While it is on, 27 rows become 26. |
+| **Title Line** | On, Off | The line at the top of the screen with a title and 16 indicators (§6.1). While it is on, 27 rows become 26. |
 | **Terminal Type** | PC ANSI, VT220 | Settles the few points where PC software and a VT220 disagree. *PC ANSI* suits CP/M; *VT220* suits a Linux or VMS host. |
 | **Backspace Key** | BS (08), DEL (7F) | The code the Backspace key sends, also to the SSP monitor. Linux hosts usually expect `7F`; CamelFORTH (§9.3) takes either. Delete always sends `7F`. |
 | **Terminal Bell** | On, Off | Whether the bell character (`07`) sounds a short 800 Hz tone, for both the terminal and the SSP monitor's screen. |
@@ -281,9 +285,9 @@ change the size and type too; a reset brings back what the OSD says.
 
 ## 6. Consoles: screen, keyboard and serial
 
-The machine has two console surfaces, and software can use both at once
-(RomWBW does: serial is console unit 0, screen+keyboard is unit 1; a key
-pressed on either at the boot-loader prompt takes that console).
+The machine has three consoles, and software can use all of them at once. RomWBW does: the
+serial port at `$82` is console unit 0, the screen and keyboard are unit 1, and the other serial port is unit 2. Press
+the space bar twice on any of them at the boot loader's prompt, and that one is the console.
 
 ### 6.1 Video terminal and keyboard
 
@@ -305,8 +309,8 @@ pressed on either at the boot-loader prompt takes that console).
   the terminal does not have show as `�`. A second screen lets editors and the like
   put the first one back when they end.
 - It is a **Tektronix 4014** graphics terminal as well, for programs that draw with lines: §6.4.
-- The **title line** at the top names what is on the screen: the terminal, its Tektronix 4014 picture, the
-  bitmap graphics, the Dazzler or the SSP monitor. It is hidden while a 320×180 picture fills the
+- The **title line** at the top names what is on the screen: the terminal, its Tektronix 4014 display, the
+  bitmap graphics, the Dazzler or the SSP monitor. It is hidden while a 320×180 bitmap fills the
   screen. A program can put its own text there with the usual xterm
   sequence, `ESC ] 2 ; text` and a `07`, sent to the terminal; `ESC ] 1976 ; text` and
   `07` does it for the Dazzler page. On the right are **16 indicators**. The eight
@@ -455,28 +459,28 @@ and the Serial Port section of the Altair8800_MiSTer repository.
 
 ### 6.4 Tektronix 4014 graphics
 
-The Tektronix 4014 of the 1970s drew lines on a storage tube, a screen that holds a picture by itself. New
+The Tektronix 4014 of the 1970s drew lines on a storage tube, a screen that holds an image by itself. New
 strokes are bright and settle to a dimmer green, and the only way to remove anything is to erase the whole
-screen, with a flash. The video terminal can do all this, too. Its picture has 1,024 × 780 dots, shown at
+screen, with a flash. The video terminal can do all this, too. The 4014 display has 1,024 × 780 dots, shown at
 two thirds of that size.
 
 The program to begin with is **`TEKDEMO`** on the MrZ80 utilities disk (§9.2). Software
 for the 4010 and the 4014 draws as it should once the terminal has been switched to them. Software for xterm or a
 VT240, which have a 4014 screen too, switches by itself.
 
-**Two screens.** The text and the 4014's picture are kept side by side, and neither changes the other.
+**Two screens.** The text and the 4014's display are kept side by side, and neither changes the other.
 A program switches to the 4014 by sending `ESC [ ? 38 h`, and back with `ESC [ ? 38 l`.
 
 | Key | |
 |---|---|
-| **Shift-Home** | shows the other screen: the text, or the 4014's picture. The program does not notice |
-| **Shift-Page Down**, while the 4014 is shown | erases its picture, like the PAGE key of the real one |
+| **Shift-Home** | shows the other screen: the text, or the 4014's display. The program does not notice |
+| **Shift-Page Down**, while the 4014 is shown | erases its display, like the PAGE key of the real one |
 
 Some programs go back to the text as soon as the plot is finished. Then press **Shift-Home** to see the plot.
 It stays until a program or you erase it, or until a reset. Shift-Home does this once a program has used the 4014 since the
 last reset; before that it goes to the program, like any other key.
 
-**The crosshair.** A program can ask you to point at something: a crosshair appears over the picture.
+**The crosshair.** A program can ask you to point at something: a crosshair appears over the display.
 
 - Move it with the **mouse**, or with the **cursor keys**: one dot at a time, or ten with Shift.
 - Press a **mouse button** or any **letter, digit or symbol** to answer. The program gets the key and the position.
@@ -721,20 +725,21 @@ Good to know:
 **Forth without a disk.** `F` at the loader prompt starts CamelFORTH from the ROM,
 with its library: see [CamelFORTH in the RomWBW ROM](#camelforth-in-the-romwbw-rom).
 
-### 9.2 The MrZ80 utilities disk: MZINFO, pictures, ringtones and music
+### 9.2 The MrZ80 utilities disk: MZINFO, graphics, ringtones and music
 
 RomWBW brings plenty of software of its own. On top of that, there is a disk of
 programs written for (or tuned to) this machine. The highlights:
 
 - **`MZINFO`** shows you what the hardware is doing, and lets you play with the
   front panel and the sound chips from the CP/M prompt;
-- **`MZSHOW`** shows full-color pictures, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
+- **`MZSHOW`** shows full-color images, and **`GFXDEMO`** and **`TMSDEMO`** show what the graphics
   can do;
 - **`TEKDEMO`** draws on the Tektronix 4014 screen of the video terminal, computes curves while you watch, shows
   plots from files, and lets you draw there, too;
 - **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
-- **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit; **`NSBASIC`** does without it;
+- **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit; **`NSBASIC`** does without it. Both use
+  North Star disks. **`CFPBASIC`** and **`CNSBASIC`** keep their programs in ordinary CP/M files;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
@@ -798,7 +803,7 @@ There is much more to it:
 | `MZINFO PANEL` | The front panel's switches, encoder, brightness, mode, lamp model and profile |
 | `MZINFO PSG` | Every register of both sound chips and the stereo mixers |
 | `MZINFO ALL` | Everything above in one go |
-| `MZINFO DZOFF` | Turns the Dazzler, the bitmap graphics and the TMS9918A off (§14) and returns to the normal screen, if a program left its picture up |
+| `MZINFO DZOFF` | Turns the Dazzler, the bitmap graphics and the TMS9918A off (§14) and returns to the normal screen, if a program left its display up |
 | `MZINFO HELP` | The command summary |
 
 You can shorten the words: `S` is `SYS`, `SP` is `SPEED`, `P` is `PANEL`, `PS` is `PSG`. Addresses
@@ -878,9 +883,9 @@ The three parts, separated by colons, are the name, the defaults (note length
 `d`, octave `o`, beats per minute `b`) and the notes. A file of two or three lines
 plays them together as separate voices; when typing tunes in, put `|` between them.
 
-#### `MZSHOW`: pictures
+#### `MZSHOW`: PNG images
 
-`MZSHOW` shows a full-color picture in place of the terminal until you press a key.
+`MZSHOW` shows a full-color image in place of the terminal until you press a key.
 By itself it shows the MrZ80 front panel, which is built into the program; give it
 the name of a file to see that instead:
 
@@ -890,19 +895,19 @@ D>MZSHOW DIE
 ```
 
 The core must have the bitmap graphics page; on one without it, `MZSHOW` says so.
-Four sample pictures are next to the program: `CHIP`, `DIE`, `PANEL` and `STRIPES`.
+Four sample images are next to the program: `CHIP`, `DIE`, `PANEL` and `STRIPES`.
 
-**Your own pictures** are ordinary PNG files (`.PNG` unless you say otherwise) that
+**Your own images** are ordinary PNG files (`.PNG` unless you say otherwise) that
 are 320×200 or 320×180 pixels, with an 8-bit palette and not interlaced. A 320×180
-picture fills the whole screen. The display has 256 fixed colors, 8 levels each of
+image fills the whole screen. The display has 256 fixed colors, 8 levels each of
 red and green and 4 of blue, and `MZSHOW` uses the nearest one for each color in
 the file. [`doc/GRAPHICS.md`](doc/GRAPHICS.md), section 8, has the commands that make such
 a file from a JPEG on Linux.
 
-#### `GFXDEMO`: test pictures
+#### `GFXDEMO`: test patterns
 
-`GFXDEMO` shows all 256 colors, a frame and a grid in both picture sizes, and two
-scrolling pictures. Any key goes on to the next picture, Esc ends it (§14.1).
+`GFXDEMO` shows all 256 colors, a frame and a grid in both display sizes, and two
+scrolling images. Any key goes on to the next one, Esc ends it (§14.1).
 
 #### `TMSDEMO`: the TMS9918A
 
@@ -919,16 +924,16 @@ screen and keyboard, not over a serial port. Choose from its menu:
 | `1` | a plot, with all types of lines and all sizes of letters |
 | `2` | bold strokes, and a cube that turns in front of a grid without being stored. The space bar stops it, `S` stores it, `R` begins again |
 | `3` | a sketch pad. Move the crosshair with the mouse or the cursor keys. Left button, `L` or space: a line to here. Middle button or `M`: a new line begins. Right button or `R`: erase. Enter writes the position |
-| `4` | three pictures of a battle computer, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. They are in the files `BATTLE1.TEK` to `BATTLE3.TEK`, which have to be in the current drive and user area. Ship drawings by Monty McGraw |
+| `4` | three battle computer displays, in the style of a television series of 1978. Any key switches to full speed while one is being drawn, and shows the next one after that. They are in the files `BATTLE1.TEK` to `BATTLE3.TEK`, which have to be in the current drive and user area. Ship drawings by Monty McGraw |
 | `5` | a gallery: the Earth, a torus knot and a sea shell, without the lines that are hidden behind others. The keys are as for `4`, here and in the next two |
-| `6` | equations. The Z-80 computes these pictures with the floating point unit while you watch: a Maurer rose, another one each time; the Lorenz attractor; and two waves that meet. Without the unit there is only a message |
-| `7` | the pictures in files: all `.TEK` files of the current drive and user area, in alphabetical order |
+| `6` | equations. The Z-80 computes these plots with the floating point unit while you watch: a Maurer rose, another one each time; the Lorenz attractor; and two waves that meet. Without the unit there is only a message |
+| `7` | plot files: all `.TEK` files of the current drive and user area, in alphabetical order |
 | Space bar | all of them but the sketch pad, one after the other |
 | `Esc` | back to the menu, and from there to CP/M |
 
 With **Tektronix Speed** at **Original** you can watch the lines grow.
 
-**Your own pictures.** A `.TEK` file has the bytes that a program would send to a 4014. Ten come with `TEKDEMO`, three of them for the battle computer. You can
+**Your own files.** A `.TEK` file has the bytes that a program would send to a 4014. Ten come with `TEKDEMO`, three of them for the battle computer. You can
 make more with `gnuplot` on another computer, and copy them to the disk:
 
 ```
@@ -1087,7 +1092,7 @@ want for yourself:
 | `see` | **`SEE`**, which turns a compiled word back into source: `SEE SQUARE` |
 | `screen` | the full-screen **block editor**: `n EDIT` |
 | `27 LOAD` | benchmarks: `timed`, `utimed`, `times`, `bench` |
-| `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the last picture to the normal screen |
+| `50 55 THRU` | Conway's Game of **LIFE** on the Dazzler: `200 1234 LIFE!` starts it, any key stops it, and `DZOFF` returns from the Dazzler to the normal screen |
 | `144 151 THRU` | **Life in color** on the bitmap graphics page, with 160×100 cells: `4000 1234 GLIFE!` starts it, any key stops it (§14.1). After `152 156 THRU` as well, `4000 1234 FLIFE!` is the same without machine code, and `5 GCOMPARE` times both |
 | `lander` | **LUNAR LANDER**, a game for the joystick or the keyboard: `LANDER` starts it (§14.5) |
 | `fp` | **floating point**, calculated by the hardware: `F# 1.5 F# 3 F/ F.` prints 0.5 ([`forth/fpp/README.md`](forth/fpp/README.md)) |
@@ -1234,7 +1239,7 @@ does not have.
 > **Deprecated.** This image is included for historical reasons only and is not
 > maintained. Its monitor can also boot a CP/M from disk (the `X` command), but that
 > CP/M's BIOS was written for an older I/O configuration and probably no longer works on
-> this machine. For CP/M, and for BASIC, use RomWBW (§9.1).
+> this machine. For CP/M use RomWBW (§9.1), and for BASIC the ones in its ROM or North Star's (§9.2).
 
 Grant Searle's classic **BASIC/monitor** is the software that used to live in
 the old MultiComp boot ROM:
@@ -1266,7 +1271,7 @@ Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 | `diags/sdcardtest.bin` | end-to-end SPI SD-card test + the controller's diagnostics (§8.2) |
 | `diags/blockdevtest.bin` | end-to-end test of the mounted-image drive (read, then write/read-back on the top 100 sectors, backed up and restored) — mount an image first |
 | `diags/dazzldemo.bin` | Cromemco Dazzler graphics demo (§14.2) |
-| `diags/gfxdemo.bin` | bitmap graphics demo (§14.1): all 256 colors, frames and grids in both sizes, and two scrolling pictures. Any key goes on to the next picture, Esc ends it. `GFXDEMO` on the utilities disk is the same |
+| `diags/gfxdemo.bin` | bitmap graphics demo (§14.1): all 256 colors, frames and grids in both sizes, and two scrolling images. Any key goes on to the next one, Esc ends it. `GFXDEMO` on the utilities disk is the same |
 | `diags/tmsdemo.bin` | TMS9918A demo (§14.3): all its colors, single pixels and sprites. Any key ends it. `TMSDEMO` on the utilities disk is the same |
 | `diags/wastenot.bin` | `WASTENOT`, the game that plays itself (§9.2), as a boot image |
 | `diags/termlink.bin` | connects the video terminal to the serial port at `$82`, which makes the machine a terminal for a Linux host at the other end (for example `sudo agetty -L 115200 ttyUSB0 vt220` there, then `stty rows 25 cols 80` after logging in) |
@@ -1274,7 +1279,7 @@ Image**. The programs for CP/M are on the MrZ80 utilities disk (§9.2).
 | `diags/tektest.bin` | shows a plot on the video terminal's Tektronix 4014 screen, then echoes what you type. Shift-Home switches between text and plot |
 | `diags/tekgin.bin` | a sketch pad on the 4014 screen: the mouse or the cursor keys move the crosshair, mouse buttons draw and erase, Enter writes the position |
 | `diags/tekthru.bin` | the 4014's beams: normal and defocused strokes, and a cube that turns in front of a stored grid without being stored itself. The keys are on the page |
-| `diags/galactica.bin` | battle computer pictures on the 4014 screen. Any key shows the next one; while one is being drawn, it switches to full speed and back. Ship drawings by Monty McGraw, CC BY-NC 4.0 ([`README.md`](README.md#third-party-code-and-sources)) |
+| `diags/galactica.bin` | battle computer displays on the 4014 screen. Any key shows the next one; while one is being drawn, it switches to full speed and back. Ship drawings by Monty McGraw, CC BY-NC 4.0 ([`README.md`](README.md#third-party-code-and-sources)) |
 | `diags/fptest.bin` | front-panel register pattern test: loads each exposed CPU register with a distinctive AA/55 pattern and holds it ~2 s so you can check the LEDs |
 | `diags/sdramtest.bin` | SDRAM memory test |
 | `diags/sdramsum.bin`, `sdramexec.bin`, `sdramret.bin`, `sdramstress.bin`, `backtoback.bin` | page-0 checksum / execution-from-SDRAM / refresh-retention / soak-and-speed / sustained-access tests |
@@ -1708,11 +1713,11 @@ The profiler stays loaded until a **Reset SSP**.
 
 For line graphics in the style of a Tektronix 4014, in one color, see §6.4.
 
-Three kinds of picture can take the place of the terminal on the screen. The terminal goes
+Three kinds of graphics display can take the place of the terminal on the screen. The terminal goes
 on underneath and keeps the keyboard, and it comes back as it was. **Enter SSP Monitor** shows
 the monitor whatever is on the screen.
 
-**If a program leaves its picture up,** either of these brings the terminal back:
+**If a program leaves its display up,** either of these brings the terminal back:
 
 - `MZINFO DZOFF` at the CP/M prompt, which you may have to type without seeing it;
 - **OSD → Settings → Graphics Device → Off**, which does not stop the program. Then set it
@@ -1720,14 +1725,14 @@ the monitor whatever is on the screen.
 
 ### 14.1 Bitmap graphics
 
-Full-color pictures with 256 colors: 320×200 pixels in the middle of the screen, or 320×180
+Full-color graphics with 256 colors: 320×200 pixels in the middle of the screen, or 320×180
 filling it. They are in the 64 KB of on-chip RAM, which programs read and write like
 other memory. The Dazzler (§14.2) draws bitmaps too, much coarser ones; in this guide and in the
 OSD, "bitmap" on its own means the full-color graphics described here.
 
-- **`MZSHOW`** (§9.2) shows a PNG picture from CP/M.
+- **`MZSHOW`** (§9.2) shows a PNG image from CP/M.
 - **`GFXDEMO`** shows all the colors, test grids and smooth scrolling. Any key goes on to
-  the next picture, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
+  the next one, Esc ends it. Start `diags/gfxdemo.bin` with **Boot Rom Image** (and
   **Boot Load Target** at SDRAM), or run `GFXDEMO` from the MrZ80 utilities disk (§9.2).
 - **`GLIFE!`** is Conway's Game of Life in color. In CamelFORTH (§9.3), standalone or under
   CP/M, type `INIT`, then
@@ -1741,8 +1746,8 @@ OSD, "bitmap" on its own means the full-color graphics described here.
   [`doc/GRAPHICS.md`](doc/GRAPHICS.md), which has a complete example and routines for
   scrolling.
 
-While a bitmap is on the screen the Dazzler's picture is hidden. Bitmaps share memory with the
-TMS9918A (§14.3): a program for one draws over the picture of the other.
+While a bitmap is on the screen the Dazzler's display is hidden. Bitmaps share memory with the
+TMS9918A (§14.3): a program for one draws over the display of the other.
 
 ### 14.2 The Dazzler
 
@@ -1750,22 +1755,22 @@ The core emulates the **Cromemco TV Dazzler** (1976, the first commercial
 S-100 color graphics card) at ports `$0E`/`$0F`, drawn **over** the
 text screen. A program chooses between detail and color: 32×32 or 64×64 squares, each in any
 of 16 colors (or 16 shades of gray), or up to 128×128 that are only on or off, in one color for the
-whole picture. Three differences from the original board, all in your favour:
+whole display. Three differences from the original board, all in your favour:
 
 - **No DMA, no wait states** — the peripheral snoops the CPU's writes into a
-  picture window, so drawing costs the CPU nothing (the original cost ~15 %).
+  frame buffer window, so drawing costs the CPU nothing (the original cost ~15 %).
 - **Digital color** at the terminal's 960×540 resolution, not NTSC composite.
-- **A page, not a mode switch** — the picture replaces the terminal display
+- **A page, not a mode switch** — the Dazzler display replaces the terminal
   while enabled (port `$0E` bit 7) and gives it straight back when disabled.
   The terminal keeps running underneath and keeps the keyboard: you can type
-  "blind" behind a picture and it appears when the page switches back. The
+  "blind" behind the graphics and it appears when the page switches back. The
   SSP monitor outranks the Dazzler, so **Enter SSP Monitor** is always an
   escape hatch from a hung graphics program.
 
-The picture lives in a 512-byte or 2 KB window of logical memory whose base
+The frame buffer is a 512-byte or 2 KB window of logical memory whose base
 you program into `$0E`; element coding follows the original manual (each cell
 a 4-bit intensity/color nybble, or 1 bit per cell in ×4 resolution; 2 KB
-pictures are four quadrants). One deliberate limitation of the snoop
+displays are four quadrants). One deliberate limitation of the snoop
 architecture: **bytes already in memory before the Dazzler was enabled never
 reach the screen** — a program must write the window once (which all classic
 Dazzler software does).
@@ -1784,13 +1789,13 @@ there can use it here without a change, and so can your own.
   are: those ports belong to the memory management here.
 - **Games for the MSX and the others** do not run: they need the rest of the machine as well.
 
-There is nothing to set up: the picture appears when a program turns the display on. To try
+There is nothing to set up: it appears when a program turns its display on. To try
 it, run `TMSDEMO` from the utilities disk (§9.2), or load `diags/tmsdemo.bin` with **Boot Rom Image**: 16 bars, one for each color, with eight balls
 moving in front of them. The two bars on the left are black, and the bottom third of the bars is
 a fine checkerboard of single pixels. Any key ends it.
 
 Changing **OSD → Settings → Graphics Device** to **Bitmap** or **Off**, even only on the way to
-another setting, resets the TMS9918A. Its picture does not come back until a program turns the
+another setting, resets the TMS9918A. Its display does not come back until a program turns the
 display on again: restart the program.
 
 `WASTENOT` (§9.2) shows more of what the chip can do: all four display modes, scrolling text, and all
@@ -1837,14 +1842,14 @@ landers. Each landing leads to the next level, with less fuel and more speed at 
 
 It is a landing when both feet are on a pad, and you come down at 3 m/s or less, move sideways at 2 m/s or
 less, and stand within one step of upright. A speed is red while it is too high. Close to
-the ground the picture changes to a larger one.
+the ground the view changes to a closer one.
 
 The Moon pulls with 1.622 m/s², and the lander has the thrust and the fuel consumption of the Apollo one,
 so it gets lighter and livelier as it burns fuel. The lander keeps its speed until the engine
 changes it: to stop, turn the other way and burn. If nobody plays, the autopilot flies a demonstration;
 any button or key ends it.
 
-The versions of CamelFORTH that use the core's custom instructions (§9.3) draw 60 pictures a second, the others
+The versions of CamelFORTH that use the core's custom instructions (§9.3) draw 60 frames a second, the others
 about 45. The flight takes the same time in both. How it works: [`forth/lander/README.md`](forth/lander/README.md).
 
 ## 15. Custom Z-80 instructions (for programmers)
@@ -1927,7 +1932,7 @@ boot-loader prompt to take the video console (RomWBW's `AUTOCON`).
 Standalone CamelFORTH asks at start-up and settles on the serial port after ten
 seconds; restart it and press the space bar on the keyboard (§9.3).
 
-**A picture stays on the screen, and typing shows nothing.**
+**A graphics display stays on the screen, and typing shows nothing.**
 A program ended without turning its graphics off. The terminal is still working underneath:
 type `MZINFO DZOFF` at the CP/M prompt, even though you can't see it, or choose **Reset** in
 the OSD (§14).
@@ -2028,6 +2033,7 @@ must be made available free of charge.
 | [`doc/FORTH-STORAGE.md`](doc/FORTH-STORAGE.md) | Forth source and data: blocks, text files, slices, volumes and partitions, in CamelFORTH and the monitor |
 | [`doc/FORTH-GLOSSARY.md`](doc/FORTH-GLOSSARY.md) | the CamelFORTH word glossary |
 | [`doc/custom-forth-instructions.md`](doc/custom-forth-instructions.md) | the custom Z-80 instructions and what they do for Forth |
+| [`nsbasic/README.md`](nsbasic/README.md) | North Star BASIC for CP/M: the programs, their files, and the source |
 | [`doc/BASIC.md`](doc/BASIC.md) | legacy BASIC keyword reference and example programs |
 | [`doc/GRAPHICS.md`](doc/GRAPHICS.md) | bitmap graphics: memory, ports, drawing, scrolling |
 | [`doc/DAZZLER.md`](doc/DAZZLER.md) | the Cromemco Dazzler page: ports, element coding, page model |

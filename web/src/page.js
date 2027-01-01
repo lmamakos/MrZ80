@@ -401,7 +401,7 @@ function gfxStep() {
 const SAY = ['Life, running in this page. It begins with the same 4,000 cells as <code>4000 1234 GLIFE!</code> on the MrZ80, and goes at about the same speed.',
   'Eight levels of red, eight of green and four of blue: that is one byte for each dot.',
   'What <code>MZSHOW</code> shows if you just type its name: the front panel, as it was always meant to be seen.',
-  'Another picture from the utilities disk: the inside of a chip, more or less.'];
+  'Another image from the utilities disk: the inside of a chip, more or less.'];
 [...$('gfxpick').children].forEach((b, i, all) => {
   b.onclick = () => {
     all.forEach(o => o.setAttribute('aria-pressed', o === b)); $('gfxsay').innerHTML = SAY[i]; gfxLife = !i;

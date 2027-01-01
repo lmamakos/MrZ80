@@ -10,16 +10,16 @@ edit `lcode.fth` or `../blocks/*-lander.fth`: they are generated.
 ## The flight
 
 Position, speed, angle, throttle and fuel are single precision numbers, in meters, seconds and kilograms. For
-every picture, `CLOCK` takes the time since the last one from the millisecond counter, and
+every frame, `CLOCK` takes the time since the last one from the millisecond counter, and
 `PHYSICS` moves everything on by that much:
 
     a = thrust / mass along the lander's axis, less 1.622 m/s² downward
     x = x + v·t + a·t²/2        v = v + a·t
 
-That is exact while the acceleration is constant, so the time between two pictures does not matter:
+That is exact while the acceleration is constant, so the time between two frames does not matter:
 without the engine, a fall is right to a few centimeters after 20 seconds, whether it was calculated
-in 40 steps or in 1200. With the engine on, only the fuel burned during one picture is neglected, 0.002% of
-the mass. If a picture takes longer than half a second, the flight slows down instead of jumping. While
+in 40 steps or in 1200. With the engine on, only the fuel burned during one frame is neglected, 0.002% of
+the mass. If a frame takes longer than half a second, the flight slows down instead of jumping. While
 the ground is drawn anew, the clock stands still.
 
 | | |
@@ -35,7 +35,7 @@ The autopilot flies the same controls as a player. It looks for the highest grou
 it, slows down so that it stops over the pad, and sinks at a speed that depends on the height. It waits until it
 is right above the pad and steady before it goes below 20 m.
 
-## The picture
+## The display
 
 The TMS9918A is in Graphics II mode. Rows 3 to 23 are a bitmap: each place has its own character. The
 ground is drawn a column of 8 pixels at a time: a line of the surface, an OR downward to fill it,
@@ -47,15 +47,15 @@ character set, and the digits exist in green and in red.
 
 The lander is two sprites of 16×16, for its two colors. `LANDER` draws them at 25 angles and in two sizes when it is
 first started, from lists of lines that the floating point unit turns. The flame is a third
-sprite, drawn anew every fourth picture. The dots and the Earth are sprites, too. The chip shows only four
+sprite, drawn anew every fourth frame. The dots and the Earth are sprites, too. The chip shows only four
 of them on a line, so a part of the Earth disappears when the lander passes in front of it.
 
-A picture must be ready in 16.7 ms. The flame, the dots, the autopilot and the instruments take
-turns, so that no picture has to do everything.
+A frame must be ready in 16.7 ms. The flame, the dots, the autopilot and the instruments take
+turns, so that no frame has to do everything.
 
 ## Test
 
 `lander_check.py` runs the game in the emulators, in about a minute: the arithmetic, the flight against
-the formulas, the autopilot's landings, a crash, the joystick, the time for a picture, and the
-versions for CP/M and RomWBW. With `-p DIR` it writes pictures. `tools/gamedev.py` has the models of the
+the formulas, the autopilot's landings, a crash, the joystick, the time for a frame, and the
+versions for CP/M and RomWBW. With `-p DIR` it writes screenshots. `tools/gamedev.py` has the models of the
 devices, for other programs as well.
