@@ -17,8 +17,9 @@ BDOS    equ     5
 TAIL    equ     80h             ; the command tail, later a buffer for one record
 FCBLEN  equ     36
 QLEN    equ     32
-FPD     equ     0DAh            ; the floating point unit
-FPS     equ     0DBh
+        ifndef  FPS
+FPS     equ     0DBh            ; the floating point unit's port for the status, as in nsbasic.azm
+        endif
 ENDMRK  equ     01h
         ifndef  BASIC
 BASIC   equ     0A00h           ; where BASIC begins

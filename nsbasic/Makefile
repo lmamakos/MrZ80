@@ -11,11 +11,17 @@
 #     make check-cpm  test CNSBASIC under CP/M 2.2, ZSDOS and CP/M 3; needs RomWBW and cpmtools
 #
 # They do not depend on each other: make -j4 is faster.
+#
+# For a floating point unit at other ports:  make FPD=0x50 FPS=0x51  (0x50, not 50h).  The tests need the normal ones.
 
 PROGRAMS = NSBASIC NSBAS14 FPBASIC FPBAS14
 ORIGINALS = $(PROGRAMS) NSBAS10 NSBAS12 FPBAS10 FPBAS12
 CPMPROGS = $(PROGRAMS:%=C%)
 ASM = ../tools/z80asm.sh
+
+# the ports of the floating point unit: numbers and commands, status
+FPD = 0xDA
+FPS = 0xDB
 
 # the switches for program $(1): the last two characters of its name are the digits, if they are a number
 # um80 wants hexadecimal numbers of -D as 0x0A00: 0A00h is no error, but another number
@@ -26,7 +32,7 @@ version = -D DIGITS=$(call digits,$(1)) -D FPU=$(call fpu,$(1))
 
 original = $(ASM) $(call version,$(1)) -o build/originals/$(1).1000 nsbasic.azm
 
-.PHONY: all originals verify check check-cpm clean $(PROGRAMS:%=original-%)
+.PHONY: FORCE all originals verify check check-cpm clean $(PROGRAMS:%=original-%)
 .SECONDARY:
 all: $(PROGRAMS:%=build/%.COM) $(CPMPROGS:%=build/%.COM) build/NSCOPY.COM
 
@@ -36,17 +42,21 @@ build/%.COM: build/%.bin build/nsdos.bin mkcom.py
 $(CPMPROGS:%=build/%.COM): build/C%.COM: build/C%.bin build/cpmfiles.bin mkcom.py
 	./mkcom.py $< --dos build/cpmfiles.bin --origin $(CPMORG) $(if $(filter FP%,$*),--fpu) -o $@
 
-$(CPMPROGS:%=build/%.bin): build/C%.bin: nsbasic.azm Makefile | build
-	$(ASM) $(call version,$*) -D PORTS=$(call fpu,$*) -D CPMDOS=1 -D CPMFIL=1 -D ORIGIN=$(CPMORG) -o build/C$* $<
+$(CPMPROGS:%=build/%.bin): build/C%.bin: nsbasic.azm Makefile build/ports | build
+	$(ASM) $(call version,$*) -D PORTS=$(call fpu,$*) -D FPD=$(FPD) -D FPS=$(FPS) -D CPMDOS=1 -D CPMFIL=1 -D ORIGIN=$(CPMORG) -o build/C$* $<
 
-build/%.bin: nsbasic.azm | build
-	$(ASM) $(call version,$*) -D PORTS=$(call fpu,$*) -D CPMDOS=1 -o build/$* $<
+build/%.bin: nsbasic.azm build/ports | build
+	$(ASM) $(call version,$*) -D PORTS=$(call fpu,$*) -D FPD=$(FPD) -D FPS=$(FPS) -D CPMDOS=1 -o build/$* $<
 
-build/nsdos.bin: nsdos.azm cpmcon.azm | build
-	$(ASM) -o build/nsdos $<
+build/nsdos.bin: nsdos.azm cpmcon.azm build/ports | build
+	$(ASM) -D FPS=$(FPS) -o build/nsdos $<
 
-build/cpmfiles.bin: cpmfiles.azm cpmcon.azm Makefile | build
-	$(ASM) -D BASIC=$(CPMORG) -o build/cpmfiles $<
+build/cpmfiles.bin: cpmfiles.azm cpmcon.azm Makefile build/ports | build
+	$(ASM) -D BASIC=$(CPMORG) -D FPS=$(FPS) -o build/cpmfiles $<
+
+# This file changes only with the ports, and then what has them is assembled again
+build/ports: FORCE | build
+	@echo '$(FPD) $(FPS)' | cmp -s - $@ || echo '$(FPD) $(FPS)' > $@
 
 # Always assembled again, so that a change in the assembler is noticed, too.  The commands have to be the
 # ones that the top of nsbasic.azm tells people to use.

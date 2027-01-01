@@ -20,8 +20,9 @@ DIRSECS equ     4               ; the directory: sectors 0 to 3
 QUADREC equ     2800            ; records of 128 bytes in 700 sectors of 512,
 DBLREC  equ     1400            ;   in 350 of 512
 SNGREC  equ     700             ;   and in 350 of 256
-FPD     equ     0DAh            ; the floating point unit
-FPS     equ     0DBh
+        ifndef  FPS
+FPS     equ     0DBh            ; the floating point unit's port for the status, as in nsbasic.azm
+        endif
 
         org     100h
 ; ---- the table.  0100h to 0109h get their contents when START is through -------------------

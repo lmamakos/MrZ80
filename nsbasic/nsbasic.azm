@@ -43,6 +43,7 @@
 ; ORIGIN and DOS give it other addresses.  Three more switches change it for the MrZ80 and CP/M: PORTS,
 ; CPMDOS and CPMFIL.  So the 14-digit BASIC for the floating point unit is made with um80 ...
 ; -D DIGITS=14 -D FPU=1 -D PORTS=1 -D CPMDOS=1, and with -D CPMFIL=1, too, its files are files of CP/M.
+; FPD and FPS are the ports of that unit, 0DAh and 0DBh if they are not given.
 ;
 ; HOW IT WORKS
 ;
@@ -98,6 +99,14 @@ FPU     equ     0                       ; 1 = the floating point board does the 
         endif
         ifndef  PORTS
 PORTS   equ     0                       ; 1 = with FPU: the MrZ80's floating point unit, behind the ports FPD and FPS
+        endif
+; The ports of the floating point unit, for PORTS=1.  um80 takes them as -D FPD=0xDA -D FPS=0xDB (not 0DAh).
+; nsdos.azm and cpmfiles.azm need the same FPS: "make FPD=... FPS=..." gives both to all of them.
+        ifndef  FPD
+FPD     equ     0DAh                    ; the command and the numbers, then status and result
+        endif
+        ifndef  FPS
+FPS     equ     0DBh                    ; any value: begin again
         endif
         ifndef  CPMDOS
 CPMDOS  equ     0                       ; 1 = DOS is nsdos.azm or cpmfiles.azm, on CP/M
@@ -4721,8 +4730,6 @@ FMUL:   ld      a,DIGITS*16+3
         jp      FPOP
 FDIV:   ld      a,DIGITS*16+4
         if      PORTS
-FPD     equ     0DAh                    ; the command and the numbers, then status and result
-FPS     equ     0DBh                    ; any value: begin again
 FPOP:   out     (FPS),a
         out     (FPD),a
         push    bc

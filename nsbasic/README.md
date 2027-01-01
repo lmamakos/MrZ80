@@ -112,13 +112,21 @@ Five switches select what is assembled (`um80 ... -D DIGITS=14 -D FPU=1`):
 |--------|--------|
 | `DIGITS` | the precision: 8, 10, 12 or 14. 8 if it is not given. North Star's 10 and 12 can be assembled and are checked below, but are not built for CP/M |
 | `FPU` | 0: BASIC calculates itself. 1: North Star's floating point board does it |
-| `PORTS` | 1, with `FPU=1`: the floating point unit is used through the ports `$DA` and `$DB`, not as North Star's board in memory |
+| `PORTS` | 1, with `FPU=1`: the floating point unit is used through the ports `FPD` and `FPS`, not as North Star's board in memory |
 | `CPMDOS` | 1: `RND(-1)` gets its random number from `nsdos.azm`, not from the disk controller |
 | `CPMFIL` | 1, with `CPMDOS=1`: every file is a file of CP/M, through `cpmfiles.azm` |
 
 The last four are 0 if they are not given. The CP/M programs are assembled with `CPMDOS=1`, and the FP versions with
-`FPU=1` and `PORTS=1`. The source can also be moved, with `ORIGIN` and `DOS`. Write the address as `-D ORIGIN=0x0A00`: `um80`
-takes `0A00h` there for another number, without an error.
+`FPU=1` and `PORTS=1`. The source can also be moved, with `ORIGIN` and `DOS`.
+
+`FPD` and `FPS` are the ports of the floating point unit: one for the numbers and commands, one for the status. They are `$DA` and
+`$DB` if they are not given. For a unit at other ports, this builds all programs, with the check for the unit when they start:
+
+```sh
+make -C nsbasic FPD=0x50 FPS=0x51
+```
+
+Write numbers behind `-D` like this, `0x0A00`: `um80` takes `0A00h` there for another number, without an error.
 
 What differs between the precisions is written with three symbols: `DIGITS`, `LAST` (from the first byte of a number to its
 last) and `NUMLEN` (the bytes of a number). The macro `NUM` holds a constant with 14 digits, and takes as many of them as
