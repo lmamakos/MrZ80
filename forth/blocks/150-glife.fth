@@ -1,7 +1,7 @@
 ( 150 GLIFE - clearing, colors, time                         )
 ( a core without the page reads 255 at its ports             )
 : ?GFX GOFF GCTRL PC@ ABORT" this core has no bitmap graphics"
-  180 PC@ 32 = ABORT" Forth runs in the picture memory" ;
+  180 PC@ 32 = ABORT" Forth runs in the frame buffer" ;
 : GCLEAR ( -- ) ?GFX  0 222 PC!  GB 4242 0 FILL
   GP C@ 'PAINT @ EXECUTE ;
 : GCOLORS ( dead born died alive -- )

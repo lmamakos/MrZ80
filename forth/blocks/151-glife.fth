@@ -1,8 +1,8 @@
 ( 151 GLIFE - the words to use, see doc/FORTH-GLOSSARY.md     )
 (   n seed GLIFE!   random cells, until a key                )
 (   GCLEAR  x y GPLANT ...  GLIFE   your own cells            )
-(   n GRUN          n generations; the picture stays up      )
-(   GON GOFF        picture and terminal                     )
+(   n GRUN          n generations; the display stays up      )
+(   GON GOFF        graphics and terminal                    )
 (   dead born died alive GCOLORS   the colors, RRRGGGBB      )
 : .GLIFE ( ud-start ud-generations -- )
   CR 2DUP <# #S #> TYPE ."  generations"

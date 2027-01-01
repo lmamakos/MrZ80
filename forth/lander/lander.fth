@@ -17,7 +17,7 @@ BASE @ DECIMAL
 CREATE LREGS  2 C, 130 C, 6 C, 255 C, 3 C, 54 C, 7 C, 1 C,
 : VON ( -- )  194 1 VREG ;   : VOFF ( -- )  130 1 VREG ;
 : ?VDP ( -- )  153 PC@ 255 = ABORT" this core has no TMS9918A"
-  180 PC@ 32 = ABORT" Forth runs in the picture memory" ;
+  180 PC@ 32 = ABORT" Forth runs in the video memory" ;
 \ rows 3 to 23 are a picture: every place its own character;
 \ letters only in rows 0 to 7, the first of 3 character sets
 : PICNAMES ( first n -- )  OVER 6144 + VADDR

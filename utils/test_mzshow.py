@@ -273,7 +273,7 @@ def main():
     good = make(smooth, pal)
     kind = 'must be 320x200'
     refuse(com, 'no such file', 'File not found')
-    refuse(com, 'wildcard', 'Usage: MZSHOW', arg='????????.???')
+    refuse(com, 'wildcard', 'MZSHOW 1.1', arg='????????.???')
     refuse(com, 'not a PNG file', 'Not a PNG', b'BM' + good)
     refuse(com, 'empty file', 'incomplete', b'')
     for name, fields in (('640x200', (640, 200, 8, 3, 0, 0, 0)), ('320x199', (320, 199, 8, 3, 0, 0, 0)),

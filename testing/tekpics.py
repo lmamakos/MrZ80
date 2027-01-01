@@ -64,7 +64,7 @@ def plot():
 
 def tektest():
     return (b'\x1b[2J\x1b[HThis is the text screen.  It should look the same after every visit to the 4014.\r\n\r\n'
-            b'Shift-Home       shows the other picture, text or 4014\r\n'
+            b'Shift-Home       shows the other display, text or 4014\r\n'
             b'Shift-Page Down  erases the 4014 while it is shown\r\n\r\n'
             b'What you type is echoed to the terminal that has the bytes: now the 4014.\r\n'
             b'ESC Ctrl-C leaves the 4014.  ESC 8 9 : or ; picks its character size.\r\n\r\n') + ENTER + ERASE + plot() + b'Type here: '
@@ -252,15 +252,15 @@ def battle():
     if all(ships):
         scenes += [chase(*ships[:2]), fleet(*ships[2:])]
     else:
-        print('one picture of the battle computer; the ship drawings for the other two are not here', file=sys.stderr)
+        print('one battle computer display; the ship drawings for the other two are not here', file=sys.stderr)
     return scenes
 
 
 def galactica():
     scenes = battle()
     out = (b'\x1b[2J\x1b[HThis is the text screen.  It should look the same after every visit to the 4014.\r\n\r\n'
-           b'Any key          next picture; while one is drawn: full speed and back\r\n'
-           b'Shift-Home       shows the other picture, text or 4014\r\n'
+           b'Any key          next display; while one is drawn: full speed and back\r\n'
+           b'Shift-Home       shows the other display, text or 4014\r\n'
            b'Shift-Page Down  erases the 4014 while it is shown\r\n\r\nAny key starts.\r\n')
     out += KEY + ENTER + b''.join(ERASE + s + KEY for s in scenes) + LEAVE
     assert out.count(KEY) == len(scenes) + 1
@@ -609,7 +609,7 @@ def menu():
         for i, c in enumerate('4014'):
             for path in DIGITS[c]:
                 out += dots(*((290 + 120 * i + 20 * x - 5 * k, 590 + 20 * y - 4 * k) for x, y in path))
-    out += b'\x1b`' + label(256, 500, b'TEKDEMO 1.2', b'8') + label(430, 500, b'graphics of the video terminal', b'9')
+    out += b'\x1b`' + label(256, 500, b'TEKDEMO 1.3', b'8') + label(430, 500, b'graphics of the video terminal', b'9')
     for i, (c, name, more) in enumerate((
             (b'1', b'Plot', b'lines of all types, and letters of all sizes'),
             (b'2', b'Beams', b'bold strokes, and a cube that is not stored'),
@@ -617,13 +617,13 @@ def menu():
             (b'4', b'Battle computer', b'ship drawings by Monty McGraw'),
             (b'5', b'Gallery', b'the Earth, a knot and a sea shell'),
             (b'6', b'Equations', b'computed as you watch, with the floating point unit'),
-            (b'7', b'Files', b'the pictures in *.TEK, one by one'),
+            (b'7', b'Files', b'the plots in *.TEK, one by one'),
             (b'Space', b'All', b'one after the other, until Esc'),
             (b'Esc', b'Back', b'to CP/M'))):
         y = 446 - 32 * i - 12 * (i > 6)
         out += label(200, y, c, b'8') + label(300, y, name, b'8') + label(530, y, more)
-    return out + label(200, 130, b'Shift-Home shows the text screen, and the picture again.') + label(
-        200, 108, b'Shift-Page Down erases the picture.') + label(200, 60, b'Your choice: ', b'8')
+    return out + label(200, 130, b'Shift-Home shows the text screen, and the 4014 again.') + label(
+        200, 108, b'Shift-Page Down erases the 4014.') + label(200, 60, b'Your choice: ', b'8')
 
 
 def sketch():

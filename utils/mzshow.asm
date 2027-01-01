@@ -72,7 +72,7 @@ st1:	ld	a,(BDOS+2)
 	cp	0C0h
 	jr	nc,st2
 	call	die
-	db	'BDOS is below C000h, where the picture has to be',0
+	db	'BDOS is below C000h, where the frame buffer has to be',0
 st2:	in	a,(FRAME2)	; the page that belongs in frame 2
 	ld	(ownpg),a
 	in	a,(FRAME2H)
@@ -151,8 +151,8 @@ op3:	ld	a,1
 	ret
 
 usage:	call	die
-	db	'MZSHOW 1.0 - show a picture until a key is pressed',13,10
-	db	'Usage: MZSHOW [[d:]name[.PNG]]    without a name: the built-in picture',13,10
+	db	'MZSHOW 1.1 - show an image until a key is pressed',13,10
+	db	'Usage: MZSHOW [[d:]name[.PNG]]    without a name: the built-in image',13,10
 	db	'The file: PNG, 320x200 or 320x180, 8-bit palette, not interlaced',0
 
 ; Next byte of the PNG file -> A.  Changes no other register.  Does not
@@ -257,7 +257,7 @@ expect:	call	rawget
 	djnz	expect
 	ret
 wrong:	call	die
-	db	'The picture must be 320x200 or 320x180, 8-bit palette, not interlaced',0
+	db	'The image must be 320x200 or 320x180, 8-bit palette, not interlaced',0
 
 sig:	db	89h,'PNG',13,10,1Ah,10, 0,0,0,13,'IHDR'
 wid:	db	0,0,1,40h, 0,0,0

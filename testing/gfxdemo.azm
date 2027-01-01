@@ -444,11 +444,11 @@ pt2:    pop     hl
 
 m_hello:
         db      13,10,'Bitmap graphics demo',13,10
-        db      'Any key: the next picture.  Esc: end.',13,10,0
+        db      'Any key: the next screen.  Esc: end.',13,10,0
 m_end:  db      'End of the demo',13,10,0
 m_none: db      'This core has no bitmap graphics page',13,10,0
 m_bram: db      'Set Boot Load Target to SDRAM and load this again',13,10,0
-m_bdos: db      'BDOS is below C000h, where the picture has to be',13,10,0
+m_bdos: db      'BDOS is below C000h, where the frame buffer has to be',13,10,0
 
 iscpm:  ds      1               ; 0 = boot image
 ownpg:  ds      2

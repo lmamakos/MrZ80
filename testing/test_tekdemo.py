@@ -283,7 +283,7 @@ def gallery():
 
 def no_fpu():
     m = Machine(fpu=False).run(500).press('6', ms=300)
-    page = dots(b'\x1b8\r\n\nThese pictures are computed with the floating point unit,\r\n'
+    page = dots(b'\x1b8\r\n\nThese plots are computed with the floating point unit,\r\n'
                 b'and this core has none: nothing answers at port DBh.\r\n\nAny key: the menu')
     check(m.stored() == page, 'without the floating point unit it says so')
     m.show('nofpu')

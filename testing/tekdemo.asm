@@ -1392,13 +1392,13 @@ PUT:    PUSH    HL
 ; ---- texts, pictures, variables --------------------------------------------------------
 
 T_HELLO:
-        DB      'TEKDEMO 1.2 draws on the Tektronix 4014 screen of the video terminal.',0Dh,0Ah
+        DB      'TEKDEMO 1.3 draws on the Tektronix 4014 screen of the video terminal.',0Dh,0Ah
         DB      'Shift-Home shows that screen, and this one again.',0Dh,0Ah,0FFh
 T_ENTER:
         DB      ESC,'[?38h',ESC,05h,0FFh
 T_LEAVE:
         DB      ESC,'[?38l',0FFh
-T_BYE:  DB      'Shift-Home shows the last picture again.',0Dh,0Ah,0FFh
+T_BYE:  DB      'Shift-Home shows the last display again.',0Dh,0Ah,0FFh
 T_NONE: DB      'No Tektronix 4014 answers at this console.  Run TEKDEMO at the MrZ80''s own screen',0Dh,0Ah
         DB      'and keyboard, with a core that has the 4014.',0Dh,0Ah,0FFh
 T_THRU: DB      ESC,'p',0FFh
@@ -1420,7 +1420,7 @@ T_WAVES:
         DB      'Two waves',0FFh
 T_NOFPU:
         DB      ESC,0Ch,ESC,'`',ESC,'8',0Dh,0Ah,0Ah
-        DB      'These pictures are computed with the floating point unit,',0Dh,0Ah
+        DB      'These plots are computed with the floating point unit,',0Dh,0Ah
         DB      'and this core has none: nothing answers at port DBh.',0Dh,0Ah,0Ah
         DB      'Any key: the menu',0FFh
 T_NOFILE:
@@ -1432,7 +1432,7 @@ T_NOFILE:
         DB      'Any key: the menu',0FFh
 T_NOBAT:
         DB      ESC,0Ch,ESC,'`',ESC,'8',0Dh,0Ah,0Ah
-        DB      'The pictures of the battle computer are in the files BATTLE1.TEK to',0Dh,0Ah
+        DB      'The battle computer displays are in the files BATTLE1.TEK to',0Dh,0Ah
         DB      'BATTLE3.TEK, and these are not in this drive and user area.',0Dh,0Ah,0Ah
         DB      'Any key: the menu',0FFh
 T_CAPT: DB      ESC,'`',ESC,';',GS,20h,64h,3Ah,48h,US,0FFh      ; at the right: 840, 4
