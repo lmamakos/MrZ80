@@ -63,6 +63,18 @@ Raising `clk_ram` back to 112 MHz is known but deliberately deferred (see
 `HISTORY.md`, "Requirements items 1–7 (closed 2026-12-20)", item 4); do not
 "fix" the define as a drive-by.
 
+## Processor limit: 6 cores, shared with Quartus
+
+The development machine has **6 cores** with 12 threads. `nproc` says 12: do not go by it. Quartus runs on
+`tycho`, which uses **the same 6 cores**, so every simulation beside a build slows both. Therefore:
+
+- While Quartus builds: at most about **3** simulations at a time. Otherwise: at most about **6**.
+- Count everything that runs: each background lane, each part of a lane, and compilers (`verilator --build`).
+- Before you start more, look at what is already running (`uptime`, `ps`).
+- Lanes that run several simulations at once take `JOBS`: `JOBS=3 sim/run_vt220.sh`, `JOBS=3 sim/run_tek4014.sh`.
+  Their default is for a machine that does nothing else. A new lane gets such a setting, too, with a default of
+  at most 6.
+
 ## Build commands
 
 ### Everything at once: the top-level Makefile
