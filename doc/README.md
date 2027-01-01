@@ -18,6 +18,7 @@ to a running machine.
 | [`DAZZLER.md`](DAZZLER.md) | Programming the Cromemco Dazzler color graphics |
 | [`FLOATING_POINT.md`](FLOATING_POINT.md) | The floating point unit: programming it, its exact rules, its source files and tests |
 | [`BASIC.md`](BASIC.md) | BASIC keywords and example programs |
+| [`nsbasic/README.md`](../nsbasic/README.md) | North Star BASIC for CP/M: making it from your own copy of the disk, and using it |
 | [Front panel](../Components/FRONTPANEL/README.md) | The LED panel: registers, lamp models, profiles |
 | [`fpprofile.md`](../Components/FRONTPANEL/tools/fpprofile.md) | Writing your own LED profiles |
 | [`SIGNAL-CAPTURES.md`](SIGNAL-CAPTURES.md) | Which LED can show which signal |
@@ -43,7 +44,9 @@ Reference material from elsewhere: *The Undocumented Z80 Documented*
 | [`DAZZLER_DESIGN.md`](DAZZLER_DESIGN.md) | How the Dazzler is built and verified |
 | [`GRAPHICS_DESIGN.md`](GRAPHICS_DESIGN.md) | How the bitmap graphics page is built and verified |
 | [`TMS9918_DESIGN.md`](TMS9918_DESIGN.md) | How the TMS9918A is built and verified, and how it shares memory with the bitmap page |
-| [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md) | Tektronix 4010/4014 graphics on the video terminal: the design, and how far it is built |
+| [`TERMINAL_DESIGN.md`](TERMINAL_DESIGN.md) | How the video terminal is built and verified: sequences, keys, fonts, title line, scrollback |
+| [`TERMINAL_DDR3_DESIGN.md`](TERMINAL_DDR3_DESIGN.md) | How the terminal keeps its text in the board's DDR3 memory |
+| [`TEK4014_DESIGN.md`](TEK4014_DESIGN.md) | How the video terminal's Tektronix 4014 is built and verified, and the DDR3 port |
 | [`MUXLINK_DESIGN.md`](MUXLINK_DESIGN.md) | A proposed serial expansion using an ESP32 |
 | [`SDRAM_REWORK_PLAN.md`](SDRAM_REWORK_PLAN.md), [`SDRAM-review-handoff.md`](SDRAM-review-handoff.md) | The memory system's design work |
 | [`SSP_RISCV_REVIEW.md`](SSP_RISCV_REVIEW.md), [`archive/`](archive/README.md) | Older documents, kept for reference |

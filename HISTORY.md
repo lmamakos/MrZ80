@@ -5916,3 +5916,20 @@ the repository has only what makes them from a copy of the disk. `disasm.py` and
 FPBASIC, which assembles to both copies on the disk byte for byte, and with `PORTS=1` to a version for the ports. That routine did 1,500
 operations right on the simulated Z-80 and unit. No version for the boot loader's menu: ROM bank 3 has 2.8 KB free, and it needs 16.
 Tried in the emulators only.
+
+## Tektronix 4014 (2026-12-31 to 2027-01-01)
+
+The video terminal is a Tektronix 4014 with the Enhanced Graphics Module as well (`Components/TEK4014/`), a second screen that `CSI ? 38 h`
+switches to. Design, measurements and tests: `doc/TEK4014_DESIGN.md`. Built in six steps, each confirmed on the board (owner).
+
+- **The picture is in the board's DDR3**, 1040 x 780 bytes, one for each dot, through the port every MiSTer core has (`Components/DDR3/ddr3_port.vhd`). It was the
+  first use of that memory here, so the first step was a test core. In an hour under load the longest wait for data was 1.9 us,
+  and 20 loads of the core in the middle of the traffic did no harm.
+- **A byte for a dot holds its age:** a stroke is bright, settles to the stored picture, and a write-through one fades away. The text
+  terminal keeps its screen and scrollback meanwhile.
+- **GIN mode** with the crosshair, moved by the mouse or the cursor keys, and answers like the original's.
+- **OSD:** **Tektronix Speed** (Full, or Original with the times of the real one) and **Erase Flash** (Tube, Explosion, Off).
+- **Programs:** `TEKDEMO` on the utilities disk, and the boot images `tektest`, `tekgin`, `tekthru` and `galactica`. Two of the pictures use Monty
+  McGraw's ship drawings (CC BY-NC 4.0, credit in `README.md`).
+
+FPGA with all six steps: 31,454 ALMs, 521 of 553 memory blocks.

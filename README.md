@@ -163,7 +163,7 @@ on-FPGA block RAM. Peripherals:
 |-------|-----------|-------|
 | MMU (Z2-compatible, banked memory) | `$B0`–`$BF` | 4 × 16 KB frames over a 256 MB address space; the key addition for RomWBW. `Components/MMU/MMU.vhd` |
 | Two serial ports (6850 model) | `$82`–`$83`, `$84`–`$85` | MiSTer Linux (`/dev/ttyS1`) and USER-connector hardware serial; the OSD says which one is at `$82` |
-| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework; also a Tektronix 4014 graphics terminal, with crosshair and mouse; see `HARDWARE.md` |
+| Video text terminal (80×25, VT220 class) | `$80`–`$81` | Keyboard synthesized from USB via the MiSTer framework; 80 or 132 columns; also a Tektronix 4014 graphics terminal, with crosshair and mouse. Text and graphics are in the MiSTer board's DDR3 memory; see `HARDWARE.md` |
 | Cromemco Dazzler graphics | `$0E`–`$0F` | Alternate color cell page (up to 128×128 cells) rendered from a snooped memory window — no DMA, no wait states; see `doc/DAZZLER.md` |
 | Bitmap graphics | `$DC`–`$DF` | 320×200 or 320×180 pixels, 256 colors, in the 64 KB on-chip RAM; see `doc/GRAPHICS.md` |
 | TMS9918A | `$98`/`$99` | 256×192 pixels, tiles and sprites; shares the on-chip RAM with the bitmap graphics, and the one turned on last is shown; see `HARDWARE.md` |
@@ -196,10 +196,15 @@ A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
 
 * **`MZINFO`** reports what the hardware is doing: memory map, clock, timers, front
   panel, sound chips. It also adjusts the front panel and plays tones.
+* **`MZSHOW`** shows full-color PNG pictures; **`GFXDEMO`** and **`TMSDEMO`** show what the bitmap graphics and the
+  TMS9918A can do.
 * **`TEKDEMO`** draws on the video terminal's Tektronix 4014 screen, and lets you draw with the mouse.
+* **`WASTENOT`** is a game for the TMS9918A that plays itself, with music, and lets you try if it must.
 * **`RTTTL`** plays Nokia-style ringtones on the sound chips. **38 sample tunes**
   are included, from the Nokia tune to Pachelbel's Canon in three parts.
 * **VibeTune**, a PT2/PT3 chip-music player, is set up for both sound chips.
+* **North Star BASIC**, in a version that calculates with the floating point unit. It is not distributed: you make
+  it from your own copy of North Star's disk ([`nsbasic/README.md`](nsbasic/README.md)).
 
 ## Booting & boot "ROM" images
 
@@ -308,7 +313,8 @@ it doubles as a monitor for exploring the hardware. The easiest way in is the
 instructions.
 
 A library of Forth source comes with it: a disassembler, a decompiler, block
-editors, benchmarks and Conway's Life. Your own work goes on a **Forth disk**,
+editors, benchmarks, Conway's Life, floating point words and LUNAR LANDER, a game for
+the TMS9918A and a joystick. Your own work goes on a **Forth disk**,
 which can be the RAM disk, an image file on the MiSTer or a real SD card, and
 holds both classic 1 KB blocks and ordinary text files.
 

@@ -31,15 +31,15 @@ rebuilt around two deliberate goals:
    the CPU including the shadow banks.
 
 Around those two goals sits a complete, practical microcomputer: 128 MB of
-SDRAM, an 80×25 color VT220-class terminal, hardware serial, SD-card and
+SDRAM, an 80×25 color VT220-class terminal that is a Tektronix 4014 as well, hardware serial, SD-card and
 disk-image storage, a DS12887 clock/calendar, free-running microsecond- and
 millisecond-resolution counters, hardware performance counters that show where a
 program's time goes, a programmable interval timer and interrupt
 source, two AY-3-8910/YM2149 sound chips, full-color bitmap graphics, a Cromemco
-Dazzler color graphics page, a TMS9918A video chip with sprites, a bootable ANS Forth, and an embedded RISC-V "system
+Dazzler color graphics page, a TMS9918A video chip with sprites, joysticks, a floating point unit, a bootable ANS Forth, and an embedded RISC-V "system
 support processor" running Forth that gives the machine a PDP-11-ODT-style debug console with
 breakpoints, single-step, an instruction history and a virtual front panel. And
-none of this comes close to filling the chip: it occupies about 60 % of the
+none of this fills the chip: it occupies about three quarters of the
 FPGA's logic, which matters when we talk about room to grow (§8).  The whole thing on one page is
 the block diagram in [`doc/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -759,7 +759,7 @@ The monitor is itself a Forth program, and you can add to it in two ways:
 
 Nearly everything in this tour has been run on real hardware: RomWBW and its
 family of operating systems, all three consoles, every storage device, the clock and
-timers, the sound chips, the bitmap graphics, the Dazzler, the LED panel, CamelFORTH, and the SSP monitor
+timers, the sound chips, the color graphics, the Tektronix 4014, the LED panel, CamelFORTH, and the SSP monitor
 with its breakpoints, instruction history and virtual panel.
 
 A few things to know:
@@ -780,7 +780,7 @@ of limitations.
 
 Headroom *is* a feature. The entire machine — CPU, MMU, SDRAM controller, terminal,
 UARTs, front-panel engine, sound, and the whole SSP with its 4096-entry instruction
-history — uses **24,933 of 41,910 ALMs, about 60 % of the FPGA's logic**, and 512 of
+history — uses **31,143 of 41,910 ALMs, about 74 % of the FPGA's logic**, and 492 of
 its 553 block-RAM units. New peripherals, whatever gets dreamed up
 next: there's a place for it.
 
@@ -881,6 +881,16 @@ included, from the Nokia tune by way of *Star Wars* to Pachelbel's Canon.
 **`MZSHOW`** shows a PNG picture on the bitmap page. Four come with it, and your own need
 only be 320×200 or 320×180 pixels with a palette. **`GFXDEMO`** shows all 256 colors and
 smooth scrolling.
+
+**`TEKDEMO`** draws on the Tektronix 4014 screen (§3): plots, a cube that turns in front of a stored grid, and a
+sketch pad for the mouse.
+
+**`TMSDEMO`** shows the TMS9918A's colors and sprites, and **`WASTENOT`** is a game on it: unused logic gates fall out of
+the FPGA, and a Z-80 on foot has to catch them before they go to waste. It plays by itself, with music, until you take over.
+
+**`FPBASIC`** is North Star's own BASIC from the 1970s. It calculates in decimal with the floating point unit, as the
+original did with the FPB-A board. The programs belong to North Star and are not distributed: you make them from your
+own copy of the disk ([`nsbasic/README.md`](../nsbasic/README.md)).
 
 **`CAMELF`** is CamelFORTH (§5) as a CP/M program, with its block library in `FORTH.BLK`.
 

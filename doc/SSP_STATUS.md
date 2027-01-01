@@ -816,7 +816,8 @@ but the new `profile.fs` needs the new `.mrz`.
 
 **Free memory** (bytes): fresh monitor 42,568 ROM, 92,376 RAM; with the profiler (all in RAM) 42,568 and 43,080.
 
-**More RAM later:** 128 KB is `RAM_BYTES` = `28'h0020000` and the places `ssp-map` names; it takes 32 M10K more and leaves 10. Nine more could come from
+**More RAM later:** 128 KB is `RAM_BYTES` = `28'h0020000` and the places `ssp-map` names; it takes 32 M10K more and would have left 10. Since 2027-01-01 there is more room: the
+video terminal's text is in DDR3, which freed 29 (`TERMINAL_DDR3_DESIGN.md` §6). Nine more could come from
 `vt_keys`, whose nine small tables (`Mux14`..`Mux52`) take a block each for 256 to 512 bits.
 
 **Hardware:** a fresh monitor shows the figures above on the board (2026-12-27, owner). Fresh means **SSP Autoload** Off and **SSP Monitor ROM** picked again:
