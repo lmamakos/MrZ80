@@ -1,58 +1,66 @@
-# North Star BASIC for CP/M.  FPBASIC is assembled from fpbasic.azm.  The seven other programs are made
-# from IMAGE, a copy of the North Star disk "DOS/BASIC 2.1.1" (README.md says where to find it).  Put it
-# here as D01B02.NSI, or name it:
+# North Star BASIC for CP/M: eight programs, all assembled from nsbasic.azm (README.md).
 #
-#     make                        build/FPBASIC.COM, and the seven others if the copy is there
-#     make IMAGE=~/D01B02.NSI     all eight
-#     make verify                 fpbasic.azm without its switches has to be North Star's program
-#     make check                  verify, and test the programs in the emulator
-#     make source                 make fpbasic.azm again, from IMAGE and fpbasic.ann
+#     make            build/NSBASIC.COM and the others
+#     make originals  the commands at the top of nsbasic.azm: 8 and 14 digits, software and floating
+#                     point board, have to give North Star's programs
+#     make verify     the same for all eight programs, at both addresses on North Star's disk
+#     make check      verify, and test the programs in the emulator
+#
+# They do not depend on each other: make -j4 is faster.
 
-IMAGE ?= D01B02.NSI
-HAVE = test -f "$(IMAGE)" || { echo 'no $(IMAGE): make IMAGE=file.NSI (see README.md)'; exit 1; }
+PROGRAMS = NSBASIC NSBAS10 NSBAS12 NSBAS14 FPBASIC FPBAS10 FPBAS12 FPBAS14
 ASM = ../tools/z80asm.sh
 
-# Assemble $(1) as North Star had it, for 1000h and for 0000h: build/orig1.bin and build/orig0.bin
-define original
-	$(ASM) -o build/orig1 $(1)
-	sed -e 's/^\(ORIGIN  equ     \)1000h/\10000h/' -e 's/^\(DOS     equ     \)0100h/\10000h/' $(1) > build/orig0.azm
-	$(ASM) -o build/orig0 build/orig0.azm
-endef
+# the switches for program $(1): the last two characters of its name are the digits, if they are a number
+digits = $(or $(filter 10 12 14,$(patsubst FPBAS%,%,$(patsubst NSBAS%,%,$(1)))),8)
+fpu = $(if $(filter FP%,$(1)),1,0)
+version = -D DIGITS=$(call digits,$(1)) -D FPU=$(call fpu,$(1))
 
-.PHONY: all verify check source clean
-# an IMAGE that was named has to exist
-all: build/FPBASIC.COM $(if $(wildcard $(IMAGE))$(filter-out file,$(origin IMAGE)),build/NSBASIC.COM)
+ORIGINALS = NSBASIC NSBAS14 FPBASIC FPBAS14
+original = $(ASM) $(call version,$(1)) -o build/originals/$(1).1000 nsbasic.azm
 
-build/FPBASIC.COM: fpbasic.azm build/nsdos.bin mknsbasic.py
-	$(ASM) -D PORTS=1 -D CPMDOS=1 -o build/fpbasic fpbasic.azm
-	./mknsbasic.py --join build/fpbasic.bin -o $@
+.PHONY: all originals verify check clean $(ORIGINALS:%=original-%)
+.SECONDARY:
+all: $(PROGRAMS:%=build/%.COM)
 
-# one run makes all seven, and FPDISK for the tests
-build/NSBASIC.COM: build/nsdos.bin mknsbasic.py $(wildcard $(IMAGE))
-	@$(HAVE)
-	./mknsbasic.py "$(IMAGE)" -o build
+build/%.COM: build/%.bin build/nsdos.bin mkcom.py
+	./mkcom.py $< $(if $(filter FP%,$*),--fpu) -o $@
 
-build/nsdos.bin: nsdos.azm
-	mkdir -p build
-	$(ASM) -o build/nsdos nsdos.azm
+build/%.bin: nsbasic.azm | build
+	$(ASM) $(call version,$*) -D PORTS=$(call fpu,$*) -D CPMDOS=1 -o build/$* $<
 
-# The disk has FPBASIC twice, for two addresses.  fpbasic.sha256 has the checksums of both.
-verify:
-	mkdir -p build
-	$(call original,fpbasic.azm)
-	cd build && sha256sum -c ../fpbasic.sha256
+build/nsdos.bin: nsdos.azm | build
+	$(ASM) -o build/nsdos $<
+
+# Always assembled again, so that a change in the assembler is noticed, too.  The commands have to be the
+# ones that the top of nsbasic.azm tells people to use.
+originals: $(ORIGINALS:%=original-%)
+	cd build/originals && grep $(ORIGINALS:%=-e ' %[.]1000[.]bin$$') ../../nsbasic.sha256 | sha256sum -c
+
+$(ORIGINALS:%=original-%): original-%:
+	@grep -qxF ';     $(call original,$*)' nsbasic.azm || \
+	  { echo 'not at the top of nsbasic.azm: $(call original,$*)' >&2; exit 1; }
+	@mkdir -p build/originals
+	$(call original,$*)
+
+# North Star's disk has every program twice, for 1000h and for 0000h.  nsbasic.sha256 has the checksums of all 16.
+verify: $(foreach p,$(PROGRAMS),build/$(p).1000.bin build/$(p).0000.bin)
+	cd build && sha256sum -c ../nsbasic.sha256
+
+build/%.1000.bin: nsbasic.azm | build
+	$(ASM) $(call version,$*) -o build/$*.1000 $<
+
+build/%.0000.bin: build/at0000.azm
+	$(ASM) $(call version,$*) -o build/$*.0000 $<
+
+build/at0000.azm: nsbasic.azm | build
+	sed -e 's/^\(ORIGIN  equ     \)1000h/\10000h/' -e 's/^\(DOS     equ     \)0100h/\10000h/' $< > $@
 
 check: all verify
 	python3 check.py
 
-# Compared with the disk itself before it takes the place of the old one
-source:
-	@$(HAVE)
-	mkdir -p build
-	./disasm.py "$(IMAGE)" -o build/new.azm
-	$(call original,build/new.azm)
-	./disasm.py "$(IMAGE)" --compare build/orig1.bin build/orig0.bin
-	cp build/new.azm fpbasic.azm
+build:
+	mkdir -p $@
 
 clean:
 	rm -rf build

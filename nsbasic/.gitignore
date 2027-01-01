@@ -1,4 +1,4 @@
-# The image of North Star's disk does not belong in the repository, and neither does what is built
+# An image of a North Star disk does not belong in the repository, and neither does what is built
 build/
 *.NSI
 *.nsi

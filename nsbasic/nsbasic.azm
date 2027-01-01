@@ -1,11 +1,41 @@
-; North Star FPBASIC, release 5.5.0, 8 digits, for North Star's floating point board: the whole
-; program, disassembled.  The program is North Star's: COPYRIGHT NORTH STAR COMPUTERS, INC., 1978,
-; 1980, 1981.  The company no longer exists, and this source is here to preserve its work.
+; North Star BASIC, release 5.5.0: the whole program in all its eight versions, disassembled.  The
+; program is North Star's: COPYRIGHT NORTH STAR COMPUTERS, INC., 1978, 1980, 1981.  The company no
+; longer exists, and this source is here to preserve its work.
 ;
-; Made by disasm.py from a North Star disk, with fpbasic.ann; the names and the comments are from
-; there, and not North Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and
-; DOS.  Two switches change it for the MrZ80 (um80 ... -D PORTS=1 -D CPMDOS=1); without them the
-; original comes out.
+; It was made from the programs on a North Star disk.  The names and the comments are not North
+; Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and DOS:
+;
+;     DIGITS     8, 10, 12 or 14             the precision of the numbers
+;     FPU        0 = BASIC, BASIC10 ...      BASIC does its arithmetic itself
+;                1 = FPBASIC, FPBAS10 ...    North Star's floating point board does it
+;
+; HOW TO GET NORTH STAR'S BYTES
+;
+; These commands, in the directory of this file, make the four programs with 8 and with 14 digits
+; exactly as they are on North Star's disk.  On the disk they are BASIC, BASIC14, FPBASIC and FPBAS14.
+;
+;     mkdir -p build/originals
+;
+;   Arithmetic in software, 8 and 14 digits:
+;     ../tools/z80asm.sh -D DIGITS=8 -D FPU=0 -o build/originals/NSBASIC.1000 nsbasic.azm
+;     ../tools/z80asm.sh -D DIGITS=14 -D FPU=0 -o build/originals/NSBAS14.1000 nsbasic.azm
+;
+;   The floating point board, 8 and 14 digits:
+;     ../tools/z80asm.sh -D DIGITS=8 -D FPU=1 -o build/originals/FPBASIC.1000 nsbasic.azm
+;     ../tools/z80asm.sh -D DIGITS=14 -D FPU=1 -o build/originals/FPBAS14.1000 nsbasic.azm
+;
+; The program is then in build/originals/NSBASIC.1000.bin and so on, for the address 1000h.  z80asm.sh
+; only runs the assembler, the linker and objcopy.  The same without it, for FPBASIC with 14 digits:
+;
+;     um80 nsbasic.azm -D DIGITS=14 -D FPU=1 -o fpbas14.rel
+;     ul80 -p 0 -x -o fpbas14.hex fpbas14.rel
+;     objcopy -I ihex -O binary fpbas14.hex fpbas14.bin
+;
+; "make originals" runs the four commands and compares the SHA-256 sums with those of North Star's
+; programs, in nsbasic.sha256.  "make verify" does it for all eight, and for the address 0000h, too.
+;
+; Two more switches change it for the MrZ80: PORTS and CPMDOS.  So the 14-digit BASIC for the
+; floating point unit is made with um80 ... -D DIGITS=14 -D FPU=1 -D PORTS=1 -D CPMDOS=1.
 ;
 ; HOW IT WORKS
 ;
@@ -18,14 +48,15 @@
 ; program.  Keywords are one byte, 80h to 0FFh (KEYS); a line number behind GOTO, THEN and the like
 ; is 9Ah and two bytes.
 ;
-; Numbers have 5 bytes: 8 decimal digits, two in a byte, then the exponent.  Bit 7 of the
-; exponent is the sign, bits 0 to 6 are the power of ten + 40h, 0 means that the number is zero.
-; The value is .dddddddd x 10^exponent.  A number is always addressed by its LAST byte.
-; An operation works on (BC) and (DE), the result replaces (BC).
+; Numbers have NUMLEN bytes (5 with 8 digits, 8 with 14): the decimal digits, two in a byte, then
+; the exponent.  Bit 7 of the exponent is the sign, bits 0 to 6 are the power of ten + 40h, 0 means
+; that the number is zero.  The value is .dddddddd x 10^exponent.  A number is always addressed by
+; its last byte, which is LAST bytes behind the first one.  An operation works on (BC) and (DE), the
+; result replaces (BC).
 ;
 ; Variables.  HASH has a chain for each letter.  An entry is: 1 byte kind (bits 0-3 the digit of
 ; the name or 0Fh, 20h array, 40h function, 80h string), 2 bytes link to the next one, then
-;     number     the 5 bytes
+;     number     its NUMLEN bytes
 ;     string     maximum length, length now, the characters
 ;     array      its size in bytes, its dimensions + 1, 0, two bytes each, then the elements
 ;     function   where its definition is in the program
@@ -33,9 +64,9 @@
 ; VSP is the stack for values and for FOR, GOSUB and functions.  It grows down, VSP is the
 ; first free byte, and strings are on it backwards.  The first byte of a frame is its kind:
 ;     00h  the bottom
-;     01h  FOR: address of the variable, where the loop begins, step, limit; 15 bytes
+;     01h  FOR: address of the variable, where the loop begins, step, limit; 2*NUMLEN+5 bytes
 ;     02h  GOSUB: where to go on; 3 bytes
-;     03h  the old value of a function's argument: address of the variable, number; 8 bytes
+;     03h  the old value of a function's argument: address of the variable, number; NUMLEN+3 bytes
 ;     04h  the first of a function's arguments
 ;     05h  a function: a copy of the machine's stack, which RETURN puts back
 ;
@@ -47,14 +78,37 @@
 
 ORIGIN  equ     1000h
 DOS     equ     0100h
-LAST    equ     4                       ; from the first byte of a number to the last
 
+        ifndef  DIGITS
+DIGITS  equ     8                       ; 8, 10, 12 or 14
+        endif
+        ifndef  FPU
+FPU     equ     0                       ; 1 = the floating point board does the arithmetic
+        endif
         ifndef  PORTS
-PORTS   equ     0                       ; 1 = the floating point unit is behind the ports FPD and FPS
+PORTS   equ     0                       ; 1 = with FPU: the MrZ80's floating point unit, behind the ports FPD and FPS
         endif
         ifndef  CPMDOS
 CPMDOS  equ     0                       ; 1 = DOS is nsdos.azm, on CP/M
         endif
+
+LAST    equ     DIGITS/2                ; from the first byte of a number to the last
+NUMLEN  equ     LAST+1                  ; the bytes of a number
+
+; A constant: seven bytes of digits, of which the first LAST are used, and the exponent
+NUM     macro   N1,N2,N3,N4,N5,N6,N7,EX
+        db      N1,N2,N3,N4
+        if      DIGITS gt 8
+        db      N5
+        endif
+        if      DIGITS gt 10
+        db      N6
+        endif
+        if      DIGITS gt 12
+        db      N7
+        endif
+        db      EX
+        endm
 
 DOSBEG  equ     DOS+00h                 ; where DOS begins
 REVN    equ     DOS+04h                 ; DOS revision, 0C3h in DOS with sectors of 256 bytes
@@ -76,7 +130,6 @@ MDCB    equ     DOS+3Ah                 ; page of the disk controller
 HMEM    equ     DOS+3Ch                 ; first page above the memory
 
         org     ORIGIN
-
 
 ; ==== START ===========================================================================
 ;
@@ -100,11 +153,22 @@ NOBRK:  db      00h                     ; not 0 = no stop with control C
         dw      FCOS
         dw      FLOG
         dw      FEXP
-FPPAGE: db      0EFh                    ; page of the floating point board
+FPPAGE: db      0EFh                    ; page of the floating point board; the software versions have it, too
         dw      BANNER
-BANNER: db      'T'                     ; INFO(3) gives this address
+BANNER: db      BANEND-1-BANTXT         ; INFO(3) gives this address: the length of the text, and the text
 BANTXT: db      'North Star Basic on Horizon, Version 5.5.0 ','"'
-BANTX2: db      '8 digit precision - Floating Point Board','"'
+BANTX2:
+        if      DIGITS eq 8
+        db      '8'
+        else
+        db      '1','0'+DIGITS-10
+        endif
+        db      ' digit precision'
+        if      FPU
+        db      ' - Floating Point Board'
+        endif
+        db      '"'
+BANEND:
         db      00h,00h,00h,00h,00h
 INIT:   ld      a,01h
         ld      (TEMP),a                ; 1 = no program to run
@@ -181,6 +245,7 @@ INIT4:  ld      hl,DEVICE               ; LOAD, APPEND and DEL come here with ca
         ld      a,00h
         ld      (DEVICE),a
         ld      (AUTOON),a
+        if      FPU
         if      PORTS
         out     (FPS),a                 ; the unit expects a command. The carry must stay
         else
@@ -191,6 +256,7 @@ INIT4:  ld      hl,DEVICE               ; LOAD, APPEND and DEL come here with ca
 FPINIT: ld      a,(0EFFEh)              ; the first access restarts the board
         endif
         ld      a,25h
+        endif
         jp      c,CHKPRG                ; a warm start
         ld      hl,BANFLG
         ld      a,(hl)
@@ -1600,7 +1666,7 @@ NEXT2:  ld      (NAMBUF),a              ; A = 0: add the step. FOR comes here wi
 NEXT3:  pop     hl
         push    hl
         push    hl
-        ld      de,0008h
+        ld      de,LAST+4
         add     hl,de
         ex      (sp),hl
         ld      c,(hl)
@@ -1613,7 +1679,7 @@ NEXT3:  pop     hl
         call    z,FADD                  ; variable + step
         pop     hl
         ld      a,(hl)
-        ld      de,0005h
+        ld      de,NUMLEN
         add     hl,de
         ex      de,hl
         pop     hl
@@ -1629,7 +1695,7 @@ NEXT4:  ld      b,h
         jp      nc,NEXT5
         ld      (VSP),hl                ; done: take the frame away
         ret
-NEXT5:  ld      de,0FFF5h               ; once more
+NEXT5:  ld      de,-(2*NUMLEN+1)        ; once more
         add     hl,de
         call    LDHLM
 GOLINE: ex      de,hl                   ; go on at the end HL of a statement
@@ -1757,7 +1823,7 @@ EXIT:   call    NOTDIR
         ld      a,(hl)
         cp      01h
         jp      nz,ECTRL
-        ld      de,000Eh
+        ld      de,2*NUMLEN+4
         add     hl,de
         ld      (VSP),hl
 
@@ -1829,7 +1895,7 @@ RETUR1: ld      a,(hl)
         jp      z,RETUR2
         cp      05h
         jp      z,RETFN
-        ld      de,000Fh                ; a FOR in the subroutine: forget it
+        ld      de,2*NUMLEN+5           ; a FOR in the subroutine: forget it
         add     hl,de
         jp      RETUR1
 RETUR2: inc     hl
@@ -2469,7 +2535,7 @@ MREADY: db      'READY','"'
 MPAGE:  db      'PRESS RETURN TO CONTINUE','"'
 MERROR: db      ' ERROR','"'
 MINLIN: db      ' IN LINE ','"'
-MINUS1: db      10h,00h,00h,00h,0C1h    ; -1
+MINUS1: NUM     10h,00h,00h,00h,00h,00h,00h,0C1h  ; -1
 
 ; Tokens 0A0h to 0AFh, the commands
 CMDTAB: dw      RUN
@@ -2744,7 +2810,7 @@ COMPA1: ld      a,(de)
         jp      nz,COMPA3
         cp      80h
         jp      z,COMPA3
-        ld      hl,0FFFCh               ; from the first digits on
+        ld      hl,-LAST                ; from the first digits on
         push    hl
         ex      de,hl
         add     hl,de
@@ -2854,7 +2920,7 @@ FINT:   ld      a,(de)
         ld      (de),a
         ld      a,b
         jp      FINT6
-FINT1:  sub     07h                     ; more than 8 digits: it is one
+FINT1:  sub     DIGITS-1                ; all digits are before the point: it is one
         ret     nc
         push    de
         ld      c,a
@@ -2983,10 +3049,10 @@ FTYP:   call    INTTOP
         jp      z,PUSHHL
         inc     hl
         jp      PUSHHL
-C30:    db      30h,00h,00h,00h,42h     ; 30
-HALF:   db      50h,00h,00h,00h,40h     ; 0.5
-ONE:    db      10h,00h,00h,00h,41h     ; 1
-LOG10E: db      43h,42h,94h,48h,40h     ; log e
+C30:    NUM     30h,00h,00h,00h,00h,00h,00h,42h   ; 30
+HALF:   NUM     50h,00h,00h,00h,00h,00h,00h,40h   ; 0.5
+ONE:    NUM     10h,00h,00h,00h,00h,00h,00h,41h   ; 1
+LOG10E: NUM     43h,42h,94h,48h,19h,03h,25h,40h   ; 0.43429448190325, log e
 
 ; SQRT: a first guess, then four times  y = (x/y + y) / 2
 FSQRT:  ld      a,(de)
@@ -3042,8 +3108,8 @@ FSQRT2: push    hl
         add     a,(hl)
         ld      (hl),a
         ret
-        db      11h,54h,42h,00h,40h     ; the guess is 1.15442 x + 0.115442
-PSQRT:  db      11h,54h,42h,00h,41h     ; 1.15442
+        NUM     11h,54h,42h,00h,00h,00h,00h,40h   ; 0.115442: the guess is 1.15442 x + 0.115442
+PSQRT:  NUM     11h,54h,42h,00h,00h,00h,00h,41h   ; 1.15442 x
 
 ; x ^ y
 POWER:  ld      a,(bc)
@@ -3171,7 +3237,7 @@ FRND7:  ld      a,h
 RNDINI: ld      hl,0001h
         ld      (SEED),hl
         ret
-C64K:   db      65h,53h,60h,00h,45h     ; 65536
+C64K:   NUM     65h,53h,60h,00h,00h,00h,00h,45h   ; 65536
 
 ; (DE) = polynomial of (BC) with A + 1 coefficients, the one of the highest power at HL, the
 ; others below it
@@ -3186,7 +3252,7 @@ POLY1:  push    de
         push    bc
         call    FMUL
         ld      hl,(TEMP)
-        ld      de,0FFFBh
+        ld      de,-NUMLEN
         add     hl,de
         ld      (TEMP),hl
         ex      de,hl
@@ -3350,7 +3416,7 @@ DIM10:  ld      hl,0004h                ; an array nobody has declared: 0 to 10
         call    PUTDE
         pop     hl
 MKARR:  push    hl                      ; the elements: DE numbers
-        ld      bc,0005h
+        ld      bc,NUMLEN
         call    MULT
         ex      de,hl
         pop     hl
@@ -3372,7 +3438,7 @@ VAR1:   call    NAME1                   ; behind the name
         jp      z,VARARR
         call    SYMBOL
         jp      nc,VARNUM
-        ld      hl,0005h
+        ld      hl,NUMLEN
         call    ALLOC
         jp      VARNUM
 VARARR: ld      a,20h
@@ -3413,10 +3479,10 @@ VARAR1: call    INTEXP
 VARAR2: call    CLOSE
         pop     hl
         inc     hl
-        ld      c,05h
+        ld      c,NUMLEN
         call    MULADD
 VARNUM: or      01h
-        ld      de,0004h
+        ld      de,LAST
         add     hl,de
         ret
 VARSTR: call    SYMBOL
@@ -3633,7 +3699,7 @@ TAKE:   inc     hl
 
 ; ==== NUMBERS ON THE STACK ============================================================
 MOVE1:  ld      hl,ONE+LAST             ; (DE) = 1
-MOVE:   ld      c,05h                   ; (DE) = (HL)
+MOVE:   ld      c,NUMLEN                ; (DE) = (HL)
 MOVEC:  ld      a,(hl)
         ld      (de),a
         dec     hl
@@ -3642,7 +3708,7 @@ MOVEC:  ld      a,(hl)
         jp      nz,MOVEC
         ret
 TOP:    ld      hl,(VSP)                ; HL, DE = the number on top of VSP; it goes away, but stays there for now
-        ld      bc,0005h
+        ld      bc,NUMLEN
         add     hl,bc
         ld      d,h
         ld      e,l
@@ -3652,7 +3718,7 @@ TOPBC:  call    TOP
         ld      c,e
         ret
 PUSHNM: push    hl                      ; push (HL)
-        ld      de,0FFFBh
+        ld      de,-NUMLEN
         call    GROW
         pop     de
         ex      de,hl
@@ -3664,7 +3730,7 @@ PUSHNM: push    hl                      ; push (HL)
 POPACC: ld      hl,ACC+LAST
 POPNUM: ex      de,hl                   ; pop to (HL)
         ld      hl,(VSP)
-        ld      bc,0005h
+        ld      bc,NUMLEN
         add     hl,bc
         ld      (VSP),hl
         jp      MOVE
@@ -4049,7 +4115,7 @@ INTTOP: call    TOP                     ; DE = the number on top of VSP
         call    POPACC
         pop     hl
         ld      a,(hl)
-        ld      de,0FFFBh
+        ld      de,-NUMLEN
         add     hl,de
         ld      de,0000h
         or      a
@@ -4109,7 +4175,7 @@ FILPO1: ld      hl,(VSP)
         ld      de,C256+LAST
         call    FMUL
         call    TOP
-        ld      bc,0005h
+        ld      bc,NUMLEN
         add     hl,bc
         ld      b,h
         ld      c,l
@@ -4119,7 +4185,7 @@ FILPO1: ld      hl,(VSP)
         ld      a,e
         pop     de
         ret
-C256:   db      25h,60h,00h,00h,43h     ; 256
+C256:   NUM     25h,60h,00h,00h,00h,00h,00h,43h   ; 256
 DIGIT1: ld      (TMPMUL),hl             ; DE = DE * 10 + digit A. Carry = too large
         ld      h,d
         ld      l,e
@@ -4508,18 +4574,22 @@ COLUMN: push    hl
         ld      hl,COLS
         jp      DEVTAB
 
-; ==== THE FLOATING POINT BOARD ========================================================
+; ==== ARITHMETIC ======================================================================
 ;
-; (BC) = (BC) op (DE).  The board is memory: a read of page + 0FEh restarts it, and then every
+; (BC) = (BC) op (DE), numbers by their last byte
+
+        if      FPU
+
+; The floating point board.  It is memory: a read of page + 0FEh restarts it, and then every
 ; byte that the processor reads anywhere is taken by it from the bus: first the command, then
 ; the right operand, then the left one.
-FADD:   ld      a,81h
+FADD:   ld      a,DIGITS*16+1           ; the command: 81h, 0A1h, 0C1h or 0E1h
         jp      FPOP
-FSUB:   ld      a,82h
+FSUB:   ld      a,DIGITS*16+2
         jp      FPOP
-FMUL:   ld      a,83h
+FMUL:   ld      a,DIGITS*16+3
         jp      FPOP
-FDIV:   ld      a,84h
+FDIV:   ld      a,DIGITS*16+4
         if      PORTS
 FPD     equ     0DAh                    ; the command and the numbers, then status and result
 FPS     equ     0DBh                    ; any value: begin again
@@ -4528,20 +4598,20 @@ FPOP:   out     (FPS),a
         push    bc
         ld      h,d
         ld      l,e
-        ld      b,LAST+1
+        ld      b,NUMLEN
         ld      c,FPD
         otdr                            ; the right operand, its last byte first
         inc     hl
         ex      de,hl                   ; DE = its first byte, as after North Star's routine
         pop     hl
         push    hl
-        ld      b,LAST+1
+        ld      b,NUMLEN
         otdr                            ; the left one
 FPWAIT: in      a,(FPD)                 ; 0 until it is done, then the status, once
         or      a
         jp      p,FPWAIT
         pop     hl
-        ld      b,LAST+1
+        ld      b,NUMLEN
         indr
         inc     hl
         ld      b,h                     ; BC = the first byte of the result
@@ -4558,23 +4628,15 @@ FPOP:   ld      hl,RENBEG
         di
 FPRST:  ld      a,(0EFFEh)
         ld      a,(hl)                  ; the command
+        rept    LAST                    ; no loop: the bytes of its jump would go to the board, too
         ld      a,(de)
         dec     de
+        endm
         ld      a,(de)
-        dec     de
-        ld      a,(de)
-        dec     de
-        ld      a,(de)
-        dec     de
-        ld      a,(de)
+        rept    LAST
         ld      a,(bc)
         dec     bc
-        ld      a,(bc)
-        dec     bc
-        ld      a,(bc)
-        dec     bc
-        ld      a,(bc)
-        dec     bc
+        endm
         ld      a,(bc)
         pop     bc
 FPDATA: ld      hl,0EFFDh
@@ -4582,18 +4644,11 @@ FPWAIT: ld      a,(hl)
         or      a
         jp      p,FPWAIT
         push    af                      ; the status
+        rept    LAST
         ld      a,(hl)
         ld      (bc),a
         dec     bc
-        ld      a,(hl)
-        ld      (bc),a
-        dec     bc
-        ld      a,(hl)
-        ld      (bc),a
-        dec     bc
-        ld      a,(hl)
-        ld      (bc),a
-        dec     bc
+        endm
         ld      a,(hl)
         ld      (bc),a
         ld      a,(RWCHK)               ; back to what DOS wants
@@ -4610,16 +4665,166 @@ FPSTAT: pop     af
         ret
         endif
 
+        else
+
+; The decimal arithmetic of BASIC itself.  It adds and subtracts two digits at a time with DAA.  In
+; the comments the left number is (BC), where the result goes, and the right one is (DE).
+;
+; Multiply.  PROD has room for twice the digits.  From the last digit of the left number to the
+; first, the right number is added as many times as the digit says: for the low digit of a byte the
+; number itself, for the high one MUL10, its ten times.  After each byte of the left number the
+; place in PROD moves one to the left.
+FMUL:   ld      a,(bc)
+        or      a
+        ret     z                       ; 0 * x
+        ld      a,(de)
+        or      a
+        jp      nz,FMUL1
+        ld      (bc),a                  ; x * 0
+        ret
+FMUL1:  push    bc
+        push    de
+        ld      hl,PROD+2*LAST-1
+        ld      a,DIGITS
+FMUL2:  ld      (hl),00h
+        dec     hl
+        dec     a
+        jp      nz,FMUL2
+        xor     a                       ; a 0 comes in on the right
+        ld      hl,MUL10+NUMLEN
+        call    SHLDIG
+        ld      a,LAST
+        ld      hl,PROD+2*LAST-1
+        dec     de
+MULBYT: push    af
+        dec     bc
+        push    bc
+        push    de
+        ld      a,(bc)                  ; two digits of the left number
+        push    af
+        and     0Fh
+        jp      z,MULHI
+        ld      b,LAST
+        ld      c,a
+MULLOW: push    hl
+        call    ADDBCD
+        ld      a,00h                   ; the carry goes into one more byte
+        adc     a,(hl)
+        ld      (hl),a
+        pop     hl
+        dec     c
+        jp      nz,MULLOW
+MULHI:  pop     af
+        rra
+        rra
+        rra
+        rra
+        and     0Fh
+        jp      z,MULNXT
+        ld      b,NUMLEN
+        ld      de,MUL10+LAST
+        ld      c,a
+MULHI1: push    hl
+        call    ADDBCD
+        pop     hl
+        dec     c
+        jp      nz,MULHI1
+MULNXT: pop     de
+        pop     bc
+        pop     af
+        dec     hl
+        dec     a
+        jp      nz,MULBYT
+        ld      de,PROD
+        call    RNDPRD
+        ld      c,00h
+        ld      de,PROD
+        call    NORMAL
+        pop     de
+        pop     hl
+        ld      a,(de)                  ; the exponents: left + right - 40h, and one less if the product began with a 0
+        and     7Fh
+        ld      b,a
+        ld      a,(hl)
+        and     7Fh
+        add     a,b
+        add     a,c
+        sub     40h
+        jp      z,FMULEX
+        jp      p,FMULSG
+        rla                             ; below 0: bit 6 tells too small, which is 0, from too large
+        or      a
+        ld      a,00h
+        jp      m,FMULEX
+        jp      EOVER
+FMULSG: ld      b,a                     ; the sign
+        ld      a,(de)
+        xor     (hl)
+        and     80h
+        or      b
+FMULEX: ld      de,PROD+LAST            ; put the exponent behind the product's first digits: that is the result
+        ld      (de),a
+        ex      de,hl
+        jp      MOVE
+
+; Shift a number left by one digit.  DE = the byte behind its last one, HL = the byte behind the
+; last one of the place where it goes.  The high digit of A comes in on the right, for SHLNXT that of
+; the byte at DE.  The digit that goes out gets a byte of its own, before the others, if it is not 0.
+SHLNXT: ld      a,(de)
+SHLDIG: push    de
+        push    bc
+        ld      b,LAST
+SHLDI1: and     0F0h
+        ld      c,a
+        dec     de
+        ld      a,(de)
+        push    af
+        and     0Fh
+        or      c
+        rlca
+        rlca
+        rlca
+        rlca
+        dec     hl
+        ld      (hl),a
+        pop     af
+        dec     b
+        jp      nz,SHLDI1
+        and     0F0h
+        pop     bc
+        pop     de
+        ret     z
+        rlca
+        rlca
+        rlca
+        rlca
+        dec     hl
+        ld      (hl),a
+        ret
+
+; Round a product or quotient at DE to DIGITS digits.  If it begins with a 0 it is one digit
+; further to the right: round at the low digit, below.
+RNDPRD: ld      a,(de)
+        and     0F0h
+        ld      hl,LAST
+        add     hl,de
+        ld      a,(hl)
+        jp      z,RNDLOW
+        cp      50h
+        ret     c                       ; if not: on into ROUND
+
+        endif
+
 ; ---- decimal digits ----
 ; Add 1 to the last digit of the number at HL
 ROUND:  dec     hl
-        ld      c,04h
+RNDONE: ld      c,LAST
         ld      a,01h
         jp      ROUND1
-ROUND5: and     0Fh                     ; not used here: round at the digit in A
+RNDLOW: and     0Fh                     ; round at the low digit in A. Only the software uses this
         cp      05h
         ret     c
-        ld      c,05h
+        ld      c,NUMLEN
         ld      a,10h
 ROUND1: add     a,(hl)
         daa
@@ -4630,6 +4835,381 @@ ROUND1: add     a,(hl)
         ld      a,01h
         jp      nz,ROUND1
         ret
+
+        if      FPU eq 0
+
+; Shift a product or quotient at DE left if it begins with a 0, and count that in C, for the exponent
+NORMAL: ld      a,(de)
+        and     0F0h
+        ret     nz
+        dec     c
+        ld      hl,LAST
+        add     hl,de
+        ld      d,h
+        ld      e,l
+        jp      SHLNXT
+
+; Add: the B bytes up to (HL) = they + those up to (DE)
+ADDBCD: push    bc
+        push    de
+        or      a
+ADDBC1: ld      a,(de)
+        adc     a,(hl)
+        daa
+        ld      (hl),a
+        dec     hl
+        dec     de
+        dec     b
+        jp      nz,ADDBC1
+        pop     de
+        pop     bc
+        ret
+
+; Subtract: add the right number with the other sign
+FSUB:   ld      hl,NEGNUM+LAST
+        ld      a,(de)
+        or      a
+        ret     z
+        xor     80h
+        push    bc
+        ld      c,NUMLEN
+FSUB1:  ld      (hl),a
+        dec     hl
+        dec     de
+        ld      a,(de)
+        dec     c
+        jp      nz,FSUB1
+        pop     bc
+        ld      de,NEGNUM+LAST
+
+; Add.  The number with the smaller exponent is copied and shifted until the places fit.  Then the
+; other one is added to the copy, or the copy is taken from it if the signs are different.
+FADD:   ld      a,(de)
+        or      a
+        ret     z                       ; x + 0
+        push    bc
+        ld      a,(bc)
+        or      a
+        jp      z,FADD2
+        and     7Fh
+        ld      l,a                     ; right exponent - left exponent
+        ld      a,(de)
+        and     7Fh
+        sub     l
+        ld      h,b
+        ld      l,c
+        jp      p,FADD1
+        ex      de,hl                   ; DE = the number with the larger exponent, HL = the smaller one, A = the distance
+        cpl
+        inc     a
+FADD1:  cp      DIGITS+1
+        jp      c,ALIGN
+FADD2:  ex      de,hl                   ; the smaller one is too small to count: the result is the larger one
+        pop     de
+        jp      MOVE
+ALIGN:  push    de
+        ld      d,(hl)
+        push    de
+        add     a,01h                   ; two digits are a byte: shift right by (distance + 1) / 2 bytes, then left by a digit if it was odd
+        rra
+        push    af
+        ld      de,PROD+2*LAST-1
+        ld      c,LAST
+        xor     a
+        ld      (de),a                  ; the guard byte: what is shifted out, to round
+ALIGN1: dec     de
+        dec     hl
+        ld      a,(hl)
+        ld      (de),a
+        dec     c
+        jp      nz,ALIGN1
+        pop     af
+        push    af
+        ld      hl,PROD+2*LAST-1
+        or      a
+        jp      z,ALIGN3
+        ld      c,a
+        xor     a
+ALIGN2: dec     hl                      ; 0 in the bytes before it
+        dec     de
+        ld      (de),a
+        dec     c
+        jp      nz,ALIGN2
+ALIGN3: pop     af
+        jp      c,ALIGN4
+        inc     hl
+        ld      d,h
+        ld      e,l
+        call    SHLDIG
+        dec     de
+        ex      de,hl
+ALIGN4: ld      a,(hl)
+        cp      50h
+        dec     hl
+        push    hl
+        call    nc,RNDONE               ; round it
+        pop     de
+        pop     af                      ; the sign and exponent of the smaller one
+        pop     hl
+        xor     (hl)
+        ld      b,(hl)
+        dec     hl
+        push    bc
+        jp      p,SUMDIG
+
+; Different signs: copy = larger one - copy
+        push    de                      ; the last byte of the copy
+        ld      c,LAST
+        scf
+        ld      b,99h
+SUBDIG: ld      a,00h
+        adc     a,b
+        ex      de,hl
+        sub     (hl)
+        ex      de,hl
+        add     a,(hl)
+        daa
+        ld      (de),a
+        dec     hl
+        dec     de
+        dec     c
+        jp      nz,SUBDIG
+        pop     hl
+        jp      c,SUBNRM
+        pop     af                      ; below 0, which only happens with equal exponents: the other sign, and copy = 0 - copy
+        xor     80h
+        push    af
+        push    hl
+        ld      c,LAST
+        ld      b,9Ah
+SUBNEG: ld      a,b
+        sbc     a,(hl)
+        add     a,00h
+        daa
+        ld      (hl),a
+        dec     hl
+        dec     c
+        ccf
+        jp      nz,SUBNEG
+        ex      de,hl
+        pop     hl
+SUBNRM: push    de
+        ld      d,h
+        ld      e,l
+        ld      b,LAST-1
+        xor     a
+SUBNR1: inc     hl                      ; 0 behind it, for the shift
+        ld      (hl),a
+        dec     b
+        jp      nz,SUBNR1
+        pop     hl
+        pop     bc
+        ld      c,DIGITS
+SUBNR2: inc     hl                      ; look for the first byte that is not 0
+        ld      a,(hl)
+        or      a
+        jp      nz,SUBNR3
+        inc     de
+        dec     c
+        dec     c
+        jp      nz,SUBNR2
+        pop     bc                      ; there is none: the result is 0
+        ld      (bc),a
+        ret
+SUBNR3: pop     hl
+        and     0F0h
+        push    af
+        jp      nz,SUBNR4
+        dec     c
+SUBNR4: ld      a,b                     ; the exponent less the zeros at the beginning
+        add     a,c
+        sub     DIGITS
+        ld      (hl),a
+        xor     b
+        jp      p,SUBNR5
+        pop     af                      ; too small: 0
+        ld      (hl),00h
+        ret
+SUBNR5: pop     af
+        jp      nz,SUBNR6
+        xor     a
+        inc     de
+        jp      SHLDIG
+SUBNR6: dec     hl
+        ex      de,hl
+        ld      c,LAST
+        jp      MOVEC
+
+; Equal signs: copy = copy + larger one
+SUMDIG: push    de
+        ld      b,LAST
+        or      a
+SUMDI1: ld      a,(de)
+        adc     a,(hl)
+        daa
+        ld      (de),a
+        dec     hl
+        dec     de
+        dec     b
+        jp      nz,SUMDI1
+        jp      c,SUMCRY
+        pop     hl
+        pop     af
+        pop     de
+        ld      (de),a
+        dec     de
+        ld      c,LAST
+        jp      MOVEC
+SUMCRY: ld      a,01h                   ; one digit more: a 1 at the beginning, round, and the exponent + 1
+        ld      (de),a
+        pop     hl
+        pop     bc
+        ld      a,(hl)
+        push    hl
+        call    RNDLOW
+        pop     de
+        pop     hl
+        inc     b
+        ld      a,b
+        and     7Fh
+        jp      z,EOVER
+        ld      (hl),b
+        jp      SHLNXT
+
+; Divide as with pencil and paper: the remainder is the left number with NUMLEN zeros behind it, and
+; for each digit of the quotient the divisor is taken away as often as it goes.  The quotient
+; replaces the left number, with two digits more than needed, in the place of the exponent, to round.
+FDIV:   ld      a,(de)
+        or      a
+        jp      z,EZERO
+        ld      a,(bc)
+        or      a
+        ret     z
+        ld      hl,-LAST
+        add     hl,bc
+        ld      (TXTBEG),hl             ; where the next two digits go
+        push    bc
+        push    af
+        push    de
+        push    hl
+        push    bc
+        push    de
+        ld      hl,DIVSOR+LAST
+        ld      b,LAST
+FDIV1:  dec     de
+        ld      a,(de)
+        ld      (hl),a
+        dec     hl
+        dec     b
+        jp      nz,FDIV1
+        ld      (hl),00h
+        pop     de
+        pop     bc
+        xor     a
+        ld      hl,MUL10+NUMLEN
+        call    SHLDIG                  ; the divisor * 10
+        ld      hl,PROD+2*LAST
+        xor     a
+        ld      d,NUMLEN
+FDIV2:  ld      (hl),a
+        dec     hl
+        dec     d
+        jp      nz,FDIV2
+        ld      d,LAST
+FDIV3:  dec     bc
+        ld      a,(bc)
+        ld      (hl),a
+        dec     hl
+        dec     d
+        jp      nz,FDIV3
+        ld      (hl),00h
+        ld      de,PROD+LAST-1
+        ld      c,NUMLEN
+FDIV4:  push    de
+        push    bc
+        ld      hl,DIVSOR+LAST
+        call    QDIGIT
+        pop     bc
+        rlca
+        rlca
+        rlca
+        rlca
+        ld      b,a
+        pop     de
+        inc     de
+        push    de
+        push    bc
+        ld      hl,MUL10+LAST
+        call    QDIGIT
+        pop     bc
+        or      b
+        ld      hl,(TXTBEG)
+        ld      (hl),a
+        inc     hl
+        ld      (TXTBEG),hl
+        pop     de
+        dec     c
+        jp      nz,FDIV4
+        pop     de                      ; the first byte of the quotient
+        call    RNDPRD
+        ld      c,00h
+        call    NORMAL
+        pop     de
+        ld      a,(de)                  ; the exponents: left - right + 41h, and one less if the quotient began with a 0
+        and     7Fh
+        sub     c
+        ld      h,a
+        pop     af
+        ld      l,a
+        pop     bc
+        and     7Fh
+        sub     h
+        add     a,41h
+        jp      z,FDIV6
+        jp      p,FDIV5
+        add     a,a                     ; bit 6 tells too small, which is 0, from too large
+        ld      a,00h
+        jp      m,FDIV6
+        jp      EOVER
+FDIV5:  ex      de,hl                   ; the sign
+        ld      d,a
+        ld      a,e
+        xor     (hl)
+        and     80h
+        or      d
+FDIV6:  ld      (bc),a
+        ret
+
+; A = how many times the number at HL goes into the remainder at DE, which gets smaller
+QDIGIT: ld      bc,NUMLEN*256+0FFh
+QDIGI1: inc     c
+        push    bc
+        push    de
+        push    hl
+        scf
+        ld      c,99h
+QDIGI2: ld      a,00h
+        adc     a,c
+        sub     (hl)
+        ex      de,hl
+        add     a,(hl)
+        ex      de,hl
+        daa
+        ld      (de),a
+        dec     hl
+        dec     de
+        dec     b
+        jp      nz,QDIGI2
+        pop     hl
+        pop     de
+        pop     bc
+        jp      c,QDIGI1
+        ex      de,hl
+        call    ADDBCD                  ; once too often: add it again
+        ld      a,c
+        ret
+
+        endif
 
 ; ==== NUMBER TO TEXT ==================================================================
 ;
@@ -4670,7 +5250,7 @@ FIXED4: ld      (TXTBEG),hl
         inc     a
         ld      b,a
         ld      c,a
-        sub     08h
+        sub     DIGITS
         jp      c,FIXED7
         jp      z,FIXED6
         ld      c,a
@@ -4678,7 +5258,7 @@ FIXED5: ld      a,30h                   ; zeros for places the number does not h
         call    PUTLFT
         dec     c
         jp      nz,FIXED5
-FIXED6: ld      b,08h
+FIXED6: ld      b,DIGITS
         ld      c,b
 FIXED7: inc     c
 FIXED8: call    GETDIG                  ; digits before the point
@@ -4827,7 +5407,7 @@ PUTRG1: pop     af                      ; full: 5 or more rounds up
         jp      RNDTXT
 
 ; A = digit B of the number, 1 is the first
-GETDIG: ld      a,08h
+GETDIG: ld      a,DIGITS
         ld      d,a
         cp      b
         ld      a,30h
@@ -4899,13 +5479,13 @@ NUMTX5: ld      a,(de)
         inc     de
         jp      NUMTX5
 FREFMT: push    hl                      ; free: like I if it is whole, F or E
-        ld      hl,0813h
+        ld      hl,DIGITS*256+2*DIGITS+3
         ld      (FMTWID),hl
         pop     hl
         ld      a,(hl)
         and     7Fh
         jp      z,INTFMT
-        cp      49h
+        cp      41h+DIGITS
         jp      nc,EFMT
         push    hl
         ld      b,a
@@ -4994,7 +5574,7 @@ TXTNUM: xor     a
         ld      (NUMSGN),a
         ld      (EXPSGN),a
         ld      (NUMEXP),a
-        ld      a,0F7h
+        ld      a,-(DIGITS+1)
         ld      (NUMCNT),a
         ld      a,(de)
         cp      '+'
@@ -5009,7 +5589,7 @@ TXTNU1: ld      a,80h
         ld      (NUMSGN),a
 TXTNU2: inc     de
 TXTNU3: ld      (TXTBEG),hl
-        ld      a,04h
+        ld      a,LAST
 TXTNU4: dec     hl
         ld      (hl),00h
         dec     a
@@ -5266,7 +5846,7 @@ PRGROW: ld      hl,(PEND)               ; PEND + A, if there is room
 ;     5, 6   length in blocks of 256 bytes
 ;     7, 8   place in the file: block
 ;     9      and byte
-; A number is 5 bytes, never beginning with 0 to 15; a string is 3, length, characters, or if it is
+; A number is NUMLEN bytes, never beginning with 0 to 15; a string is 3, length, characters, or if it is
 ; longer than 255, 2, two bytes of length (high, low), characters.  1 is the end.
 ;
 ; WRITE #file [%place], values [, NOENDMARK]
@@ -5294,7 +5874,7 @@ WRITE2: ld      a,0B9h                  ; NOENDMARK
         jp      nc,WRBYTE
         call    ISSTR
         jp      z,WRSTR
-        ld      de,0005h
+        ld      de,NUMLEN
         call    FITSF
         call    EXPR
         call    POPACC
@@ -5303,7 +5883,7 @@ WRNUM:  ld      hl,ACC
         and     0F0h
         jp      nz,WRNUM1
         ld      (hl),10h
-WRNUM1: ld      b,05h
+WRNUM1: ld      b,NUMLEN
 WRNUM2: push    bc
         push    hl
         ld      a,(hl)
@@ -5386,13 +5966,13 @@ READF1: call    ISCOM
         jp      nc,RDBYTE
         call    VAR
         jp      z,RDSTR
-        ld      de,0FFFCh
+        ld      de,-LAST
         add     hl,de
         push    hl
         call    RDGET
         and     0F0h
         jp      z,ETYPE
-        ld      b,05h
+        ld      b,NUMLEN
         pop     hl
 RDNUM:  push    bc
         push    hl
@@ -5882,7 +6462,7 @@ TEXT:   ds      2                       ; the next character
 DATAP:  ds      2                       ; the next DATA
 STMTXT: ds      2                       ; the beginning of the statement
 VEND:   ds      2                       ; the end of the variables
-ACC:    ds      5                       ; a number. Its last byte is ACC+4; SWTEXT uses the others
+ACC:    ds      NUMLEN                  ; a number. Its last byte is ACC+LAST; SWTEXT uses the others
 EDINSF: ds      1                       ; 1 = inserting
 EDMAX:  ds      1                       ; length of the line
 OLDLIN: ds      165
@@ -5895,9 +6475,9 @@ NAMBUF: ds      20                      ; names, and code for INP and OUT
 NUMBUF: ds      13                      ; a number as text ends at NUMEND; a long one begins in NAMBUF
 NUMEND: ds      5
 SEED:   ds      2
-F1:     ds      5                       ; numbers for the functions
-F2:     ds      5
-F3:     ds      5
+F1:     ds      NUMLEN                  ; numbers for the functions
+F2:     ds      NUMLEN
+F3:     ds      NUMLEN
 TMPDIG: ds      2
 SINSGN: ds      1
 TMPMUL: ds      2
@@ -5922,7 +6502,7 @@ EXPSGN: ds      1
 NUMSGN: ds      1
 NUMEXP: ds      1
 NUMCHR: ds      1
-NUMCNT: ds      1                       ; digits - 9
+NUMCNT: ds      1                       ; the digits - (DIGITS+1)
 TXTBEG: ds      2
 TXTLFT: ds      2
 TXTPTR: ds      2
@@ -5930,6 +6510,20 @@ TXTPNT: ds      2                       ; the decimal point
 TXTRGT: ds      2
 TXTCOM: ds      1                       ; digits until the next comma
 TXTNO:  ds      2
+
+        if      FPU eq 0
+; The space of the software arithmetic. Its parts are used for other things, too:
+;     addition     the copy of the smaller number, which becomes the sum. Its guard byte is the last
+;                  byte of PROD, and the shifted number may begin in WORK
+;     division     the remainder, 2*LAST+2 bytes, begins one byte before PROD
+WORK:   ds      2                       ; the carry of a sum; the 0 before the remainder
+PROD:   ds      2*LAST                  ; the product
+        ds      2                       ; the end of the remainder
+MUL10:  ds      LAST                    ; the right number * 10. Its last byte is the first of NEGNUM
+NEGNUM: ds      NUMLEN                  ; the right number with the other sign
+DIVSOR: ds      NUMLEN                  ; 0, the divisor
+        endif
+
 TEMP:   ds      2
 PAGLIN: ds      1                       ; lines until the page is full
 HASTXT: ds      1                       ; 1 = INPUT has a text
@@ -5953,7 +6547,7 @@ FEXP:   ld      hl,ONE+LAST
         push    de
         ld      bc,EXPMIN+LAST
         call    CMPNUM
-        ld      hl,ONE+3                ; one byte before the end of ONE is a 0, so this is the number 0: right below -147.3
+        ld      hl,ONE+LAST-1           ; one byte before the end of ONE is a 0, so this is the number 0: right below -147.3
         pop     de
         jp      nc,MOVE
         push    de
@@ -6015,12 +6609,12 @@ FEXP:   ld      hl,ONE+LAST
         ld      bc,F1+LAST              ; the denominator
         ld      de,F2+LAST
         ld      hl,PEXP1E+LAST
-        ld      a,01h
+        ld      a,(PEXP1E-PEXP1)/NUMLEN
         call    POLY
         ld      bc,F1+LAST              ; the numerator: x * polynomial
         ld      de,F3+LAST
         ld      hl,PEXP2E+LAST
-        ld      a,02h
+        ld      a,(PEXP2E-PEXP2)/NUMLEN
         call    POLY
         pop     bc
         push    bc
@@ -6078,16 +6672,29 @@ FEXP3:  pop     af                      ; the exponent
         and     7Fh
         ld      (hl),a
         ret
-EXPMAX: db      14h,50h,62h,00h,43h     ; 145.062
-EXPMIN: db      14h,73h,65h,00h,0C3h    ; -147.365
-LN10H1: db      11h,51h,00h,00h,41h     ; ln 10 / 2 = 1.151 + the next one
-LN10H2: db      29h,25h,46h,49h,3Dh     ; 0.00029254649
-ROOT10: db      31h,62h,27h,76h,41h     ; 3.1622776
-PEXP1:  db      84h,24h,90h,38h,43h     ; 842.49038
-PEXP1E: db      20h,04h,14h,32h,42h     ; 20.041432
-        db      16h,84h,98h,07h,44h     ; the other one
-        db      18h,04h,97h,93h,43h     ; 180.49793
-PEXP2E: db      10h,00h,00h,00h,41h     ; 1
+EXPMAX: NUM     14h,50h,62h,00h,00h,00h,00h,43h   ; 145.062: above it, EXP is too large
+EXPMIN: NUM     14h,73h,65h,00h,00h,00h,00h,0C3h  ; -147.365: below it, EXP is 0
+LN10H1: NUM     11h,51h,00h,00h,00h,00h,00h,41h   ; 1.151: ln 10 / 2 in two parts
+LN10H2: NUM     29h,25h,46h,49h,70h,22h,84h,3Dh   ; 2.9254649702284e-4
+ROOT10: NUM     31h,62h,27h,76h,60h,16h,84h,41h   ; 3.1622776601684, square root of 10
+        if      DIGITS gt 10
+PEXP1:  NUM     50h,44h,64h,88h,95h,05h,87h,43h   ; 504.46488950587
+        NUM     14h,00h,82h,99h,75h,62h,82h,42h   ; 14.008299756282
+PEXP1E: NUM     33h,28h,73h,64h,65h,16h,41h,3Fh   ; 0.033287364651641
+PEXP2:  NUM     10h,08h,92h,97h,79h,01h,17h,44h   ; 1008.9297790117
+        NUM     11h,20h,94h,08h,10h,96h,62h,43h   ; 112.09408109662
+PEXP2E: NUM     10h,00h,00h,00h,00h,00h,00h,41h   ; 1
+        else
+PEXP1:  NUM     84h,24h,90h,38h,68h,00h,00h,43h   ; 842.4903868
+PEXP1E: NUM     20h,04h,14h,32h,76h,00h,00h,42h   ; 20.04143276
+PEXP2:  NUM     16h,84h,98h,07h,74h,00h,00h,44h   ; 1684.980774
+        if      DIGITS eq 8
+        NUM     18h,04h,97h,93h,00h,00h,00h,43h   ; 180.49793
+        else
+        NUM     18h,04h,97h,92h,88h,00h,00h,43h   ; 180.4979288
+        endif
+PEXP2E: NUM     10h,00h,00h,00h,00h,00h,00h,41h   ; 1
+        endif
 
 ; LOG = log x / log e
 FLOG:   push    de
@@ -6140,13 +6747,13 @@ LOG101: push    hl
         push    bc
         ld      de,F1+LAST
         call    FMUL
-        ld      a,02h                   ; z * (one polynomial of z^2 / another + 2 / ln 10)
+        ld      a,(PLOG1E-PLOG1)/NUMLEN ; z * (one polynomial of z^2 / another + 2 / ln 10)
         pop     bc
         push    bc
         ld      de,F2+LAST
         ld      hl,PLOG1E+LAST
         call    POLY
-        ld      a,03h
+        ld      a,(PLOG2E-PLOG2)/NUMLEN
         pop     bc
         push    bc
         ld      de,F3+LAST
@@ -6181,16 +6788,37 @@ LOG101: push    hl
         pop     bc
         call    FADD
         jp      POPACC
-C64:    db      64h,00h,00h,00h,42h     ; 64
-ROOT01: db      31h,62h,27h,76h,40h     ; 0.31622776
-C2LOGE: db      86h,85h,88h,96h,40h     ; 2 / ln 10, which is also added to the fraction in LOG10
-        db      29h,15h,68h,14h,0C1h    ; -2.9156814
-        db      31h,63h,03h,49h,41h     ; 3.1630349
-PLOG1E: db      67h,35h,81h,60h,0C0h    ; -0.6735816
-        db      10h,07h,04h,07h,0C2h    ; -10.070407
-        db      16h,96h,69h,81h,42h     ; 16.966981
-        db      81h,90h,80h,05h,0C1h    ; -8.1908005
-PLOG2E: db      10h,00h,00h,00h,41h     ; 1
+C64:    NUM     64h,00h,00h,00h,00h,00h,00h,42h   ; 64
+ROOT01: NUM     31h,62h,27h,76h,60h,16h,84h,40h   ; 0.31622776601684, square root of 0.1
+C2LOGE: NUM     86h,85h,88h,96h,38h,06h,50h,40h   ; 0.8685889638065, 2 / ln 10. LOG10 also adds it to the fraction
+        if      DIGITS gt 10
+PLOG1:  NUM     85h,16h,73h,19h,87h,23h,89h,41h   ; 8.5167319872389
+        NUM     13h,68h,23h,70h,24h,15h,03h,0C2h  ; -13.682370241503
+        NUM     62h,50h,36h,51h,12h,79h,08h,41h   ; 6.2503651127908
+PLOG1E: NUM     71h,43h,33h,82h,15h,32h,26h,0C0h  ; -0.71433382153226
+PLOG2:  NUM     29h,41h,57h,50h,17h,23h,23h,42h   ; 29.415750172323
+        NUM     64h,90h,66h,82h,74h,09h,43h,0C2h  ; -64.906682740943
+        NUM     47h,92h,52h,56h,04h,38h,73h,42h   ; 47.925256043873
+        NUM     13h,21h,04h,78h,35h,01h,56h,0C2h  ; -13.210478350156
+PLOG2E: NUM     10h,00h,00h,00h,00h,00h,00h,41h   ; 1
+        else
+PLOG1:  NUM     29h,15h,68h,14h,38h,00h,00h,0C1h  ; -2.915681438
+        NUM     31h,63h,03h,49h,15h,00h,00h,41h   ; 3.163034915
+PLOG1E: NUM     67h,35h,81h,60h,15h,00h,00h,0C0h  ; -0.6735816015
+PLOG2:
+        if      DIGITS eq 8
+        NUM     10h,07h,04h,07h,00h,00h,00h,0C2h  ; -10.070407
+        else
+        NUM     10h,07h,04h,06h,95h,00h,00h,0C2h  ; -10.07040695
+        endif
+        NUM     16h,96h,69h,81h,40h,00h,00h,42h   ; 16.9669814
+        if      DIGITS eq 8
+        NUM     81h,90h,80h,05h,00h,00h,00h,0C1h  ; -8.1908005
+        else
+        NUM     81h,90h,80h,04h,55h,00h,00h,0C1h  ; -8.190800455
+        endif
+PLOG2E: NUM     10h,00h,00h,00h,00h,00h,00h,41h   ; 1
+        endif
 
 ; COS x = SIN(x + pi/2)
 FCOS:   push    de
@@ -6268,7 +6896,7 @@ FSIN1:  call    TOP
         call    TOPBC
         ld      de,F1+LAST
         ld      hl,PSINE+LAST
-        ld      a,03h
+        ld      a,(PSINE-PSIN)/NUMLEN
         call    POLY
         call    TOP
         ld      bc,F1+LAST
@@ -6287,14 +6915,24 @@ FSIN1:  call    TOP
         xor     (hl)
         ld      (hl),a
         ret
-HALFPI: db      15h,70h,79h,63h,41h     ; 1.5707963
-PI:     db      31h,41h,59h,26h,41h     ; 3.1415926
-PIH:    db      31h,41h,00h,00h,41h     ; 3.141
-PIL:    db      59h,26h,53h,58h,3Dh     ; 0.00059265358
-PSIN:   db      16h,66h,66h,57h,0C0h    ; -0.16666657
-        db      83h,33h,02h,51h,3Eh     ; 0.0083330251
-        db      19h,80h,74h,19h,0BDh    ; -0.00019807419
-PSINE:  db      26h,01h,90h,30h,3Bh     ; 2.601903e-06
+HALFPI: NUM     15h,70h,79h,63h,26h,79h,49h,41h   ; 1.5707963267949, pi / 2
+PI:     NUM     31h,41h,59h,26h,53h,58h,98h,41h   ; 3.1415926535898, pi
+PIH:    NUM     31h,41h,00h,00h,00h,00h,00h,41h   ; 3.141: pi in two parts
+PIL:    NUM     59h,26h,53h,58h,97h,93h,24h,3Dh   ; 5.9265358979324e-4
+        if      DIGITS gt 8
+PSIN:   NUM     16h,66h,66h,66h,66h,66h,66h,0C0h  ; -0.16666666666666
+        NUM     83h,33h,33h,33h,33h,27h,59h,3Eh   ; 0.0083333333332759
+        NUM     19h,84h,12h,69h,82h,32h,22h,0BDh  ; -1.9841269823222e-4
+        NUM     27h,55h,73h,16h,42h,12h,93h,3Bh   ; 2.7557316421293e-6
+        NUM     25h,05h,18h,70h,88h,34h,71h,0B9h  ; -2.5051870883471e-8
+        NUM     16h,04h,78h,44h,63h,23h,82h,37h   ; 1.6047844632382e-10
+PSINE:  NUM     73h,70h,66h,27h,75h,07h,11h,0B4h  ; -7.3706627750711e-13
+        else
+PSIN:   NUM     16h,66h,66h,57h,00h,00h,00h,0C0h  ; -0.16666657
+        NUM     83h,33h,02h,51h,00h,00h,00h,3Eh   ; 0.0083330251
+        NUM     19h,80h,74h,19h,00h,00h,00h,0BDh  ; -1.9807419e-4
+PSINE:  NUM     26h,01h,90h,30h,00h,00h,00h,3Bh   ; 2.601903e-6
+        endif
 
 ; ATN: above 1 it is pi/2 - ATN(1/x)
 FATN:   ld      a,(de)
@@ -6328,7 +6966,7 @@ FATN1:  push    de
         pop     de
         push    de
         call    FMUL
-        ld      a,0Ah
+        ld      a,(PATNE-PATN)/NUMLEN
         ld      bc,F1+LAST
         ld      de,F2+LAST
         ld      hl,PATNE+LAST
@@ -6356,17 +6994,17 @@ FATN3:  pop     af
         ld      (hl),a
 FATN4:  pop     de
         jp      MOVE
-PATN:   db      99h,99h,99h,99h,40h     ; 0.99999999
-        db      33h,33h,33h,23h,0C0h    ; -0.33333323
-        db      19h,99h,96h,04h,40h     ; 0.19999604
-        db      14h,27h,91h,59h,0C0h    ; -0.14279159
-        db      11h,05h,45h,01h,40h     ; 0.11054501
-        db      87h,98h,77h,26h,0BFh    ; -0.087987726
-        db      67h,16h,10h,95h,3Fh     ; 0.067161095
-        db      44h,35h,75h,33h,0BFh    ; -0.044357533
-        db      22h,27h,43h,94h,3Fh     ; 0.022274394
-        db      71h,99h,40h,49h,0BEh    ; -0.0071994049
-PATNE:  db      10h,91h,11h,54h,3Eh     ; 0.0010911154
+PATN:   NUM     99h,99h,99h,99h,96h,28h,23h,40h   ; 0.99999999962823
+        NUM     33h,33h,33h,23h,93h,52h,48h,0C0h  ; -0.33333323935248
+        NUM     19h,99h,96h,04h,63h,60h,50h,40h   ; 0.1999960463605
+        NUM     14h,27h,91h,59h,63h,29h,13h,0C0h  ; -0.14279159632913
+        NUM     11h,05h,45h,01h,27h,67h,48h,40h   ; 0.11054501276748
+        NUM     87h,98h,77h,26h,07h,78h,50h,0BFh  ; -0.08798772607785
+        NUM     67h,16h,10h,95h,76h,64h,80h,3Fh   ; 0.06716109576648
+        NUM     44h,35h,75h,33h,87h,52h,90h,0BFh  ; -0.04435753387529
+        NUM     22h,27h,43h,94h,39h,21h,50h,3Fh   ; 0.02227439439215
+        NUM     71h,99h,40h,49h,99h,73h,00h,0BEh  ; -0.00719940499973
+PATNE:  NUM     10h,91h,11h,54h,09h,06h,00h,3Eh   ; 0.00109111540906
 ENDBAS:
 
         end

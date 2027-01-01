@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test the programs in build/ in the CP/M emulator: arithmetic against exact results, programs and
 data files on a North Star disk, and the errors.  The versions for the floating point unit use
-its model (tools/gamedev.py).  Without a copy of North Star's disk there is only FPBASIC to test.
+its model (tools/gamedev.py).
 All four precisions at the same time, a few seconds."""
 import os
 import random
@@ -68,10 +68,7 @@ def arithmetic(b, digits):
 
 def one(digits):
     text = []
-    coms = ['NSBAS%d' % digits, 'FPBAS%d' % digits]
-    if digits == 8:                             # from the source, and the disk's own
-        coms = ['FPBASIC'] + (['NSBASIC', 'FPDISK'] if built('NSBASIC') else [])
-    for com in coms:
+    for com in ('NSBASIC', 'FPBASIC') if digits == 8 else ('NSBAS%d' % digits, 'FPBAS%d' % digits):
         with tempfile.TemporaryDirectory() as d:
             b = Basic(com, d, new=True)
             assert '%d digit' % digits in b.hello, b.hello
@@ -105,18 +102,11 @@ def one(digits):
     return '\n'.join(text)
 
 
-def built(com):
-    return os.path.exists(os.path.join(HERE, 'build', com + '.COM'))
-
-
 def main():
-    if not built('FPBASIC'):
-        sys.exit('no programs in build/: make first')
-    every = built('NSBASIC')
     with ProcessPoolExecutor(4) as pool:
-        for text in pool.map(one, (8, 10, 12, 14) if every else (8,)):
+        for text in pool.map(one, (8, 10, 12, 14)):
             print(text)
-    print('ok' if every else 'ok, but only FPBASIC: the others need a copy of the North Star disk')
+    print('ok')
 
 
 if __name__ == '__main__':

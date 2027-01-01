@@ -40,19 +40,15 @@ testing:
 forth:
 	$(MAKE) -C ../forth camelf.com blocks
 
-# North Star BASIC (nsbasic/README.md).  FPBASIC is made from its source; the seven others only if a copy
-# of the North Star disk is there.  So they are not in hd_mrz80.txt, where every file must exist:
-# whatever is in d_mrz80/u5 goes on the disk.
+# North Star BASIC (nsbasic/README.md).  These are not in hd_mrz80.txt: whatever is in d_mrz80/u5 goes on
+# the disk.
 NSPROGS = fpbasic fpbas10 fpbas12 fpbas14 nsbasic nsbas10 nsbas12 nsbas14
 NSDEST  = $(ROMWBW)/Source/Images/d_mrz80/u5
 
 nsbasic:
 	$(MAKE) -C ../nsbasic
 	@for f in $(NSPROGS); do \
-	  com=../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM; \
-	  if [ -f $$com ]; then cp $$com $(NSDEST)/$$f.com || exit 1; \
-	  elif [ -f $(NSDEST)/$$f.com ]; then echo "warning: $$f.com goes on the disk from an earlier build" >&2; \
-	  else echo "no $$f.com on the disk: it needs a copy of the North Star disk (nsbasic/README.md)"; fi; \
+	  cp ../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM $(NSDEST)/$$f.com || exit 1; \
 	done
 
 install: $(PROGS) testing forth nsbasic

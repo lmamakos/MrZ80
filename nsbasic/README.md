@@ -1,12 +1,12 @@
 # North Star BASIC and FPBASIC for CP/M
 
-North Star's own BASIC, release 5.5, as CP/M programs, and the whole source of one of them. The FP versions calculate
-with the MrZ80's [floating point unit](../doc/FLOATING_POINT.md), through its ports `$DA` and `$DB`.
+North Star's own BASIC, release 5.5, as CP/M programs, and the whole source. The FP versions calculate with the MrZ80's
+[floating point unit](../doc/FLOATING_POINT.md), through its ports `$DA` and `$DB`.
 
 North Star Computers made the Horizon and its floating point board, and no longer exists. Its BASIC is here to preserve
-it: [`fpbasic.azm`](fpbasic.azm) is all of the 8-digit FPBASIC, disassembled, with names and comments, and it assembles to the
-program on North Star's disk byte for byte. The program is North Star's work (COPYRIGHT NORTH STAR COMPUTERS, INC., 1978,
-1980, 1981).
+it: [`nsbasic.azm`](nsbasic.azm) is the source of all eight programs on North Star's disk, disassembled, with names and
+comments, and it assembles to each of them byte for byte. The programs are North Star's work (COPYRIGHT NORTH STAR
+COMPUTERS, INC., 1978, 1980, 1981).
 
 | Program | Digits | Arithmetic |
 |---------|--------|------------|
@@ -16,21 +16,13 @@ program on North Star's disk byte for byte. The program is North Star's work (CO
 ## Building
 
 ```sh
-make -C nsbasic
-make -C nsbasic check
+make -j4 -C nsbasic
+make -j4 -C nsbasic check
 ```
 
-This assembles `FPBASIC` from its source. The seven others are made from the programs on an image of the North Star system
-disk "DOS/BASIC 2.1.1", which is not in this repository: `D01B02.NSI` in `bitsavers archive.zip`, from
-<https://deramp.com/downloads/north_star/software/>. Copy it to `nsbasic/D01B02.NSI`, which git ignores, or name it:
-
-```sh
-make -C nsbasic IMAGE=~/D01B02.NSI
-```
-
-The `.COM` files are then in `nsbasic/build/`, which git ignores. `check` runs them in the CP/M
-emulator, the FP versions with a model of the unit. `make romwbw` puts all that were built in user area 5 of the
-MrZ80 utilities disk.
+The `.COM` files are then in `nsbasic/build/`, which git ignores. `check` compares the source with North Star's programs
+(below), and runs the CP/M programs in the emulator, the FP versions with a model of the unit. `make romwbw` puts all
+eight in user area 5 of the MrZ80 utilities disk.
 
 ## Using it
 
@@ -60,51 +52,56 @@ Output to device 1 goes to CP/M's printer; devices 2 and up are its auxiliary de
 ## How it works
 
 `nsdos.azm` replaces North Star DOS: the table of entries at `0100h`, and behind it the console and the disk, on
-top of CP/M's BDOS. BASIC follows at `1000h`, its original address. `mknsbasic.py` joins the two. BASIC is changed in
-two places, `FPBASIC` in its source and the others by `mknsbasic.py`:
+top of CP/M's BDOS. BASIC follows at `1000h`, its original address. `mkcom.py` joins the two. Switches in the source change
+BASIC in two places:
 
 - `RND(-1)` waits for the disk controller to get a random number. It now calls `nsdos.azm`.
 - In the FP versions, the routine that passes the operands by the addresses of North Star's board uses the ports.
   North Star's routine never reports the board's "division by zero"; this one does.
 
-Release 5.5 was made in four precisions at the address `1000h`. The older ones, for other addresses, will not work
-with `nsdos.azm`.
+## The source
 
-## The source of FPBASIC
+[`nsbasic.azm`](nsbasic.azm) is about 7,000 lines for `um80`, with names for the routines and the variables, comments, and
+an introduction to how it works at the top. The names and comments come from reading the code; North Star's own source
+is not known to us.
 
-[`fpbasic.azm`](fpbasic.azm) is all of the 8-digit FPBASIC: about 6,300 lines for `um80`, with names for the routines and
-the variables, comments, and an introduction to how it works at the top. The names and comments come from reading the
-code; North Star's own source is not known to us.
+Four switches select what is assembled (`um80 ... -D DIGITS=14 -D FPU=1`):
 
-Two switches select other code at assembly. Both are 0 if `um80` is not told otherwise, and then the original comes out:
-
-| Switch | With 1 |
+| Switch | |
 |--------|--------|
-| `PORTS` | the floating point unit is used through the ports `$DA` and `$DB`, not as North Star's board in memory |
-| `CPMDOS` | `RND(-1)` gets its random number from `nsdos.azm`, not from the disk controller |
+| `DIGITS` | the precision: 8, 10, 12 or 14. 8 if it is not given |
+| `FPU` | 0: BASIC calculates itself. 1: North Star's floating point board does it |
+| `PORTS` | 1, with `FPU=1`: the floating point unit is used through the ports `$DA` and `$DB`, not as North Star's board in memory |
+| `CPMDOS` | 1: `RND(-1)` gets its random number from `nsdos.azm`, not from the disk controller |
 
-`FPBASIC.COM` is assembled with both. The source can also be moved: set `ORIGIN` and `DOS` at its top.
+The last three are 0 if they are not given. The CP/M programs are assembled with `CPMDOS=1`, and the FP versions with
+`FPU=1` and `PORTS=1`. The source can also be moved: set `ORIGIN` and `DOS` at its top.
 
-```sh
-make -C nsbasic verify
-```
+What differs between the precisions is written with three symbols: `DIGITS`, `LAST` (from the first byte of a number to its
+last) and `NUMLEN` (the bytes of a number). The macro `NUM` holds a constant with 14 digits, and takes as many of them as
+are needed. The polynomials for `EXP` and `LOG` have one set of constants for 12 and 14 digits, and another for 8 and 10;
+`SIN` has one of its own for 8.
 
-This assembles the source without the switches, and compares the result with the checksums of North Star's program in
-`fpbasic.sha256`. The disk has every BASIC twice, for `1000h` and for `0000h`, and both have to come out.
-
-### Where it comes from
-
-| File | |
-|------|---|
-| `disasm.py` | follows the code on the disk, and writes the source |
-| `fpbasic.ann` | the names, the comments, the kinds of data and the code for the switches, by address; its first lines explain the format |
-
-Nothing about addresses is guessed: the bytes that differ between the two copies on the disk are the addresses. To
-correct or add a comment, edit `fpbasic.ann` and run
+### The same bytes as the original
 
 ```sh
-make -C nsbasic source                           # needs D01B02.NSI
+make -j4 -C nsbasic verify
 ```
 
-It writes `fpbasic.azm` again, after comparing it with both copies on the disk. Without the disk you can change
-`fpbasic.azm` itself, but the next `make source` does not know about it.
+This assembles the source without `PORTS` and `CPMDOS`, and compares the results with the checksums of North Star's programs in
+[`nsbasic.sha256`](nsbasic.sha256). The disk has every program twice, for `1000h` and for `0000h`, and all 16 have to come out. So
+names and comments can be changed freely, and a mistake in the code is noticed at once.
+
+The commands for the programs with 8 and with 14 digits are at the top of `nsbasic.azm`, to run by hand. `make -C nsbasic
+originals` runs these four, always from the beginning, and compares their checksums:
+
+| Program | On North Star's disk | Switches |
+|---------|----------------------|----------|
+| `NSBASIC.1000.bin` | `BASIC` | `-D DIGITS=8 -D FPU=0` |
+| `NSBAS14.1000.bin` | `BASIC14` | `-D DIGITS=14 -D FPU=0` |
+| `FPBASIC.1000.bin` | `FPBASIC` | `-D DIGITS=8 -D FPU=1` |
+| `FPBAS14.1000.bin` | `FPBAS14` | `-D DIGITS=14 -D FPU=1` |
+
+The checksums are those of the files on the system disk "DOS/BASIC 2.1.1", from their beginning to the address in their bytes 6 and 7,
+where BASIC ends; what is behind it on the disk is not part of the program. An image of that disk is `D01B02.NSI` in
+`bitsavers archive.zip`, from <https://deramp.com/downloads/north_star/software/>. Nothing here needs it.

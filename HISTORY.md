@@ -5922,6 +5922,13 @@ disassembled source of the 8-digit FPBASIC, is in the repository, and `FPBASIC.C
 without a copy of North Star's disk. `fpbasic.sha256` has the checksums of both originals, for `make -C nsbasic verify`. The disk image and the
 seven other programs are still not in the repository.
 
+**One source for all eight programs (2027-01-01).** `nsbasic/nsbasic.azm`, with `DIGITS` = 8, 10, 12 or 14 and `FPU` = 0 or 1, gives
+each program on the disk byte for byte, for `1000h` and for `0000h` (16 checksums, `nsbasic.sha256`). The precisions differ only
+in the size of a number, in the constants, and in the polynomials for `EXP`, `LOG` and `SIN`; the software versions have about 750
+bytes of decimal arithmetic in place of the routine for the board. Nothing needs the disk image any more. The source is now edited
+itself: `disasm.py` and `fpbasic.ann`, which made the one for 8 digits, and the patches in `mknsbasic.py` are gone (last in `2bd665b`).
+Old and new programs print the same results for the functions, formats and errors in the emulator.
+
 ## Tektronix 4014 (2026-12-31 to 2027-01-01)
 
 The video terminal is a Tektronix 4014 with the Enhanced Graphics Module as well (`Components/TEK4014/`), a second screen that `CSI ? 38 h`

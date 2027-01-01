@@ -1,7 +1,7 @@
 ; nsdos.azm - what North Star BASIC needs of North Star DOS, as a CP/M program.
 ;
 ; North Star BASIC release 5.5 calls DOS through a table at 0100h, and itself starts at 1000h.
-; This file is that table and the routines behind it, 0100h to 0FFFh; mknsbasic.py puts BASIC
+; This file is that table and the routines behind it, 0100h to 0FFFh; mkcom.py puts BASIC
 ; after it.  The names of the entries are North Star's.
 ;
 ; A disk of North Star DOS is a file here: an image with its sectors in order, as other
@@ -55,7 +55,7 @@ HMEM:   db      0               ; 3Ch the first page above the free memory
 ADEV:   db      0               ; 3Dh
         jp      AOUT            ; 3Eh as CHO
         jp      SEED            ; 41h not North Star's: HL = a random number, for RND
-NEEDFP: db      0               ; 44h mknsbasic.py puts 1 here for the versions that use the unit
+NEEDFP: db      0               ; 44h mkcom.py puts 1 here for the versions that use the unit
 
 ; what belongs at 0100h: track table, revision, configuration, last drive, polling vector
 HEAD:   db      01h,00h,0FCh,0Fh,03h,00h,01h,0C9h,00h,00h

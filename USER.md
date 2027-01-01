@@ -733,7 +733,7 @@ programs written for (or tuned to) this machine. The highlights:
 - **`TEKDEMO`** draws on the Tektronix 4014 screen of the video terminal, and lets you draw there, too;
 - **`WASTENOT`** is a game that plays itself, and lets you try if it must;
 - **`CAMELF`** is CamelFORTH for CP/M (§9.3), with its block library in `FORTH.BLK`;
-- **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit;
+- **`FPBASIC`** is North Star's BASIC, and calculates with the floating point unit; **`NSBASIC`** does without it;
 - **`RTTTL`** plays Nokia-style ringtones, and comes with 38 of them;
 - **VibeTune** plays PT2/PT3 chip music, on both sound chips at once.
 
@@ -968,9 +968,8 @@ North Star's own BASIC, release 5.5, calculates in decimal: `.1+.2` is `.3`. The
 | 12 | `FPBAS12` | `NSBAS12` |
 | 14 | `FPBAS14` | `NSBAS14` |
 
-`FPBASIC` is always on the disk. The seven others are there only if the disk was built with a copy of North Star's system
-disk. North Star Computers no longer exists, and its BASIC is part of the MrZ80 to preserve it: the whole source of
-`FPBASIC`, disassembled and with comments, is in [`nsbasic/`](nsbasic/README.md).
+North Star Computers no longer exists, and its BASIC is part of the MrZ80 to preserve it: the whole source of all eight
+programs, disassembled and with comments, is in [`nsbasic/`](nsbasic/README.md).
 
 BASIC keeps its files on a North Star disk, and that is one file of CP/M: `NSBASIC.NSI`. The first time, answer `Y` to have
 it made; it takes 350 KB. Other disks go on the command line, and images of original disks work, too:
