@@ -889,6 +889,10 @@ sketch pad for the mouse.
 **`TMSDEMO`** shows the TMS9918A's colors and sprites, and **`WASTENOT`** is a game on it: unused logic gates fall out of
 the FPGA, and a Z-80 on foot has to catch them before they go to waste. It plays by itself, with music, until you take over.
 
+**`FPBASIC`** is North Star's own BASIC. It calculates in decimal with the floating point unit, as the original did with
+the FPB-A board. North Star Computers no longer exists, so its BASIC is preserved here: all of its source, disassembled and
+with comments, which assembles to the original byte for byte ([`nsbasic/README.md`](../nsbasic/README.md)).
+
 **`CAMELF`** is CamelFORTH (§5) as a CP/M program, with its block library in `FORTH.BLK`.
 
 **VibeTune** plays PT2 and PT3 chip music on both sound chips, and is already set up

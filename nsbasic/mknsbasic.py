@@ -2,6 +2,7 @@
 """Make CP/M programs of North Star BASIC, from a disk image of North Star DOS.
 
     mknsbasic.py IMAGE.NSI -o DIR [--dos nsdos.bin]
+    mknsbasic.py --join fpbasic.bin -o FPBASIC.COM      (assembled from fpbasic.azm)
 
 IMAGE is a double density system disk "DOS/BASIC 2.1.1", which has release 5.5 of BASIC in
 eight versions, all starting at 1000h.  Of each it makes a .COM: nsdos.azm in place of DOS,
@@ -10,6 +11,9 @@ then BASIC with these changes:
 - RND(-1) takes its seed from nsdos.azm.  BASIC waits for the disk controller there.
 - In the versions for the floating point board, the routine that passes the operands by the
   board's memory addresses uses the ports DAh and DBh of the MrZ80 (doc/FLOATING_POINT.md).
+
+The 8-digit FPBASIC of the disk becomes FPDISK.COM, for the tests: FPBASIC.COM is made from
+fpbasic.azm, with --join.
 """
 import argparse
 import os
@@ -17,7 +21,7 @@ import re
 
 BASE, NEEDFP, SEED = 0x1000, 0x144, 0x141
 PROGRAMS = {'BASIC': 'NSBASIC', 'BASIC10': 'NSBAS10', 'BASIC12': 'NSBAS12', 'BASIC14': 'NSBAS14',
-            'FPBASIC': 'FPBASIC', 'FPBAS10': 'FPBAS10', 'FPBAS12': 'FPBAS12', 'FPBAS14': 'FPBAS14'}
+            'FPBASIC': 'FPDISK', 'FPBAS10': 'FPBAS10', 'FPBAS12': 'FPBAS12', 'FPBAS14': 'FPBAS14'}
 hx = bytes.fromhex
 
 

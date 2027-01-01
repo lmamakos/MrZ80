@@ -131,6 +131,7 @@ lightly modified copy of gracilis, `femtorv32_gracilis_mrz80.v`)
 | Mecrisp-Quintus Forth (the SSP monitor's Forth) | **Matthias Koch**, GPLv3. [mecrisp.sourceforge.net](https://mecrisp.sourceforge.net/). This repository holds a target port, and `multitask.fs` is vendored unchanged; the common core is referenced in place (Mecrisp-Quintus 1.1.2a). | `ssp/fw/` |
 | Grant Searle's BASIC/monitor and CP/M BIOS | **Grant Searle**, [MultiComp](http://searle.x10host.com/Multicomp/). | `ROMS/`, `Z80 CPM and bootloader (basmon)/` |
 | NASCOM ROM BASIC 4.7 | (C) 1978 **Microsoft**; the listing was scanned from 80-BUS NEWS (1983-84) and adapted by "PA". | `ROMS/Z80/basic.asm` |
+| North Star BASIC 5.5 (`FPBASIC`) | (C) 1978, 1980, 1981 **North Star Computers, Inc.** The company no longer exists; its BASIC is here to preserve it. The source is a disassembly of the program on North Star's system disk, and assembles to the same bytes; the names and comments were added here, and so were the changes for the MrZ80 and CP/M. | `nsbasic/` |
 | CP/M 2.2 | **Digital Research**, including the published blocking/unblocking routines used by the BIOS. | `Z80 CPM and bootloader (basmon)/source/` |
 
 **Pictures**
@@ -203,6 +204,8 @@ A disk of CP/M programs comes with the core ([`USER.md`](USER.md) §9.2):
 * **`RTTTL`** plays Nokia-style ringtones on the sound chips. **38 sample tunes**
   are included, from the Nokia tune to Pachelbel's Canon in three parts.
 * **VibeTune**, a PT2/PT3 chip-music player, is set up for both sound chips.
+* **`FPBASIC`** is North Star's own BASIC, and calculates with the floating point unit. To preserve it, its
+  whole source is here, disassembled and with comments ([`nsbasic/README.md`](nsbasic/README.md)).
 
 ## Booting & boot "ROM" images
 

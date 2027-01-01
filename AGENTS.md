@@ -354,11 +354,12 @@ them, `forth/life/mkcode.py` or `tools/gamedev.py`, run `forth/lander/lander_che
 CamelFORTH environments). `tools/gamedev.py` adds the TMS9918A, the joysticks, the floating point unit
 and the first PSG to any of the emulators; with `skip=True` a wait for the next picture takes no real time.
 
-North Star BASIC for CP/M (`nsbasic/`, README there) is built from the user's own disk image, `nsbasic/D01B02.NSI`: never commit
-the image or the `.COM` files. After changing it, run `make -C nsbasic` and `make -C nsbasic check` (seconds).
-`make romwbw` puts the programs on the utilities disk through `d_mrz80/u5` if the image is there; they are not in `hd_mrz80.txt`.
-The disassembled FPBASIC (`make -C nsbasic source`) stays in `build/`, too; edit `fpbasic.ann`, never the source it makes.
-Then run `make -C nsbasic ports`, which also compares the unswitched source with the original, and `check`.
+North Star BASIC for CP/M (`nsbasic/`, README there) is part of the project to preserve it (owner). `FPBASIC.COM` is assembled from
+the committed `nsbasic/fpbasic.azm`; the seven other programs are made from the user's own disk image, `nsbasic/D01B02.NSI`: never
+commit the image or the `.COM` files. After changing anything there, run `make -C nsbasic check` (seconds): it also requires that
+the source without its switches is still North Star's program.
+`fpbasic.azm` is generated, too: edit `fpbasic.ann` and run `make -C nsbasic source` (it needs the image), and commit both.
+`make romwbw` puts the programs on the utilities disk through `d_mrz80/u5`; they are not in `hd_mrz80.txt`.
 
 ### RomWBW ROMs: `tools/wbwsim.py`
 

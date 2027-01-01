@@ -14,10 +14,13 @@
 ##                            place of what is from 1000 up to, not including, 1010
 ##
 ; North Star FPBASIC, release 5.5.0, 8 digits, for North Star's floating point board: the whole
-; program, disassembled.  Made by disasm.py from a North Star disk; the names and the comments are
-; not North Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and DOS.
-; Two switches change it for the MrZ80 (um80 ... -D PORTS=1 -D CPMDOS=1); without them the original
-; comes out.
+; program, disassembled.  The program is North Star's: COPYRIGHT NORTH STAR COMPUTERS, INC., 1978,
+; 1980, 1981.  The company no longer exists, and this source is here to preserve its work.
+;
+; Made by disasm.py from a North Star disk, with fpbasic.ann; the names and the comments are from
+; there, and not North Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and
+; DOS.  Two switches change it for the MrZ80 (um80 ... -D PORTS=1 -D CPMDOS=1); without them the
+; original comes out.
 ;
 ; HOW IT WORKS
 ;

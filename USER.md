@@ -968,8 +968,9 @@ North Star's own BASIC, release 5.5, calculates in decimal: `.1+.2` is `.3`. The
 | 12 | `FPBAS12` | `NSBAS12` |
 | 14 | `FPBAS14` | `NSBAS14` |
 
-These programs belong to North Star, and are not distributed with the MrZ80. They are on the disk only if it was built
-with a copy of North Star's system disk ([`nsbasic/README.md`](nsbasic/README.md)).
+`FPBASIC` is always on the disk. The seven others are there only if the disk was built with a copy of North Star's system
+disk. North Star Computers no longer exists, and its BASIC is part of the MrZ80 to preserve it: the whole source of
+`FPBASIC`, disassembled and with comments, is in [`nsbasic/`](nsbasic/README.md).
 
 BASIC keeps its files on a North Star disk, and that is one file of CP/M: `NSBASIC.NSI`. The first time, answer `Y` to have
 it made; it takes 350 KB. Other disks go on the command line, and images of original disks work, too:

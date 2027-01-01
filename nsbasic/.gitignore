@@ -1,4 +1,4 @@
-# North Star's programs are not ours to publish: neither the disk image nor what is made from it
+# The image of North Star's disk does not belong in the repository, and neither does what is built
 build/
 *.NSI
 *.nsi

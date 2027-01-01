@@ -1,0 +1,6372 @@
+; North Star FPBASIC, release 5.5.0, 8 digits, for North Star's floating point board: the whole
+; program, disassembled.  The program is North Star's: COPYRIGHT NORTH STAR COMPUTERS, INC., 1978,
+; 1980, 1981.  The company no longer exists, and this source is here to preserve its work.
+;
+; Made by disasm.py from a North Star disk, with fpbasic.ann; the names and the comments are from
+; there, and not North Star's.  Assembled with um80 it gives the original bytes, for any ORIGIN and
+; DOS.  Two switches change it for the MrZ80 (um80 ... -D PORTS=1 -D CPMDOS=1); without them the
+; original comes out.
+;
+; HOW IT WORKS
+;
+; Memory.  Behind BASIC (ENDBAS) comes the program, then the variables, and from the top of memory
+; down the stack of values and control frames:
+;
+;     PROG -> lines    PEND -> 01h, 52 bytes HASH, variables    VEND -> free    VSP -> stack    HIMEM
+;
+; A line is: its length, 2 bytes line number, the text with tokens, 0Dh.  A length of 01h ends the
+; program.  Keywords are one byte, 80h to 0FFh (KEYS); a line number behind GOTO, THEN and the like
+; is 9Ah and two bytes.
+;
+; Numbers have 5 bytes: 8 decimal digits, two in a byte, then the exponent.  Bit 7 of the
+; exponent is the sign, bits 0 to 6 are the power of ten + 40h, 0 means that the number is zero.
+; The value is .dddddddd x 10^exponent.  A number is always addressed by its LAST byte.
+; An operation works on (BC) and (DE), the result replaces (BC).
+;
+; Variables.  HASH has a chain for each letter.  An entry is: 1 byte kind (bits 0-3 the digit of
+; the name or 0Fh, 20h array, 40h function, 80h string), 2 bytes link to the next one, then
+;     number     the 5 bytes
+;     string     maximum length, length now, the characters
+;     array      its size in bytes, its dimensions + 1, 0, two bytes each, then the elements
+;     function   where its definition is in the program
+;
+; VSP is the stack for values and for FOR, GOSUB and functions.  It grows down, VSP is the
+; first free byte, and strings are on it backwards.  The first byte of a frame is its kind:
+;     00h  the bottom
+;     01h  FOR: address of the variable, where the loop begins, step, limit; 15 bytes
+;     02h  GOSUB: where to go on; 3 bytes
+;     03h  the old value of a function's argument: address of the variable, number; 8 bytes
+;     04h  the first of a function's arguments
+;     05h  a function: a copy of the machine's stack, which RETURN puts back
+;
+; Expressions are done with two stacks: the values on VSP, and on the machine's stack
+; addresses in OPTAB of the operators that wait for one with a lower priority.
+
+        .z80
+        aseg
+
+ORIGIN  equ     1000h
+DOS     equ     0100h
+LAST    equ     4                       ; from the first byte of a number to the last
+
+        ifndef  PORTS
+PORTS   equ     0                       ; 1 = the floating point unit is behind the ports FPD and FPS
+        endif
+        ifndef  CPMDOS
+CPMDOS  equ     0                       ; 1 = DOS is nsdos.azm, on CP/M
+        endif
+
+DOSBEG  equ     DOS+00h                 ; where DOS begins
+REVN    equ     DOS+04h                 ; DOS revision, 0C3h in DOS with sectors of 256 bytes
+CHO     equ     DOS+0Dh                 ; character in B to device A
+CHI     equ     DOS+10h                 ; character from device A
+CON     equ     DOS+16h                 ; Z = control C was typed
+HDERRA  equ     DOS+1Ah                 ; where DOS goes if a disk does not work
+DLOOK   equ     DOS+1Ch                 ; look up file (HL) on drive A
+DWRIT   equ     DOS+1Fh                 ; write the directory entry back
+DCOM    equ     DOS+22h                 ; transfer sectors
+DLIST   equ     DOS+25h                 ; list a directory
+RSTRT   equ     DOS+28h                 ; back to DOS
+RWCHK   equ     DOS+2Bh                 ; bit 7: interrupts may be on
+DOSERA  equ     DOS+2Dh                 ; where DOS goes if an argument is wrong
+DEN     equ     DOS+2Fh                 ; density of the disk, 80h = double
+PAGES   equ     DOS+33h                 ; lines on the screen
+CONFG   equ     DOS+34h                 ; drives with two sides
+MDCB    equ     DOS+3Ah                 ; page of the disk controller
+HMEM    equ     DOS+3Ch                 ; first page above the memory
+
+        org     ORIGIN
+
+
+; ==== START ===========================================================================
+;
+; Entry with carry clear: from DOS, a cold start. With carry set: LOAD and MEMSET, the program stays.
+COLD:   xor     a
+        jp      BEGIN
+WARM:   scf
+BEGIN:  ld      hl,ENDBAS               ; free memory begins here
+MEMTOP: ld      de,0000h                ; the operand is the last byte of memory to use, 0 = all; MEMSET changes it
+        jp      INIT
+
+; What the owner may change, with the manual's "personalizing"
+LINLEN: db      50h                     ; 80 characters in a line
+BANFLG: db      01h,00h                 ; 0 = run the program that is in memory, without a word
+        dw      COLS                    ; how far each device is in its line
+        db      18h
+REENT:  jp      READY                   ; start here from the outside: the program and its variables stay
+BSCHAR: db      5Fh                     ; this character deletes one, too: _
+NOBRK:  db      00h                     ; not 0 = no stop with control C
+        dw      FATN                    ; the functions with constants of their own
+        dw      FCOS
+        dw      FLOG
+        dw      FEXP
+FPPAGE: db      0EFh                    ; page of the floating point board
+        dw      BANNER
+BANNER: db      'T'                     ; INFO(3) gives this address
+BANTXT: db      'North Star Basic on Horizon, Version 5.5.0 ','"'
+BANTX2: db      '8 digit precision - Floating Point Board','"'
+        db      00h,00h,00h,00h,00h
+INIT:   ld      a,01h
+        ld      (TEMP),a                ; 1 = no program to run
+        inc     hl
+        ld      (PROG),hl
+        ld      hl,DEVICE               ; HL = end of memory, or 0
+        ld      sp,hl
+        ex      de,hl
+        push    af
+        push    hl
+        ld      a,h
+        or      l
+        jp      nz,INIT2
+        ld      a,(HMEM)                ; 0: DOS knows
+        ld      h,a
+        ld      l,00h
+        dec     hl
+INIT2:  ld      (HIMEM),hl
+        ex      de,hl
+        ld      hl,PROG
+        call    CPDEM                   ; not below the program?
+        jp      c,BADTOP
+        ex      de,hl
+        ld      a,(hl)                  ; is there RAM?
+        inc     (hl)
+        cp      (hl)
+        ld      (hl),a
+        jp      z,BADTOP
+        ld      a,(MDCB)                ; is the page of the disk controller in the way?
+        cp      HIGH ORIGIN
+        jp      c,GOODTOP
+        ld      l,a
+        ld      a,h
+        cp      l
+        jp      c,GOODTOP
+        pop     hl
+        push    hl
+        ld      a,h
+        or      l
+        jp      nz,BADTO2
+        ld      a,(HMEM)
+        or      a
+        jp      nz,BADTO2
+BADTOP: ld      hl,0BFFFh
+        ld      (HIMEM),hl
+BADTO2: pop     hl                      ; say where the memory ends now
+        ld      a,(TEMP)
+        push    af
+        ld      hl,MEMMSG
+        call    PUTMSG
+        ld      hl,(HIMEM)
+        ld      de,TOKTXT
+        call    PUTINT
+        ld      a,0Dh
+        ld      (de),a
+        ld      hl,TOKTXT
+        call    PUTLIN
+        call    NEWLIN
+        pop     af
+        ld      (TEMP),a
+        jp      INIT3
+MEMMSG: db      'WARNING: MEMORY CONFIGURATION ERROR; HIGH MEM SET AT ','"'
+GOODTOP:
+        pop     hl
+INIT3:  pop     af                      ; the carry of COLD and WARM
+        ld      a,00h
+        ld      (APPFLG),a
+INIT4:  ld      hl,DEVICE               ; LOAD, APPEND and DEL come here with carry
+        ld      sp,hl
+        ld      (SPBASE),hl
+        call    DOSERS                  ; DOS reports its errors to BASIC
+        ld      a,01h
+        ld      (DIRMOD),a              ; direct mode
+        ld      a,00h
+        ld      (DEVICE),a
+        ld      (AUTOON),a
+        if      PORTS
+        out     (FPS),a                 ; the unit expects a command. The carry must stay
+        else
+        ld      a,(FPPAGE)              ; the page of the board, into the three instructions that use it
+        ld      (FPINIT+2),a
+        ld      (FPRST+2),a
+        ld      (FPDATA+2),a
+FPINIT: ld      a,(0EFFEh)              ; the first access restarts the board
+        endif
+        ld      a,25h
+        jp      c,CHKPRG                ; a warm start
+        ld      hl,BANFLG
+        ld      a,(hl)
+        ld      (TEMP),a
+        or      a
+        ld      (hl),01h                ; only this once
+        jp      z,INITDV
+        ld      hl,BANTXT
+        call    PUTMSG
+        call    NEWLIN
+        ld      hl,BANTX2
+        call    PUTMSG
+        call    NEWLIN
+        ld      a,01h
+        ld      (TEMP),a
+        call    SCR
+INITDV: ld      hl,COLS
+        ld      de,WIDTHS
+        ld      c,08h
+        ld      a,(LINLEN)
+INITD1: ld      (hl),00h
+        ld      (de),a
+        inc     hl
+        inc     de
+        dec     c
+        jp      nz,INITD1
+
+; look whether the program in memory is in one piece
+CHKPRG: ld      hl,(PROG)
+CHKPR1: ld      a,(hl)
+        cp      01h
+        jp      z,WHOLE
+        or      a
+        jp      z,BROKEN
+        call    ADDHLA
+        ex      de,hl
+        ld      hl,HIMEM
+        call    CPDEM
+        ex      de,hl
+        jp      c,CHKPR1
+BROKEN: ld      hl,(PROG)               ; it is not: end it here
+        ld      a,(APPFLG)              ; APPEND? then before the new part
+        or      a
+        jp      z,BROKE2
+        ld      hl,(RENBEG)
+BROKE2: ld      (PEND),hl
+        ld      (hl),01h
+        call    CLEAR
+        ld      bc,MLARGE
+        jp      ERROR
+WHOLE:  ld      (PEND),hl
+        ld      a,(APPFLG)              ; APPEND: the line numbers must go on rising
+        or      a
+        jp      z,WHOLE2
+        ld      hl,(RENBEG)
+        inc     hl
+        call    GETDE
+        ld      hl,(LINPTR)
+        call    CPDEM
+        jp      c,ELINAP
+        jp      z,ELINAP
+WHOLE2: call    CLEAR
+        ld      a,(TEMP)                ; BANFLG
+        push    af
+        call    FMTFRE
+        call    FMTKEP
+        call    RNDINI
+        ld      a,0Dh
+        ld      (OLDLIN),a
+        call    CLRFCB                  ; forget all files
+        pop     af
+        or      a
+        ld      hl,(PROG)
+        call    z,RUN2                  ; run it
+
+; ==== THE MAIN LOOP ===================================================================
+READY:  xor     a
+        ld      (DEVICE),a
+        call    FRESH
+        ld      hl,MREADY
+        call    PUTMSG
+        call    NEWLIN
+READY2: call    DOSERS
+        call    PUTALL
+        xor     a
+        ld      (SYMNEW),a
+        ld      a,01h
+        ld      (DIRMOD),a
+READY3: ld      hl,(SPBASE)
+        ld      sp,hl
+        ld      hl,0000h
+        ld      (RENBEG),hl
+        ld      (RENSTP),hl
+GETLIN: xor     a
+        ld      (HASTXT),a
+        ld      a,(AUTOON)              ; AUTO?
+        or      a
+        jp      z,GETLI2
+        ld      hl,(AUTONO)             ; yes: put the number into the line, to go on typing after it
+        ld      de,LINBUF
+        call    PUTINT
+        push    de
+        ld      a,0Dh
+        ld      (de),a
+        ld      hl,LINBUF
+        call    PUTLIN
+        ld      hl,(AUTONO)
+        ex      de,hl
+        ld      hl,(AUTOST)
+        add     hl,de
+        call    c,AUTOFF
+        ld      (AUTONO),hl
+        pop     hl
+        push    hl
+        ld      de,LINBUF
+        call    HLSUB
+        push    hl
+        call    WIDTH
+        pop     hl
+        sub     l
+        ld      c,a
+        ld      de,OLDLIN
+        add     hl,de
+        pop     de
+        ex      de,hl
+        call    INLIN1
+        jp      GETLI3
+GETLI2: call    INLINE
+GETLI3: call    NEWLIN
+        ld      a,(LINBUF)              ; an empty line ends AUTO
+        cp      0Dh
+        call    z,AUTOFF
+        jp      z,GETLIN
+        call    TOKEN
+        jp      c,DIRECT                ; carry = without a number
+        ld      a,(TOKBUF)              ; only a number: it deletes a line, and ends AUTO
+        cp      04h
+        call    z,AUTOFF
+        call    PUTLN
+        call    CLEAR
+        jp      GETLIN
+
+; a line without a number is done at once
+DIRECT: call    AUTOFF
+        ld      hl,READY                ; statements and commands return to READY
+        push    hl
+        ld      hl,TOKTXT
+        ld      (TEXT),hl
+        call    PEEK
+        and     0F0h                    ; tokens 0A0h to 0AFh are commands
+        cp      0A0h                    ; RUN
+        ld      de,CMDTAB
+        jp      z,DOCMD
+        call    DOSTM
+        call    PEEK
+        cp      0Dh
+        ret     z
+        ld      hl,STEND                ; after LIST and the like nothing may follow
+        cp      (hl)
+        jp      nz,ESYN
+        ret
+
+; ==== ERRORS ==========================================================================
+;
+; BC = the message. The byte before it is the number of the error + 80h if ERRSET can catch it.
+; With other messages it is the quote of the message before.
+EARG:   ld      bc,MARG
+        jp      ERROR
+EDIM:   ld      bc,MDIM
+        jp      ERROR
+EFUN:   ld      bc,MFUN
+        jp      ERROR
+EBOUND: ld      bc,MBOUND
+        jp      ERROR
+ETYPE:  ld      bc,MTYPE
+        jp      ERROR
+EFORM:  ld      bc,MFORM
+        jp      ERROR
+ELINAP: ld      hl,(RENBEG)             ; lines of APPEND not above those in memory: end the program before them
+        ld      (PEND),hl
+        ld      (hl),01h
+        call    CLEAR
+ELINE:  ld      bc,MLINE
+        jp      ERROR
+EDISK:  ld      bc,MDISK
+        jp      ERROR
+EFILE:  ld      bc,MFILE
+        jp      ERROR
+EDEFAT: ld      hl,(PEND)
+        dec     hl
+EATHL:  ld      (TEXT),hl               ; error at the text (HL)
+        jp      ERROR
+EOVER:  ld      bc,MOVER
+        jp      ERROR
+EZERO:  ld      bc,MZERO
+        jp      ERROR
+ESYN:   ld      bc,MSYN
+        jp      ERROR
+EINPUT: ld      bc,MINPUT
+        jp      ERROR
+ESTOP:  ld      bc,MSTOP
+        jp      ERROR
+EINDEF: ld      bc,MINDEF
+        jp      ERROR
+EUNFOR: ld      bc,MUNFOR               ; never used
+        jp      ERROR
+ERROR:  ld      a,(SYMNEW)
+        or      a
+        jp      z,ERROR2                ; was it making a variable?
+        ld      hl,(SYMPTR)             ; yes: take it off its chain again
+        ld      (VEND),hl
+        ld      hl,(SYMLNK)
+        ld      de,0000h
+        call    PUTDE
+ERROR2: dec     bc
+        ld      a,(bc)
+        inc     bc
+        ld      d,a
+        and     80h
+        jp      m,ERROR3
+        ld      hl,(SPBASE)
+        ld      sp,hl
+        jp      ERROR4
+ERROR3: ld      a,(DIRMOD)              ; 1 in direct mode, 80h if ERRSET is on
+        or      a
+        jp      nz,ERROR4
+        ld      a,(ERRON)
+        or      a
+ERROR4: push    de
+        push    af
+        jp      m,ERROR5
+        xor     a
+        ld      (DEVICE),a
+        push    bc
+        call    FRESH
+        pop     hl
+        call    PUTMSG
+        pop     bc
+        pop     af
+        push    af
+        push    bc
+        ld      hl,STOPNO               ; STOP is not an error
+        cp      (hl)
+        jp      z,ERROR5
+        ld      hl,MERROR
+        call    PUTMSG
+ERROR5: ld      a,(DIRMOD)
+        or      a
+        jp      nz,READY
+        ld      hl,(PROG)               ; which line is it?
+ERROR6: ld      b,h
+        ld      c,l
+        ld      e,(hl)
+        ld      d,00h
+        add     hl,de
+        ex      de,hl
+        ld      hl,TEXT
+        call    CPDEM
+        ex      de,hl
+        jp      c,ERROR6
+        push    bc
+        inc     bc
+        ld      a,(bc)
+        ld      l,a
+        inc     bc
+        ld      a,(bc)
+        ld      h,a
+        pop     bc
+        pop     af
+        jp      m,CAUGHT
+        push    bc                      ;  IN LINE and the number
+        push    hl
+        ld      hl,MINLIN
+        call    PUTMSG
+        pop     hl
+        ld      de,TOKTXT
+        call    PUTINT
+        ld      a,0Dh
+        ld      (de),a
+        ld      hl,TOKTXT
+        call    PUTLIN
+        call    NEWLIN
+        ld      hl,MREADY
+        call    PUTMSG
+        call    NEWLIN
+        pop     de
+        pop     af
+        ld      hl,STOPNO               ; the line, ready to be changed; not after STOP
+        cp      (hl)
+        ex      de,hl
+        jp      nz,EDLINE
+        jp      READY2
+
+; ERRSET: line and number of the error go to its variables, and the program goes on at its line
+CAUGHT: call    PUSHHL
+        ld      hl,(ERRV1)
+        call    POPNUM
+        pop     af
+        and     7Fh
+        ld      l,a
+        ld      h,00h
+        call    PUSHHL
+        ld      hl,(ERRV2)
+        call    POPNUM
+        xor     a
+        ld      (ERRON),a
+        ld      hl,(STMSP)
+        ld      sp,hl
+        ld      hl,(STMVSP)
+        ld      (VSP),hl
+        ld      hl,(ERRLIN)
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      (TEXT),hl
+        jp      STMT
+        db      81h
+MARG:   db      'ARG','"'
+        db      82h
+MDIM:   db      'DIMENSION','"'
+MFUN:   db      'FUNCTION DEF','"'
+        db      83h
+MBOUND: db      'OUT OF BOUNDS','"'
+        db      84h
+MTYPE:  db      'TYPE','"'
+        db      85h
+MFORM:  db      'FORMAT','"'
+        db      86h
+MLINE:  db      'LINE NUMBER','"'
+        db      87h
+MFILE:  db      'FILE','"'
+        db      88h
+MDISK:  db      'DISK ACCESS','"'
+        db      89h
+MZERO:  db      'DIVIDE ZERO','"'
+        db      8Ah
+MSYN:   db      'SYNTAX','"'
+MCONT:  db      'CONTINUE','"'
+MLARGE: db      'TOO LARGE OR '
+MNOPRG: db      'NO PROGRAM','"'        ; the end of the message before
+MDOUBL: db      'DOUBLE DEF','"'
+MCTRL:  db      'CONTROL STACK','"'
+MNEXT:  db      'MISSING NEXT','"'
+        db      8Bh
+MREAD:  db      'READ','"'
+MSTACK: db      'INTERNAL STACK OV','"'
+        db      8Ch
+MINPUT: db      'INPUT','"'
+MFULL:  db      'MEMORY FULL','"'
+        db      8Dh
+MARGM:  db      'ARG MISMATCH','"'
+MDIREC: db      'ILLEGAL DIRECT','"'
+        db      90h
+MLEN:   db      'LENGTH','"'
+        db      8Eh
+MOVER:  db      'NUMERIC OV','"'
+STOPNO: db      8Fh
+MSTOP:  db      'STOP','"'
+MBLOCK: db      ' BLOCKS','"'
+        db      93h
+MINDEF: db      'INDEFINITE VALUE','"'
+MUNFOR: db      'UNFORSEEN','"'
+        db      'NO FILE MANAGER','"'
+
+; ==== TOKENS ==========================================================================
+;
+; LINBUF, as typed, becomes TOKBUF: the length of the line, its number, the text with tokens.
+; Carry = there is no number.
+TOKEN:  ld      hl,LINBUF
+        ld      (TEXT),hl
+        call    LINENO
+        ld      (TOKNO),hl
+        push    af
+        ld      hl,(TEXT)
+        ld      c,04h
+        ld      de,TOKTXT               ; the length without text
+TOKLOP: call    TOKBLK
+        ld      a,(hl)
+        cp      ']'
+        jp      nz,TOKLO1               ; ] is )
+        ld      (hl),29h
+TOKLO1: cp      ';'
+        jp      nz,TOKLO2               ; ; is ,
+        ld      (hl),2Ch
+TOKLO2: cp      ':'
+        jp      nz,TOKLO3               ; : is \
+        ld      (hl),5Ch
+TOKLO3: push    de
+        ld      de,KEYS
+TOKKEY: push    hl                      ; compare with one keyword
+        ld      a,(de)
+        ld      b,a
+TOKKE1: inc     de
+        ld      a,(de)
+        cp      (hl)
+        jp      nz,TOKKE2
+        inc     hl
+        jp      TOKKE1
+TOKKE2: or      a
+        jp      m,TOKYES
+TOKKE3: inc     de
+        ld      a,(de)
+        or      a
+        jp      p,TOKKE3
+        pop     hl
+        xor     0FFh                    ; 0FFh: the end of the table
+        jp      nz,TOKKEY
+        pop     de
+        ld      a,(hl)
+        cp      0Dh
+        jp      z,TOKEND
+        ld      (de),a
+        inc     de
+        inc     c
+        inc     hl
+        cp      '"'                     ; a string: up to its end as it is
+        jp      nz,TOKLOP
+        ld      b,22h
+TOKRAW: ld      a,(hl)                  ; copy up to the character in B, or the end
+        cp      0Dh
+        jp      z,TOKEND
+        ld      (de),a
+        inc     de
+        inc     c
+        inc     hl
+        cp      b
+        jp      z,TOKLOP
+        jp      TOKRAW
+TOKYES: ex      (sp),hl
+        ld      hl,KEYS2
+        call    HLSUB
+        pop     hl
+        pop     de
+        jp      p,TOKYE2
+        ld      a,0FFh                  ; a keyword of the second table (there is none here): 0FFh before it
+        ld      (de),a
+        inc     de
+        inc     c
+        ld      a,b
+        ld      (de),a
+        inc     de
+        inc     c
+        jp      TOKLOP
+TOKYE2: ld      a,b
+        ld      (de),a
+        inc     de
+        inc     c
+        ld      b,0Dh                   ; commands with a name: the rest of the line as it is
+        cp      0AFh                    ; CAT
+        jp      z,TOKRAW
+        cp      0AAh                    ; SAVE
+        jp      z,TOKRAW
+        cp      0A5h                    ; LOAD
+        jp      z,TOKRAW
+        cp      0A7h                    ; APPEND
+        jp      z,TOKRAW
+        cp      0A9h                    ; NSAVE
+        jp      z,TOKRAW
+        cp      89h                     ; GOSUB
+        jp      z,TOKNUM
+        cp      88h                     ; GOTO
+        jp      z,TOKNUM
+        cp      96h                     ; EXIT
+        jp      z,TOKNUM
+        cp      8Eh                     ; RESTORE
+        jp      z,TOKNUM
+        cp      0B4h                    ; ELSE
+        jp      z,TOKNUM
+        cp      9Fh                     ; ERRSET
+        jp      z,TOKNUM
+        cp      0B2h                    ; THEN
+        jp      nz,TOKLOP
+TOKNUM: call    TOKBLK                  ; line numbers, with commas between them
+        ld      (TEXT),hl
+        push    bc
+        push    de
+        call    LINENO
+        pop     de
+        pop     bc
+        ld      a,9Ah
+        ld      (de),a
+        ld      b,h
+        ld      a,l
+        ld      hl,(TEXT)
+        jp      c,TOKLOP
+        inc     de
+        inc     c
+        ld      (de),a
+        inc     de
+        inc     c
+        ld      a,b
+        ld      (de),a
+        inc     de
+        inc     c
+        call    TOKBLK
+        cp      ','
+        jp      nz,TOKLOP
+        ld      (de),a
+        inc     de
+        inc     hl
+        inc     c
+        jp      TOKNUM
+TOKEND: ld      a,0Dh
+        ld      (de),a
+        ld      hl,TOKBUF
+        ld      (hl),c
+        pop     af
+        ret
+
+; copy (HL) to (DE), and go on while it is a blank
+TOKBLK: dec     hl
+        dec     de
+        dec     c
+TOKBL1: inc     hl
+        inc     de
+        inc     c
+        ld      a,(hl)
+        ld      (de),a
+        cp      20h
+        jp      z,TOKBL1
+        ret
+
+; The other way: line (HL) as text to (DE)
+UNTOK:  inc     hl
+        push    hl
+        call    LDHLM
+        call    PUTINT
+UNTOK1: pop     hl
+        inc     hl
+UNTOK2: inc     hl
+        ld      a,(hl)
+        cp      9Ah
+        jp      z,UNTOK6
+        or      a
+        jp      m,UNTOK3
+        ld      (de),a
+        cp      0Dh
+        ret     z
+        inc     de
+        jp      UNTOK2
+UNTOK3: push    hl
+        ld      hl,KEYS
+        cp      0FFh
+        jp      nz,UNTOK4
+        pop     hl
+        inc     hl
+        ld      a,(hl)
+        push    hl
+        ld      hl,KEYS2
+UNTOK4: cp      (hl)
+        inc     hl
+        jp      nz,UNTOK4
+UNTOK5: ld      a,(hl)
+        or      a
+        jp      m,UNTOK7
+        ld      (de),a
+        inc     de
+        inc     hl
+        jp      UNTOK5
+UNTOK7: pop     hl
+        jp      UNTOK2
+UNTOK6: inc     hl                      ; a line number
+        push    hl
+        call    LDHLM
+        call    PUTINT
+        jp      UNTOK1
+
+; ==== COMMANDS ========================================================================
+SCR:    ld      hl,(PROG)
+        ld      (hl),01h
+        ld      (PEND),hl
+CLEAR:  ld      hl,(HIMEM)              ; forget the variables, close the files
+        ld      (hl),00h
+        dec     hl
+        ld      (VSP),hl
+        call    CLOSAL
+        ld      hl,(PEND)
+        inc     hl
+        ld      (VEND),hl
+        ld      hl,0034h                ; the 26 chains
+        call    ALLOC
+        ld      hl,(VEND)
+        ld      (SYMPTR),hl
+        ld      (SYMLNK),hl
+        xor     a
+        ld      (CANCON),a
+        ret
+
+; MEMSET address
+MEMSET: call    LINENO
+        jp      c,EARG
+        ld      a,(hl)                  ; is there RAM?
+        inc     (hl)
+        cp      (hl)
+        ld      (hl),a
+        jp      z,EARG
+        ex      de,hl
+        push    de
+        call    CLOSAL
+        pop     de
+        ld      a,d
+        or      e
+        jp      z,MEMSE2
+        ld      hl,VEND                 ; the program must stay below
+        call    CPDEM
+        jp      c,EBOUND
+MEMSE2: ex      de,hl
+        ld      (MEMTOP+1),hl
+        jp      WARM
+
+; LINE #device, characters [, page]
+LINE:   call    GETDEV
+        call    INTEXP
+        ex      de,hl
+        ld      a,h
+        or      a
+        jp      nz,EBOUND
+        ld      a,l
+        cp      0A6h                    ; CONT
+        jp      nc,EBOUND
+        cp      0Ah
+        jp      c,EBOUND
+        call    WIDTH
+        ld      a,l
+        ld      hl,(TEMP)
+        ld      (hl),a
+        call    ISCOM
+        ret     c
+        call    INTEXP
+        ld      a,d
+        or      e
+        ld      l,01h
+        jp      z,LINE2
+        ld      l,00h
+LINE2:  call    DEVFLG                  ; bit 0 of the device's flags: BASIC does not end long lines
+        and     0FEh
+        or      l
+        ld      hl,(TEMP)
+        ld      (hl),a
+        ret
+
+; APPEND name
+APPEND: ld      hl,(PROG)
+        ld      a,(hl)
+        cp      01h
+        jp      z,LOAD
+        ld      de,0FFFFh
+        call    FNDLIN                  ; the last line number, for the check in WHOLE
+        ld      hl,(PEND)
+        ld      (RENBEG),hl
+        ld      a,01h
+        jp      LOAD2
+
+; LOAD name.  CHAIN comes in at LOAD3
+LOAD:   ld      hl,(PROG)
+        xor     a
+LOAD2:  push    hl
+        ld      (APPFLG),a
+        ld      a,01h
+        ld      (TEMP),a
+        call    CLOSAL
+        call    PEEK
+LOAD3:  ld      a,01h
+        call    DLOOK
+        jp      c,EARG
+        ld      c,a
+        call    GETDE
+        push    de
+        inc     hl
+        inc     hl
+        ld      a,(hl)
+        and     7Fh
+        cp      02h                     ; type 2 is a program
+        jp      nz,ETYPE
+        ld      a,(hl)
+        and     80h
+        or      c
+        ld      c,a
+        inc     hl
+        ld      a,(hl)                  ; how many blocks SAVE has used
+        or      a
+        jp      z,EFILE
+        pop     hl
+        pop     de
+        push    de
+        push    hl
+        push    af
+        ld      hl,(HIMEM)              ; is there room?
+        call    PRGLE2
+        pop     af
+        cp      h
+        jp      c,LOAD4
+        ld      a,h
+LOAD4:  inc     c
+        dec     c
+        jp      p,LOAD5                 ; double density: in sectors of 512 bytes
+        add     a,01h
+        rra
+LOAD5:  pop     hl
+        pop     de
+        ld      b,01h
+        call    DCOM
+        jp      c,EFILE
+        scf                             ; warm start
+        jp      INIT4
+
+; NSAVE name [blocks]: make a file, 3 blocks larger than needed, then SAVE
+NSAVE:  ld      hl,(TEXT)
+        push    hl
+NSAVE1: call    GET
+        cp      '"'
+        jp      z,ESYN
+        cp      0Dh
+        jp      nz,NSAVE1
+        pop     hl
+        ld      (TEXT),hl
+        call    PEEK
+        push    hl
+        push    hl
+        ld      a,01h
+        call    DLOOK
+        jp      nc,EARG
+        push    hl
+        push    af
+        call    PRGLEN
+        add     a,03h
+        ld      l,a
+        ld      h,00h
+        push    hl
+        ld      hl,(TEXT)
+NSAVE2: inc     hl
+        ld      (TEXT),hl
+        ld      a,(hl)
+        cp      0Dh
+        jp      z,NSAVE3
+        cp      20h
+        jp      nz,NSAVE2
+        call    LINENO
+        jp      c,EARG
+        ex      (sp),hl
+NSAVE3: pop     bc
+        ld      a,02h
+        ld      (TEMP),a
+        pop     af
+        pop     de
+        pop     hl
+        push    de
+        call    MKFILE
+        ld      a,(PAGLIN)
+        ld      c,a
+        ld      b,00h
+        ld      a,(RENNO)
+        ld      hl,(PROG)
+        ex      de,hl                   ; the program goes there at once, to try the disk
+        pop     hl
+        call    DCOM
+        pop     hl
+        ld      (TEXT),hl
+        jp      SAVE
+
+; Make a directory entry: HL = name, A = drive, DE = first sector, BC = blocks, TEMP = type
+MKFILE: push    hl
+        ld      hl,DEN
+        or      (hl)
+        ld      (PAGLIN),a
+        jp      p,MKFIL2                ; double density: sectors of 512 bytes
+        push    af
+        inc     bc
+        ld      a,b
+        rra
+        ld      b,a
+        ld      a,c
+        rra
+        ld      c,a
+        pop     af
+MKFIL2: and     7Fh
+        push    bc
+        ld      hl,0FEA1h               ; -351: does it end below sector 350?
+        push    de
+        ex      de,hl
+        add     hl,bc
+        add     hl,de
+        jp      nc,MKFIL4
+        inc     de
+        add     hl,de
+        jp      c,EFILE
+        ld      d,a
+        ld      e,a
+        ld      a,(CONFG)               ; no: has the drive two sides?
+MKFIL3: dec     e
+        rlca
+        jp      nz,MKFIL3
+        jp      nc,EFILE
+        ld      a,d
+MKFIL4: ld      hl,INPMSG               ; a name of blanks is a free entry
+        call    DLOOK
+        jp      c,EFILE
+        pop     de
+        call    PUTDE
+        pop     de
+        ex      de,hl
+        ld      (RENNO),hl
+        ex      de,hl
+        call    PUTDE
+        ld      a,(TEMP)
+        push    hl
+        ld      hl,DEN
+        or      (hl)
+        or      (hl)
+        pop     hl
+        ld      (hl),a
+        ld      de,0FFF4h
+        add     hl,de                   ; to the beginning of the entry
+        pop     de
+MKFIL5: ld      a,(de)
+        cp      20h
+        jp      z,DWRIT
+        cp      ','
+        jp      z,DWRIT
+        cp      0Dh
+        jp      z,DWRIT
+        ld      (hl),a
+        inc     de
+        inc     hl
+        jp      MKFIL5
+
+; SAVE name
+SAVE:   call    PRGLEN
+        ld      (NAMBUF),a
+        call    PEEK
+        ld      a,01h
+        call    DLOOK
+        jp      c,EARG
+        ld      c,a
+        call    GETDE
+        push    de
+        call    GETDE
+        ld      a,(hl)
+        and     80h
+        or      c
+        ld      c,a
+        ld      a,(hl)
+        and     7Fh
+        cp      02h
+        jp      nz,ETYPE
+        inc     hl
+        ld      a,d
+        or      a
+        ld      a,(NAMBUF)
+        jp      nz,SAVE3
+        inc     c
+        dec     c
+        push    af
+        jp      p,SAVE2
+        add     a,01h
+        rra
+SAVE2:  dec     a
+        cp      e
+        jp      nc,EBOUND
+        pop     af
+SAVE3:  ld      (hl),a                  ; blocks used, into the directory
+        push    af
+        push    bc
+        call    DWRIT
+        pop     bc
+        inc     c
+        dec     c
+        jp      p,SAVE4
+        pop     af
+        add     a,01h
+        rra
+        push    af
+SAVE4:  pop     af
+        ld      hl,(PROG)
+        ex      de,hl
+        pop     hl
+        ld      b,00h
+        call    DCOM
+        jp      c,EFILE
+        ret
+
+; EDIT line
+EDIT:   call    PEEK
+        cp      0Dh
+        jp      z,ESYN
+        call    LINARG
+        jp      nz,ELINE
+        push    hl
+        call    PEEK
+        cp      0Dh
+        jp      nz,ESYN
+        pop     hl
+EDLINE: ld      de,OLDLIN               ; line HL becomes the old line of the line editor
+        call    UNTOK
+        ld      hl,OLDLIN
+        call    PUTLIN
+        call    NEWLIN
+        jp      READY2
+
+; CREATE "name", blocks of 256 bytes [, type]
+CREATE: call    GETNAM
+        ld      a,01h
+        call    DLOOK
+        jp      nc,EFILE
+        push    hl
+        push    af
+        call    COMMA
+        call    INTEXP
+        push    de
+        call    ISCOM
+        ld      a,03h
+        jp      c,CREAT2
+        call    INTEXP
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+        or      e
+        jp      m,EBOUND
+CREAT2: ld      (TEMP),a
+        pop     bc
+        pop     af
+        pop     de
+        ld      hl,NAMBUF
+        jp      MKFILE
+
+; DESTROY "name"
+DESTRY: call    GETNAM
+        ld      a,01h
+        call    DLOOK
+        jp      c,EFILE
+        ld      c,08h
+DESTR1: dec     hl
+        ld      (hl),20h
+        dec     c
+        jp      nz,DESTR1
+        jp      DWRIT
+
+; A string expression as a file's name to NAMBUF, with 0Dh behind it. HL = NAMBUF
+GETNAM: ld      hl,000Bh
+        ld      (VARLEN),hl
+        ld      hl,NAMBUF
+        push    hl
+        xor     a
+        scf
+        call    STRLET
+        ld      a,0Dh
+        ld      (bc),a
+        pop     hl
+        ret
+
+; REN [first [, step]]
+REN:    ld      hl,000Ah
+        ld      (RENBEG),hl
+        ld      (RENSTP),hl
+        call    LINENO
+        jp      c,REN2
+        ld      (RENBEG),hl
+        call    ISCOM
+        jp      nz,REN2
+        call    LINENO
+        jp      c,EARG
+        ld      a,h
+        or      l
+        jp      z,EBOUND
+        ld      (RENSTP),hl
+REN2:   call    PEEK
+        cp      0Dh
+        jp      nz,EARG
+        ld      de,0FFFFh
+        call    FNDLIN
+        ld      hl,(PROG)
+REN3:   ld      a,(hl)                  ; all the numbers in the text
+        cp      01h
+        jp      z,REN5
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      (TEXT),hl
+REN4:   call    GET
+        cp      0Dh
+        jp      z,REN3
+        call    LINTOK
+        jp      c,REN4
+        ex      de,hl
+        call    FNDLIN
+        jp      c,REN4
+        jp      nz,REN4
+        ld      hl,(RENNO)
+        ex      de,hl
+        ld      hl,(TEXT)
+        dec     hl
+        dec     hl
+        call    PUTDE
+        jp      REN4
+REN5:   ld      hl,(RENSTP)             ; then those of the lines
+        ld      b,h
+        ld      c,l
+        ld      hl,(RENBEG)
+        ex      de,hl
+        ld      hl,(PROG)
+REN6:   ld      a,(hl)
+        cp      01h
+        ret     z
+        push    hl
+        inc     hl
+        call    PUTDE
+        pop     hl
+        call    ADDHLA
+        ex      de,hl
+        add     hl,bc
+        ex      de,hl
+        jp      REN6
+ENDCMD: push    af                      ; nothing more in the line
+        push    hl
+        call    PEEK
+        pop     hl
+        cp      0Dh
+        jp      nz,ESYN
+        pop     af
+        ret
+
+; CAT [#device,] [drive]
+CAT:    call    GETDEV
+        call    LINENO
+        ld      a,01h
+        jp      c,CAT2
+        ld      a,l
+CAT2:   call    ENDCMD
+        ld      hl,STOPM                ; a wrong drive only stops it
+        ld      (DOSERA),hl
+        ld      hl,(DEVICE)
+        jp      DLIST
+
+; LIST [#device,] [first] [, last]
+LIST:   call    GETDEV
+        ld      a,(PAGES)
+        ld      (PAGLIN),a
+        call    PEEK
+        cp      0Dh
+        ld      hl,(PROG)
+        push    hl
+        ld      hl,(PEND)
+        jp      z,LIST2
+        pop     hl
+        call    LINARG
+        push    hl
+        call    ISCOM
+        pop     hl
+        push    hl
+        jp      nz,LIST2
+        call    PEEK
+        cp      0Dh
+        ld      hl,(PEND)
+        jp      z,LIST2
+        call    LINARG
+LIST2:  inc     hl
+        ld      (NAMBUF),hl
+        call    PEEK
+        cp      0Dh
+        jp      nz,EARG
+        call    NEWLIN
+        pop     hl
+LIST3:  push    hl
+        call    PAUSE
+        pop     hl
+        ld      a,(hl)
+        cp      01h
+        ret     z
+        push    hl
+        jp      LIST4
+
+; Wait at the end of a page
+PAUSE:  ld      a,(DEVICE)
+        or      a
+        ret     nz
+        ld      a,(PAGLIN)
+        or      a
+        ret     z
+        dec     a
+        jp      nz,PAUSE2
+        ld      hl,MPAGE
+        call    PUTMSG
+        call    INLINE
+        call    NEWLIN
+        ld      a,(PAGES)
+        dec     a
+PAUSE2: ld      (PAGLIN),a
+        ret
+LIST4:  pop     hl
+        ld      de,TOKTXT
+        push    de
+        call    UNTOK
+        inc     hl
+        ex      (sp),hl
+        call    PUTLIN
+        call    CHKBRK
+        call    NEWLIN
+        pop     de
+        ld      hl,NAMBUF
+        call    CPDEM
+        ex      de,hl
+        jp      c,LIST3
+        ret
+
+; AUTO [first [, step]]
+AUTO:   ld      hl,000Ah
+        ld      (AUTONO),hl
+        ld      (AUTOST),hl
+        call    LINENO
+        jp      c,AUTO2
+        ld      (AUTONO),hl
+        call    ISCOM
+        jp      nz,AUTO2
+        call    LINENO
+        jp      c,EARG
+        ld      a,h
+        or      l
+        jp      z,EARG
+        ld      (AUTOST),hl
+AUTO2:  ld      b,0Dh
+        call    EXPECT
+        ld      a,01h
+        ld      (AUTOON),a
+        jp      READY3
+AUTOFF: push    af                      ; keeps A
+        xor     a
+        ld      (AUTOON),a
+        pop     af
+        ret
+
+; PSIZE
+PSIZE:  call    PRGLEN
+        ld      l,a
+        ld      h,00h
+        ld      de,TOKTXT
+        push    de
+        call    PUTINT
+        ld      a,0Dh
+        ld      (de),a
+        pop     hl
+        call    PUTLIN
+        ld      hl,MBLOCK
+        jp      PUTMSG
+PRGLEN: ld      hl,(PROG)               ; A = blocks of 256 bytes the program needs
+        ex      de,hl
+        ld      hl,(PEND)
+PRGLE2: call    HLSUB
+        inc     hl
+        ld      a,l
+        or      a
+        jp      z,PRGLE3
+        inc     h
+PRGLE3: ld      a,h
+        ret
+
+; DEL first, last
+DEL:    call    LINENO
+        jp      c,EARG
+        ex      de,hl
+        call    MUSTLN
+        push    hl
+        call    COMMA
+        call    LINENO
+        jp      c,EARG
+        ex      de,hl
+        call    MUSTLN
+        ld      (TEMP),hl
+        ld      b,0Dh
+        call    EXPECT
+        pop     de
+        ld      hl,TEMP
+        call    CPDEM
+        jp      nc,EARG
+        push    de
+        call    CLEAR
+        pop     de
+        ld      hl,(TEMP)               ; behind the last one
+        ld      a,(hl)
+        call    ADDHLA
+        push    de
+        ex      de,hl
+        ld      hl,(PEND)
+        call    HLSUB
+        inc     hl
+        ld      b,h
+        ld      c,l
+        pop     hl
+        call    COPYU1
+        ld      a,01h
+        ld      (TEMP),a
+        scf                             ; a warm start, which finds the new end
+        jp      INIT4
+
+; CONT: STOP and BREAK have left everything on the stack
+CONT:   ld      a,(CANCON)
+        or      a
+        ld      bc,MCONT
+        jp      z,ERROR
+        xor     a
+        ld      (DIRMOD),a
+        ld      (CANCON),a
+        pop     hl
+        pop     af
+        ld      (DEVICE),a
+        pop     hl
+        ld      (VSP),hl
+        pop     hl
+        ld      (TEXT),hl
+        jp      STMT
+
+; RUN [line]
+RUN:    ld      hl,DEVICE
+        ld      sp,hl
+        ld      (SPBASE),hl
+        call    LINARG
+        jp      nz,ELINE
+        call    NEWLIN
+RUN2:   push    hl                      ; begin at line HL
+        call    CLEAR
+        ld      hl,(PROG)
+        ld      a,(hl)
+        cp      01h
+        ld      bc,MNOPRG
+        jp      z,ERROR
+        dec     hl                      ; the byte before the line: 0Dh, for NEXTST
+        ld      (TEXT),hl
+        ld      (DATAP),hl
+        ld      (hl),0Dh
+        xor     a
+        ld      (DIRMOD),a
+        ld      (CANCON),a
+        ld      (ERRON),a
+        call    RNDINI
+        call    CLOSAL
+        call    CLRFCB
+
+; First find all the functions, FN...
+RUNFN:  ld      bc,9190h
+        xor     a
+        call    FIND
+        jp      c,RUN3
+        cp      90h                     ; FN
+        jp      z,EFUN
+        ld      b,90h                   ; DEF must come first
+        call    EXPECT
+        call    FNNAME
+        call    SYMBOL
+        ld      bc,MDOUBL
+        jp      nc,ERROR                ; there is one with this name already
+        push    hl
+        ld      hl,0002h
+        call    ALLOC
+        call    OPEN
+        ex      de,hl
+        pop     hl
+        call    PUTDE
+        call    SKIPFN
+        jp      RUNFN
+RUN3:   pop     hl
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      (TEXT),hl
+        call    FMTFRE
+        call    FMTKEP
+
+; ---- one statement after the other ----
+STMT:   call    CHKBRK
+        ld      hl,0000h                ; where to go on after an error
+        add     hl,sp
+        ld      (STMSP),hl
+        ld      hl,(VSP)
+        ld      (STMVSP),hl
+        call    DOSTM
+STMT2:  call    NEXTST
+        jp      nc,STMT
+        jp      ENDPRG
+DOSTM:  ld      a,0Dh
+        ld      (STEND),a
+        xor     a
+        ld      (SYMNEW),a
+DOSTM2: call    PEEK                    ; also behind THEN and ELSE
+        ld      (STMTXT),hl
+        or      a                       ; no token: LET without the word
+        jp      p,LET
+        cp      0A0h                    ; commands are not for programs, except with 0FFh
+        jp      c,DOSTM3
+        cp      0FFh
+        jp      nz,ESYN
+        call    SKIPC1
+        ld      a,(hl)
+        ld      de,KEYS
+        cp      0C0h
+        jp      nc,ESYN
+        jp      DOSTM4
+DOSTM3: ld      de,STMTAB
+DOSTM4: call    SKIPC1
+        and     7Fh
+DOTAB:  rlca                            ; jump to entry A of table DE
+        ld      l,a
+        ld      h,00h
+        add     hl,de
+        call    LDHLM
+        jp      (hl)
+DOCMD:  call    GET
+        and     1Fh
+        jp      DOTAB
+
+; ==== STATEMENTS ======================================================================
+; [LET] variable = value
+LET:    cp      0Dh
+        ret     z
+        call    VAR
+        push    hl
+        push    af
+        push    bc
+        ld      b,0F5h                  ; =
+        call    EXPECT
+        pop     bc
+        pop     af
+        pop     hl
+        ld      a,00h
+        jp      z,STRLET
+        push    hl
+        call    EXPR
+        pop     hl
+        jp      POPNUM
+
+; FOR variable = first TO last [STEP step]. NEXT2 decides if the loop is done at all
+FOR:    call    NOTDIR
+        call    VAR
+        jp      z,ETYPE
+        push    hl
+        ld      b,0F5h                  ; =
+        call    EXPECT
+        call    EXPR
+        pop     hl
+        push    hl
+        call    POPNUM
+        ld      b,0B1h                  ; TO
+        call    EXPECT
+        call    EXPR
+        ld      a,0B0h                  ; STEP
+        call    IS
+        jp      nc,FOR2
+        ld      hl,ONE+LAST
+        call    PUSHNM
+        jp      FOR3
+FOR2:   call    EXPR
+FOR3:   ld      de,0FFFBh               ; the frame
+        call    GROW
+        ex      de,hl
+        ld      hl,(TEXT)
+        ex      (sp),hl
+        push    hl
+        call    NEXTST                  ; where the loop begins
+        jp      c,ECTRL
+        ex      de,hl
+        ld      (hl),d
+        dec     hl
+        ld      (hl),e
+        dec     hl
+        pop     de
+        ld      (hl),d
+        dec     hl
+        ld      (hl),e
+        dec     hl
+        ld      (hl),01h
+        pop     hl
+        ld      (TEXT),hl
+        ld      (TEMP),hl               ; now look for its NEXT: at the end of the program without one it is an error
+        xor     a
+        ld      b,a
+FOR4:   inc     b
+FOR5:   push    bc
+        ld      bc,8183h
+        call    FIND
+        ld      bc,MNEXT
+        ld      hl,(TEMP)
+        jp      c,EATHL
+        cp      81h                     ; another FOR
+        pop     bc
+        jp      z,FOR4
+        dec     b
+        jp      nz,FOR5
+        jp      NEXT2
+
+; NEXT [variable]
+NEXT:   call    NOTDIR
+        xor     a
+NEXT2:  ld      (NAMBUF),a              ; A = 0: add the step. FOR comes here with 1
+        ld      hl,(VSP)
+        inc     hl
+        ld      a,(hl)
+        cp      01h
+        jp      nz,ECTRL
+        inc     hl
+        push    hl
+        call    NAME
+        jp      c,NEXT3
+        call    VAR1
+        ex      de,hl
+        pop     hl
+        push    hl
+        call    CPDEM
+        jp      nz,ECTRL
+NEXT3:  pop     hl
+        push    hl
+        push    hl
+        ld      de,0008h
+        add     hl,de
+        ex      (sp),hl
+        ld      c,(hl)
+        inc     hl
+        ld      b,(hl)
+        pop     de
+        push    de
+        ld      a,(NAMBUF)
+        or      a
+        call    z,FADD                  ; variable + step
+        pop     hl
+        ld      a,(hl)
+        ld      de,0005h
+        add     hl,de
+        ex      de,hl
+        pop     hl
+        push    de
+        call    LDHLM
+        or      a
+        jp      m,NEXT4                 ; a step below 0: compare the other way
+        ex      de,hl
+NEXT4:  ld      b,h
+        ld      c,l
+        call    CMPNUM
+        pop     hl
+        jp      nc,NEXT5
+        ld      (VSP),hl                ; done: take the frame away
+        ret
+NEXT5:  ld      de,0FFF5h               ; once more
+        add     hl,de
+        call    LDHLM
+GOLINE: ex      de,hl                   ; go on at the end HL of a statement
+        call    NEXTST
+        ex      de,hl
+GOTEXT: ld      (TEXT),hl
+        pop     hl
+        jp      STMT
+
+; IF condition THEN statement or line [ELSE statement or line]
+IF:     call    ISSTR
+        jp      z,IFSTR
+        call    EXPR
+        call    POPACC
+IF2:    ld      b,0B2h                  ; THEN
+        call    EXPECT
+        ld      b,01h
+        ld      a,(ACC+LAST)            ; the condition: 0 is false
+        or      a
+        jp      z,NOTRU1                ; ELSE ends the statement
+        ld      a,0B4h
+        ld      (STEND),a
+IF3:    call    LINTOK
+        jp      nc,GOTO2
+        jp      DOSTM2
+
+; two strings
+IFSTR:  ld      hl,(VSP)
+        push    hl
+        push    hl
+        call    STREXP
+        push    hl
+        call    GET
+        cp      0F7h                    ; NOT
+        jp      nc,ESYN
+        cp      0EFh                    ; >=
+        jp      c,ESYN
+        call    OPADDR                  ; behind the call of COMPAR in the routine for this operator, which then looks at the flags
+        inc     hl
+        call    LDHLM
+        inc     hl
+        inc     hl
+        inc     hl
+        pop     de
+        pop     bc
+        push    hl
+        push    bc
+        push    de
+        ld      hl,(VSP)
+        push    hl
+        call    STREXP
+        ex      de,hl
+        pop     hl
+        pop     bc
+IFSTR1: ld      a,b                     ; characters, the highest address first
+        or      c
+        jp      z,IFSTR2
+        ld      a,d
+        or      e
+        jp      z,IFSTR5
+        ex      (sp),hl
+        ld      a,(hl)
+        dec     hl
+        ex      (sp),hl
+        cp      (hl)
+        dec     hl
+        dec     de
+        dec     bc
+        jp      z,IFSTR1
+        jp      IFSTR3
+IFSTR2: ld      a,d
+        or      e
+        jp      z,IFSTR3
+        scf
+IFSTR3: pop     hl
+        ld      hl,IFSTR4
+        ex      (sp),hl
+        push    hl
+        ld      hl,ACC+LAST
+        ld      (hl),41h
+        ld      a,00h
+        ret
+IFSTR4: pop     hl                      ; the operator's RET
+        ld      (VSP),hl
+        jp      IF2
+IFSTR5: inc     a
+        jp      IFSTR3
+
+; false: look for ELSE. Every IF in between has one, too
+NOTRUE: inc     b
+NOTRU1: call    PEEK
+        cp      '"'
+        jp      nz,NOTRU3
+        call    GET
+NOTRU2: call    PEEK                    ; over a string
+        cp      0Dh
+        jp      z,ESYN
+        cp      '"'
+        jp      z,NOTRU3
+        call    GET
+        jp      NOTRU2
+NOTRU3: cp      0Dh
+        ret     z
+        cp      '\'
+        ret     z
+        call    LINTOK
+        jp      nc,NOTRU1
+        call    ISEXT1
+        jp      nc,NOTRU1
+        call    GET
+        cp      84h                     ; IF
+        jp      z,NOTRUE
+        cp      0B4h                    ; ELSE
+        jp      nz,NOTRU1
+        dec     b
+        jp      nz,NOTRU1
+        ld      a,84h
+        ld      (STEND),a
+        jp      IF3
+
+; EXIT line: forget the FOR
+EXIT:   call    NOTDIR
+        ld      hl,(VSP)
+        inc     hl
+        ld      a,(hl)
+        cp      01h
+        jp      nz,ECTRL
+        ld      de,000Eh
+        add     hl,de
+        ld      (VSP),hl
+
+; GOTO line
+GOTO:   call    LINTOK
+        jp      c,ESYN
+        call    NOTDIR
+        ex      de,hl
+        call    MUSTLN
+        inc     hl
+        inc     hl
+        inc     hl
+        jp      GOLINE
+
+; ON number GOTO line, line...
+ON:     call    INTEXP
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+        ld      b,88h
+        call    EXPECT
+        push    de
+ON1:    call    LINTOK
+        jp      c,ESYN
+        pop     bc
+        dec     c
+        jp      z,GOTO2
+        call    COMMA
+        push    bc
+        jp      ON1
+GOTO2:  ex      de,hl
+        call    NOTDIR
+        call    MUSTLN
+        jp      GOSUB2
+
+; GOSUB line
+GOSUB:  call    NOTDIR
+        ld      de,0FFFDh
+        call    GROW
+        push    hl
+        call    LINTOK
+        jp      c,ESYN
+        ex      de,hl
+        call    MUSTLN
+        ex      de,hl
+        call    NEXTST
+        ld      b,h
+        ld      c,l
+        pop     hl
+        ld      (hl),b
+        dec     hl
+        ld      (hl),c
+        dec     hl
+        ld      (hl),02h
+        ex      de,hl
+GOSUB2: inc     hl
+        inc     hl
+        inc     hl
+        jp      GOTEXT
+
+; RETURN [value]
+RETURN: call    NOTDIR
+        ld      hl,(VSP)
+        inc     hl
+RETUR1: ld      a,(hl)
+        cp      00h
+        jp      z,ECTRL
+        cp      02h
+        jp      z,RETUR2
+        cp      05h
+        jp      z,RETFN
+        ld      de,000Fh                ; a FOR in the subroutine: forget it
+        add     hl,de
+        jp      RETUR1
+RETUR2: inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        ld      (VSP),hl
+        ex      de,hl
+        ld      a,(hl)
+        cp      01h
+        jp      nz,GOLINE               ; GOSUB was the last thing in the program
+        jp      ENDPRG
+
+; back from a function
+RETFN:  inc     hl
+        ld      a,(hl)
+        ld      b,a
+        add     a,LOW DEVICE
+        ld      e,a
+        ld      a,HIGH DEVICE
+        adc     a,0FFh
+        ld      d,a
+        ex      de,hl
+        ld      sp,hl
+RETFN1: inc     de                      ; put back what was on the machine's stack
+        ld      a,(de)
+        ld      (hl),a
+        inc     hl
+        inc     b
+        jp      nz,RETFN1
+        ex      de,hl
+        ld      (VSP),hl
+        inc     hl
+        ld      a,(hl)                  ; a string or a number
+        cp      7Fh
+        jp      z,RETFN2
+        push    hl
+        call    STREXP
+        pop     de
+        push    de
+        push    hl
+        call    NEXTST
+        call    RESTAR
+        pop     bc
+        ld      hl,(VSP)
+        pop     de
+        dec     de
+        push    bc
+        call    COPYD1
+        ld      (VSP),hl
+        pop     de
+        jp      RETFN3
+RETFN2: dec     hl
+        push    hl
+        inc     hl
+        push    hl
+        call    EXPR
+        call    NEXTST
+        pop     de
+        call    RESTAR
+        pop     hl
+        call    PUSHNM
+RETFN3: pop     af
+        ld      (STEND),a
+        or      a
+        ret
+
+; Where the call was, and the old values of the arguments
+RESTAR: ex      de,hl
+        inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        ex      de,hl
+        ld      (TEXT),hl
+        ex      de,hl
+RESTA1: inc     hl
+        ld      a,(hl)
+        cp      04h
+        ld      (VSP),hl
+        ret     z
+        inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        ld      (VSP),hl
+        ex      de,hl
+        call    POPNUM
+        ld      hl,(VSP)
+        jp      RESTA1
+
+; DATA, REM, DEF: go over them
+DATA:   call    NOTDIR
+SKIPST: xor     a
+SKIPS1: ld      b,0Dh                   ; A = REM: up to the end of the line
+        cp      8Fh                     ; REM
+        jp      z,SKIPS2
+        ld      b,5Ch
+SKIPS2: call    LINTOK
+        call    PEEK
+        cp      0Dh
+        ret     z
+        cp      b
+        ret     z
+        call    GET
+        jp      SKIPS2
+REM:    ld      a,8Fh
+        jp      SKIPS1
+
+; DIM name$(length), name(n, m...)
+DIM:    call    NAMEX
+        jp      c,DIMARR
+        call    SYMBOL
+        jp      nc,EDIM
+        call    OPEN
+        call    INTEXP
+        jp      z,EDIM
+        call    CLOSE
+        call    NEWSTR
+DIM2:   call    ISCOM
+        ret     c
+        jp      DIM
+DIMARR: ld      a,c
+        or      20h
+        ld      c,a
+        call    SYMBOL
+        jp      nc,EDIM
+        call    OPEN
+        ld      hl,0002h
+        call    ALLOC
+        push    hl
+        call    INTEXP
+        inc     de
+        push    de
+        push    de
+DIMAR1: ld      hl,0002h
+        call    ALLOC
+        pop     de
+        call    PUTDE
+        call    ISCOM
+        jp      c,DIMAR2
+        call    INTEXP
+        pop     bc
+        inc     de
+        push    de                      ; the product of the dimensions
+        call    MULT
+        ex      (sp),hl
+        push    hl
+        jp      DIMAR1
+DIMAR2: call    CLOSE
+        pop     de
+        pop     hl
+        call    MKARR
+        jp      DIM2
+
+; STOP. As the last statement of the program it is END
+STOP:   call    NOTDIR
+        ld      hl,(TEXT)
+        push    hl
+        call    NEXTST
+        jp      c,ENDPRG
+        pop     de
+        ld      hl,(TEXT)
+        ex      (sp),hl
+        ex      de,hl
+        ld      (TEXT),hl
+        jp      STOP2
+BREAK:  ld      hl,(TEXT)
+        ex      (sp),hl
+STOP2:  ld      a,01h                   ; for CONT
+        ld      (CANCON),a
+        ld      hl,(VSP)
+        push    hl
+        ld      a,(DEVICE)
+        push    af
+        ld      hl,0000h
+        add     hl,sp
+        ld      (SPBASE),hl
+STOPM:  xor     a
+        ld      (DEVICE),a
+        call    FRESH
+        ld      hl,MSTOP
+        call    PUTMSG
+        ld      a,(STOPNO)
+        push    af
+        xor     a
+        push    af
+        jp      ERROR5
+
+; END
+ENDPRG: call    NOTDIR
+        xor     a
+        ld      (CANCON),a
+        jp      READY
+
+; READ variables; READ #file
+READ:   ld      a,23h
+        call    IS
+        jp      nc,READF
+        call    NOTDIR
+READ1:  call    SWDATA
+        call    ISCOM
+        jp      nc,READ2
+        ld      bc,8787h                ; the next DATA
+        call    FIND
+READ2:  call    SWDATA
+READ3:  ld      bc,MREAD
+        jp      c,ERROR
+        call    VAR
+        call    SWDATA
+        jp      z,READS
+        push    hl
+        call    NUMBER
+        jp      c,READ3
+        pop     hl
+        call    POPNUM
+        jp      READ4
+READS:  ld      a,22h
+        call    STRLET
+READ4:  call    SWDATA
+        call    ISCOM
+        jp      nc,READ1
+        ret
+
+; RESTORE [line]
+RESTOR: call    LINTOK
+        ex      de,hl
+        ld      hl,(PROG)
+        call    nc,MUSTLN
+        dec     hl
+        ld      (DATAP),hl
+        ret
+
+; PRINT [#device,] ...
+PRINT:  call    FMTDEF
+        call    GETDEV
+        jp      nc,PRINT1
+        call    ENDST
+        jp      z,NEWLIN
+PRINT1: call    ENDST
+        ret     z
+        cp      0B3h                    ; TAB
+        jp      z,TAB
+        cp      '%'
+        jp      z,FORMAT
+        call    ISSTR
+        jp      z,PRSTR
+        call    EXPR
+        call    POPACC
+        ld      hl,(VSP)
+        call    NUMTXT
+        call    FITS
+        call    PUTMSG
+PRNEXT: call    ISCOM
+        jp      z,PRINT1                ; a comma at the end: no new line
+        jp      NEWLIN
+PRSTR:  ld      hl,(VSP)                ; a string
+        push    hl
+        call    STREXP
+        pop     de
+        ex      de,hl
+        ld      (VSP),hl
+PRSTR1: ld      a,d
+        or      e
+        jp      z,PRNEXT
+        call    FITS1
+        ld      b,(hl)
+        call    PUTCH
+        dec     hl
+        dec     de
+        jp      PRSTR1
+
+; A new line if B characters do not fit
+FITS1:  ld      b,01h
+FITS:   call    DEVFLG
+        and     01h
+        ret     nz
+        call    COLUMN
+        add     a,b
+        ld      b,a
+        call    WIDTH
+        cp      b
+        call    c,NEWLIN
+        ret
+        call    DEVFLG
+        and     01h                     ; never used: a new line if bit 0 is not 0
+        call    z,NEWLIN
+        ret
+DEVFLG: push    hl                      ; A = the flags of the device
+        ld      hl,DEVFLS
+        jp      DEVTAB
+
+; %[$][C][Z][+][#][width I, width F or E digits]
+FORMAT: call    FMTFRE
+FORMA1: call    GET
+        call    LINENO
+        jp      nc,FORMA4
+        cp      'D'                     ; D: the default
+        jp      z,FORMA3
+        ld      hl,FMTFLG
+        ld      b,80h                   ; Z: no zeros at the end
+        cp      'Z'
+        jp      z,FORMA2
+        ld      b,40h                   ; C: commas
+        cp      'C'
+        jp      z,FORMA2
+        ld      b,20h                   ; + sign, too
+        cp      0E3h                    ; +
+        jp      z,FORMA2
+        ld      b,01h                   ; $
+        cp      '$'
+        jp      z,FORMA2
+        ld      b,02h                   ; # makes this the default
+        cp      '#'
+        jp      nz,FORMA7
+FORMA2: ld      a,(hl)
+        or      b
+        ld      (hl),a
+        jp      FORMA1
+FORMA3: call    FMTDEF
+        jp      FORMA1
+FORMA4: ld      a,h
+        or      a
+        jp      nz,EFORM
+        ld      a,l
+        cp      '!'
+        jp      nc,EFORM
+        ld      (FMTWID),a
+        call    GET
+        cp      'I'
+        jp      z,FORMA6
+        cp      'E'
+        jp      z,FORMA5
+        cp      'F'
+        jp      nz,EFORM
+FORMA5: push    af                      ; E or F
+        call    LINENO
+        jp      c,EFORM
+        ld      a,h
+        or      a
+        jp      nz,EFORM
+        ld      a,l
+        ld      hl,FMTWID
+        cp      (hl)
+        jp      nc,EFORM
+        ld      (FMTDEC),a
+        pop     af
+FORMA6: ld      (FMTTYP),a
+FORMA7: ld      hl,FMTFLG
+        ld      b,(hl)
+        ld      a,(hl)
+        and     0FDh
+        ld      (hl),a
+        ld      a,b
+        and     02h
+        call    nz,FMTKEP
+        jp      PRNEXT
+
+; TAB(column)
+TAB:    call    GET
+        call    OPEN
+        call    INTEXP
+        call    CLOSE
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+TAB1:   call    COLUMN
+        cp      e
+        jp      nc,PRNEXT
+        ld      b,20h
+        call    PUTCH
+        jp      TAB1
+
+; INPUT ["text",] variables; INPUT1 stays in the line
+INPUT:  call    NOTDIR
+        ld      hl,(TEXT)
+        push    hl
+        ld      a,31h
+        call    IS
+        push    af
+        call    GETDEV
+        call    FITS1                   ; room for the question mark
+        ld      a,22h
+        call    IS
+        jp      nc,INPTXT
+INPUT1: ld      b,3Fh
+        call    PUTCH
+INPUT2: call    INLINE
+        xor     a
+        ld      (HASTXT),a
+        pop     af
+        push    af
+        call    nz,NEWLIN
+        ld      de,LINBUF
+INPUT3: push    de
+        call    VAR
+        jp      z,INPSTR
+        pop     de
+        call    TXTNUM
+        jp      c,INPBAD
+INPUT4: call    ISCOM
+        jp      c,INPUT5
+        ld      a,b
+        cp      ','
+        jp      z,INPUT3
+        cp      0Dh
+        jp      nz,INPBAD
+        ld      b,3Fh
+        call    PUTCH
+        jp      INPUT1
+INPSTR: call    SWTEXT                  ; a string: the whole line
+        ld      a,0Dh
+        call    STRLET
+        pop     hl
+        ld      (TEXT),hl
+        ld      b,0Dh
+        jp      INPUT4
+INPUT5: ld      a,b
+        cp      0Dh
+        pop     de
+        pop     hl
+        ret     z
+        push    hl
+        push    de
+INPBAD: ld      a,(ERRON)
+        or      a
+        jp      m,EINPUT
+        ld      hl,INPMSG
+        call    PUTMSG
+        pop     af
+        call    nz,NEWLIN
+        pop     hl
+        ld      (TEXT),hl
+        jp      INPUT
+INPTXT: inc     hl
+        ld      (INPTX),hl
+        call    PUTMSG
+        inc     hl
+        ld      (TEXT),hl
+        call    COMMA
+        ld      a,01h
+        ld      (HASTXT),a
+        jp      INPUT2
+INPMSG: db      ' INPUT ERROR-RETYPE ','"'  ; begins with a blank, which MKFILE uses
+
+; DEF FNname(arguments): RUN knows it already
+DEF:    call    NOTIF
+        call    SKIPFN
+        jp      DATA
+FNSTMT: call    NOTIF                   ; FN as a statement
+ECTRL:  ld      bc,MCTRL
+        jp      ERROR
+
+; OUT port, value
+OUTST:  call    INTEXP
+        push    de
+        call    ISCOM
+        call    INTEXP
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+        ld      a,e
+        pop     de
+        push    af
+        ld      a,0D3h
+        call    MKIO
+        pop     af
+        jp      NAMBUF
+
+; Make   op (DE) / RET   in NAMBUF; A = OUT or IN
+MKIO:   ld      hl,NAMBUF
+        ld      (hl),a
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+        inc     hl
+        ld      (hl),e
+        inc     hl
+        ld      (hl),0C9h
+        ret
+
+; FILL address, value
+FILL:   call    INTEXP
+        push    de
+        call    ISCOM
+        call    INTEXP
+        pop     hl
+        ld      (hl),e
+        ret
+
+; ERRSET [line, variable, variable]
+ERRSET: call    NOTDIR
+        call    ENDST
+        ld      a,00h
+        jp      z,ERRSE2
+        call    LINTOK
+        jp      c,ESYN
+        ex      de,hl
+        call    MUSTLN
+        ld      (ERRLIN),hl
+        call    COMMA
+        call    VAR
+        jp      z,ETYPE
+        ld      (ERRV1),hl
+        call    COMMA
+        call    VAR
+        jp      z,ETYPE
+        ld      (ERRV2),hl
+        ld      a,80h
+ERRSE2: ld      (ERRON),a
+        ret
+
+; CHAIN "name"
+CHAIN:  xor     a
+        ld      (TEMP),a
+        call    CLOSAL
+        ld      hl,(PROG)
+        push    hl
+        call    GETNAM
+        jp      LOAD3
+
+; ==== EXPRESSIONS =====================================================================
+EXPR:   ld      hl,OPTAB1               ; a number, to VSP
+EXPR1:  push    hl                      ; HL = the operator on the left of it
+        ld      hl,-(COPYR+13h)         ; is the machine's stack nearly full? The copyright notice is part of it
+        add     hl,sp
+        ld      bc,MSTACK
+        jp      nc,ERROR
+        xor     a
+        ld      (VALUE),a
+TERM:   ld      a,(VALUE)
+        or      a                       ; a value must be followed by an operator
+        jp      nz,HAVVAL
+        call    NAME
+        jp      c,TERM1
+        call    VAR1
+        jp      z,ETYPE
+        call    PUSHNM
+        jp      HAVVAL
+TERM1:  cp      0E5h                    ; -
+        jp      z,MINUS
+        cp      0F7h                    ; NOT
+        jp      z,OPER1
+        cp      0E3h                    ; +
+        jp      z,PLUS
+        call    NUMBER
+        jp      nc,HAVVAL
+        xor     a
+        call    FNCALL
+        jp      nc,HAVVAL
+        ld      hl,(TEXT)               ; functions that do not take one number
+        ld      a,(hl)
+        cp      0BDh                    ; FILESIZE
+        jp      z,FFSIZE
+        cp      0BEh                    ; FILEPTR
+        jp      z,FFPTR
+        cp      0CCh                    ; LEN
+        jp      z,FLEN
+        cp      0CDh                    ; CALL
+        jp      z,FCALL
+        cp      0B6h                    ; ASC
+        jp      z,FASC
+        cp      0B7h                    ; VAL
+        jp      z,FVAL
+        cp      0BBh                    ; FILE
+        jp      z,FFILE
+        cp      0D7h                    ; INFO
+        jp      z,FINFO
+        cp      0E0h                    ; (
+        ld      hl,OPTAB
+        jp      z,PAREN
+        jp      nc,EXPEND
+        cp      0C0h
+        jp      nc,FUNC
+        jp      EXPEND
+HAVVAL: call    PEEK
+        cp      0E1h                    ; the first operator
+        jp      nc,OPER
+EXPEND: pop     hl
+        ld      a,(VALUE)
+        or      a
+        jp      z,ESYN
+        ret
+OPER:   cp      0F7h                    ; NOT
+        jp      nz,OPER1
+        jp      ESYN
+PLUS:   call    GET
+        jp      TERM
+MINUS:  ld      a,09h                   ; token + 4 is the one with one operand
+OPER1:  and     1Fh
+        call    OPADDR
+        pop     de
+        ld      a,(de)                  ; is it done before the one that waits?
+        cp      (hl)
+        ret     nc
+        push    de
+        push    hl
+        call    GET
+        pop     hl
+        push    hl
+        ld      b,00h
+        call    EXPR1                   ; yes, first
+        pop     hl
+DOOP:   push    hl
+        ld      a,(hl)                  ; DE = the right operand, BC = the left one
+        call    TOP
+        and     01h                     ; odd priorities have one operand
+        jp      nz,DOOP1
+        ld      (VSP),hl
+        add     hl,bc
+        ld      b,h
+        ld      c,l
+DOOP1:  ld      hl,TERM                 ; back to TERM
+        ex      (sp),hl
+        inc     hl
+        call    LDHLM
+        jp      (hl)
+FUNC:   call    NEXTCH                  ; a function with one number
+        call    OPADDR
+PAREN:  push    hl
+        call    OPEN
+        call    EXPR
+        call    CLOSE
+        pop     hl
+        jp      DOOP
+
+; HL = the entry of token A in OPTAB: its last 5 bits
+OPADDR: and     1Fh
+        ld      c,a
+        ld      b,00h
+        ld      hl,OPTAB
+        add     hl,bc
+        add     hl,bc
+        add     hl,bc
+        ret
+MREADY: db      'READY','"'
+MPAGE:  db      'PRESS RETURN TO CONTINUE','"'
+MERROR: db      ' ERROR','"'
+MINLIN: db      ' IN LINE ','"'
+MINUS1: db      10h,00h,00h,00h,0C1h    ; -1
+
+; Tokens 0A0h to 0AFh, the commands
+CMDTAB: dw      RUN
+        dw      LIST
+        dw      MEMSET
+        dw      SCR
+        dw      AUTO
+        dw      LOAD
+        dw      CONT
+        dw      APPEND
+        dw      REN
+        dw      NSAVE
+        dw      SAVE
+        dw      RSTRT
+        dw      EDIT
+        dw      DEL
+        dw      PSIZE
+        dw      CAT
+
+; Tokens 80h to 9Fh, the statements
+STMTAB: dw      LET
+        dw      FOR
+        dw      PRINT
+        dw      NEXT
+        dw      IF
+        dw      READ
+        dw      INPUT
+        dw      DATA
+        dw      GOTO
+        dw      GOSUB
+        dw      RETURN
+        dw      DIM
+        dw      STOP
+        dw      ENDPRG
+        dw      RESTOR
+        dw      REM
+        dw      FNSTMT
+        dw      DEF
+        dw      PRINT
+        dw      ON
+        dw      OUTST
+        dw      FILL
+        dw      EXIT
+        dw      OPENF
+        dw      CLOSEF
+        dw      WRITE
+        dw      ESYN
+        dw      CHAIN
+        dw      LINE
+        dw      DESTRY
+        dw      CREATE
+        dw      ERRSET
+
+; The keywords. 9Ah, a line number, has none.
+KEYS:   db      80h,'LET'
+        db      81h,'FOR'
+        db      82h,'PRINT'
+        db      83h,'NEXT'
+        db      84h,'IF'
+        db      85h,'READ'
+        db      86h,'INPUT'
+        db      87h,'DATA'
+        db      88h,'GOTO'
+        db      89h,'GOSUB'
+        db      8Ah,'RETURN'
+        db      8Bh,'DIM'
+        db      8Ch,'STOP'
+        db      8Dh,'END'
+        db      8Eh,'RESTORE'
+        db      8Fh,'REM'
+        db      90h,'FN'
+        db      91h,'DEF'
+        db      92h,'!'
+        db      93h,'ON'
+        db      94h,'OUT'
+        db      95h,'FILL'
+        db      96h,'EXIT'
+        db      97h,'OPEN'
+        db      98h,'CLOSE'
+        db      99h,'WRITE'
+        db      9Bh,'CHAIN'
+        db      9Ch,'LINE'
+        db      9Dh,'DESTROY'
+        db      9Eh,'CREATE'
+        db      9Fh,'ERRSET'
+        db      0A0h,'RUN'
+        db      0A1h,'LIST'
+        db      0A2h,'MEMSET'
+        db      0A3h,'SCR'
+        db      0A4h,'AUTO'
+        db      0A5h,'LOAD'
+        db      0A6h,'CONT'
+        db      0A7h,'APPEND'
+        db      0A8h,'REN'
+        db      0A9h,'NSAVE'
+        db      0AAh,'SAVE'
+        db      0ABh,'BYE'
+        db      0ACh,'EDIT'
+        db      0ADh,'DEL'
+        db      0AEh,'PSIZE'
+        db      0AFh,'CAT'
+        db      0B0h,'STEP'
+        db      0B1h,'TO'
+        db      0B2h,'THEN'
+        db      0BCh,'SIZE'
+        db      0B3h,'TAB'
+        db      0B4h,'ELSE'
+        db      0B5h,'CHR$'
+        db      0B6h,'ASC'
+        db      0B7h,'VAL'
+        db      0B8h,'STR$'
+        db      0B9h,'NOENDMARK'
+        db      0BAh,'INCHAR$'
+        db      0BDh,'FILESIZE'
+        db      0BEh,'FILEPTR'
+        db      0BBh,'FILE'
+        db      0E0h,'('
+        db      0E0h,'['
+        db      0E2h,'*'                ; unary + and - have no name of their own
+        db      0E3h,'+'
+        db      0E5h,'-'
+        db      0E7h,'/'
+        db      0ECh,'AND'
+        db      0EDh,'OR'
+        db      0EFh,'>='
+        db      0F0h,'<='
+        db      0F1h,'<>'
+        db      0EFh,'=>'
+        db      0F0h,'=<'
+        db      0F4h,'<'
+        db      0F5h,'='
+        db      0F6h,'>'
+        db      0F7h,'NOT'
+        db      0E1h,'^'
+        db      0C6h,'INT'
+        db      0CCh,'LEN'
+        db      0CDh,'CALL'
+        db      0CEh,'RND'
+        db      0CAh,'SGN'
+        db      0CBh,'SIN'
+        db      0C4h,'SQRT'
+        db      0D2h,'ATN'
+        db      0D7h,'INFO'
+        db      0D8h,'FREE'
+        db      0D9h,'INP'
+        db      0DAh,'EXAM'
+        db      0DBh,'ABS'
+        db      0DCh,'COS'
+        db      0DDh,'LOG'
+        db      0DEh,'EXP'
+        db      0DFh,'TYP'
+KEYS2:  db      0FFh                    ; second table, after 0FFh: empty
+
+; Priority and routine, by the last 5 bits of the token. The function C0h + n shares the entry
+; with the token E0h + n: none of the others is a function.
+OPTAB:
+        db      15
+        dw      DORET                   ; (
+        db      12
+        dw      POWER                   ; ^
+        db      10
+        dw      FMUL                    ; *
+        db      8
+        dw      FADD                    ; +
+        db      15
+        dw      FSQRT                   ; SQRT
+        db      8
+        dw      FSUB                    ; -
+        db      15
+        dw      FINT                    ; INT
+        db      10
+        dw      FDIV                    ; /
+OPTAB1:
+        db      1
+        dw      0                       ; the bottom
+        db      13
+        dw      OPNEG                   ; unary -: comes before ^, so -2^2 is 4
+        db      15
+        dw      FSGN                    ; SGN
+        db      15
+        dw      FSIN                    ; SIN
+        db      4
+        dw      OPAND                   ; AND
+        db      2
+        dw      OPOR                    ; OR
+        db      15
+        dw      FRND                    ; RND
+        db      6
+        dw      OPGEQ                   ; >=
+        db      6
+        dw      OPLEQ                   ; <=
+        db      6
+        dw      OPNEQ                   ; <>
+        db      15
+        dw      FATN                    ; ATN
+        db      6
+        dw      OPLEQ                   ; no token uses this
+        db      6
+        dw      OPLESS                  ; <
+        db      6
+        dw      OPEQU                   ; =
+        db      6
+        dw      OPGRT                   ; >
+        db      13
+        dw      OPNOT                   ; NOT
+        db      15
+        dw      FFREE                   ; FREE
+        db      15
+        dw      FINP                    ; INP
+        db      15
+        dw      FEXAM                   ; EXAM
+        db      15
+        dw      FABS                    ; ABS
+        db      15
+        dw      FCOS                    ; COS
+        db      15
+        dw      FLOG                    ; LOG
+        db      15
+        dw      FEXP                    ; EXP
+        db      15
+        dw      FTYP                    ; TYP
+
+; ---- comparisons: the result is 1 or 0.  IFSTR uses them, too, from behind the call ----
+OPLESS: call    COMPAR                  ; COMPAR has written 1; clear it if it is not true
+        ret     c
+        ld      (hl),a
+        ret
+OPGRT:  call    COMPAR
+        ld      (hl),a
+        ld      a,41h
+        ret     z
+        ret     c
+        ld      (hl),a
+        ret
+OPEQU:  call    COMPAR
+        ret     z
+        ld      (hl),a
+        ret
+OPNEQ:  call    COMPAR
+        ret     nz
+        ld      (hl),a
+        ret
+OPLEQ:  call    COMPAR
+        ret     z
+        ret     c
+        ld      (hl),a
+        ret
+OPGEQ:  call    COMPAR
+        ret     nc
+        ld      (hl),a
+        ret
+CMPNUM: ld      a,0FEh                  ; only the flags of (DE) against (BC)
+COMPAR: push    af
+        push    bc
+        ld      a,(de)
+        or      a
+        jp      p,COMPA1                ; both below 0: exchange them
+        ld      a,(bc)
+        or      a
+        jp      p,COMPA1
+        ex      de,hl
+        ld      d,b
+        ld      e,c
+        ld      b,h
+        ld      c,l
+COMPA1: ld      a,(de)
+        xor     80h
+        ld      h,a
+        ld      a,(bc)
+        xor     80h
+        cp      h
+        jp      nz,COMPA3
+        cp      80h
+        jp      z,COMPA3
+        ld      hl,0FFFCh               ; from the first digits on
+        push    hl
+        ex      de,hl
+        add     hl,de
+        ex      de,hl
+        add     hl,bc
+        pop     bc
+        ex      de,hl
+COMPA2: ld      a,(de)
+        cp      (hl)
+        jp      nz,COMPA3
+        inc     de
+        inc     hl
+        inc     c
+        jp      nz,COMPA2
+COMPA3: pop     de
+        pop     hl
+        push    af
+        push    de
+        inc     h
+        call    p,MOVE1
+        pop     hl
+        pop     af
+        ld      a,00h
+        ret
+OPAND:  ld      a,(bc)
+        or      a
+        ret     z
+        ld      a,(de)
+        ld      (bc),a
+        or      a
+        ret     z
+TRUEBC: ld      d,b
+        ld      e,c
+        jp      MOVE1
+OPOR:   ld      a,(bc)
+        or      a
+        jp      nz,TRUEBC
+        ld      a,(de)
+        or      a
+        ret     z
+        jp      TRUEBC
+OPNOT:  ld      a,(de)
+        ld      b,d
+        ld      c,e
+        or      a
+        jp      z,TRUEBC
+        xor     a
+        ld      (de),a
+        ret
+OPNEG:  ld      a,(de)
+        or      a
+        ret     z
+        xor     80h
+        ld      (de),a
+        ret
+FABS:   ld      a,(de)
+        and     7Fh
+        ld      (de),a
+DORET:  ret
+FSGN:   ld      a,(de)
+        or      a
+        ret     z
+        jp      p,MOVE1
+        ld      hl,MINUS1+LAST
+        jp      MOVE
+
+; CALL(address [, DE]) gives HL
+FCALL:  call    GOPEN
+        call    INTEXP
+        push    de
+        call    ISCOM
+        jp      nz,FCALL1
+        call    INTEXP
+FCALL1: ld      hl,INTVAL
+        ex      (sp),hl
+        jp      (hl)
+INTVAL: call    PUSHHL                  ; HL is the value
+CLOSEP: call    CLOSE                   ; then )
+        jp      HAVVAL
+
+; LEN(variable)
+FLEN:   call    GOPEN
+        call    VAR
+        jp      nz,ETYPE
+        ex      de,hl
+        jp      INTVAL
+FASC:   call    GOPEN
+        xor     a
+        ld      hl,(VSP)
+        push    hl
+        call    STREXP
+        ld      a,h
+        or      l
+        jp      z,EBOUND
+        pop     hl
+        ld      (VSP),hl
+        ld      l,(hl)
+        ld      h,00h
+        jp      INTVAL
+FINT:   ld      a,(de)
+        and     7Fh
+        sub     41h
+        jp      p,FINT1
+        ld      a,(de)
+        ld      b,a
+        xor     a
+        ld      (de),a
+        ld      a,b
+        jp      FINT6
+FINT1:  sub     07h                     ; more than 8 digits: it is one
+        ret     nc
+        push    de
+        ld      c,a
+        ld      h,01h
+FINT2:  dec     de                      ; digits behind the point: clear them, count those that were not 0
+        ld      a,(de)
+        and     0Fh
+        jp      z,FINT3
+        inc     h
+FINT3:  ld      a,(de)
+        and     0F0h
+        ld      (de),a
+        inc     c
+        jp      z,FINT5
+        or      a
+        jp      z,FINT4
+        inc     h
+        xor     a
+        ld      (de),a
+FINT4:  inc     c
+        jp      nz,FINT2
+FINT5:  pop     de
+        dec     h
+        ret     z
+        ld      a,(de)
+FINT6:  or      a                       ; below 0: one less
+        ret     p
+        ld      b,d
+        ld      c,e
+        ld      de,MINUS1+LAST
+        jp      FADD
+FINP:   call    INTTOP
+        ld      a,0DBh
+        call    MKIO
+        call    NAMBUF
+        ld      l,a
+BYTVAL: ld      h,00h
+        jp      PUSHHL
+FFREE:  call    POPACC
+        ld      hl,(VEND)
+        ex      de,hl
+        ld      hl,(VSP)
+        call    HLSUB
+        jp      PUSHHL
+FEXAM:  call    INTTOP
+        ex      de,hl
+        ld      l,(hl)
+        jp      BYTVAL
+FVAL:   call    GOPEN
+        ld      hl,001Fh
+        ld      (VARLEN),hl
+        ld      hl,NAMBUF
+        xor     a
+        scf
+        call    STRLET
+        xor     a
+        ld      (bc),a
+        ld      hl,ACC+LAST
+        ld      de,STRBUF
+FVAL1:  inc     de
+        ld      a,(de)
+        cp      20h
+        jp      z,FVAL1
+        call    TXTNUM
+        ld      bc,MINPUT
+        jp      c,ERROR
+        ld      hl,ACC+LAST
+        call    PUSHNM
+        jp      CLOSEP
+
+; INFO(1) = address of BASIC, (2) = of DOS, (3) = of the banner
+FINFO:  call    GOPEN
+        call    INTEXP
+        ld      a,d
+        or      a
+        jp      nz,EBOUND
+        ld      a,e
+        cp      01h
+        jp      z,FINFO1
+        cp      02h
+        jp      z,FINFO2
+        cp      03h
+        jp      z,FINFO3
+        jp      EBOUND
+FINFO1: ld      hl,COLD
+        jp      INTVAL
+FINFO2: ld      hl,DOSBEG
+        jp      INTVAL
+FINFO3: ld      hl,BANNER
+        jp      INTVAL
+
+; FILE("name") = its type, -1 = no such file
+FFILE:  call    GOPEN
+        call    GETNAM
+        ld      a,01h
+        call    DLOOK
+        jp      nc,FFILE1
+        ld      hl,MINUS1+LAST
+        call    PUSHNM
+        jp      CLOSEP
+FFILE1: ld      de,0004h
+        add     hl,de
+        ld      a,(hl)
+        and     7Fh
+        ld      l,a
+        ld      h,00h
+        jp      INTVAL
+
+; TYP(file): 0 = end, 1 = string, 2 = number comes next
+FTYP:   call    INTTOP
+        ld      hl,(CURFCB)
+        push    hl
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        call    RDGET
+        pop     hl
+        ld      (CURFCB),hl
+        ld      hl,0000h
+        cp      01h
+        jp      z,PUSHHL
+        inc     hl
+        cp      02h
+        jp      z,PUSHHL
+        cp      03h
+        jp      z,PUSHHL
+        inc     hl
+        jp      PUSHHL
+C30:    db      30h,00h,00h,00h,42h     ; 30
+HALF:   db      50h,00h,00h,00h,40h     ; 0.5
+ONE:    db      10h,00h,00h,00h,41h     ; 1
+LOG10E: db      43h,42h,94h,48h,40h     ; log e
+
+; SQRT: a first guess, then four times  y = (x/y + y) / 2
+FSQRT:  ld      a,(de)
+        or      a
+        ret     z
+        jp      m,EBOUND
+        ld      b,40h
+        and     01h                     ; the exponent must be even
+        ld      a,(de)
+        jp      z,FSQRT1
+        dec     b
+        inc     a
+FSQRT1: ex      de,hl
+        ld      (hl),b
+        sbc     a,40h
+        rra
+        push    af
+        push    hl
+        ld      b,h
+        ld      c,l
+        ld      de,F1+LAST
+        ld      hl,PSQRT+LAST
+        ld      a,01h
+        call    POLY
+        ld      a,04h
+        pop     hl
+FSQRT2: push    hl
+        push    af
+        ld      de,F2+LAST
+        call    MOVE
+        ld      bc,F2+LAST
+        ld      de,F1+LAST
+        call    FDIV
+        ld      bc,F2+LAST
+        ld      de,F1+LAST
+        call    FSUB
+        ld      de,HALF+LAST
+        ld      bc,F2+LAST
+        call    FMUL
+        ld      bc,F1+LAST
+        ld      de,F2+LAST
+        call    FADD
+        pop     af
+        pop     hl
+        dec     a
+        jp      nz,FSQRT2
+        push    hl
+        ex      de,hl
+        ld      hl,F1+LAST
+        call    MOVE
+        pop     hl
+        pop     af
+        add     a,(hl)
+        ld      (hl),a
+        ret
+        db      11h,54h,42h,00h,40h     ; the guess is 1.15442 x + 0.115442
+PSQRT:  db      11h,54h,42h,00h,41h     ; 1.15442
+
+; x ^ y
+POWER:  ld      a,(bc)
+        or      a
+        jp      nz,POWER1
+        ld      a,(de)
+        or      a
+        jp      z,EINDEF
+        ret
+POWER1: ld      a,(de)
+        or      a
+        jp      nz,POWER2
+        ld      d,b
+        ld      e,c
+        jp      MOVE1
+POWER2: push    bc
+        push    de
+        ex      de,hl
+        call    ISINT
+        jp      nz,POWER4
+        ld      bc,C30+LAST
+        pop     de
+        push    de
+        ld      a,(de)
+        or      a
+        jp      m,POWER4                ; whole numbers up to 30: multiply
+        call    CMPNUM
+        jp      c,POWER4
+        pop     hl
+        call    PUSHNM
+        call    INTTOP
+        pop     hl
+        push    de
+        push    hl
+        ld      de,F1+LAST
+        call    MOVE
+POWER3: pop     bc
+        pop     de
+        dec     e
+        ret     z
+        push    de
+        push    bc
+        ld      de,F1+LAST
+        call    FMUL
+        jp      POWER3
+POWER4: pop     hl                      ; the others: EXP(y * LOG(x))
+        call    PUSHNM
+        pop     de
+        push    de
+        call    FLOG
+        ld      hl,ACC+LAST
+        push    hl
+        call    POPNUM
+        pop     de
+        pop     bc
+        push    bc
+        call    FMUL
+        pop     de
+        jp      FEXP
+
+; RND(0) = the next one, RND(x) begins at x, RND(-1) anywhere
+FRND:   ld      a,(de)
+        or      a
+        jp      z,FRND4
+        jp      m,FRND2
+        call    TOP
+        ld      b,d
+        ld      c,e
+        ld      de,C64K+LAST
+        call    FMUL
+        call    INTTOP
+        ex      de,hl
+        jp      z,FRND1
+        dec     hl
+FRND1:  ld      (SEED),hl
+        jp      FRND5
+        if      CPMDOS
+DOSRND  equ     DOS+41h                 ; nsdos.azm has an entry for this
+FRND2:  call    DOSRND                  ; HL = a random number
+        else
+FRND2:  ld      a,(MDCB)                ; how long until the next sector of the disk comes by?
+        add     a,03h
+        ld      d,a
+        ld      e,30h
+        ld      hl,0000h
+        ld      a,(de)
+        and     0Fh
+        ld      b,a
+FRND3:  inc     hl
+        ld      a,(de)
+        and     0Fh
+        cp      b
+        jp      z,FRND3
+        endif
+        ld      (SEED),hl
+        ld      a,h
+        and     l
+        cp      0FFh
+        jp      nz,FRND4
+        inc     hl
+        ld      (SEED),hl
+FRND4:  call    POPACC
+FRND5:  ld      hl,(SEED)               ; 23 steps of a shift register with 16 bits
+        ld      b,17h
+        ld      a,l
+FRND6:  and     2Dh
+        jp      po,FRND7
+        ccf
+FRND7:  ld      a,h
+        rra
+        ld      h,a
+        ld      a,l
+        rra
+        ld      l,a
+        dec     b
+        jp      nz,FRND6
+        ld      (SEED),hl
+        inc     hl
+        call    PUSHHL
+        call    TOP
+        ld      b,d
+        ld      c,e
+        ld      de,C64K+LAST
+        jp      FDIV
+RNDINI: ld      hl,0001h
+        ld      (SEED),hl
+        ret
+C64K:   db      65h,53h,60h,00h,45h     ; 65536
+
+; (DE) = polynomial of (BC) with A + 1 coefficients, the one of the highest power at HL, the
+; others below it
+POLY:   ld      (TEMP),hl
+        push    af
+        push    bc
+        push    de
+        call    MOVE
+        pop     bc
+        pop     de
+POLY1:  push    de
+        push    bc
+        call    FMUL
+        ld      hl,(TEMP)
+        ld      de,0FFFBh
+        add     hl,de
+        ld      (TEMP),hl
+        ex      de,hl
+        pop     bc
+        push    bc
+        call    FADD
+        pop     bc
+        pop     de
+        pop     af
+        dec     a
+        ret     z
+        push    af
+        jp      POLY1
+
+; ==== STRINGS AND VARIABLES ===========================================================
+; A string expression, onto VSP. HL = its length
+STREXP: xor     a
+STREX1: ld      bc,0000h                ; A not 0: the text up to this character
+        push    bc
+        or      a
+        push    af
+STREX2: pop     af
+        push    af
+        call    QUOTE
+        jp      nc,STREX3
+        pop     af
+        push    af
+        jp      nz,ESYN
+        call    PEEK
+        cp      0B5h                    ; CHR$
+        jp      z,FCHR
+        cp      0BAh                    ; INCHAR$
+        jp      z,FINCHR
+        cp      0B8h                    ; STR$
+        jp      z,FSTR
+        ld      a,0FFh
+        call    FNCALL
+        jp      nc,STREX5
+        call    VAR
+        jp      nz,ETYPE
+STREX3: ld      a,d                     ; characters from HL, DE of them
+        or      e
+        jp      z,STREX5
+        ld      hl,(VSP)
+        ld      b,h
+        ld      c,l
+        call    HLSUB
+        call    ROOM
+        ld      (VSP),hl
+        push    de
+        ld      hl,(STRADR)
+STREX4: ld      a,(hl)
+        ld      (bc),a
+        dec     bc
+        inc     hl
+        dec     de
+        ld      a,d
+        or      e
+        jp      nz,STREX4
+        pop     de
+STREX5: pop     af
+        pop     hl
+        add     hl,de
+        push    hl
+        jp      nz,STREX6
+        push    af
+        ld      a,0E3h                  ; +
+        call    IS
+        jp      nc,STREX2
+        pop     hl
+STREX6: pop     hl
+        ret
+FCHR:   call    GOPEN
+        call    INTEXP
+CHRVAL: push    de
+        ld      de,0FFFFh
+        call    GROW
+        pop     de
+        ld      (hl),e
+        call    CLOSE
+        ld      de,0001h
+        jp      STREX5
+FINCHR: call    GOPEN
+        call    INTEXP
+        ld      a,e
+        call    CHI
+        ld      e,a
+        cp      03h
+        jp      nz,CHRVAL
+        ld      a,(NOBRK)
+        or      a
+        jp      nz,CHRVAL
+        jp      ESTOP
+FSTR:   call    GOPEN
+        call    EXPR
+        call    CLOSE
+        call    POPACC
+        call    FMTDEF
+        ld      hl,(VSP)
+        call    NUMTXT
+        ld      e,b
+        ld      d,00h
+        ld      (STRADR),hl
+        jp      STREX3
+
+; Assign: BC = the string, VARLEN = room in it, HL = its length byte. Carry = a part
+; of a string, whose length stays. A as for STREX1
+STRLET: push    hl
+        push    af
+        push    bc
+        ld      hl,(VARLEN)
+        push    hl
+        call    STREX1
+        ex      de,hl
+        ld      hl,(VSP)
+        add     hl,de
+        ld      (VSP),hl
+STRLE1: ld      hl,0000h
+        add     hl,sp
+        call    CPDEM
+        pop     hl
+        jp      c,STRLE2
+        ex      de,hl
+STRLE2: pop     hl
+        pop     af
+        call    nc,PUTDE
+        pop     bc
+        ld      hl,(VSP)
+STRLE3: ld      a,d
+        or      e
+        ret     z
+        ld      a,(hl)
+        ld      (bc),a
+        dec     hl
+        inc     bc
+        dec     de
+        jp      STRLE3
+NEWSTR: ld      hl,0004h                ; a new string of DE characters, blank
+        add     hl,de
+        push    de
+        ld      b,20h
+        call    ALLOCB
+        pop     de
+        call    PUTDE
+PUTDE:  ld      (hl),e
+        inc     hl
+        ld      (hl),d
+        inc     hl
+        ret
+GETDE:  ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        ret
+DIM10:  ld      hl,0004h                ; an array nobody has declared: 0 to 10
+        call    ALLOC
+        push    hl
+        inc     hl
+        inc     hl
+        ld      de,000Bh
+        call    PUTDE
+        pop     hl
+MKARR:  push    hl                      ; the elements: DE numbers
+        ld      bc,0005h
+        call    MULT
+        ex      de,hl
+        pop     hl
+        call    PUTDE
+        ex      de,hl
+        inc     hl
+        inc     hl
+        jp      ALLOC
+
+; A variable in the text: Z = string (BC = the characters, DE and VARLEN = the length), else HL =
+; the number
+VAR:    call    NAME
+        jp      c,ESYN
+VAR1:   call    NAME1                   ; behind the name
+        jp      nc,VARSTR
+        call    PEEK
+        ld      a,0E0h
+        call    IS
+        jp      z,VARARR
+        call    SYMBOL
+        jp      nc,VARNUM
+        ld      hl,0005h
+        call    ALLOC
+        jp      VARNUM
+VARARR: ld      a,20h
+        or      c
+        ld      c,a
+        call    SYMBOL
+        push    hl
+        call    c,DIM10
+        pop     hl
+        ld      de,0000h
+        push    de
+        inc     hl
+        inc     hl
+        push    hl
+VARAR1: call    INTEXP
+        pop     hl
+        call    CPDEM
+        jp      nc,EBOUND
+        ex      (sp),hl
+        add     hl,de
+        ex      de,hl
+        pop     hl
+        inc     hl
+        inc     hl
+        ld      c,(hl)
+        inc     hl
+        ld      b,(hl)
+        push    hl
+        ld      a,b
+        or      c
+        jp      z,VARAR2
+        call    MULT                    ; (index 1) * dimension 2 + index 2...
+        ex      (sp),hl
+        dec     hl
+        push    hl
+        call    COMMA
+        jp      VARAR1
+VARAR2: call    CLOSE
+        pop     hl
+        inc     hl
+        ld      c,05h
+        call    MULADD
+VARNUM: or      01h
+        ld      de,0004h
+        add     hl,de
+        ret
+VARSTR: call    SYMBOL
+        push    hl
+        ld      de,000Ah
+        call    c,NEWSTR
+        pop     hl
+        call    GETDE
+        ex      de,hl
+        ld      (VARLEN),hl
+        ex      de,hl
+        push    hl
+        call    GETDE
+        ld      (STRADR),hl
+        ex      de,hl
+        ld      (STRLEN),hl
+        ld      a,0E0h
+        call    IS
+        ccf
+        jp      nc,VARST4
+        call    SUBIDX
+        ld      hl,STRLEN
+        call    CPDEM
+        jp      c,VARST1
+        jp      nz,EBOUND
+VARST1: ld      hl,(STRADR)             ; name$(first [, last])
+        dec     hl
+        add     hl,de
+        ld      (STRADR),hl
+        push    de
+        call    ISCOM
+        jp      c,VARST3
+        call    SUBIDX
+        ld      hl,STRLEN
+        call    CPDEM
+        jp      c,VARST2
+        jp      nz,EBOUND
+VARST2: ex      de,hl
+        ld      (STRLEN),hl
+VARST3: call    CLOSE
+        pop     de
+        ld      hl,(STRLEN)
+        call    HLSUB
+        jp      m,EBOUND
+        inc     hl
+        ld      (STRLEN),hl
+        ld      (VARLEN),hl
+        scf
+VARST4: pop     bc
+        ld      hl,(STRLEN)
+        ex      de,hl
+        ld      hl,(STRADR)
+        ld      a,01h
+        dec     a
+        ret
+SUBIDX: ld      hl,(VARLEN)             ; an index; the three words must survive EXPR
+        push    hl
+        ld      hl,(STRADR)
+        push    hl
+        ld      hl,(STRLEN)
+        push    hl
+        call    INTEXP
+        jp      z,EBOUND
+        pop     hl
+        ld      (STRLEN),hl
+        pop     hl
+        ld      (STRADR),hl
+        pop     hl
+        ld      (VARLEN),hl
+        ret
+
+; ---- finding the way in the text ----
+NEXTST: call    GET                     ; to the next statement. Carry = the end of the program
+        cp      0Dh
+        jp      z,NEXTLN
+        cp      '\'
+        ret     z
+        ld      hl,STEND
+        xor     (hl)
+        jp      nz,ESYN
+        push    de
+        call    SKIPST
+        pop     de
+        jp      NEXTST
+NEXTLN: ld      a,(hl)
+        sub     01h
+        add     a,0FFh
+        ccf
+        jp      c,NEXTL1
+        inc     hl
+        inc     hl
+        inc     hl
+NEXTL1: ld      (TEXT),hl
+        ret
+ENDST:  call    PEEK                    ; Z = the end of a statement
+        cp      0Dh
+        ret     z
+        cp      '\'
+        ret     z
+        ld      hl,STEND
+        cp      (hl)
+        ret
+NAME:   call    LETTER                  ; B = letter, C = digit or 0Fh. Carry = no name
+        ret     c
+        ld      b,a
+        ld      c,0Fh
+        call    DIGIT
+        ccf
+        ret     nc
+        and     0Fh
+        ld      c,a
+        ret
+NAMEX:  call    NAME                    ; a name must come
+        jp      c,ESYN
+NAME1:  ld      a,24h
+        call    IS
+        ret     c
+        ld      a,c
+        or      80h
+        ld      c,a
+        xor     a
+        ret
+FNNAME: call    NAMEX
+        ld      a,c
+        or      40h
+        ld      c,a
+        ret
+FIND:   push    bc                      ; go over statements until one begins with B or C. Carry = the end
+        call    SKIPS1
+        call    NEXTST
+        pop     bc
+        ret     c
+        call    PEEK
+        cp      b
+        jp      z,FIND1
+        cp      c
+        jp      nz,FIND
+FIND1:  call    GET
+        ret
+
+; Behind the definition of a function: = is a line, else up to FNEND
+SKIPFN: call    PEEK
+        cp      0F5h                    ; =
+        ret     z
+        cp      0Dh
+        jp      z,SKIPF1
+        cp      '\'
+        jp      z,SKIPF1
+        call    GET
+        jp      SKIPFN
+SKIPF1: ld      bc,9190h                ; FN
+        call    FIND
+        ld      bc,MFUN
+        jp      c,EDEFAT
+        cp      91h                     ; DEF
+        jp      z,EFUN
+        ld      b,8Dh                   ; END
+        call    EXPECT
+        ret
+
+; Look for variable B, C. HL = behind its kind. Carry = it is new; until it has a value SYMNEW is 1
+SYMBOL: ld      a,b
+        sub     41h
+        add     a,a
+        ld      hl,(PEND)
+        inc     hl
+        call    ADDHLA
+SYMBO1: ld      d,h
+        ld      e,l
+        call    LDHLM
+        ld      a,h
+        or      l
+        jp      z,SYMBO2
+        ld      a,(hl)
+        inc     hl
+        cp      c
+        jp      nz,SYMBO1
+        inc     hl
+        inc     hl
+        ret
+SYMBO2: push    de
+        ld      hl,0003h
+        call    ALLOC
+        ld      (SYMPTR),hl
+        ex      de,hl
+        pop     hl
+        ld      (SYMLNK),hl
+        call    PUTDE
+        ex      de,hl
+        ld      (hl),c
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      a,01h
+        ld      (SYMNEW),a
+        scf
+        ret
+LETTER: call    PEEK
+        cp      'A'
+        ret     c
+        cp      '['
+        ccf
+        jp      nc,TAKE
+        ret
+DIGIT:  call    PEEK
+        cp      '0'
+        ret     c
+        cp      ':'
+        ccf
+        ret     c
+TAKE:   inc     hl
+        ld      (TEXT),hl
+        ret
+
+; ==== NUMBERS ON THE STACK ============================================================
+MOVE1:  ld      hl,ONE+LAST             ; (DE) = 1
+MOVE:   ld      c,05h                   ; (DE) = (HL)
+MOVEC:  ld      a,(hl)
+        ld      (de),a
+        dec     hl
+        dec     de
+        dec     c
+        jp      nz,MOVEC
+        ret
+TOP:    ld      hl,(VSP)                ; HL, DE = the number on top of VSP; it goes away, but stays there for now
+        ld      bc,0005h
+        add     hl,bc
+        ld      d,h
+        ld      e,l
+        ret
+TOPBC:  call    TOP
+        ld      b,d
+        ld      c,e
+        ret
+PUSHNM: push    hl                      ; push (HL)
+        ld      de,0FFFBh
+        call    GROW
+        pop     de
+        ex      de,hl
+        call    MOVE
+        xor     a
+        inc     a
+        ld      (VALUE),a
+        ret
+POPACC: ld      hl,ACC+LAST
+POPNUM: ex      de,hl                   ; pop to (HL)
+        ld      hl,(VSP)
+        ld      bc,0005h
+        add     hl,bc
+        ld      (VSP),hl
+        jp      MOVE
+GROW:   ld      hl,(VSP)                ; VSP + DE (below 0); HL = the old one
+        push    hl
+        add     hl,de
+        call    ROOM
+        ld      (VSP),hl
+        pop     hl
+        ret
+SWDATA: push    hl                      ; the text and the DATA change places
+        ld      hl,(TEXT)
+        push    hl
+        ld      hl,(DATAP)
+        ld      (TEXT),hl
+        pop     hl
+        ld      (DATAP),hl
+        pop     hl
+        ret
+ALLOC:  ld      b,00h                   ; HL bytes of 0 behind the variables
+ALLOCB: ex      de,hl
+        ld      hl,(VEND)
+        push    hl
+        add     hl,de
+        call    ROOM
+        ld      (VEND),hl
+        pop     hl
+        push    hl
+        call    BLANK
+        pop     hl
+        ret
+ROOM:   push    de                      ; is HL between VEND and VSP?
+        ex      de,hl
+        ld      hl,VEND
+        call    CPDEM
+        jp      c,EFULL
+        ld      hl,VSP
+        call    CPDEM
+        ex      de,hl
+        pop     de
+        ret     c
+EFULL:  ld      bc,MFULL
+        ld      hl,(HIMEM)
+        dec     hl
+        ld      (VSP),hl
+        jp      ERROR
+
+; ==== THE TEXT ========================================================================
+COMMA:  ld      b,2Ch                   ; must come
+        jp      EXPECT
+GOPEN:  call    GET                     ; over a character, then (
+OPEN:   ld      b,0E0h
+        jp      EXPECT
+CLOSE:  ld      b,29h
+EXPECT: call    GET                     ; character B must come
+        cp      b
+        ret     z
+        jp      ESYN
+SKIPCH: ld      hl,(TEXT)               ; never used
+SKIPC1: inc     hl
+        ld      (TEXT),hl
+        ret
+NEXTCH: ld      hl,(TEXT)
+        ld      a,(hl)
+        inc     hl
+        ld      (TEXT),hl
+        ret
+PEEK:   ld      hl,(TEXT)               ; A = next character, blanks do not count
+        ld      a,20h
+        dec     hl
+PEEK1:  inc     hl
+        cp      (hl)
+        jp      z,PEEK1
+        ld      a,(hl)
+        ld      (TEXT),hl
+        ret
+GET:    ld      hl,(TEXT)
+GET1:   ld      a,(hl)
+        inc     hl
+        cp      20h
+        jp      z,GET1
+        ld      (TEXT),hl
+        ret
+ISCOM:  ld      a,2Ch                   ; is it a comma?
+IS:     push    af                      ; is it A? Then go over it. Carry, NZ = no
+        call    GET
+        pop     af
+        dec     hl
+        cp      (hl)
+        ret     z
+        ld      (TEXT),hl
+        scf
+        ret
+ISEXT:  ld      b,a                     ; the same for a token of the second table; never used
+        ld      a,0FFh
+        call    IS
+        ret     c
+        ld      a,b
+        push    hl
+        call    IS
+        pop     hl
+        ret     nc
+        ld      (TEXT),hl
+        ret
+ISEXT1: ld      a,0FFh                  ; carry = 0FFh is not next
+        call    IS
+        ret     c
+        call    GET
+        cp      a
+        ret
+MULADD: add     hl,de                   ; HL = HL + C * DE
+        dec     c
+        jp      nz,MULADD
+        ret
+PUTLIN: ld      c,0Dh                   ; write up to 0Dh
+        jp      PUTMS1
+PUTMSG: ld      c,22h                   ; write up to a quote
+PUTMS1: ld      a,(hl)
+        ld      b,a
+        cp      c
+        ret     z
+        cp      0Dh
+        jp      z,ESYN
+        call    PUTCH
+        inc     hl
+        jp      PUTMS1
+CPDEM:  inc     hl                      ; compare DE with the word at HL
+        ld      a,d
+        cp      (hl)
+        dec     hl
+        ret     nz
+        ld      a,e
+        cp      (hl)
+        ret
+LDHLM:  push    af                      ; HL = (HL)
+        ld      a,(hl)
+        inc     hl
+        ld      h,(hl)
+        ld      l,a
+        pop     af
+        ret
+ZERO:   ld      b,00h                   ; DE bytes from HL
+BLANK:  ld      (hl),b
+        inc     hl
+        dec     de
+        ld      a,d
+        or      e
+        jp      nz,BLANK
+        ret
+ISSTR:  call    PEEK                    ; Z = a string expression comes
+        ex      de,hl
+        cp      90h                     ; FN
+        call    z,GET
+        call    LETTER
+        jp      c,ISSTR1
+        call    DIGIT
+        call    nc,GET
+ISSTR1: ex      de,hl
+        ld      (TEXT),hl
+        cp      '"'
+        ret     z
+        cp      '$'
+        ret     z
+        cp      0B5h                    ; CHR$
+        ret     z
+        cp      0B8h                    ; STR$
+        ret     z
+        cp      0BAh                    ; INCHAR$
+        ret
+FMTKEP: ld      hl,(FMTFLG)             ; this format is the default
+        ld      (DEFFLG),hl
+        ld      hl,(FMTWID)
+        ld      (DEFWID),hl
+        ret
+FMTDEF: ld      hl,(DEFFLG)             ; back to the default
+        ld      (FMTFLG),hl
+        ld      hl,(DEFWID)
+        ld      (FMTWID),hl
+        ret
+FMTFRE: ld      hl,2300h                ; free format
+        ld      (FMTFLG),hl
+        ret
+NUMBER: call    PEEK                    ; a number in the text, to VSP. Carry = none
+        ex      de,hl
+        ld      hl,ACC+LAST
+        call    TXTNUM
+        ret     c
+        dec     de
+        ex      de,hl
+        ld      (TEXT),hl
+        ld      hl,ACC+LAST
+        jp      PUSHNM
+QUOTE:  or      a                       ; HL = text up to a quote, or A; DE = its length. Carry = none
+        jp      nz,QUOTE1
+        ld      a,22h
+QUOTE1: cp      '"'
+        jp      nz,QUOTE2
+        call    IS
+        ret     c
+QUOTE2: ld      hl,(TEXT)
+        ld      (STRADR),hl
+        ld      de,0000h
+        ld      b,a
+QUOTE3: ld      a,(hl)
+        inc     hl
+        cp      b
+        jp      z,QUOTE4
+        cp      0Dh
+        jp      z,ESYN
+        inc     de
+        jp      QUOTE3
+QUOTE4: ld      (TEXT),hl
+        ld      hl,(STRADR)
+        ret
+NOTIF:  ld      a,(STEND)               ; not in IF
+        cp      0Dh
+        jp      nz,ECTRL
+NOTDIR: ld      a,(DIRMOD)              ; not in direct mode
+        or      a
+        ret     z
+        ld      bc,MDIREC
+        jp      ERROR
+HLSUB:  ld      a,l                     ; HL = HL - DE
+        sub     e
+        ld      l,a
+        ld      a,h
+        sbc     a,d
+        ld      h,a
+        ret
+
+; ---- FNname(arguments). A = 0: a number is wanted, 0FFh: a string. Carry = no FN here ----
+FNCALL: or      7Fh
+        ld      d,a
+        ld      a,90h
+        call    IS
+        ret     c
+        call    NOTDIR
+        push    de
+        call    FNNAME
+        pop     af
+        push    af
+        xor     c
+        jp      m,ETYPE
+        call    SYMBOL
+        jp      c,EFUN
+        call    GETDE
+        push    de
+        call    OPEN
+        ld      de,0FFFFh
+        call    GROW
+        ld      (hl),04h
+        call    SWTEXT
+FNARG:  call    VAR                     ; save the variable, give it the value
+        call    SWTEXT
+        jp      z,FNARGS
+        push    hl
+        call    PUSHNM
+        ld      de,0FFFDh
+        call    GROW
+        pop     de
+        push    de
+        ld      (hl),d
+        dec     hl
+        ld      (hl),e
+        dec     hl
+        ld      (hl),03h
+        call    EXPR
+        pop     hl
+        call    POPNUM
+FNARG1: call    GET
+        cp      ','
+        jp      nz,FNCAL2
+        call    SWTEXT
+        call    ISCOM
+        jp      c,EARGM
+        jp      FNARG
+FNARGS: ld      a,00h                   ; a string
+        call    STRLET
+        jp      FNARG1
+FNCAL2: cp      ')'
+        jp      nz,ESYN
+        call    SWTEXT
+        ld      a,29h
+        call    IS
+        jp      c,EARGM
+        ld      de,0FFFDh
+        call    GROW
+        pop     de
+        ld      (hl),d
+        dec     hl
+        ld      (hl),e
+        dec     hl
+        pop     af
+        ld      (hl),a
+        ld      a,(STEND)
+        push    af
+        ld      hl,-(DEVICE+2)          ; the machine's stack, up to DEVICE, goes to VSP
+        add     hl,sp
+        ex      de,hl
+        call    GROW
+        ld      bc,COPYR1
+        inc     e
+        inc     e
+        ld      d,e
+FNCAL3: ld      a,(bc)
+        ld      (hl),a
+        dec     bc
+        dec     hl
+        inc     e
+        jp      nz,FNCAL3
+        ld      (hl),d
+        dec     hl
+        ld      (hl),05h
+        ld      sp,DEVICE
+        ld      a,0F5h
+        call    IS
+        jp      nz,STMT2                ; a function of several lines
+        jp      RETURN                  ; of one line: as if RETURN stood there
+EARGM:  call    SWTEXT
+        ld      bc,MARGM
+        jp      ERROR
+SWTEXT: ld      (ACC),hl                ; the text and the word on the stack change places: here the call, there the definition
+        pop     hl
+        ld      (ACC+2),hl
+        ld      hl,(TEXT)
+        ex      (sp),hl
+        ld      (TEXT),hl
+        ld      hl,(ACC+2)
+        push    hl
+        ld      hl,(ACC)
+        ret
+
+; ==== LINE NUMBERS ====================================================================
+; Find line DE. Z: HL = the line. NC, NZ: the next one. Carry: the end. RENNO = its number after REN
+FNDLIN: ld      hl,(RENBEG)
+        ld      (RENNO),hl
+        ld      b,00h
+        ld      hl,(PROG)
+FNDLI1: ld      c,(hl)
+        ld      a,c
+        cp      01h
+        scf
+        ret     z
+        inc     hl
+        ld      (LINPTR),hl
+        call    CPDEM
+        dec     hl
+        ret     z
+        ccf
+        ret     nc
+        push    hl
+        push    de
+        ld      hl,(RENSTP)
+        ex      de,hl
+        ld      hl,(RENNO)
+        add     hl,de
+        jp      c,EBOUND
+        ld      (RENNO),hl
+        pop     de
+        pop     hl
+        add     hl,bc
+        jp      FNDLI1
+MUSTLN: call    FNDLIN
+        jp      c,ELINE
+        jp      nz,ELINE
+        ret
+PUSHHL: ld      de,NUMBUF               ; HL as a number to VSP
+        push    de
+        call    PUTINT
+        ld      a,0Dh
+        ld      (de),a
+        pop     de
+        ld      hl,ACC+LAST
+        push    hl
+        call    TXTNUM
+        pop     hl
+        jp      PUSHNM
+INTEXP: call    EXPR                    ; DE = a whole number from the text
+INTTOP: call    TOP                     ; DE = the number on top of VSP
+        push    hl
+        call    FINT
+        call    POPACC
+        pop     hl
+        ld      a,(hl)
+        ld      de,0FFFBh
+        add     hl,de
+        ld      de,0000h
+        or      a
+        ret     z
+        jp      m,EBOUND
+        xor     0C0h                    ; digits before the point - 1
+        ld      c,a
+        dec     c
+INTTO1: inc     hl
+        ld      a,(hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        call    DIGIT1
+        jp      c,EBOUND
+        dec     c
+        jp      p,INTTO2
+        ld      a,(hl)
+        call    DIGIT1
+        jp      c,EBOUND
+        dec     c
+        jp      m,INTTO1
+INTTO2: ld      a,d
+        or      e
+        ret
+
+; A place in a file: DE = block, A = byte
+FILPOS: call    EXPR
+        call    TOP
+        ld      b,d
+        ld      c,e
+        ld      de,C64K+LAST
+        call    CMPNUM
+        jp      nc,FILPO1
+        call    INTTOP
+        ld      a,e
+        ld      e,d
+        ld      d,00h
+        ret
+FILPO1: ld      hl,(VSP)
+        push    hl
+        call    TOP
+        call    PUSHNM
+        pop     bc
+        ld      de,C256+LAST
+        call    FDIV
+        call    TOP
+        call    FINT
+        call    TOP
+        call    PUSHNM
+        call    INTTOP
+        push    de
+        call    TOP
+        ld      b,d
+        ld      c,e
+        ld      de,C256+LAST
+        call    FMUL
+        call    TOP
+        ld      bc,0005h
+        add     hl,bc
+        ld      b,h
+        ld      c,l
+        call    FSUB
+        call    POPACC
+        call    INTTOP
+        ld      a,e
+        pop     de
+        ret
+C256:   db      25h,60h,00h,00h,43h     ; 256
+DIGIT1: ld      (TMPMUL),hl             ; DE = DE * 10 + digit A. Carry = too large
+        ld      h,d
+        ld      l,e
+        add     hl,hl
+        ret     c
+        add     hl,hl
+        ret     c
+        add     hl,de
+        ret     c
+        add     hl,hl
+        ret     c
+        ex      de,hl
+        ld      hl,(TMPMUL)
+        and     0Fh
+        add     a,e
+        ld      e,a
+        ld      a,d
+        adc     a,00h
+        ld      d,a
+        ret
+ISINT:  push    hl                      ; Z = (HL) is a whole number
+        push    hl
+        ld      de,ACC+LAST
+        push    de
+        push    de
+        call    MOVE
+        pop     de
+        call    FINT
+        pop     bc
+        pop     de
+        call    CMPNUM
+        pop     hl
+        ret
+MULT:   ld      hl,0000h                ; HL = DE * BC; one of them must be below 256
+        ld      a,d
+        or      a
+        jp      z,MULT4
+        ld      a,b
+        or      a
+        jp      nz,EBOUND
+        ld      a,c
+MULT1:  ld      c,08h
+MULT2:  add     hl,hl
+        jp      c,EBOUND
+        rlca
+        jp      nc,MULT3
+        add     hl,de
+        jp      c,EBOUND
+MULT3:  dec     c
+        jp      nz,MULT2
+        ret
+MULT4:  or      b
+        jp      z,MULT5
+        ld      a,e
+        ld      d,b
+        ld      e,c
+        jp      MULT1
+MULT5:  ld      a,c
+        ld      c,08h
+MULT6:  add     hl,hl
+        rlca
+        jp      nc,MULT7
+        add     hl,de
+MULT7:  dec     c
+        jp      nz,MULT6
+        ret
+LINENO: call    PEEK                    ; HL = digits in the text. Carry = none
+        ld      (TXTPTR),hl
+        call    DIGTXT
+        ccf
+        ret     c
+        ld      de,0000h
+LINEN1: call    DIGIT1
+        jp      c,EBOUND
+        call    DIGTXT
+        jp      c,LINEN1
+        ld      hl,(TXTPTR)
+        dec     hl
+        ld      (TEXT),hl
+        ex      de,hl
+        ret
+LINTOK: ld      a,9Ah                   ; HL = the line number behind token 9Ah. Carry = none
+        call    IS
+        scf
+        ret     nz
+        inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        inc     hl
+        ld      (TEXT),hl
+        ex      de,hl
+        or      a
+        ret
+LINARG: call    PEEK                    ; HL = the line that stands in the text, or the first
+        cp      0Dh
+        ld      hl,(PROG)
+        ret     z
+        call    LINENO
+        jp      c,EARG
+        ex      de,hl
+        call    FNDLIN
+        jp      c,ELINE
+        ret
+PUTINT: xor     a                       ; HL as digits to (DE)
+        ld      bc,0D8F0h
+        call    PUTDIG
+        ld      bc,0FC18h
+        call    PUTDIG
+        ld      bc,0FF9Ch
+        call    PUTDIG
+PUTIN2: ld      bc,0FFF6h               ; only two
+        call    PUTDIG
+        ld      bc,0FFFFh
+        inc     a
+PUTDIG: push    de
+        ld      d,0FFh
+PUTDI1: ld      (TMPDIG),hl
+        inc     d
+        add     hl,bc
+        jp      c,PUTDI1
+        ld      hl,(TMPDIG)
+        ld      b,d
+        pop     de
+        or      b
+        ret     z
+        ld      a,30h
+        add     a,b
+        ld      (de),a
+        inc     de
+        ret
+
+; ==== CONSOLE =========================================================================
+KEY:    ld      a,(DEVICE)
+        call    CHI
+        ld      b,a
+        cp      0Ah
+        jp      z,KEY
+        or      a
+        jp      z,KEY
+        cp      03h
+        ret     nz
+        ld      a,(NOBRK)
+        or      a
+        ld      a,b
+        ret     nz
+        ld      hl,(STMTXT)             ; control C
+        ld      (TEXT),hl
+        jp      DOBRK
+
+; A line to LINBUF, with North Star's line editor. The line before is in OLDLIN: HL is where the
+; new one is, DE where the old one is.
+INLINE: ld      de,OLDLIN
+        ld      hl,LINBUF
+INLIN1: ld      (hl),0Dh
+        call    DEVFLG
+        and     01h
+        jp      z,INLIN2
+        ld      c,0A5h
+        jp      INLIN3
+INLIN2: call    FITS1
+        call    COLUMN
+        ld      c,a
+        call    WIDTH
+        sub     c
+        ld      c,a
+INLIN3: ld      (EDMAX),a
+        xor     a
+        ld      (EDINSF),a
+EDKEY:  call    KEY
+        cp      0Dh
+        jp      nz,EDCTRL
+EDDONE: ld      (hl),0Dh
+        ld      hl,LINBUF
+        ld      de,OLDLIN
+EDDON1: ld      a,(hl)
+        ld      (de),a
+        inc     hl
+        inc     de
+        cp      0Dh
+        jp      nz,EDDON1
+        ret
+EDCTRL: push    hl
+        ld      hl,EDKEY
+        ex      (sp),hl
+        cp      01h                     ; control A: copy one character from the old line
+        jp      z,EDCOPY
+        cp      07h                     ; control G: copy the rest
+        jp      z,EDREST
+        cp      11h                     ; control Q: delete
+        jp      z,EDDEL
+        cp      08h                     ; control H: delete, and move back
+        jp      z,EDBACK
+        cp      1Ah                     ; control Z: go over one character of the old line
+        jp      z,EDSKIP
+        cp      '_'
+        jp      z,EDDEL
+        cp      7Fh
+        jp      z,EDDEL
+        cp      04h                     ; control D: copy up to a character
+        jp      z,EDUPTO
+        cp      19h                     ; control Y: insert, or no longer
+        jp      z,EDINS
+        cp      0Eh                     ; control N, @: once more
+        jp      z,EDAGAI
+        cp      '@'
+        jp      z,EDAGAI
+        cp      20h
+        jp      c,BELL
+        cp      80h
+        jp      c,EDCHAR
+        push    af
+        ld      a,(DIRMOD)
+        or      a
+        jp      z,EDCHA1
+        pop     af
+        jp      BELL
+EDCHAR: push    af
+EDCHA1: ld      a,(EDINSF)
+        or      a
+        jp      nz,EDPUT1
+        pop     af
+EDPUT:  push    af
+        ld      a,(de)
+        cp      0Dh
+        jp      z,EDPUT1
+        inc     de
+EDPUT1: pop     af
+        ld      (hl),a
+        inc     hl
+        ld      (hl),0Dh
+        ld      b,a
+        call    PUTCH
+        dec     c
+        ret     nz
+        call    EDDONE
+        ld      bc,MLEN
+        jp      ERROR
+EDCOPY: ld      a,(de)
+        cp      0Dh
+        jp      z,BELL
+        jp      EDPUT
+EDREST: call    EDCOPY
+EDRES1: ld      a,(de)
+        cp      0Dh
+        ret     z
+        call    EDPUT
+        jp      EDRES1
+EDUPTO: call    KEY
+        push    de
+        ld      a,(de)
+EDUPT1: cp      0Dh
+        jp      nz,EDUPT2
+        pop     de
+BELL:   ld      b,07h
+        jp      PUTCH
+EDUPT2: inc     de
+        ld      a,(de)
+        cp      b
+        jp      nz,EDUPT1
+        pop     de
+EDUPT3: push    af
+        ld      a,(de)
+        call    EDPUT
+        ld      a,(de)
+        ld      b,a
+        pop     af
+        cp      b
+        jp      nz,EDUPT3
+        ret
+EDSKIP: ld      a,(de)
+        cp      0Dh
+        jp      z,BELL
+        inc     de
+        ld      b,25h
+        jp      PUTCH
+EDBACK: ld      b,08h
+        jp      EDDEL1
+EDDEL:  ld      a,(BSCHAR)
+        ld      b,a
+EDDEL1: ld      a,(EDMAX)
+        cp      c
+        jp      z,BELL
+        dec     hl
+        ld      (hl),0Dh
+        inc     c
+        ld      a,(EDINSF)
+        or      a
+        jp      nz,EDDEL2
+        push    hl
+        ld      hl,OLDLIN
+        call    HLSUB
+        ld      a,h
+        or      l
+        pop     hl
+        jp      z,EDDEL2
+        dec     de
+EDDEL2: call    PUTCH
+        ld      a,b
+        cp      08h
+        ret     nz
+        ld      b,20h
+        call    PUTCH
+        ld      b,08h
+        jp      PUTCH
+EDINS:  ld      a,(EDINSF)              ; < and > on the screen
+        ld      b,3Ch
+        xor     01h
+        ld      (EDINSF),a
+        jp      nz,PUTCH
+        ld      b,3Eh
+        jp      PUTCH
+EDAGAI: call    EDDONE
+        ld      b,40h
+        call    PUTCH
+        call    NEWLIN
+        pop     bc
+        ld      a,(HASTXT)
+        or      a
+        jp      z,INLINE
+        ld      hl,(INPTX)
+        call    PUTMSG
+        jp      INLINE
+PUTCH:  ld      a,(DEVICE)              ; write B, and count its column
+        call    CHO
+        call    COLUMN
+        push    hl
+        ld      hl,(TEMP)
+        inc     (hl)
+        ld      a,b
+        cp      20h
+        jp      nc,PUTCH2
+        dec     (hl)
+        cp      0Dh
+        jp      z,PUTCH1
+        cp      08h
+        jp      nz,PUTCH2
+        ld      a,(hl)
+        or      a
+        jp      z,PUTCH2
+        dec     (hl)
+        pop     hl
+        ret
+PUTCH1: ld      (hl),00h
+PUTCH2: pop     hl
+        ret
+FRESH:  call    COLUMN                  ; a new line, if this one has something
+        or      a
+        ret     z
+NEWLIN: ld      b,0Dh
+        call    PUTCH
+        ld      b,0Ah
+        jp      PUTCH
+CHKBRK: ld      a,(NOBRK)               ; control C?
+        or      a
+        call    z,CON
+        ret     nz
+DOBRK:  xor     a
+        ld      (AUTOON),a
+        ld      a,(DIRMOD)
+        or      a
+        jp      nz,STOPM
+        ld      a,(ERRON)
+        or      a
+        jp      p,BREAK
+        ld      bc,MSTOP
+        jp      ERROR2
+GETDEV: ld      a,23h                   ; #device,
+        call    IS
+        ld      a,00h
+        jp      c,SETDEV
+        call    INTEXP
+        call    ISCOM
+        ld      a,e
+SETDEV: ld      (DEVICE),a
+        ret
+WIDTH:  push    hl                      ; A = the line length of the device; TEMP = where it is
+        ld      hl,WIDTHS
+DEVTAB: ld      a,(DEVICE)
+        call    ADDHLA
+        ld      (TEMP),hl
+        ld      a,(hl)
+        pop     hl
+        ret
+COLUMN: push    hl
+        ld      hl,COLS
+        jp      DEVTAB
+
+; ==== THE FLOATING POINT BOARD ========================================================
+;
+; (BC) = (BC) op (DE).  The board is memory: a read of page + 0FEh restarts it, and then every
+; byte that the processor reads anywhere is taken by it from the bus: first the command, then
+; the right operand, then the left one.
+FADD:   ld      a,81h
+        jp      FPOP
+FSUB:   ld      a,82h
+        jp      FPOP
+FMUL:   ld      a,83h
+        jp      FPOP
+FDIV:   ld      a,84h
+        if      PORTS
+FPD     equ     0DAh                    ; the command and the numbers, then status and result
+FPS     equ     0DBh                    ; any value: begin again
+FPOP:   out     (FPS),a
+        out     (FPD),a
+        push    bc
+        ld      h,d
+        ld      l,e
+        ld      b,LAST+1
+        ld      c,FPD
+        otdr                            ; the right operand, its last byte first
+        inc     hl
+        ex      de,hl                   ; DE = its first byte, as after North Star's routine
+        pop     hl
+        push    hl
+        ld      b,LAST+1
+        otdr                            ; the left one
+FPWAIT: in      a,(FPD)                 ; 0 until it is done, then the status, once
+        or      a
+        jp      p,FPWAIT
+        pop     hl
+        ld      b,LAST+1
+        indr
+        inc     hl
+        ld      b,h                     ; BC = the first byte of the result
+        ld      c,l
+        bit     3,a                     ; too large
+        jp      nz,EOVER
+        and     02h                     ; divided by 0
+        jp      nz,EZERO
+        ret                             ; Z, and A = 0
+        else
+FPOP:   ld      hl,RENBEG
+        ld      (hl),a
+        push    bc
+        di
+FPRST:  ld      a,(0EFFEh)
+        ld      a,(hl)                  ; the command
+        ld      a,(de)
+        dec     de
+        ld      a,(de)
+        dec     de
+        ld      a,(de)
+        dec     de
+        ld      a,(de)
+        dec     de
+        ld      a,(de)
+        ld      a,(bc)
+        dec     bc
+        ld      a,(bc)
+        dec     bc
+        ld      a,(bc)
+        dec     bc
+        ld      a,(bc)
+        dec     bc
+        ld      a,(bc)
+        pop     bc
+FPDATA: ld      hl,0EFFDh
+FPWAIT: ld      a,(hl)
+        or      a
+        jp      p,FPWAIT
+        push    af                      ; the status
+        ld      a,(hl)
+        ld      (bc),a
+        dec     bc
+        ld      a,(hl)
+        ld      (bc),a
+        dec     bc
+        ld      a,(hl)
+        ld      (bc),a
+        dec     bc
+        ld      a,(hl)
+        ld      (bc),a
+        dec     bc
+        ld      a,(hl)
+        ld      (bc),a
+        ld      a,(RWCHK)               ; back to what DOS wants
+        or      a
+        jp      p,FPSTAT
+        ei
+FPSTAT: pop     af
+        xor     80h
+        ret     z
+        and     08h                     ; bit 3: too large
+        jp      nz,EOVER
+        and     02h                     ; bit 1: divided by 0. Never true: A is 0 after the AND before it
+        jp      nz,EZERO
+        ret
+        endif
+
+; ---- decimal digits ----
+; Add 1 to the last digit of the number at HL
+ROUND:  dec     hl
+        ld      c,04h
+        ld      a,01h
+        jp      ROUND1
+ROUND5: and     0Fh                     ; not used here: round at the digit in A
+        cp      05h
+        ret     c
+        ld      c,05h
+        ld      a,10h
+ROUND1: add     a,(hl)
+        daa
+        ld      (hl),a
+        ret     nc
+        dec     hl
+        dec     c
+        ld      a,01h
+        jp      nz,ROUND1
+        ret
+
+; ==== NUMBER TO TEXT ==================================================================
+;
+; Number (HL) in A places, FMTDEC of them behind the point, right in NUMBUF.  The text ends with a
+; quote, and ! is before its beginning.
+FIXED:  ld      (TXTNO),hl
+        ld      b,a
+        ld      hl,NUMEND
+        ld      (hl),22h
+        ld      a,(FMTDEC)
+        or      a
+FIXED1: jp      z,FIXED2
+        dec     hl
+        ld      (hl),30h
+        dec     b
+        jp      z,EFORM
+        dec     a
+        jp      FIXED1
+FIXED2: dec     hl
+        ld      (hl),2Eh
+        ld      (TXTPNT),hl
+        ld      (TXTRGT),hl
+        ld      (TXTLFT),hl
+FIXED3: dec     b
+        jp      z,FIXED4
+        dec     hl
+        ld      (hl),20h
+        jp      FIXED3
+FIXED4: ld      (TXTBEG),hl
+        dec     hl
+        ld      (hl),21h
+        ld      hl,(TXTNO)
+        ld      a,(hl)
+        and     7Fh
+        jp      z,TRIM
+        sub     41h                     ; 1: 0.ddd
+        jp      m,SMALL
+        inc     a
+        ld      b,a
+        ld      c,a
+        sub     08h
+        jp      c,FIXED7
+        jp      z,FIXED6
+        ld      c,a
+FIXED5: ld      a,30h                   ; zeros for places the number does not have
+        call    PUTLFT
+        dec     c
+        jp      nz,FIXED5
+FIXED6: ld      b,08h
+        ld      c,b
+FIXED7: inc     c
+FIXED8: call    GETDIG                  ; digits before the point
+        call    PUTLFT
+        dec     b
+        jp      nz,FIXED8
+FIXED9: ld      b,c
+FIXDEC: call    GETDIG                  ; and behind it, until PUTRGT finds the end
+        call    PUTRGT
+        inc     b
+        jp      FIXDEC
+RNDTXT: dec     hl                      ; round the text
+        ld      a,(hl)
+        cp      '.'
+        jp      z,RNDTXT
+        cp      ','
+        jp      z,RNDTXT
+        cp      '"'
+        jp      c,RNDCRY
+        inc     a
+        ld      (hl),a
+        cp      ':'
+        jp      nz,TRIM
+        ld      (hl),30h
+        jp      RNDTXT
+RNDCRY: ld      de,NUMEXP               ; 99.9 is 100 now
+        ld      a,(de)
+        cp      80h
+        jp      z,RNDCR1
+        inc     hl
+        ld      (hl),31h
+        inc     a
+        jp      z,EFORM
+        ld      (de),a
+        jp      TRIM
+RNDCR1: ld      a,31h
+        call    PUTLFT
+TRIM:   ld      hl,NUMBUF+12
+        ld      a,(FMTTYP)
+        cp      '#'
+        jp      z,TRIM1
+        ld      a,(FMTFLG)
+        or      a
+        jp      p,TRIM3
+TRIM1:  ld      a,(hl)                  ; zeros at the end
+        cp      '0'
+        jp      nz,TRIM2
+        ld      (hl),20h
+        dec     hl
+        jp      TRIM1
+TRIM2:  ld      a,(FMTTYP)
+        cp      '#'
+        jp      nz,TRIM3
+        inc     hl
+        ld      (hl),22h
+        dec     hl
+TRIM3:  ld      a,(hl)
+        ld      (TXTRGT),hl
+        cp      '.'
+        jp      nz,SIGN
+        dec     hl
+        ld      a,(hl)
+        cp      20h
+        jp      z,TRIM4
+        cp      '!'
+        jp      nz,SIGN
+        inc     hl
+        ld      a,(hl)
+        cp      '"'
+        jp      z,EFORM
+        inc     hl
+        ld      (hl),30h
+        jp      SIGN
+TRIM4:  ld      a,30h
+        call    PUTLFT
+SIGN:   ld      hl,(TXTNO)
+        ld      a,(hl)
+        or      a
+        jp      p,SIGN2
+        ld      hl,(TXTBEG)
+SIGN1:  ld      a,(hl)                  ; no - before 0
+        inc     hl
+        cp      '0'
+        jp      z,SIGN1
+        cp      '.'
+        jp      z,SIGN1
+        cp      20h
+        jp      z,SIGN1
+        cp      ','
+        jp      z,SIGN1
+        cp      '"'
+        jp      z,SIGN2
+        ld      a,2Dh
+        call    PUTLF2
+SIGN2:  ld      hl,(TXTBEG)
+        ret
+SMALL:  cpl                             ; below 0.1: zeros behind the point
+        or      a
+        ld      b,a
+        ld      c,01h
+SMALL1: jp      z,FIXED9
+        ld      a,30h
+        call    PUTRGT
+        dec     b
+        jp      SMALL1
+PUTLFT: push    af                      ; A to the left of the point, with commas
+        ld      a,(FMTFLG)
+        and     40h
+        jp      z,PUTLF1
+        ld      hl,TXTCOM
+        dec     (hl)
+        jp      nz,PUTLF1
+        ld      (hl),03h
+        ld      a,2Ch
+        call    PUTLF2
+PUTLF1: pop     af
+PUTLF2: ld      hl,(TXTLFT)
+        dec     hl
+        ld      d,a
+        ld      a,(hl)
+        cp      '!'
+        jp      z,EFORM
+        ld      (TXTLFT),hl
+        ld      (hl),d
+        ret
+PUTRGT: ld      hl,(TXTRGT)             ; A to the right of the point
+        inc     hl
+        ld      d,a
+        ld      a,(hl)
+        cp      '"'
+        jp      z,PUTRG1
+        ld      (TXTRGT),hl
+        ld      (hl),d
+        ret
+PUTRG1: pop     af                      ; full: 5 or more rounds up
+        ld      a,d
+        cp      '5'
+        jp      c,TRIM
+        jp      nz,RNDTXT
+        push    hl
+        ld      hl,(TXTNO)
+        ld      a,(hl)
+        pop     hl
+        or      a
+        jp      m,TRIM
+        jp      RNDTXT
+
+; A = digit B of the number, 1 is the first
+GETDIG: ld      a,08h
+        ld      d,a
+        cp      b
+        ld      a,30h
+        ret     c
+        ld      a,b
+        dec     a
+        sub     d
+        rra
+        ld      e,a
+        ld      d,0FFh
+        push    af
+        ld      hl,(TXTNO)
+        add     hl,de
+        pop     af
+        ld      a,(hl)
+        jp      c,GETDI1
+        rra
+        rra
+        rra
+        rra
+GETDI1: and     0Fh
+        add     a,30h
+        ret
+
+; Number (HL) as text, in the format FMTFLG...FMTDEC. HL = text, B = its length
+NUMTXT: push    hl
+        ld      a,04h
+        ld      (TXTCOM),a
+        ld      a,80h
+        ld      (NUMEXP),a
+        ld      a,(FMTTYP)
+        cp      'I'
+        jp      z,INTFMT
+        cp      '#'
+        jp      z,FREFMT
+        cp      'E'
+        jp      z,EFMT
+NUMTX6: ld      a,(FMTWID)
+        call    FIXED
+NUMTX1: pop     hl
+        ld      a,(FMTFLG)
+        push    af
+        and     20h
+        jp      z,NUMTX2
+        ld      a,(hl)
+        or      a
+        ld      a,2Bh
+        call    p,PUTLF2
+NUMTX2: pop     af
+        rra
+        ld      a,24h
+        call    c,PUTLF2
+        ld      hl,(TXTBEG)
+        ld      a,(FMTTYP)
+        cp      '#'
+        jp      nz,NUMTX4
+NUMTX3: inc     hl
+        ld      a,(hl)
+        cp      20h
+        jp      z,NUMTX3
+        dec     hl
+NUMTX4: ld      b,00h
+        ld      d,h
+        ld      e,l
+NUMTX5: ld      a,(de)
+        cp      '"'
+        ret     z
+        inc     b
+        inc     de
+        jp      NUMTX5
+FREFMT: push    hl                      ; free: like I if it is whole, F or E
+        ld      hl,0813h
+        ld      (FMTWID),hl
+        pop     hl
+        ld      a,(hl)
+        and     7Fh
+        jp      z,INTFMT
+        cp      49h
+        jp      nc,EFMT
+        push    hl
+        ld      b,a
+FREFM1: inc     b                       ; how many digits are not 0?
+        dec     hl
+        ld      a,(hl)
+        and     0Fh
+        jp      nz,FREFM2
+        inc     b
+        ld      a,(hl)
+        or      a
+        jp      z,FREFM1
+FREFM2: pop     hl
+        ld      a,b
+        cp      41h
+        jp      c,EFMT
+        call    ISINT
+        jp      nz,NUMTX6
+INTFMT: call    ISINT
+        jp      nz,EFORM
+        xor     a
+        ld      (FMTDEC),a
+        ld      a,(FMTWID)
+        inc     a
+        call    FIXED
+        ld      a,22h
+        ld      (NUMBUF+12),a
+        jp      NUMTX1
+EFMT:   ld      a,(hl)
+        ld      (NUMEXP),a
+        or      a
+        jp      z,EFMT1
+        and     80h
+        or      41h
+EFMT1:  ld      (hl),a
+        ld      a,(FMTWID)
+        sub     04h
+        call    FIXED
+        ld      hl,(TXTRGT)
+        ld      a,(hl)
+        cp      '.'
+        jp      z,EFMT2
+        inc     hl
+EFMT2:  ld      (hl),45h
+        inc     hl
+        ld      a,(NUMEXP)
+        and     7Fh
+        ld      b,2Bh
+        jp      z,EFMT3
+        sub     41h
+        jp      p,EFMT3
+        ld      b,2Dh
+        cpl
+        inc     a
+EFMT3:  ld      (hl),b
+        inc     hl
+        push    hl
+        ld      e,a
+        ld      d,00h
+        ld      hl,(TXTPNT)
+        dec     hl
+        dec     hl
+        ld      a,(hl)
+        cp      '1'
+        jp      nz,EFMT4
+        dec     hl
+        ld      a,(hl)
+        ld      (hl),20h
+        inc     hl
+        ld      (hl),a
+        inc     hl
+        ld      (TXTLFT),hl
+        ld      (hl),31h
+        inc     de
+EFMT4:  ex      de,hl
+        pop     de
+        call    PUTIN2
+        ld      a,22h
+        ld      (de),a
+        jp      NUMTX1
+
+; ==== TEXT TO NUMBER ==================================================================
+;
+; Text (DE) to number (HL). DE = behind it, B = the character there. Carry = no number
+TXTNUM: xor     a
+        ld      (NUMSGN),a
+        ld      (EXPSGN),a
+        ld      (NUMEXP),a
+        ld      a,0F7h
+        ld      (NUMCNT),a
+        ld      a,(de)
+        cp      '+'
+        jp      z,TXTNU2
+        cp      0E3h                    ; +
+        jp      z,TXTNU2
+        cp      0E5h                    ; -
+        jp      z,TXTNU1
+        cp      '-'
+        jp      nz,TXTNU3
+TXTNU1: ld      a,80h
+        ld      (NUMSGN),a
+TXTNU2: inc     de
+TXTNU3: ld      (TXTBEG),hl
+        ld      a,04h
+TXTNU4: dec     hl
+        ld      (hl),00h
+        dec     a
+        jp      nz,TXTNU4
+        ld      (TXTLFT),hl
+        ex      de,hl
+        ld      (TXTPTR),hl
+        call    DIGTXT
+        jp      c,TXTLE1
+        cp      '.'
+        jp      nz,TXTBAD
+        call    DIGTXT
+        jp      c,TXTZE2
+TXTBAD: scf
+        ret
+TXTZER: ld      hl,NUMEXP               ; 0.00ddd
+        dec     (hl)
+TXTZE1: call    DIGTXT
+TXTZE2: jp      z,TXTZER
+        jp      c,TXTFR1
+        cp      'E'
+        jp      z,TXTE
+TXTNUL: xor     a
+        jp      TXTEN
+TXTLEA: call    DIGTXT                  ; zeros before it
+TXTLE1: jp      z,TXTLEA
+        jp      c,TXTINT
+        cp      '.'
+        jp      z,TXTZE1
+        jp      TXTNUL
+TXTINT: call    ADDDIG                  ; digits before the point
+        ld      hl,NUMEXP
+        inc     (hl)
+        call    DIGTXT
+        jp      c,TXTINT
+        cp      '.'
+        jp      z,TXTFRA
+        cp      'E'
+        jp      z,TXTE
+TXTNOE: xor     a
+TXTEXP: ld      hl,NUMEXP               ; exponent, digits and sign together
+        add     a,(hl)
+        add     a,40h
+        jp      m,TXTBAD
+        ld      hl,NUMSGN
+        or      (hl)
+TXTEN:  ld      hl,(TXTBEG)
+        ld      (hl),a
+        ld      hl,(TXTPTR)
+        ex      de,hl
+        ld      a,(NUMCHR)
+        ld      b,a
+        ret
+TXTFRA: call    DIGTXT                  ; digits behind the point
+        jp      nc,TXTFR2
+TXTFR1: call    ADDDIG
+        jp      TXTFRA
+TXTFR2: cp      'E'
+        jp      z,TXTE
+        jp      TXTNOE
+TXTE:   call    DIGTXT                  ; behind E
+        jp      c,TXTE3
+        cp      '+'
+        jp      z,TXTE2
+        cp      0E3h                    ; +
+        jp      z,TXTE2
+        cp      '-'
+        jp      z,TXTE1
+        cp      0E5h                    ; -
+        jp      nz,TXTBAD
+TXTE1:  ld      (EXPSGN),a
+TXTE2:  call    DIGTXT
+        jp      nc,TXTBAD
+TXTE3:  ld      e,a
+        ld      d,00h
+        call    DIGTXT
+        jp      nc,TXTE4
+        call    DIGIT1
+        call    DIGTXT
+TXTE4:  ld      a,(EXPSGN)
+        or      a
+        ld      a,e
+        jp      z,TXTEXP
+        cpl
+        inc     a
+        jp      TXTEXP
+DIGTXT: ld      hl,(TXTPTR)             ; the next character: carry = a digit, in A
+        ld      a,(hl)
+        ld      (NUMCHR),a
+        inc     hl
+        ld      (TXTPTR),hl
+        cp      ':'
+        ret     nc
+        cp      '0'
+        ccf
+        ret     nc
+        and     0Fh
+        scf
+        ret
+ADDDIG: ld      b,a                     ; one more digit A for the number
+        ld      hl,NUMCNT
+        inc     (hl)
+        ld      a,(hl)
+        ld      hl,(TXTLFT)
+        jp      z,ADDDI2                ; the ninth rounds
+        ret     p
+        rrca
+        jp      c,ADDDI1
+        ld      a,b
+        rlca
+        rlca
+        rlca
+        rlca
+        ld      (hl),a
+        ret
+ADDDI1: ld      a,(hl)
+        or      b
+        ld      (hl),a
+        inc     hl
+        ld      (TXTLFT),hl
+        ret
+ADDDI2: ld      a,b
+        cp      05h
+        ret     c
+        call    ROUND
+        ret     nc
+        inc     hl
+        ld      (hl),10h
+        ld      hl,NUMEXP
+        inc     (hl)
+        ret
+
+; ==== THE PROGRAM =====================================================================
+; Line TOKBUF goes into the program, or is deleted there
+PUTLN:  call    CLEAR
+        ld      hl,(TOKNO)
+        ex      de,hl
+        ld      hl,(PROG)
+PUTLN1: ld      a,(hl)
+        cp      01h
+        jp      z,PUTLN2
+        inc     hl
+        call    CPDEM
+        dec     hl
+        ld      c,02h
+        jp      z,PUTLN3
+        ld      c,01h
+        jp      c,PUTLN3
+        ld      a,(hl)
+        call    ADDHLA
+        jp      PUTLN1
+PUTLN2: ld      a,(TOKBUF)              ; at the end
+        cp      04h
+        ret     z
+        call    PRGROW
+        ld      hl,(PEND)
+        call    CPYLIN
+        ld      (hl),01h
+        ld      (PEND),hl
+        ret
+PUTLN3: ld      b,(hl)                  ; in the place of another one, or before it
+        ld      (PUTPTR),hl
+        ld      a,(TOKBUF)
+        dec     c
+        jp      z,PUTLN5
+        sub     04h
+        jp      z,PUTLN4
+        add     a,04h
+PUTLN4: sub     b
+        jp      z,PUTLN7
+        jp      c,PUTLN6
+PUTLN5: ld      b,a                     ; make room
+        ld      a,(TOKBUF)
+        cp      04h
+        ret     z
+        ld      a,b
+        call    PRGROW
+        ld      hl,(PUTPTR)
+        call    TAIL
+        ld      hl,(PEND)
+        ex      de,hl
+        ld      (PEND),hl
+        inc     bc
+        call    COPYD1
+        jp      PUTLN7
+PUTLN6: cpl                             ; close up
+        inc     a
+        call    ADDHLA
+        call    TAIL
+        ex      de,hl
+        ld      hl,(PUTPTR)
+        call    nz,COPYU1
+        ld      (hl),01h
+        ld      (PEND),hl
+PUTLN7: ld      hl,(PUTPTR)
+        ld      a,(TOKBUF)
+        cp      04h
+        ret     z
+CPYLIN: ld      de,TOKBUF
+        ld      a,(de)
+        ld      c,a
+        ld      b,00h
+COPYUP: ld      a,(de)                  ; BC bytes from DE to HL
+        ld      (hl),a
+        inc     de
+        inc     hl
+        dec     bc
+COPYU1: ld      a,b
+        or      c
+        jp      nz,COPYUP
+        ret
+COPYDN: ld      a,(de)                  ; the same with the highest address first
+        ld      (hl),a
+        dec     hl
+        dec     de
+        dec     bc
+COPYD1: ld      a,b
+        or      c
+        jp      nz,COPYDN
+        ret
+TAIL:   ld      a,(PEND)                ; BC = bytes from HL to PEND
+        sub     l
+        ld      c,a
+        ld      a,(PEND+1)
+        sbc     a,h
+        ld      b,a
+        or      c
+        ret
+ADDHLA: add     a,l
+        ld      l,a
+        ret     nc
+        inc     h
+        ret
+PRGROW: ld      hl,(PEND)               ; PEND + A, if there is room
+        call    ADDHLA
+        push    hl
+        ld      de,0034h
+        add     hl,de
+        ex      de,hl
+        ld      hl,HIMEM
+        call    CPDEM
+        pop     de
+        ret     c
+        call    CLEAR
+        jp      EFULL
+
+; ==== FILES ===========================================================================
+;
+; A file has 10 bytes in FCBS:
+;     0      bits 0-2 drive, 3 open, 4 has a buffer, 5 the buffer was changed, 6 it is loaded,
+;            7 double density
+;     1, 2   its buffer
+;     3, 4   first sector
+;     5, 6   length in blocks of 256 bytes
+;     7, 8   place in the file: block
+;     9      and byte
+; A number is 5 bytes, never beginning with 0 to 15; a string is 3, length, characters, or if it is
+; longer than 255, 2, two bytes of length (high, low), characters.  1 is the end.
+;
+; WRITE #file [%place], values [, NOENDMARK]
+WRITE:  ld      a,0BCh                  ; WRITE FILE...
+        call    IS
+        jp      nc,WRFILE
+        ld      b,23h
+        call    EXPECT
+        call    INTEXP
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        ld      a,25h
+        call    IS
+        jp      c,WRITE1
+        call    FILPOS
+        call    SEEK
+WRITE1: call    ISCOM
+        ret     c
+WRITE2: ld      a,0B9h                  ; NOENDMARK
+        call    IS
+        ret     nc
+        ld      a,26h                   ; & is a byte
+        call    IS
+        jp      nc,WRBYTE
+        call    ISSTR
+        jp      z,WRSTR
+        ld      de,0005h
+        call    FITSF
+        call    EXPR
+        call    POPACC
+WRNUM:  ld      hl,ACC
+        ld      a,(hl)                  ; zero must not look like a string
+        and     0F0h
+        jp      nz,WRNUM1
+        ld      (hl),10h
+WRNUM1: ld      b,05h
+WRNUM2: push    bc
+        push    hl
+        ld      a,(hl)
+        call    WRPUTN
+        pop     hl
+        pop     bc
+        inc     hl
+        dec     b
+        jp      nz,WRNUM2
+WRNEXT: call    ISCOM
+        jp      nc,WRITE2
+        ld      de,0001h                ; the end mark; the next WRITE goes over it
+        call    FITSF
+        ld      a,01h
+        jp      WRPUT
+WRSTR:  call    STREXP
+        push    hl
+        ld      a,h
+        inc     hl
+        inc     hl
+        or      a
+        ex      de,hl
+        jp      z,WRSTR1
+        inc     de
+        call    FITSF
+        ld      a,02h
+        call    WRPUTN
+        pop     hl
+        push    hl
+        ld      a,h
+        call    WRPUTN
+        jp      WRSTR2
+WRSTR1: call    FITSF
+        ld      a,03h
+        call    WRPUTN
+WRSTR2: pop     hl
+        push    hl
+        ld      a,l
+        call    WRPUTN
+        pop     de
+        ld      hl,(VSP)
+        add     hl,de
+        ld      (VSP),hl
+WRSTR3: ld      a,d
+        or      e
+        jp      z,WRNEXT
+        push    hl
+        push    de
+        ld      a,(hl)
+        call    WRPUTN
+        pop     de
+        pop     hl
+        dec     hl
+        dec     de
+        jp      WRSTR3
+WRBYTE: ld      de,0001h
+        call    FITSF
+        call    INTEXP
+        inc     d
+        dec     d
+        jp      nz,EBOUND
+        ld      a,e
+        call    WRPUTN
+        jp      WRNEXT
+
+; READ #file [%place], variables
+READF:  call    INTEXP
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        ld      a,25h
+        call    IS
+        jp      c,READF1
+        call    FILPOS
+        call    SEEK
+READF1: call    ISCOM
+        ret     c
+        ld      a,26h
+        call    IS
+        jp      nc,RDBYTE
+        call    VAR
+        jp      z,RDSTR
+        ld      de,0FFFCh
+        add     hl,de
+        push    hl
+        call    RDGET
+        and     0F0h
+        jp      z,ETYPE
+        ld      b,05h
+        pop     hl
+RDNUM:  push    bc
+        push    hl
+        call    RDGETN
+        pop     hl
+        ld      (hl),a
+        inc     hl
+        pop     bc
+        dec     b
+        jp      nz,RDNUM
+        jp      READF1
+RDSTR:  ld      de,READF1
+        push    de
+        push    hl
+        push    af
+        push    bc
+        ld      hl,(VARLEN)
+        push    hl
+        call    RDGETN
+        cp      02h
+        jp      z,RDSTR1
+        cp      03h
+        jp      nz,ETYPE
+        ld      d,00h
+        jp      RDSTR2
+RDSTR1: call    RDGETN
+        ld      d,a
+RDSTR2: push    de
+        call    RDGETN
+        pop     de
+        ld      e,a
+        push    de
+        ld      hl,(VSP)
+        dec     hl
+        call    HLSUB
+        call    ROOM
+        ld      hl,(VSP)
+RDSTR3: ld      a,d                     ; onto VSP, backwards
+        or      e
+        jp      z,RDSTR4
+        push    hl
+        push    de
+        call    RDGETN
+        pop     de
+        pop     hl
+        ld      (hl),a
+        dec     hl
+        dec     de
+        jp      RDSTR3
+RDSTR4: pop     de                      ; the rest is an assignment
+        jp      STRLE1
+RDBYTE: call    VAR
+        jp      z,ETYPE
+        push    hl
+        call    RDGETN
+        ld      l,a
+        ld      h,00h
+        call    PUSHHL
+        pop     hl
+        call    POPNUM
+        jp      READF1
+
+; OPEN #file [%type], "name" [, variable for the size]
+OPENF:  ld      b,23h
+        call    EXPECT
+        call    INTEXP
+        call    GETFCB
+        and     08h
+        jp      nz,EFILE
+        ld      a,(hl)                  ; a buffer stays with the number of the file
+        and     10h
+        jp      nz,OPENF2
+        ld      a,(REVN)
+        cp      0C3h
+        ld      hl,0100h                ; DOS with 256 bytes in a sector
+        jp      z,OPENF1
+        add     hl,hl
+OPENF1: call    ALLOC
+        ex      de,hl
+        ld      hl,(CURFCB)
+        ld      (hl),10h
+        inc     hl
+        ld      (hl),e
+        inc     hl
+        ld      (hl),d
+OPENF2: ld      a,25h
+        call    IS
+        ld      a,03h
+        jp      c,OPENF3
+        call    INTEXP
+        ld      a,e
+OPENF3: ld      (NUMEND),a
+        call    COMMA
+        jp      OPENF4
+OPENF4: call    GETNAM
+        ld      a,(hl)
+        cp      20h
+        jp      z,EFILE
+        ld      a,01h
+        call    DLOOK
+        jp      c,EFILE
+        ld      (NUMBUF+12),a
+        call    GETDE
+        push    hl
+        ld      hl,(CURFCB)
+        ld      bc,0003h
+        add     hl,bc
+        ld      (hl),e
+        inc     hl
+        ld      (hl),d
+        pop     hl
+        call    GETDE
+        ld      a,(NUMEND)
+        ld      b,a
+        ld      a,(hl)
+        and     7Fh
+        cp      b
+        jp      nz,ETYPE
+        ld      a,(hl)
+        and     80h
+        ld      hl,NUMBUF+12
+        or      (hl)
+        ld      (hl),a
+        jp      p,OPENF5
+        ex      de,hl
+        add     hl,hl
+        ex      de,hl
+OPENF5: ld      hl,(CURFCB)
+        ld      bc,0005h
+        add     hl,bc
+        ld      (hl),e
+        inc     hl
+        ld      (hl),d
+        inc     hl
+        xor     a
+        ld      (hl),a
+        inc     hl
+        ld      (hl),a
+        inc     hl
+        ld      (hl),a
+        ld      a,(NUMBUF+12)
+        or      18h
+        ld      hl,(CURFCB)
+        ld      (hl),a
+        call    ISCOM
+        jp      c,OPENF6
+        ex      de,hl
+        call    PUSHHL
+        call    VAR
+        jp      z,ETYPE
+        call    POPNUM
+OPENF6: xor     a
+        ret
+CLOSAL: ld      de,0007h                ; all files; their buffers go with the variables
+CLOSA1: push    de
+        call    GETFCB
+        push    hl
+        call    BUFPUT
+        pop     hl
+        ld      (hl),00h
+        pop     de
+        dec     e
+        jp      p,CLOSA1
+        ret
+
+; CLOSE #file
+CLOSEF: ld      b,23h
+        call    EXPECT
+        call    INTEXP
+        call    GETFCB
+        ld      a,(hl)
+        and     08h
+        ret     z
+        push    hl
+        call    BUFPUT
+        pop     hl
+        ld      a,(hl)
+        and     10h
+        ld      (hl),a
+        ret
+
+; Write byte A
+WRPUT:  push    af                      ; the place does not change
+        call    BUFGET
+        ld      hl,(CURFCB)
+        ld      a,(hl)
+        or      20h
+        ld      (hl),a
+        call    BUFADR
+        pop     af
+        ld      (hl),a
+        ret
+BUFADR: ld      a,(hl)                  ; HL = the byte in the buffer
+        inc     hl
+        call    GETDE
+        ld      bc,0006h
+        add     hl,bc
+        ld      c,(hl)
+        or      a
+        jp      p,BUFAD1
+        push    hl
+        dec     hl
+        dec     hl
+        ld      a,(hl)
+        and     01h
+        ld      b,a
+        pop     hl
+BUFAD1: ex      de,hl
+        add     hl,bc
+        ret
+WRPUTN: call    WRPUT                   ; and then the next
+NXTBYT: inc     c
+        ex      de,hl
+        ld      (hl),c
+        ret     nz
+        ld      hl,(CURFCB)
+        push    hl
+        ld      a,(hl)
+        and     80h
+        or      b
+        cp      80h
+        call    nz,BUFPUT               ; the buffer is at its end
+        pop     hl
+        ld      bc,0007h
+        add     hl,bc
+        push    hl
+        call    GETDE
+        inc     de
+        pop     hl
+        jp      PUTDE
+
+; FILEPTR(file)
+FFPTR:  call    GOPEN
+        call    INTEXP
+        call    CLOSE
+        ld      hl,(CURFCB)
+        push    hl
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        ld      de,0007h
+        add     hl,de
+        call    GETDE
+        ex      de,hl
+        call    PUSHHL
+        call    TOPBC
+        push    bc
+        ld      de,C256+LAST
+        call    FMUL
+        ld      hl,(CURFCB)
+        ex      de,hl
+        pop     hl
+        ex      (sp),hl
+        ld      (CURFCB),hl
+        ld      hl,0009h
+        add     hl,de
+        ld      l,(hl)
+        ld      h,00h
+        call    PUSHHL
+        call    TOP
+        pop     bc
+        call    FADD
+        call    POPACC
+        jp      HAVVAL
+
+; FILESIZE(file)
+FFSIZE: call    GOPEN
+        call    INTEXP
+        call    CLOSE
+        ld      hl,(CURFCB)
+        push    hl
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        ex      de,hl
+        pop     hl
+        ld      (CURFCB),hl
+        ld      hl,0005h
+        add     hl,de
+        call    GETDE
+        ex      de,hl
+        call    PUSHHL
+        jp      HAVVAL
+
+; WRITE FILE #file, value: syntax only, for the hard disk
+WRFILE: ld      b,23h
+        call    EXPECT
+        call    INTEXP
+        call    GETFCB
+        and     08h
+        jp      z,EFILE
+        push    hl
+        call    COMMA
+        call    INTEXP
+        jp      EFILE
+RDGETN: call    RDGET                   ; read a byte, go to the next
+        push    af
+        call    NXTBYT
+        pop     af
+        ret
+RDGET:  call    BUFGET
+        ld      hl,(CURFCB)
+        call    BUFADR
+        ld      a,(hl)
+        ret
+
+; Buffer and disk. HL = file, B = 1 read, 0 write
+BUFIO:  ld      a,(hl)
+        and     87h
+        push    af
+        ld      c,a
+        inc     hl
+        call    GETDE
+        push    de
+        call    GETDE
+        push    de
+        call    GETDE
+        call    CPDEM
+        jp      c,EBOUND
+        jp      z,EBOUND
+        call    GETDE
+        ld      hl,BUFERR               ; a wrong density is not an error here
+        ld      (HDERRA),hl
+        ld      a,c
+        or      a
+        jp      p,BUFIO1                ; sectors of 512 bytes
+        ld      a,d
+        rra
+        ld      d,a
+        ld      a,e
+        rra
+        ld      e,a
+BUFIO1: pop     hl
+        add     hl,de
+        pop     de
+        ld      a,01h
+        push    de
+        call    DCOM
+        ld      hl,EDISK
+        ld      (HDERRA),hl
+        jp      c,EFILE
+        pop     de
+        pop     de
+        ret
+
+; DOS comes here if the disk does not work. 5 = wrong density: read a new disk as blanks
+BUFERR: push    hl
+        ld      hl,EDISK
+        ld      (HDERRA),hl
+        pop     hl
+        cp      05h
+        jp      nz,EDISK
+        pop     hl
+        pop     af
+        and     80h
+        xor     80h
+BUFER1: ld      (hl),20h
+        inc     hl
+        ld      (hl),20h
+        inc     hl
+        dec     a
+        jp      nz,BUFER1
+        ret
+BUFGET: ld      hl,(CURFCB)             ; read the buffer, if it is not there
+        ld      a,(hl)
+        and     40h
+        ret     nz
+        ld      a,(hl)
+        or      40h
+        ld      (hl),a
+        ld      b,01h
+        jp      BUFIO
+BUFPUT: ld      a,(hl)                  ; write it, if it was changed
+        and     40h
+        ret     z
+        ld      a,(hl)
+        and     9Fh
+        ld      b,a
+        ld      a,(hl)
+        ld      (hl),b
+        and     20h
+        ret     z
+        ld      b,00h
+        jp      BUFIO
+PUTALL: ld      de,0007h
+PUTAL1: push    de
+        call    GETFCB
+        call    BUFPUT
+        pop     de
+        dec     e
+        jp      p,PUTAL1
+        ret
+SEEK:   push    af                      ; to block DE, byte A
+        ld      hl,(CURFCB)
+        push    hl
+        ld      a,(hl)
+        push    af
+        ld      bc,0007h
+        add     hl,bc
+        call    CPDEM
+        pop     bc
+        jp      z,SEEK1
+        ld      a,b
+        and     80h
+        xor     80h
+        jp      nz,SEEK1
+        push    de
+        ld      a,e
+        xor     01h
+        ld      e,a
+        call    CPDEM
+        pop     de
+SEEK1:  ex      (sp),hl
+        push    de
+        call    nz,BUFPUT
+        pop     de
+        pop     hl
+        call    PUTDE
+        pop     af
+        ld      (hl),a
+        ret
+FITSF:  ld      hl,(CURFCB)             ; are there DE bytes left in the file?
+        ld      bc,0005h
+        add     hl,bc
+        push    hl
+        inc     hl
+        inc     hl
+        ld      b,(hl)
+        inc     hl
+        ld      a,(hl)
+        inc     hl
+        ld      c,(hl)
+        ex      de,hl
+        dec     hl
+        add     hl,bc
+        adc     a,00h
+        ld      d,a
+        ld      e,h
+        pop     hl
+        call    CPDEM
+        jp      nc,EBOUND
+        ret
+GETFCB: ld      a,d                     ; HL = CURFCB = file DE; A = its first byte
+        or      a
+        jp      nz,EBOUND
+        ld      a,e
+        and     0F8h
+        jp      nz,EBOUND
+        ld      bc,000Ah
+        call    MULT
+        ld      de,FCBS
+        add     hl,de
+        ld      a,(hl)
+        ld      (CURFCB),hl
+        ret
+CLRFCB: ld      hl,FCBS
+        ld      de,0050h
+        call    ZERO
+        ret
+DOSERS: ld      hl,EFILE                ; DOS reports its errors to BASIC
+        ld      (DOSERA),hl
+        ld      hl,EDISK
+        ld      (HDERRA),hl
+        ret
+
+; ==== MEMORY ==========================================================================
+COPYR:  db      'COPYRIGHT NORTH STAR COMPUTERS, INC., 1978, 1980, 1981'  ; the machine's stack may write over it
+        ds      93
+COPYR1: ds      1
+DEVICE: ds      1                       ; for input and output; the machine's stack ends here
+DEVFLS: ds      8                       ; for each device: bit 0 = no new line at the end of the line
+WIDTHS: ds      8
+COLS:   ds      8
+FCBS:   ds      80
+AUTOON: ds      1
+AUTONO: ds      2
+AUTOST: ds      2
+VALUE:  ds      1                       ; EXPR has a value, and wants an operator
+SYMNEW: ds      1                       ; 1 = the last variable has no value yet
+STEND:  ds      1                       ; what else may end a statement: 0Dh, or ELSE behind THEN
+DIRMOD: ds      1                       ; 1 = direct mode
+CANCON: ds      1                       ; 1 = CONT is possible
+SPBASE: ds      2                       ; the machine's stack in the main loop
+STMSP:  ds      2                       ; the two stacks at the beginning of the statement
+STMVSP: ds      2
+TEXT:   ds      2                       ; the next character
+DATAP:  ds      2                       ; the next DATA
+STMTXT: ds      2                       ; the beginning of the statement
+VEND:   ds      2                       ; the end of the variables
+ACC:    ds      5                       ; a number. Its last byte is ACC+4; SWTEXT uses the others
+EDINSF: ds      1                       ; 1 = inserting
+EDMAX:  ds      1                       ; length of the line
+OLDLIN: ds      165
+TOKBUF: ds      1                       ; length of the line
+TOKNO:  ds      2
+TOKTXT: ds      82                      ; also a buffer for LIST
+LINBUF: ds      164
+STRBUF: ds      1
+NAMBUF: ds      20                      ; names, and code for INP and OUT
+NUMBUF: ds      13                      ; a number as text ends at NUMEND; a long one begins in NAMBUF
+NUMEND: ds      5
+SEED:   ds      2
+F1:     ds      5                       ; numbers for the functions
+F2:     ds      5
+F3:     ds      5
+TMPDIG: ds      2
+SINSGN: ds      1
+TMPMUL: ds      2
+VSP:    ds      2                       ; the stack of values
+STRADR: ds      2                       ; a string: where it is,
+STRLEN: ds      2                       ; its length,
+VARLEN: ds      2                       ; the room in it
+SYMLNK: ds      2                       ; where the last new variable is chained
+SYMPTR: ds      2                       ; and where it is itself
+FMTFLG: ds      1                       ; 80h Z, 40h C, 20h +, 2 #, 1 $
+FMTTYP: ds      1                       ; I, F, E, or # = free
+FMTWID: ds      1
+FMTDEC: ds      1
+DEFFLG: ds      2                       ; the default
+DEFWID: ds      2
+ERRLIN: ds      2                       ; ERRSET: the line,
+ERRV1:  ds      2                       ; the variable for the line number
+ERRV2:  ds      2                       ; and for the error
+ERRON:  ds      1                       ; 80h = on
+PUTPTR: ds      2
+EXPSGN: ds      1
+NUMSGN: ds      1
+NUMEXP: ds      1
+NUMCHR: ds      1
+NUMCNT: ds      1                       ; digits - 9
+TXTBEG: ds      2
+TXTLFT: ds      2
+TXTPTR: ds      2
+TXTPNT: ds      2                       ; the decimal point
+TXTRGT: ds      2
+TXTCOM: ds      1                       ; digits until the next comma
+TXTNO:  ds      2
+TEMP:   ds      2
+PAGLIN: ds      1                       ; lines until the page is full
+HASTXT: ds      1                       ; 1 = INPUT has a text
+INPTX:  ds      2
+APPFLG: ds      1                       ; 1 = APPEND
+LINPTR: ds      2
+RENBEG: ds      2                       ; the command for the board is here, too
+RENSTP: ds      2
+RENNO:  ds      2
+CURFCB: ds      2
+PEND:   ds      2                       ; the end of the program: its 01h
+PROG:   ds      2
+HIMEM:  ds      2
+
+; ==== FUNCTIONS =======================================================================
+; EXP: x / ln 10 = n/2 + f; the result is 10^(n/2) times a fraction of polynomials of f
+FEXP:   ld      hl,ONE+LAST
+        ld      a,(de)                  ; e^0 = 1
+        or      a
+        jp      z,MOVE
+        push    de
+        ld      bc,EXPMIN+LAST
+        call    CMPNUM
+        ld      hl,ONE+3                ; one byte before the end of ONE is a 0, so this is the number 0: right below -147.3
+        pop     de
+        jp      nc,MOVE
+        push    de
+        ld      bc,EXPMAX+LAST
+        call    CMPNUM
+        jp      c,EBOUND                ; too large
+        pop     hl
+        push    hl
+        call    PUSHNM
+        call    TOPBC
+        ld      de,C2LOGE+LAST
+        call    FMUL
+        call    TOPBC                   ; n = INT(2 x / ln 10 + 0.5)
+        ld      de,HALF+LAST
+        call    FADD
+        call    TOP
+        call    FINT
+        call    TOP
+        call    PUSHNM
+        call    TOP
+        ld      de,F1+LAST
+        call    MOVE
+        pop     hl
+        push    hl
+        ld      de,F2+LAST
+        call    MOVE                    ; n
+        ld      de,F2+LAST
+        call    FINT
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FSUB
+        ld      bc,F1+LAST              ; x - n * ln 10 / 2, in two parts, to lose nothing
+        ld      de,LN10H1+LAST
+        call    FMUL
+        ld      bc,F2+LAST
+        ld      de,F1+LAST
+        call    FSUB
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FADD
+        call    TOPBC
+        ld      de,LN10H2+LAST
+        call    FMUL
+        call    TOP
+        pop     bc
+        push    bc
+        call    FSUB
+        call    POPACC
+        ld      de,F1+LAST
+        pop     hl
+        push    hl
+        call    MOVE
+        ld      bc,F1+LAST
+        pop     de
+        push    de
+        call    FMUL
+        ld      bc,F1+LAST              ; the denominator
+        ld      de,F2+LAST
+        ld      hl,PEXP1E+LAST
+        ld      a,01h
+        call    POLY
+        ld      bc,F1+LAST              ; the numerator: x * polynomial
+        ld      de,F3+LAST
+        ld      hl,PEXP2E+LAST
+        ld      a,02h
+        call    POLY
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FMUL
+        ld      bc,F3+LAST              ; (Q + P) / (Q - P)
+        pop     de
+        push    de
+        call    FSUB
+        pop     bc
+        push    bc
+        ld      de,F3+LAST
+        call    FDIV
+        pop     bc
+        push    bc
+        ld      de,HALF+LAST
+        call    FADD
+        pop     bc
+        push    bc
+        ld      de,HALF+LAST
+        call    FDIV
+        call    TOP
+        ld      a,(hl)
+        push    af
+        and     7Fh
+        ld      (hl),a                  ; n is odd: * or / the root of 10
+        call    INTTOP
+        pop     af
+        or      a
+        ld      a,e
+        jp      p,FEXP1
+        cpl
+        inc     a
+FEXP1:  pop     bc
+        push    bc
+        push    af
+        ld      a,e
+        and     01h
+        jp      z,FEXP3
+        ld      de,ROOT10+LAST
+        pop     af
+        push    af
+        call    m,FDIV
+        pop     af
+        push    af
+        call    p,FMUL
+        pop     af
+        jp      p,FEXP2
+        inc     a
+FEXP2:  push    af
+FEXP3:  pop     af                      ; the exponent
+        rra
+        pop     hl
+        add     a,(hl)
+        and     7Fh
+        ld      (hl),a
+        ret
+EXPMAX: db      14h,50h,62h,00h,43h     ; 145.062
+EXPMIN: db      14h,73h,65h,00h,0C3h    ; -147.365
+LN10H1: db      11h,51h,00h,00h,41h     ; ln 10 / 2 = 1.151 + the next one
+LN10H2: db      29h,25h,46h,49h,3Dh     ; 0.00029254649
+ROOT10: db      31h,62h,27h,76h,41h     ; 3.1622776
+PEXP1:  db      84h,24h,90h,38h,43h     ; 842.49038
+PEXP1E: db      20h,04h,14h,32h,42h     ; 20.041432
+        db      16h,84h,98h,07h,44h     ; the other one
+        db      18h,04h,97h,93h,43h     ; 180.49793
+PEXP2E: db      10h,00h,00h,00h,41h     ; 1
+
+; LOG = log x / log e
+FLOG:   push    de
+        call    LOG10
+        pop     bc
+        ld      de,LOG10E+LAST
+        jp      FDIV
+LOG10:  ld      a,(de)
+        or      a
+        jp      z,EBOUND                ; 0, and below 0
+        jp      m,EBOUND
+        push    af
+        ld      a,40h                   ; the exponent apart: x is 0.1 to 1
+        ld      (de),a
+        push    de
+        ld      b,d
+        ld      c,e
+        ld      de,ROOT01+LAST
+        call    CMPNUM
+        pop     hl
+        jp      nc,LOG101
+        pop     af                      ; below 0.316: / the exponent by one less
+        dec     a
+        jp      z,EBOUND
+        push    af
+        inc     (hl)
+LOG101: push    hl
+        ld      de,F1+LAST
+        call    MOVE
+        pop     bc
+        push    bc                      ; z = (x - 1) / (x + 1)
+        ld      de,HALF+LAST
+        call    FSUB
+        pop     bc
+        push    bc
+        ld      de,HALF+LAST
+        call    FSUB
+        ld      bc,F1+LAST
+        ld      de,ONE+LAST
+        call    FADD
+        pop     bc
+        push    bc
+        ld      de,F1+LAST
+        call    FDIV
+        pop     hl
+        push    hl
+        ld      de,F1+LAST
+        call    MOVE
+        pop     bc
+        push    bc
+        ld      de,F1+LAST
+        call    FMUL
+        ld      a,02h                   ; z * (one polynomial of z^2 / another + 2 / ln 10)
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        ld      hl,PLOG1E+LAST
+        call    POLY
+        ld      a,03h
+        pop     bc
+        push    bc
+        ld      de,F3+LAST
+        ld      hl,PLOG2E+LAST
+        call    POLY
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FMUL
+        pop     bc
+        push    bc
+        ld      de,F3+LAST
+        call    FDIV
+        pop     bc
+        push    bc
+        ld      de,C2LOGE+LAST
+        call    FADD
+        pop     bc
+        pop     af
+        push    bc
+        push    af
+        ld      de,F1+LAST
+        call    FMUL                    ; + exponent - 64
+        pop     af
+        ld      l,a
+        ld      h,00h
+        call    PUSHHL
+        call    TOPBC
+        ld      de,C64+LAST
+        call    FSUB
+        call    TOP
+        pop     bc
+        call    FADD
+        jp      POPACC
+C64:    db      64h,00h,00h,00h,42h     ; 64
+ROOT01: db      31h,62h,27h,76h,40h     ; 0.31622776
+C2LOGE: db      86h,85h,88h,96h,40h     ; 2 / ln 10, which is also added to the fraction in LOG10
+        db      29h,15h,68h,14h,0C1h    ; -2.9156814
+        db      31h,63h,03h,49h,41h     ; 3.1630349
+PLOG1E: db      67h,35h,81h,60h,0C0h    ; -0.6735816
+        db      10h,07h,04h,07h,0C2h    ; -10.070407
+        db      16h,96h,69h,81h,42h     ; 16.966981
+        db      81h,90h,80h,05h,0C1h    ; -8.1908005
+PLOG2E: db      10h,00h,00h,00h,41h     ; 1
+
+; COS x = SIN(x + pi/2)
+FCOS:   push    de
+        ld      b,d
+        ld      c,e
+        ld      de,HALFPI+LAST
+        call    FADD
+        pop     de
+
+; SIN: x - n * pi, then a polynomial; an odd n changes the sign
+FSIN:   ld      a,(de)
+        and     80h
+        ld      (SINSGN),a
+        ld      a,(de)
+        and     7Fh
+        ld      (de),a
+        push    de
+        ex      de,hl
+        call    PUSHNM
+        call    TOPBC
+        ld      de,PI+LAST
+        call    FDIV
+        call    TOPBC
+        ld      de,HALF+LAST
+        call    FADD
+        call    TOP
+        call    FINT                    ; n = INT(x / pi + 0.5)
+        call    TOP
+        call    PUSHNM
+        call    INTTOP
+        ld      a,e
+        and     01h
+        jp      z,FSIN1
+        ld      a,(SINSGN)
+        xor     80h
+        ld      (SINSGN),a
+FSIN1:  call    TOP
+        ld      de,F1+LAST
+        call    MOVE
+        pop     hl
+        push    hl
+        ld      de,F2+LAST
+        call    MOVE
+        ld      de,F2+LAST
+        call    FINT
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FSUB
+        ld      bc,F1+LAST
+        ld      de,PIH+LAST             ; pi in two parts, too
+        call    FMUL
+        ld      bc,F2+LAST
+        ld      de,F1+LAST
+        call    FSUB
+        pop     bc
+        push    bc
+        ld      de,F2+LAST
+        call    FADD
+        call    TOPBC
+        ld      de,PIL+LAST
+        call    FMUL
+        call    TOP
+        pop     bc
+        push    bc
+        call    FSUB
+        call    POPACC
+        pop     hl
+        push    hl
+        call    PUSHNM
+        call    TOPBC
+        pop     de
+        push    de
+        call    FMUL                    ; the square
+        call    TOPBC
+        ld      de,F1+LAST
+        ld      hl,PSINE+LAST
+        ld      a,03h
+        call    POLY
+        call    TOP
+        ld      bc,F1+LAST
+        call    FMUL
+        pop     de
+        push    de
+        ld      bc,F1+LAST
+        call    FMUL
+        pop     bc
+        push    bc
+        ld      de,F1+LAST
+        call    FADD
+        call    POPACC
+        pop     hl
+        ld      a,(SINSGN)
+        xor     (hl)
+        ld      (hl),a
+        ret
+HALFPI: db      15h,70h,79h,63h,41h     ; 1.5707963
+PI:     db      31h,41h,59h,26h,41h     ; 3.1415926
+PIH:    db      31h,41h,00h,00h,41h     ; 3.141
+PIL:    db      59h,26h,53h,58h,3Dh     ; 0.00059265358
+PSIN:   db      16h,66h,66h,57h,0C0h    ; -0.16666657
+        db      83h,33h,02h,51h,3Eh     ; 0.0083330251
+        db      19h,80h,74h,19h,0BDh    ; -0.00019807419
+PSINE:  db      26h,01h,90h,30h,3Bh     ; 2.601903e-06
+
+; ATN: above 1 it is pi/2 - ATN(1/x)
+FATN:   ld      a,(de)
+        or      a
+        ret     z
+        push    de
+        push    af
+        and     7Fh
+        ld      (de),a
+        cp      41h
+        push    af
+        jp      c,FATN1
+        push    de
+        ld      hl,ONE+LAST
+        ld      de,F1+LAST
+        call    MOVE
+        ld      bc,F1+LAST
+        pop     de
+        push    de
+        call    FDIV
+        ld      hl,F1+LAST
+        pop     de
+        push    de
+        call    MOVE
+        pop     de
+FATN1:  push    de
+        ex      de,hl
+        ld      de,F1+LAST
+        call    MOVE
+        ld      bc,F1+LAST
+        pop     de
+        push    de
+        call    FMUL
+        ld      a,0Ah
+        ld      bc,F1+LAST
+        ld      de,F2+LAST
+        ld      hl,PATNE+LAST
+        call    POLY
+        ld      bc,F2+LAST
+        pop     de
+        call    FMUL
+        pop     af
+        jp      c,FATN3
+        ld      bc,F2+LAST
+        ld      a,(bc)
+        or      a
+        jp      z,FATN2
+        xor     80h
+        ld      (bc),a
+FATN2:  ld      de,HALFPI+LAST
+        call    FADD
+FATN3:  pop     af
+        ld      hl,F2+LAST
+        jp      p,FATN4
+        ld      a,(hl)
+        or      a
+        jp      z,FATN4
+        xor     80h
+        ld      (hl),a
+FATN4:  pop     de
+        jp      MOVE
+PATN:   db      99h,99h,99h,99h,40h     ; 0.99999999
+        db      33h,33h,33h,23h,0C0h    ; -0.33333323
+        db      19h,99h,96h,04h,40h     ; 0.19999604
+        db      14h,27h,91h,59h,0C0h    ; -0.14279159
+        db      11h,05h,45h,01h,40h     ; 0.11054501
+        db      87h,98h,77h,26h,0BFh    ; -0.087987726
+        db      67h,16h,10h,95h,3Fh     ; 0.067161095
+        db      44h,35h,75h,33h,0BFh    ; -0.044357533
+        db      22h,27h,43h,94h,3Fh     ; 0.022274394
+        db      71h,99h,40h,49h,0BEh    ; -0.0071994049
+PATNE:  db      10h,91h,11h,54h,3Eh     ; 0.0010911154
+ENDBAS:
+
+        end

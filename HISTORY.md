@@ -5917,6 +5917,11 @@ FPBASIC, which assembles to both copies on the disk byte for byte, and with `POR
 operations right on the simulated Z-80 and unit. No version for the boot loader's menu: ROM bank 3 has 2.8 KB free, and it needs 16.
 Tried in the emulators only.
 
+**Part of the project since 2027-01-01 (owner),** to preserve it, as North Star Computers no longer exists. `nsbasic/fpbasic.azm`, the
+disassembled source of the 8-digit FPBASIC, is in the repository, and `FPBASIC.COM` is assembled from it, so the utilities disk has it
+without a copy of North Star's disk. `fpbasic.sha256` has the checksums of both originals, for `make -C nsbasic verify`. The disk image and the
+seven other programs are still not in the repository.
+
 ## Tektronix 4014 (2026-12-31 to 2027-01-01)
 
 The video terminal is a Tektronix 4014 with the Enhanced Graphics Module as well (`Components/TEK4014/`), a second screen that `CSI ? 38 h`

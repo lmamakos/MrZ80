@@ -40,19 +40,20 @@ testing:
 forth:
 	$(MAKE) -C ../forth camelf.com blocks
 
-# North Star BASIC, if the North Star disk is there to make it from (nsbasic/README.md).  It is not
-# ours to give away, so it is not in hd_mrz80.txt, where every file must exist: whatever is in
-# d_mrz80/u5 goes on the disk.
-NSIMAGE = ../nsbasic/D01B02.NSI
-NSPROGS = nsbasic nsbas10 nsbas12 nsbas14 fpbasic fpbas10 fpbas12 fpbas14
+# North Star BASIC (nsbasic/README.md).  FPBASIC is made from its source; the seven others only if a copy
+# of the North Star disk is there.  So they are not in hd_mrz80.txt, where every file must exist:
+# whatever is in d_mrz80/u5 goes on the disk.
+NSPROGS = fpbasic fpbas10 fpbas12 fpbas14 nsbasic nsbas10 nsbas12 nsbas14
 NSDEST  = $(ROMWBW)/Source/Images/d_mrz80/u5
 
 nsbasic:
-	@if [ -f $(NSIMAGE) ]; then $(MAKE) -C ../nsbasic || exit 1; \
-	  for f in $(NSPROGS); do cp ../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM $(NSDEST)/$$f.com || exit 1; done; \
-	elif [ -f $(NSDEST)/fpbasic.com ]; then \
-	  echo "warning: no $(NSIMAGE), but $(NSDEST) has North Star BASIC from before; it goes on the disk" >&2; \
-	else echo "no $(NSIMAGE): the utilities disk gets no North Star BASIC (nsbasic/README.md)"; fi
+	$(MAKE) -C ../nsbasic
+	@for f in $(NSPROGS); do \
+	  com=../nsbasic/build/$$(echo $$f | tr a-z A-Z).COM; \
+	  if [ -f $$com ]; then cp $$com $(NSDEST)/$$f.com || exit 1; \
+	  elif [ -f $(NSDEST)/$$f.com ]; then echo "warning: $$f.com goes on the disk from an earlier build" >&2; \
+	  else echo "no $$f.com on the disk: it needs a copy of the North Star disk (nsbasic/README.md)"; fi; \
+	done
 
 install: $(PROGS) testing forth nsbasic
 	cp $(PROGS) $(addprefix ../testing/,$(TESTPROGS)) ../forth/camelf.com ../forth/blocks/forth.blk $(ROMWBW)/Binary/Apps/
